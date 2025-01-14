@@ -15,6 +15,8 @@ export default defineConfig({
     },
   },
   themeConfig: {
+    logo: '/logo.png',
+
     editLink: {
       pattern: 'https://github.com/tiagozip/cap/edit/main/docs/:path'
     },
