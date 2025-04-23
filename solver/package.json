@@ -226,5 +226,8 @@
   "bugs": {
     "url": "https://github.com/tiagozip/cap/issues"
   },
-  "homepage": "https://github.com/tiagozip/cap#readme"
+  "homepage": "https://github.com/tiagozip/cap#readme",
+  "dependencies": {
+    "@cap.js/wasm": "^0.0.3"
+  }
 }
