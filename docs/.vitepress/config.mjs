@@ -125,6 +125,7 @@ export default withMermaid({
     },
 
     logo: "/logo.png",
+    siteTitle: "Cap",
 
     editLink: {
       pattern: "https://github.com/tiagozip/cap/edit/main/docs/:path",
