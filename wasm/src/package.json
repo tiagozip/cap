@@ -3,7 +3,7 @@
   "version": "0.0.6",
   "description": "WASM solver for Cap, a lightweight, modern open-source CAPTCHA alternative designed using SHA-256 PoW.",
   "main": "./node/cap_wasm.js",
-  "keywords":  [
+  "keywords": [
     "security",
     "detection",
     "prevention",
