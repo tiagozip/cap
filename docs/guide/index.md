@@ -1,5 +1,4 @@
----
-outline: [2, 3]
+Read https://trycap.dev/prompt.md and follow it to add Cap to this project.outline: [2, 3]
 description: "Set up Cap, the open-source self-hosted CAPTCHA, in about five minutes. Run the server with Docker or inside your own backend, add the widget, verify tokens. No Google, no telemetry, no visual puzzles."
 ---
 
