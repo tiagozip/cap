@@ -115,4 +115,25 @@ With a site key `abc123` on `cap.example.com`:
 
 `/siteverify` takes JSON with `secret` and `response`, like reCAPTCHA's, and returns `{ "success": true }` for a valid token. A failed check returns `success: false` with an `error` message and a 4xx status. Tokens work once.
 
+### Verifying from a reverse proxy {#siteverify-headers}
+
+`/siteverify` also takes the secret in an `X-Cap-Secret` header and the token in `X-Cap-Token`, with `GET` or `POST`. When `X-Cap-Secret` is sent, Cap reads both values from the headers and ignores the body. This lets a proxy auth hook (nginx `auth_request`, Envoy `ext_authz`, Traefik `forwardAuth`, Caddy `forward_auth`) verify the token on the protected request, so the app doesn't call siteverify itself:
+
+```nginx
+location = /_cap {
+    internal;
+    proxy_pass http://cap:3000/abc123/siteverify;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Cap-Secret $cap_secret;
+    proxy_set_header X-Cap-Token $http_x_cap_token;
+}
+location /signup {
+    auth_request /_cap;
+    proxy_pass http://app;
+}
+```
+
+The proxy sets `X-Cap-Secret` from its own config and overwrites any value the client sends. Keep the site key in the URL so a token from another key can't pass.
+
 The dashboard also has a [REST API](./options.md#api) for managing keys from scripts.

@@ -523,7 +523,7 @@ Content-Type: application/json
 { "secret": "sk-...", "response": "<token>" }
 ```
 
-`application/x-www-form-urlencoded` with the same two fields also works, so form-encoded reCAPTCHA and hCaptcha code only needs a new URL and secret.
+`application/x-www-form-urlencoded` with the same two fields also works, so form-encoded reCAPTCHA and hCaptcha code only needs a new URL and secret. A reverse proxy can send `X-Cap-Secret` and `X-Cap-Token` headers instead, with `GET` or `POST`.
 
 ```js
 const verifyCap = async (token) => {
