@@ -36,6 +36,15 @@ export function keyLimit(configStr) {
   };
 }
 
+const limitSeen = new Map();
+
+export function firstLimitHit(siteKey, now = Date.now()) {
+  if (now - (limitSeen.get(siteKey) ?? -Infinity) < 5_000) return false;
+  if (limitSeen.size > 20_000) limitSeen.clear();
+  limitSeen.set(siteKey, now);
+  return true;
+}
+
 const limited = (set) => {
   set.status = 429;
   return { success: false, error: "Rate limit exceeded" };
@@ -77,14 +86,6 @@ async function verify({ body, set, params, request, server }) {
   if (!verifySecret(secret, secretHash))
     return reject(403, "Invalid site key or secret");
 
-  const limit = keyLimit(configStr);
-  const used = await consume(`sv:key:${sitekey}`, limit);
-  limitHeaders(set, limit.max, used.remaining);
-  if (used.limited) return limited(set);
-
-  const tokenKey = `token:${response}`;
-  const stored = await db.getdel(tokenKey);
-
   const track = async (outcome, reason, record) => {
     const ctx = record?.c ?? {};
     recordEvent({
@@ -109,6 +110,17 @@ async function verify({ body, set, params, request, server }) {
       rule: [record?.r].flat()[0] ?? "",
     });
   };
+
+  const limit = keyLimit(configStr);
+  const used = await consume(`sv:key:${sitekey}`, limit);
+  limitHeaders(set, limit.max, used.remaining);
+  if (used.limited) {
+    if (firstLimitHit(sitekey)) track("limit", "rate_limited").catch(() => {});
+    return limited(set);
+  }
+
+  const tokenKey = `token:${response}`;
+  const stored = await db.getdel(tokenKey);
 
   if (!stored) {
     track("fail", "token_not_found").catch(() => {});
