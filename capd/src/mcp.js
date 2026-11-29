@@ -655,14 +655,30 @@ export function mcpServer(getApp) {
     .post("/mcp", async ({ body, headers, scope, set }) => {
       const ctx = { authorization: headers.authorization, scope };
       if (Array.isArray(body)) {
-        const out = (await Promise.all(body.map((m) => handle(m, ctx)))).filter(
-          Boolean,
-        );
-        if (!out.length) {
+        if (body.length > 20) {
+          set.status = 413;
+          return {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32600,
+              message: "Batches are limited to 20 messages.",
+            },
+          };
+        }
+        const out = [];
+        for (let i = 0; i < body.length; i += 4)
+          out.push(
+            ...(await Promise.all(
+              body.slice(i, i + 4).map((m) => handle(m, ctx)),
+            )),
+          );
+        const replies = out.filter(Boolean);
+        if (!replies.length) {
           set.status = 202;
           return "";
         }
-        return out;
+        return replies;
       }
       const res = await handle(body, ctx);
       if (!res) {
