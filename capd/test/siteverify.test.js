@@ -28,6 +28,9 @@ if (!redisAvailable) {
   const { windowKey } = await import("../src/ratelimit.js");
   const { setHeaders } = await import("../src/settings-cache.js");
   const { hashSecret } = await import("../src/secret-hash.js");
+  const { SITEVERIFY_DEFAULT } = await import(
+    "../dashboard/src/views/config/form.js"
+  );
 
   const app = new Elysia().use(siteverifyServer);
   const SECRET = "siteverify-test-secret";
@@ -294,5 +297,9 @@ if (!redisAvailable) {
       expect.arrayContaining(["header:x-cap-secret", "header:x-cap-token"]),
     );
     expect(route.post).toBeDefined();
+  });
+
+  test("the dashboard default matches the server", () => {
+    expect(SITEVERIFY_DEFAULT).toEqual(KEY_LIMIT);
   });
 }
