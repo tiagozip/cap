@@ -25,11 +25,6 @@
       "name": "EDGE_LIMIT",
       "namespace_id": "4802",
       "simple": { "limit": 60, "period": 10 }
-    },
-    {
-      "name": "SITEVERIFY_LIMIT",
-      "namespace_id": "4803",
-      "simple": { "limit": 1000, "period": 10 }
     }
   ],
   "triggers": { "crons": ["*/30 * * * *"] },
