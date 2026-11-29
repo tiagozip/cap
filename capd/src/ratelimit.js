@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { Elysia } from "elysia";
-import { incrWithTtl } from "#db";
+import { db, incrWithTtl } from "#db";
 import { getClientIp } from "./events/context.js";
 import { embeddedIpv4 } from "./policy/address.js";
 import { ipv6ToBytes } from "./policy/ip.js";
@@ -21,7 +21,7 @@ export function rateLimitBucket(ip) {
 
 let warnedNoIp = false;
 
-const generator = (req, server) => {
+export const clientBucket = (req, server) => {
   const ip = getClientIp(req, server);
   if (ip) return rateLimitBucket(ip);
   if (!warnedNoIp) {
@@ -32,6 +32,28 @@ const generator = (req, server) => {
   }
   return "";
 };
+
+export function windowKey(name, duration, now = Date.now()) {
+  return `rl:${name}:${duration}:${Math.floor(now / duration)}`;
+}
+
+export async function consume(name, { max, duration }) {
+  const count = await incrWithTtl(
+    windowKey(name, duration),
+    Math.ceil(duration / 1000) + 1,
+  );
+  return { count, limited: count > max, remaining: Math.max(0, max - count) };
+}
+
+export async function peek(name, { max, duration }) {
+  const count = Number(await db.get(windowKey(name, duration))) || 0;
+  return { count, limited: count >= max, remaining: Math.max(0, max - count) };
+}
+
+export function limitHeaders(set, max, remaining) {
+  set.headers["X-RateLimit-Limit"] = String(max);
+  set.headers["X-RateLimit-Remaining"] = String(remaining);
+}
 
 export default function valkeyRateLimit({
   max: defaultMax = 30,
@@ -45,7 +67,7 @@ export default function valkeyRateLimit({
     name: `cap-ratelimit-${scope}`,
   })
     .onBeforeHandle(async ({ request, set, server: srv, params }) => {
-      const ip = generator(request, srv);
+      const ip = clientBucket(request, srv);
       if (!ip) return;
 
       let max = defaultMax;
@@ -59,17 +81,13 @@ export default function valkeyRateLimit({
         }
       }
 
-      const windowMs = duration;
-      const windowSecs = Math.ceil(duration / 1000);
-      const window = Math.floor(Date.now() / windowMs);
-      const key = `rl:${scope}:${ip}:${windowMs}:${window}`;
+      const { limited, remaining } = await consume(`${scope}:${ip}`, {
+        max,
+        duration,
+      });
+      limitHeaders(set, max, remaining);
 
-      const count = await incrWithTtl(key, windowSecs + 1);
-
-      set.headers["X-RateLimit-Limit"] = String(max);
-      set.headers["X-RateLimit-Remaining"] = String(Math.max(0, max - count));
-
-      if (count > max) {
+      if (limited) {
         if (onLimited) {
           try {
             await onLimited(request, ip, srv);
