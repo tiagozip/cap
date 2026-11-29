@@ -136,4 +136,8 @@ location /signup {
 
 The proxy sets `X-Cap-Secret` from its own config and overwrites any value the client sends. Keep the site key in the URL so a token from another key can't pass.
 
+### Siteverify rate limits {#siteverify-limits}
+
+Requests with the right secret count against a limit per site key, 10,000 every 10 seconds by default. Change it under **Settings > Access > Siteverify limit** or with `siteverifyMax` and `siteverifyDuration` on the key's config. Requests without a valid secret count per caller IP, 1,000 every 10 seconds, and an IP over that limit gets 429 before its secret is checked. Both answer `X-RateLimit-Limit` and `X-RateLimit-Remaining` for the bucket they used.
+
 The dashboard also has a [REST API](./options.md#api) for managing keys from scripts.

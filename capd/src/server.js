@@ -331,6 +331,8 @@ export const server = new Elysia({
         allowVerifiedAgents,
         ratelimitMax,
         ratelimitDuration,
+        siteverifyMax,
+        siteverifyDuration,
         corsOrigins,
         blockNonBrowserUA,
         requiredHeaders,
@@ -379,6 +381,14 @@ export const server = new Elysia({
           ratelimitDuration !== undefined
             ? ratelimitDuration
             : (existingConfig.ratelimitDuration ?? null),
+        siteverifyMax:
+          siteverifyMax !== undefined
+            ? siteverifyMax
+            : (existingConfig.siteverifyMax ?? null),
+        siteverifyDuration:
+          siteverifyDuration !== undefined
+            ? siteverifyDuration
+            : (existingConfig.siteverifyDuration ?? null),
         corsOrigins:
           corsOrigins !== undefined
             ? corsOrigins
@@ -456,6 +466,12 @@ export const server = new Elysia({
         ),
         ratelimitDuration: t.Optional(
           t.Union([t.Number({ minimum: 1000, maximum: 3600000 }), t.Null()]),
+        ),
+        siteverifyMax: t.Optional(
+          t.Union([t.Integer({ minimum: 1, maximum: 100000 }), t.Null()]),
+        ),
+        siteverifyDuration: t.Optional(
+          t.Union([t.Integer({ minimum: 1000, maximum: 3600000 }), t.Null()]),
         ),
         corsOrigins: t.Optional(t.Union([t.Array(t.String()), t.Null()])),
         blockNonBrowserUA: t.Optional(t.Union([t.Boolean(), t.Null()])),

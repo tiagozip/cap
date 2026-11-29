@@ -262,6 +262,7 @@ The detection settings, with their API field names:
 | SHA-256 difficulty and count | `difficulty`, `challengeCount` | 1 to 8, 1 to 500 | 4, 80 |
 | Obfuscation level | `obfuscationLevel` | 1 to 10 | 5 |
 | Rate limit override | `ratelimitMax`, `ratelimitDuration` | 1 to 10,000 requests per 1,000 to 3,600,000 ms | instance default |
+| Siteverify limit | `siteverifyMax`, `siteverifyDuration` | 1 to 100,000 requests per 1,000 to 3,600,000 ms | 10,000 per 10,000 ms |
 
 Change them with `PUT /server/keys/:siteKey/config`, passing only the fields to change.
 
@@ -603,7 +604,7 @@ Rules:
 - **Verify before side effects:** before the database write, the email, the payment or the paid API call.
 - **Fail closed.** A timeout, a network error or a non-JSON response means rejection.
 - **Use the secret key**, never `ADMIN_KEY`.
-- **Call `/siteverify` from the server only.** It's limited to 1,000 requests per 10 s per IP.
+- **Call `/siteverify` from the server only.** Calls with the right secret are limited per site key, 10,000 per 10 s by default. Calls without it are limited to 1,000 per 10 s per IP.
 - **Reject missing tokens with the same error as invalid ones**, and keep the old CAPTCHA's error message and status code so the frontend's error handling still works.
 
 ### capjs-core

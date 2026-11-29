@@ -3,8 +3,11 @@ import { Elysia, t } from "elysia";
 import { db } from "#db";
 import { recordEvent } from "./events/index.js";
 import { OLD_SECRET_ERROR } from "./hash-migration.js";
-import valkeyRateLimit from "./ratelimit.js";
+import { clientBucket, consume, limitHeaders, peek } from "./ratelimit.js";
 import { isCurrentHash, verifySecret } from "./secret-hash.js";
+
+export const CALLER_LIMIT = { max: 1_000, duration: 10_000 };
+export const KEY_LIMIT = { max: 10_000, duration: 10_000 };
 
 export function readCredentials(body, headers) {
   if (headers.get("x-cap-secret") != null)
@@ -15,44 +18,69 @@ export function readCredentials(body, headers) {
   return { secret: body?.secret, response: body?.response };
 }
 
-async function verify({ body, set, params, request }) {
-  const { secret, response } = readCredentials(body, request.headers);
-  if (
-    typeof secret !== "string" ||
-    typeof response !== "string" ||
-    !secret ||
-    !response
-  ) {
-    set.status = 400;
-    return { success: false, error: "Missing required parameters" };
-  }
+export function parseToken(response) {
+  if (typeof response !== "string") return null;
   const parts = response.split(":");
-  if (parts.length !== 3 || parts.some((part) => !part)) {
-    set.status = 400;
-    return { success: false, error: "Missing required parameters" };
+  if (parts.length !== 3 || parts.some((part) => !part)) return null;
+  return parts;
+}
+
+export function keyLimit(configStr) {
+  let config = null;
+  try {
+    config = JSON.parse(configStr);
+  } catch {}
+  return {
+    max: config?.siteverifyMax ?? KEY_LIMIT.max,
+    duration: config?.siteverifyDuration ?? KEY_LIMIT.duration,
+  };
+}
+
+const limited = (set) => {
+  set.status = 429;
+  return { success: false, error: "Rate limit exceeded" };
+};
+
+async function verify({ body, set, params, request, server }) {
+  const caller = clientBucket(request, server);
+  const callerBucket = `sv:ip:${caller}`;
+  if (caller) {
+    const seen = await peek(callerBucket, CALLER_LIMIT);
+    limitHeaders(set, CALLER_LIMIT.max, seen.remaining);
+    if (seen.limited) return limited(set);
   }
+
+  const reject = async (status, error) => {
+    if (caller) {
+      const { remaining } = await consume(callerBucket, CALLER_LIMIT);
+      limitHeaders(set, CALLER_LIMIT.max, remaining);
+    }
+    set.status = status;
+    return { success: false, error };
+  };
+
+  const { secret, response } = readCredentials(body, request.headers);
+  const parts = parseToken(response);
+  if (typeof secret !== "string" || !secret || !parts)
+    return reject(400, "Missing required parameters");
   const sitekey = parts[0];
-  if (params.siteKey && params.siteKey !== sitekey) {
-    set.status = 404;
-    return { success: false, error: "Invalid site key or secret" };
-  }
+  if (params.siteKey && params.siteKey !== sitekey)
+    return reject(404, "Invalid site key or secret");
 
-  const secretHash = await db.hget(`key:${sitekey}`, "secretHash");
+  const [secretHash, configStr] = await db.hmget(`key:${sitekey}`, [
+    "secretHash",
+    "config",
+  ]);
 
-  if (!secretHash) {
-    set.status = 404;
-    return { success: false, error: "Invalid site key or secret" };
-  }
+  if (!secretHash) return reject(404, "Invalid site key or secret");
+  if (!isCurrentHash(secretHash)) return reject(403, OLD_SECRET_ERROR);
+  if (!verifySecret(secret, secretHash))
+    return reject(403, "Invalid site key or secret");
 
-  if (!isCurrentHash(secretHash)) {
-    set.status = 403;
-    return { success: false, error: OLD_SECRET_ERROR };
-  }
-
-  if (!verifySecret(secret, secretHash)) {
-    set.status = 403;
-    return { success: false, error: "Invalid site key or secret" };
-  }
+  const limit = keyLimit(configStr);
+  const used = await consume(`sv:key:${sitekey}`, limit);
+  limitHeaders(set, limit.max, used.remaining);
+  if (used.limited) return limited(set);
 
   const tokenKey = `token:${response}`;
   const stored = await db.getdel(tokenKey);
@@ -71,7 +99,7 @@ async function verify({ body, set, params, request }) {
       lon: ctx.lon ?? null,
       asn: ctx.asn ?? 0,
       asn_org: ctx.asn_org ?? "",
-      token_id: response.split(":")[1],
+      token_id: parts[1],
       flags: Array.isArray(record?.f) ? record.f : [],
       score: record?.s ?? null,
       verdict: record?.v ?? "",
@@ -141,11 +169,5 @@ export const siteverifyServer = new Elysia({
     tags: ["Challenges"],
   },
 })
-  .use(
-    valkeyRateLimit({
-      duration: 10_000,
-      max: 1_000,
-    }),
-  )
   .get("/:siteKey?/siteverify", verify, route)
   .post("/:siteKey?/siteverify", verify, route);
