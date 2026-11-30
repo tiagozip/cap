@@ -31,13 +31,15 @@ if (!redisAvailable) {
   const tag = Math.random().toString(16).slice(2, 10);
   const SITE_A = `ta${tag}`;
   const SITE_B = `${SITE_A}b`;
+  const SITE_AGENTS = `${SITE_A}g`;
   const JWT_SECRET = "redeem-tamper-jwt-secret-32-bytes!!!!";
   const SECRET_A = "redeem-tamper-secret-a";
   const SECRET_B = "redeem-tamper-secret-b";
 
-  for (const [key, secret] of [
+  for (const [key, secret, extra] of [
     [SITE_A, SECRET_A],
     [SITE_B, SECRET_B],
+    [SITE_AGENTS, SECRET_A, { blockAgents: "all" }],
   ]) {
     await db.send("HSET", [
       `key:${key}`,
@@ -49,6 +51,7 @@ if (!redisAvailable) {
         difficulty: 1,
         instrumentation: true,
         behavior: "off",
+        ...extra,
       }),
       "jwtSecret",
       JWT_SECRET,
@@ -59,7 +62,11 @@ if (!redisAvailable) {
   }
 
   afterAll(async () => {
-    await db.send("DEL", [`key:${SITE_A}`, `key:${SITE_B}`]);
+    await db.send("DEL", [
+      `key:${SITE_A}`,
+      `key:${SITE_B}`,
+      `key:${SITE_AGENTS}`,
+    ]);
   });
 
   const post = async (path, body, raw) => {
@@ -73,7 +80,7 @@ if (!redisAvailable) {
     return { status: res.status, body: await res.json().catch(() => null) };
   };
 
-  async function redeem(siteKey, extra = {}) {
+  async function redeem(siteKey, extra = {}, fields = {}) {
     let meta;
     const ch = await generateChallenge(JWT_SECRET, {
       format: 2,
@@ -94,6 +101,7 @@ if (!redisAvailable) {
       ag: [],
       ia: null,
       bh: null,
+      ...fields,
     });
     const vals = boundValues(meta.binding, d);
     const instr = {
@@ -240,6 +248,17 @@ if (!redisAvailable) {
       expect(v.body.success).toBe(true);
       expect(v.body.riskFlags ?? []).toEqual([]);
       expect(v.body.behavior).toBeUndefined();
+    });
+
+    test("agent-blocking keys reject isolated and legacy frames without behavior scoring", async () => {
+      expect((await redeem(SITE_A, {}, { is: 1 })).status).toBe(200);
+      const isolated = await redeem(SITE_AGENTS, {}, { is: 1 });
+      expect(isolated.status).toBe(403);
+      expect(isolated.body.reason).toBe("instr_isolated");
+      const legacy = await redeem(SITE_AGENTS, {}, { lw: 1 });
+      expect(legacy.status).toBe(403);
+      expect(legacy.body.reason).toBe("instr_widget_outdated");
+      expect((await redeem(SITE_AGENTS)).status).toBe(200);
     });
   });
 }
