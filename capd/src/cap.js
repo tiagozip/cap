@@ -564,11 +564,10 @@ export const capServer = new Elysia({
           keyConfig.blockAgents === "all" ||
           keyConfig.blockAgents === "identified" ||
           Object.values(keyConfig.agentActions ?? {}).includes("block");
-        const reduced = behavior
-          ? ["legacy_widget", "isolated_frame"].find((f) =>
-              result.riskFlags?.includes(f),
-            )
-          : null;
+        const reduced =
+          ["legacy_widget", "isolated_frame"].find((f) =>
+            result.riskFlags?.includes(f),
+          ) ?? null;
         const instrReason = !agentChecks
           ? null
           : result.riskFlags?.includes("host_unreachable")
