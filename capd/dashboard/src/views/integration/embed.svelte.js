@@ -34,7 +34,9 @@ export const widgetScript = (files = widgetFiles) => {
   window.CAP_CUSTOM_WASM_URL = "${base}/cap_wasm_bg.wasm";
   window.CAP_CUSTOM_HASHWX_URL = "${base}/hashwx.wasm";
 </${"script"}>
-<script src="${base}/widget.js"></${"script"}>`;
+<script src="${base}/widget.js"></${"script"}>
+<!-- If using the floating widget, you need to include the floating.js script -->
+<script src="${base}/floating.js"></${"script"}>`;
 };
 
 export const endpointOf = (siteKey) => `${location.origin}/${siteKey}/`;
