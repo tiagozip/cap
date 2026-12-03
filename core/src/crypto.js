@@ -66,9 +66,11 @@ export function jwtVerify(token, secret) {
 
   const sigInput = token.substring(0, lastDot);
   const expected = hmacSha256(secret, sigInput);
-  const actual = b64urlDecode(token.substring(lastDot + 1));
+  const signature = token.substring(lastDot + 1);
+  const actual = b64urlDecode(signature);
 
   if (!timingSafeEqual(expected, actual)) return null;
+  if (signature !== b64url(expected)) return null;
 
   try {
     return JSON.parse(
