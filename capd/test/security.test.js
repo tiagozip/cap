@@ -163,6 +163,35 @@ describe("rate limit buckets", async () => {
     expect(rateLimitBucket("::ffff:203.0.113.5")).toBe("203.0.113.5");
     expect(rateLimitBucket("203.0.113.5")).toBe("203.0.113.5");
   });
+
+  test("the Workers edge limit skips siteverify and buckets the rest", async () => {
+    const { edgeLimited } = await import("../src/workers/edge-limit.js");
+    const { setHeaders } = await import("../src/settings-cache.js");
+    const keys = [];
+    const env = {
+      EDGE_LIMIT: {
+        limit: async ({ key }) => {
+          keys.push(key);
+          return { success: false };
+        },
+      },
+    };
+    const req = (path, ip = "2001:db8:1:2::9") =>
+      new Request(`https://cap.example${path}`, {
+        headers: ip ? { "x-test-ip": ip } : {},
+      });
+    setHeaders({ ipHeader: "x-test-ip" });
+    try {
+      expect(await edgeLimited(req("/siteverify"), env)).toBe(false);
+      expect(await edgeLimited(req("/abc/siteverify"), env)).toBe(false);
+      expect(await edgeLimited(req("/abc/challenge", null), env)).toBe(false);
+      expect(await edgeLimited(req("/abc/challenge"), {})).toBe(false);
+      expect(await edgeLimited(req("/abc/challenge"), env)).toBe(true);
+      expect(keys).toEqual(["2001:db8:1:2::/64"]);
+    } finally {
+      setHeaders(null);
+    }
+  });
 });
 
 describe("regex rules", async () => {

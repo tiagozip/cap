@@ -165,6 +165,34 @@ if (!redisAvailable) {
   });
 
   describe("event log", () => {
+    test("records a siteverify rate limit once per burst", async () => {
+      await setConfig({ siteverifyMax: 1, siteverifyDuration: 60_000 });
+      try {
+        const statuses = [];
+        for (let i = 0; i < 4; i++) {
+          const token = `${SITE_KEY}:lim${i}:x`;
+          await db.set(`token:${token}`, String(Date.now() + 60_000));
+          const res = await call("siteverify", {
+            body: { secret: SECRET_KEY, response: token },
+          });
+          statuses.push(res.status);
+        }
+        expect(statuses).toEqual([200, 429, 429, 429]);
+        await events.flush();
+        const { events: rows } = await analytics.listEvents(SITE_KEY, {
+          range: "1h",
+        });
+        const limits = rows.filter(
+          (e) => e.type === "siteverify" && e.outcome === "limit",
+        );
+        expect(limits.map((e) => [e.reason, e.token_id])).toEqual([
+          ["rate_limited", "lim1"],
+        ]);
+      } finally {
+        await setConfig();
+      }
+    });
+
     test("records challenge, redeem and siteverify with request context", async () => {
       const r = await fullSolve();
       expect(r.status).toBe(200);

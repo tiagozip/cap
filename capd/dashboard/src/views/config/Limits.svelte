@@ -9,7 +9,7 @@ import {
 } from "../../components/cap/index.js";
 import { app } from "../../lib/state.svelte.js";
 import { matchOrigin } from "../../polish/key-settings/origin-test.js";
-import { BROWSER_HEADERS } from "./form.js";
+import { BROWSER_HEADERS, SITEVERIFY_DEFAULT } from "./form.js";
 import OriginList from "./OriginList.svelte";
 import { normalizeOrigin } from "./origins.js";
 
@@ -17,6 +17,9 @@ let { form = $bindable(), errors = {}, originBad = $bindable({}) } = $props();
 const max = $derived(app.settings.ratelimit?.max ?? 30);
 const seconds = $derived((app.settings.ratelimit?.duration ?? 5000) / 1000);
 const rateError = $derived(errors.ratelimitMax ?? errors.ratelimitSeconds);
+const verifyMax = SITEVERIFY_DEFAULT.max;
+const verifySeconds = SITEVERIFY_DEFAULT.duration / 1000;
+const verifyError = $derived(errors.siteverifyMax ?? errors.siteverifySeconds);
 const bare = (v) => v.replace(/^https:\/\//, "");
 let probe = $state("");
 const probed = $derived(
@@ -61,6 +64,45 @@ const probed = $derived(
         <span>seconds</span>
       </div>
       {#if rateError}<p id="cfgRate-error" class="text-sm text-destructive">{rateError}</p>{/if}
+    </div>
+  </Row>
+
+  <Row
+    label="Siteverify limit"
+    help="Checks from your backend with the right secret key. Blank uses the default of {verifyMax.toLocaleString()} every {verifySeconds} seconds."
+  >
+    <div class="flex flex-col gap-1.5 md:items-end">
+      <div class="flex items-center gap-2 text-sm whitespace-nowrap text-muted-foreground">
+        <Input
+          id="cfgSiteverifyMax"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max="100000"
+          class="max-w-20 tabular-nums"
+          placeholder={String(verifyMax)}
+          aria-label="Siteverify requests"
+          invalid={!!errors.siteverifyMax}
+          aria-describedby={verifyError ? "cfgSiteverify-error" : undefined}
+          bind:value={form.siteverifyMax}
+        />
+        <span>requests every</span>
+        <Input
+          id="cfgSiteverifySeconds"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max="3600"
+          class="max-w-20 tabular-nums"
+          placeholder={String(verifySeconds)}
+          aria-label="Siteverify seconds"
+          invalid={!!errors.siteverifySeconds}
+          aria-describedby={verifyError ? "cfgSiteverify-error" : undefined}
+          bind:value={form.siteverifySeconds}
+        />
+        <span>seconds</span>
+      </div>
+      {#if verifyError}<p id="cfgSiteverify-error" class="text-sm text-destructive">{verifyError}</p>{/if}
     </div>
   </Row>
 
