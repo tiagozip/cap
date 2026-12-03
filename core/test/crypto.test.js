@@ -31,6 +31,11 @@ describe("jwtSign / jwtVerify", () => {
 
   test("returns null for malformed token", () => {
     expect(jwtVerify("", SECRET)).toBeNull();
+    const signed = jwtSign({ n: "x" }, SECRET);
+    expect(jwtVerify(`${signed}!$~abc`, SECRET)).toBeNull();
+    expect(jwtVerify(`${signed}AAAA`, SECRET)).toBeNull();
+    expect(jwtVerify(`${signed}=`, SECRET)).toBeNull();
+    expect(jwtVerify(signed, SECRET)).toEqual({ n: "x" });
     expect(jwtVerify(null, SECRET)).toBeNull();
     expect(jwtVerify(undefined, SECRET)).toBeNull();
     expect(jwtVerify("a.b", SECRET)).toBeNull();
