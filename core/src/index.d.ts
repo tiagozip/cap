@@ -174,6 +174,7 @@ export interface GenerateChallengeOptions {
   expiresMs?: number;
   scope?: string;
   extra?: Record<string, unknown>;
+  requestBinding?: RequestBinding;
   instrumentation?: boolean | InstrumentationOptions;
   instrumentationGenerator?: (
     opts: InstrumentationOptions,
@@ -188,6 +189,12 @@ export interface GenerateChallengeOptions {
   hashwxDifficulty?: number;
   hashwxNoncesPerHash?: number;
   hashwxChallengeCount?: number;
+}
+
+export interface RequestBinding {
+  ip: string;
+  userAgentHash: string;
+  asn: number;
 }
 
 export interface Format2ChallengeEntry {
@@ -378,6 +385,7 @@ export interface ValidateChallengeSuccess {
   iat?: number;
   riskFlags: string[];
   work: VerifiedWork[];
+  requestBinding?: RequestBinding;
   behavior?: BehaviorResult;
   agent?: AgentResult;
 }

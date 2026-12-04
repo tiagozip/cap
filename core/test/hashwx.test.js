@@ -74,12 +74,24 @@ async function solveHashwx(payload) {
 
 describe("hashwx verification", () => {
   test("generate -> solve -> validate round trip", async () => {
+    const requestBinding = {
+      ip: "2001:db8::7",
+      userAgentHash: "fedcba98",
+      asn: 64501,
+    };
     const pub = await generateChallenge(TEST_SECRET, {
       format: 2,
       protocols: ["hashwx"],
       hashwxDifficulty: 64,
       hashwxNoncesPerHash: 16,
+      requestBinding,
     });
+    const claims = JSON.parse(
+      Buffer.from(pub.token.split(".")[1], "base64url").toString(),
+    );
+    expect(typeof claims.ev).toBe("string");
+    expect(JSON.stringify(claims)).not.toContain(requestBinding.ip);
+    expect(JSON.stringify(claims)).not.toContain(requestBinding.userAgentHash);
     const solutions = [];
     for (const c of pub.challenges)
       solutions.push(await solveHashwx(c.payload));
@@ -90,6 +102,7 @@ describe("hashwx verification", () => {
     });
     expect(ok.success).toBe(true);
     expect(ok.work).toEqual([{ protocol: "hashwx", difficulty: 64 }]);
+    expect(ok.requestBinding).toEqual(requestBinding);
 
     const tampered = await validateChallenge(TEST_SECRET, {
       token: pub.token,

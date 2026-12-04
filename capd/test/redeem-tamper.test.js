@@ -16,10 +16,13 @@ if (!redisAvailable) {
   test.skip(`redeem tamper tests skipped (no redis at ${REDIS_URL})`, () => {});
 } else {
   process.env.REDIS_URL = REDIS_URL;
-  const { capServer, invalidateKeyCache } = await import("../src/cap.js");
+  const { capServer, invalidateKeyCache, requestBinding } = await import(
+    "../src/cap.js"
+  );
   const { siteverifyServer } = await import("../src/siteverify.js");
   const { db } = await import("../src/db.js");
   const { hashSecret } = await import("../src/secret-hash.js");
+  const { setHeaders } = await import("../src/settings-cache.js");
   const {
     boundValues,
     generateChallenge,
@@ -35,6 +38,11 @@ if (!redisAvailable) {
   const JWT_SECRET = "redeem-tamper-jwt-secret-32-bytes!!!!";
   const SECRET_A = "redeem-tamper-secret-a";
   const SECRET_B = "redeem-tamper-secret-b";
+  const IP = "198.51.100.7";
+  const UA = "Mozilla/5.0 Chrome/120";
+  const REQUEST_BINDING = requestBinding({ ip: IP, ua: UA, asn: 0 });
+
+  setHeaders({ ipHeader: "X-Forwarded-For", countryHeader: "", asnHeader: "" });
 
   for (const [key, secret, extra] of [
     [SITE_A, SECRET_A],
@@ -73,7 +81,11 @@ if (!redisAvailable) {
     const res = await app.handle(
       new Request(`http://localhost${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": IP,
+          "User-Agent": UA,
+        },
         body: raw ?? JSON.stringify(body),
       }),
     );
@@ -86,6 +98,7 @@ if (!redisAvailable) {
       format: 2,
       protocols: ["instrumentation"],
       scope: siteKey,
+      requestBinding: REQUEST_BINDING,
       instrumentation: { obfuscationLevel: 1 },
       instrumentationGenerator: async (o) => {
         meta = await generateInstrumentation(o);
@@ -172,6 +185,7 @@ if (!redisAvailable) {
         challengeSize: 8,
         challengeDifficulty: 1,
         scope: SITE_A,
+        requestBinding: REQUEST_BINDING,
         instrumentationGenerator: async (o) => {
           meta = await generateInstrumentation(o);
           return meta;

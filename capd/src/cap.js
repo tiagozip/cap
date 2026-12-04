@@ -10,7 +10,10 @@ import { db, incrWithTtl } from "#db";
 import { requestContext } from "./events/context.js";
 import { contextFields, recordEvent } from "./events/index.js";
 import { evaluateRules, getRules } from "./policy/rules.js";
-import { applySignalPolicy } from "./policy/signals.js";
+import {
+  applySignalPolicy,
+  requestBindingSignals,
+} from "./policy/signals.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { getFiltering, getRatelimit } from "./settings-cache.js";
 
@@ -125,6 +128,19 @@ const blockedReasons = new Set([
   "instr_wasm_available",
 ]);
 
+export function requestBinding(ctx) {
+  let userAgentHash = 0x811c9dc5;
+  for (let i = 0; i < ctx.ua.length; i++) {
+    userAgentHash ^= ctx.ua.charCodeAt(i);
+    userAgentHash = Math.imul(userAgentHash, 0x01000193);
+  }
+  return {
+    ip: ctx.ip,
+    userAgentHash: (userAgentHash >>> 0).toString(16).padStart(8, "0"),
+    asn: ctx.asn,
+  };
+}
+
 function shaChallengeCount(keyConfig, factor) {
   return Math.min(
     500,
@@ -143,7 +159,13 @@ function hashwxDifficulty(keyConfig, factor) {
 
 function buildChallengeOptions(
   keyConfig,
-  { siteKey, factor = 1, noWasm = false, allowed = false },
+  {
+    siteKey,
+    factor = 1,
+    noWasm = false,
+    allowed = false,
+    requestBinding,
+  },
 ) {
   const instrumentation =
     keyConfig.instrumentation !== false
@@ -190,6 +212,7 @@ function buildChallengeOptions(
       challengeDifficulty: keyConfig.difficulty ?? 4,
       expiresMs: CHALLENGE_TTL_MS,
       scope: siteKey,
+      requestBinding,
       instrumentation,
       behavior,
       extra: { pf: "sha256-pow" },
@@ -206,6 +229,7 @@ function buildChallengeOptions(
       hashwxDifficulty: hashwxDifficulty(keyConfig, factor),
       expiresMs: CHALLENGE_TTL_MS,
       scope: siteKey,
+      requestBinding,
       instrumentation,
       behavior,
     };
@@ -217,6 +241,7 @@ function buildChallengeOptions(
     challengeDifficulty: keyConfig.difficulty ?? 4,
     expiresMs: CHALLENGE_TTL_MS,
     scope: siteKey,
+    requestBinding,
     instrumentation,
     behavior,
   };
@@ -391,6 +416,7 @@ export const capServer = new Elysia({
         factor,
         noWasm,
         allowed,
+        requestBinding: requestBinding(ctx),
       });
 
       let result;
@@ -604,6 +630,21 @@ export const capServer = new Elysia({
         );
       }
 
+      if (!result.requestBinding) {
+        return deny(
+          403,
+          { error: "Invalid challenge token" },
+          "invalid_token",
+        );
+      }
+
+      result.riskFlags = [
+        ...new Set([
+          ...(result.riskFlags ?? []),
+          ...requestBindingSignals(result.requestBinding, requestBinding(ctx)),
+        ]),
+      ];
+
       ctx.score = behavior?.score;
       ctx.verdict = behavior?.verdict;
       ctx.agent = base.agent;
@@ -709,6 +750,7 @@ export const capServer = new Elysia({
                 factor,
                 noWasm: verified.noWasm,
                 allowed: decision.action === "allow",
+                requestBinding: requestBinding(ctx),
               }),
             );
           } catch (err) {

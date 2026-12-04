@@ -27,6 +27,7 @@ if (!redisAvailable) {
   const { db } = await import("../src/db.js");
   const { generateChallenge: cgChallenge } = await import("capjs-core");
   const { createHash } = await import("node:crypto");
+  const { setHeaders } = await import("../src/settings-cache.js");
 
   function sha256Hex(s) {
     return createHash("sha256").update(s).digest("hex");
@@ -35,6 +36,13 @@ if (!redisAvailable) {
   const app = new Elysia().use(capServer);
   const SITE_KEY = `test_site_key_${Math.random().toString(16).slice(2)}`;
   const SECRET = "test-jwt-secret-32-bytes-padding-junk-1!";
+  const IP = "198.51.100.7";
+  const WIDGET_HEADERS = {
+    "X-Forwarded-For": IP,
+    "User-Agent": "Mozilla/5.0 Chrome/120",
+  };
+
+  setHeaders({ ipHeader: "X-Forwarded-For", countryHeader: "", asnHeader: "" });
 
   beforeAll(async () => {
     const config = {
@@ -82,6 +90,7 @@ if (!redisAvailable) {
       const res = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/challenge`, {
           method: "POST",
+          headers: WIDGET_HEADERS,
         }),
       );
       expect(res.status).toBe(200);
@@ -98,6 +107,7 @@ if (!redisAvailable) {
       const res = await app.handle(
         new Request("http://localhost/nonexistent_key/challenge", {
           method: "POST",
+          headers: WIDGET_HEADERS,
         }),
       );
       expect(res.status).toBe(404);
@@ -109,6 +119,7 @@ if (!redisAvailable) {
           .handle(
             new Request(`http://localhost/${SITE_KEY}/challenge`, {
               method: "POST",
+              headers: WIDGET_HEADERS,
             }),
           )
           .then((r) => r.json());
@@ -145,6 +156,7 @@ if (!redisAvailable) {
       const res = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/challenge`, {
           method: "POST",
+          headers: WIDGET_HEADERS,
         }),
       );
       const ch = await res.json();
@@ -152,7 +164,7 @@ if (!redisAvailable) {
       const r = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...WIDGET_HEADERS, "Content-Type": "application/json" },
           body: JSON.stringify({ token: ch.token, solutions: bogus }),
         }),
       );
@@ -164,6 +176,7 @@ if (!redisAvailable) {
         .handle(
           new Request(`http://localhost/${SITE_KEY}/challenge`, {
             method: "POST",
+            headers: WIDGET_HEADERS,
           }),
         )
         .then((r) => r.json());
@@ -171,7 +184,7 @@ if (!redisAvailable) {
       const r = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...WIDGET_HEADERS, "Content-Type": "application/json" },
           body: JSON.stringify({ token: ch.token, solutions }),
         }),
       );
@@ -184,11 +197,33 @@ if (!redisAvailable) {
       expect(ttl).toBeLessThanOrEqual(2 * 60 * 60);
     }, 30_000);
 
+    test("rejects a valid challenge without request binding data", async () => {
+      const ch = await cgChallenge(SECRET, {
+        challengeCount: 1,
+        challengeSize: 8,
+        challengeDifficulty: 1,
+        scope: SITE_KEY,
+      });
+      const r = await app.handle(
+        new Request(`http://localhost/${SITE_KEY}/redeem`, {
+          method: "POST",
+          headers: { ...WIDGET_HEADERS, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token: ch.token,
+            solutions: solve(ch.challenge),
+          }),
+        }),
+      );
+      expect(r.status).toBe(403);
+      expect(await r.json()).toEqual({ error: "Invalid challenge token" });
+    });
+
     test("rejects replay (already_redeemed)", async () => {
       const ch = await app
         .handle(
           new Request(`http://localhost/${SITE_KEY}/challenge`, {
             method: "POST",
+            headers: WIDGET_HEADERS,
           }),
         )
         .then((r) => r.json());
@@ -196,7 +231,7 @@ if (!redisAvailable) {
       const a = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...WIDGET_HEADERS, "Content-Type": "application/json" },
           body: JSON.stringify({ token: ch.token, solutions }),
         }),
       );
@@ -204,7 +239,7 @@ if (!redisAvailable) {
       const b = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...WIDGET_HEADERS, "Content-Type": "application/json" },
           body: JSON.stringify({ token: ch.token, solutions }),
         }),
       );
@@ -225,6 +260,7 @@ if (!redisAvailable) {
           .handle(
             new Request(`http://localhost/${legacyKey}/challenge`, {
               method: "POST",
+              headers: WIDGET_HEADERS,
             }),
           )
           .then((r) => r.json());
@@ -254,7 +290,10 @@ if (!redisAvailable) {
         const r = await app.handle(
           new Request(`http://localhost/${SITE_KEY}/redeem`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              ...WIDGET_HEADERS,
+              "Content-Type": "application/json",
+            },
             body: JSON.stringify({
               token: challengeFromOther.token,
               solutions: [0],

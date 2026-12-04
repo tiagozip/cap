@@ -152,6 +152,49 @@ function deriveShaChallenges(secret, payload) {
   });
 }
 
+function sealRequestBinding(binding) {
+  if (binding === undefined) return undefined;
+  if (
+    !binding ||
+    typeof binding !== "object" ||
+    typeof binding.ip !== "string" ||
+    binding.ip.length === 0 ||
+    binding.ip.length > 64 ||
+    typeof binding.userAgentHash !== "string" ||
+    !/^[0-9a-f]{8}$/.test(binding.userAgentHash) ||
+    !Number.isInteger(binding.asn) ||
+    binding.asn < 0 ||
+    binding.asn > 4_294_967_295
+  ) {
+    throw new Error(
+      "[capjs-core] requestBinding requires an IP string, an 8-character lowercase hex userAgentHash, and an ASN number",
+    );
+  }
+  return { ip: binding.ip, ua: binding.userAgentHash, asn: binding.asn };
+}
+
+function openRequestBinding(binding) {
+  if (
+    !binding ||
+    typeof binding !== "object" ||
+    typeof binding.ip !== "string" ||
+    binding.ip.length === 0 ||
+    binding.ip.length > 64 ||
+    typeof binding.ua !== "string" ||
+    !/^[0-9a-f]{8}$/.test(binding.ua) ||
+    !Number.isInteger(binding.asn) ||
+    binding.asn < 0 ||
+    binding.asn > 4_294_967_295
+  ) {
+    return null;
+  }
+  return {
+    ip: binding.ip,
+    userAgentHash: binding.ua,
+    asn: binding.asn,
+  };
+}
+
 function assertSecret(secret) {
   if (!secret) {
     throw new Error(
@@ -374,6 +417,14 @@ export async function generateChallenge(secret, opts = {}) {
   };
   if (opts.scope) payload.sk = String(opts.scope);
   if (opts.extra && typeof opts.extra === "object") payload.x = opts.extra;
+  const requestBinding = sealRequestBinding(opts.requestBinding);
+  if (requestBinding) {
+    payload.er = encryptGcm(
+      requestBinding,
+      secret,
+      "cap:request-binding",
+    );
+  }
   const bh = behaviorPolicy(opts.behavior);
   if (bh) payload.bh = bh;
 
@@ -459,6 +510,15 @@ export async function validateChallenge(secret, body, opts = {}) {
     (payload.sk !== undefined && typeof payload.sk !== "string")
   ) {
     return fail("invalid_token");
+  }
+
+  let requestBinding;
+  if (payload.er !== undefined) {
+    if (typeof payload.er !== "string") return fail("invalid_token");
+    requestBinding = openRequestBinding(
+      decryptGcm(payload.er, secret, "cap:request-binding"),
+    );
+    if (!requestBinding) return fail("invalid_token");
   }
 
   if (solutions.length !== c) return fail("invalid_solutions");
@@ -563,6 +623,7 @@ export async function validateChallenge(secret, body, opts = {}) {
       iat: payload.iat,
       riskFlags,
       work,
+      ...(requestBinding && { requestBinding }),
       ...(behavior && { behavior }),
       ...(agent && { agent }),
     };
@@ -580,6 +641,7 @@ export async function validateChallenge(secret, body, opts = {}) {
     iat: payload.iat,
     riskFlags,
     work,
+    ...(requestBinding && { requestBinding }),
     ...(behavior && { behavior }),
     ...(agent && { agent }),
   };
@@ -660,12 +722,17 @@ async function generateChallengeV2(secret, opts) {
     }
   }
 
+  const requestBinding = sealRequestBinding(opts.requestBinding);
   const tokenPayload = {
     f: 2,
     n: randomHex(16),
     exp,
     iat: now,
-    ev: encryptGcm({ expected }, secret, "cap:fmt2-v1"),
+    ev: encryptGcm(
+      { expected, ...(requestBinding && { requestBinding }) },
+      secret,
+      "cap:fmt2-v1",
+    ),
   };
   if (opts.scope) tokenPayload.sk = String(opts.scope);
   if (opts.extra && typeof opts.extra === "object") tokenPayload.x = opts.extra;
@@ -685,6 +752,11 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
   if (!decrypted || !Array.isArray(decrypted.expected))
     return fail("invalid_token");
   const expected = decrypted.expected;
+  let requestBinding;
+  if (decrypted.requestBinding !== undefined) {
+    requestBinding = openRequestBinding(decrypted.requestBinding);
+    if (!requestBinding) return fail("invalid_token");
+  }
   const solutions = body.solutions;
   let riskFlags = [];
   let bound = null;
@@ -794,6 +866,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       iat: payload.iat,
       riskFlags,
       work,
+      ...(requestBinding && { requestBinding }),
       ...(behavior && { behavior }),
       ...(agent && { agent }),
     };
@@ -811,6 +884,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     iat: payload.iat,
     riskFlags,
     work,
+    ...(requestBinding && { requestBinding }),
     ...(behavior && { behavior }),
     ...(agent && { agent }),
   };

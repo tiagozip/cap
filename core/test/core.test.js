@@ -80,11 +80,23 @@ describe("generateChallenge", () => {
 
 describe("validateChallenge", () => {
   test("accepts a valid solution", async () => {
+    const requestBinding = {
+      ip: "203.0.113.7",
+      userAgentHash: "01234567",
+      asn: 64500,
+    };
     const pub = await generateChallenge(TEST_SECRET, {
       challengeCount: 4,
       challengeSize: 16,
       challengeDifficulty: 2,
+      requestBinding,
     });
+    const claims = JSON.parse(
+      Buffer.from(pub.token.split(".")[1], "base64url").toString(),
+    );
+    expect(typeof claims.er).toBe("string");
+    expect(JSON.stringify(claims)).not.toContain(requestBinding.ip);
+    expect(JSON.stringify(claims)).not.toContain(requestBinding.userAgentHash);
     const solutions = await solveChallengeFromPublic(pub);
 
     const r = await validateChallenge(TEST_SECRET, {
@@ -104,6 +116,7 @@ describe("validateChallenge", () => {
         challengeDifficulty: 2,
       },
     ]);
+    expect(r.requestBinding).toEqual(requestBinding);
   });
 
   test("rejects wrong secret", async () => {

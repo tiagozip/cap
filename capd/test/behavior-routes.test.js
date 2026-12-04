@@ -17,10 +17,13 @@ if (!redisAvailable) {
   test.skip(`behavior routes skipped (no redis at ${REDIS_URL})`, () => {});
 } else {
   process.env.REDIS_URL = REDIS_URL;
-  const { capServer, invalidateKeyCache } = await import("../src/cap.js");
+  const { capServer, invalidateKeyCache, requestBinding } = await import(
+    "../src/cap.js"
+  );
   const { siteverifyServer } = await import("../src/siteverify.js");
   const { db } = await import("../src/db.js");
   const { hashSecret } = await import("../src/secret-hash.js");
+  const { setHeaders } = await import("../src/settings-cache.js");
   const {
     boundValues,
     generateChallenge,
@@ -32,6 +35,10 @@ if (!redisAvailable) {
   const SITE_KEY = `bh_site_${Math.random().toString(16).slice(2)}`;
   const JWT_SECRET = "behavior-routes-jwt-secret-32-bytes!!";
   const SITE_SECRET = "behavior-routes-site-secret";
+  const IP = "198.51.100.7";
+  const UA = "Mozilla/5.0 Chrome/120";
+
+  setHeaders({ ipHeader: "X-Forwarded-For", countryHeader: "", asnHeader: "" });
 
   const sha = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -61,7 +68,7 @@ if (!redisAvailable) {
   let mode = "off";
   let blockMode = false;
 
-  async function issue() {
+  async function issue(ua = UA) {
     let meta;
     const policy =
       mode === "off"
@@ -72,6 +79,7 @@ if (!redisAvailable) {
       challengeSize: 8,
       challengeDifficulty: 1,
       scope: SITE_KEY,
+      requestBinding: requestBinding({ ip: IP, ua, asn: 0 }),
       instrumentation: false,
       behavior: policy,
       instrumentationGenerator: async (o) => {
@@ -103,7 +111,8 @@ if (!redisAvailable) {
   }
 
   async function round(behavior, headers = {}, { ag = [], body = {} } = {}) {
-    const { ch, meta } = await issue();
+    const ua = headers["User-Agent"] ?? headers["user-agent"] ?? UA;
+    const { ch, meta } = await issue(ua);
     const solutions = [];
     for (const [salt, target] of ch.challenge) {
       let n = 0;
@@ -114,7 +123,12 @@ if (!redisAvailable) {
     const res = await app.handle(
       new Request(`http://localhost/${SITE_KEY}/redeem`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": IP,
+          "User-Agent": ua,
+          ...headers,
+        },
         body: JSON.stringify({
           token: ch.token,
           solutions,
@@ -190,6 +204,7 @@ if (!redisAvailable) {
         .handle(
           new Request(`http://localhost/${SITE_KEY}/challenge`, {
             method: "POST",
+            headers: { "X-Forwarded-For": IP, "User-Agent": UA },
           }),
         )
         .then((r) => r.json());
@@ -200,6 +215,7 @@ if (!redisAvailable) {
         .handle(
           new Request(`http://localhost/${SITE_KEY}/challenge`, {
             method: "POST",
+            headers: { "X-Forwarded-For": IP, "User-Agent": UA },
           }),
         )
         .then((r) => r.json());
