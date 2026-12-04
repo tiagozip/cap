@@ -53,8 +53,34 @@ export function invalidateKeyCache(siteKey) {
   else _keyCache.clear();
 }
 
+const VELOCITY_BUFFER_MAX = 50_000;
+const velocityBuffer = new Map();
+let velocityBufferMinute = -1;
+
+function bufferedVelocity(base, minute, count, elapsed) {
+  if (minute !== velocityBufferMinute) {
+    for (const [key, value] of velocityBuffer)
+      if (value.minute < minute - 1) velocityBuffer.delete(key);
+    velocityBufferMinute = minute;
+  }
+
+  const key = `${base}:${minute}`;
+  let current = velocityBuffer.get(key)?.count ?? 0;
+  if (count) {
+    current++;
+    velocityBuffer.delete(key);
+    velocityBuffer.set(key, { count: current, minute });
+    if (velocityBuffer.size > VELOCITY_BUFFER_MAX)
+      velocityBuffer.delete(velocityBuffer.keys().next().value);
+  }
+  const previous = velocityBuffer.get(`${base}:${minute - 1}`)?.count ?? 0;
+  return Math.round(current + previous * (1 - elapsed));
+}
+
 async function velocity(siteKey, ctx, count = true) {
-  const minute = Math.floor(Date.now() / 60_000);
+  const now = Date.now();
+  const minute = Math.floor(now / 60_000);
+  const elapsed = (now % 60_000) / 60_000;
   const keys = [
     [`vel:${siteKey}:ip:${ctx.ip}`, "ip_velocity"],
     [`vel:${siteKey}:v:${ctx.fp}`, "visitor_velocity"],
@@ -62,20 +88,25 @@ async function velocity(siteKey, ctx, count = true) {
   const out = {};
   await Promise.all(
     keys.map(async ([base, field]) => {
-      if (!count) {
-        const [cur, prev] = (
-          await db.mget(`${base}:${minute}`, `${base}:${minute - 1}`)
-        ).map((v) => Number(v) || 0);
-        const elapsed = (Date.now() % 60_000) / 60_000;
-        out[field] = Math.round(cur + prev * (1 - elapsed));
-        return;
+      const buffered = bufferedVelocity(base, minute, count, elapsed);
+      let stored = 0;
+      try {
+        if (!count) {
+          const [cur, prev] = (
+            await db.mget(`${base}:${minute}`, `${base}:${minute - 1}`)
+          ).map((v) => Number(v) || 0);
+          stored = Math.round(cur + prev * (1 - elapsed));
+        } else {
+          const [cur, prev] = await Promise.all([
+            incrWithTtl(`${base}:${minute}`, 130),
+            db.get(`${base}:${minute - 1}`).then((v) => Number(v) || 0),
+          ]);
+          stored = Math.round(cur + prev * (1 - elapsed));
+        }
+      } catch {
+        // The local buffer keeps velocity rules useful during store failures.
       }
-      const [cur, prev] = await Promise.all([
-        incrWithTtl(`${base}:${minute}`, 130),
-        db.get(`${base}:${minute - 1}`).then((v) => Number(v) || 0),
-      ]);
-      const elapsed = (Date.now() % 60_000) / 60_000;
-      out[field] = Math.round(cur + prev * (1 - elapsed));
+      out[field] = Math.max(stored, buffered);
     }),
   );
   return out;

@@ -407,6 +407,35 @@ if (!redisAvailable) {
       await saveRules(SITE_KEY, []);
     });
 
+    test("ip velocity uses its memory buffer when storage fails", async () => {
+      await saveRules(SITE_KEY, [
+        {
+          id: "buffered-burst",
+          name: "buffered burst",
+          enabled: true,
+          match: "all",
+          action: "block",
+          conditions: [{ field: "ip_velocity", op: "gt", value: 3 }],
+        },
+      ]);
+      const ip = `198.18.2.${Math.floor(Math.random() * 200) + 1}`;
+      const base = `vel:${SITE_KEY}:ip:${ip}`;
+      const minute = Math.floor(Date.now() / 60_000);
+      for (const m of [minute - 1, minute, minute + 1])
+        await db.send("HSET", [`${base}:${m}`, "wrong", "type"]);
+      const statuses = [];
+      for (let i = 0; i < 5; i++)
+        statuses.push((await call(`${SITE_KEY}/challenge`, { ip })).status);
+      expect(statuses.slice(0, 3)).toEqual([200, 200, 200]);
+      expect(statuses.at(-1)).toBe(403);
+      await db.del(
+        `${base}:${minute - 1}`,
+        `${base}:${minute}`,
+        `${base}:${minute + 1}`,
+      );
+      await saveRules(SITE_KEY, []);
+    });
+
     test("legacy block-ip entries become a list and a rule", async () => {
       const { migrateLegacyBlocks } = await import("../src/policy/rules.js");
       await db.send("HSET", [

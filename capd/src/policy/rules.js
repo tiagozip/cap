@@ -221,13 +221,22 @@ const CACHE_TTL = 5_000;
 export async function getRules(siteKey) {
   const hit = cache.get(siteKey);
   if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.compiled;
-  let rules = [];
   try {
-    rules = JSON.parse((await db.get(`rules:${siteKey}`)) || "[]");
-  } catch {}
-  const compiled = compileRules(rules);
-  cache.set(siteKey, { compiled, ts: Date.now() });
-  return compiled;
+    const rules = JSON.parse((await db.get(`rules:${siteKey}`)) || "[]");
+    const compiled = compileRules(rules);
+    cache.set(siteKey, { compiled, ts: Date.now() });
+    return compiled;
+  } catch (error) {
+    console.error(
+      hit
+        ? "[cap] rule load failed, using cached rules:"
+        : "[cap] rule load failed with no cached rules:",
+      error?.message ?? error,
+    );
+    if (!hit) return compileRules([]);
+    hit.ts = Date.now();
+    return hit.compiled;
+  }
 }
 
 export function compileRules(rules) {
@@ -257,8 +266,9 @@ export function compileRules(rules) {
 }
 
 export async function saveRules(siteKey, rules) {
+  const compiled = compileRules(rules);
   await db.set(`rules:${siteKey}`, JSON.stringify(rules));
-  cache.delete(siteKey);
+  cache.set(siteKey, { compiled, ts: Date.now() });
 }
 
 export function invalidateRules(siteKey) {
@@ -284,9 +294,11 @@ export async function testCondition(c, ctx) {
     case "is_false":
       return v !== true;
     case "in_list":
-      return !!(await matchList(c.value, ctx));
-    case "not_in_list":
-      return !(await matchList(c.value, ctx));
+    case "not_in_list": {
+      const match = await matchList(c.value, ctx);
+      if (match === undefined) return false;
+      return c.op === "in_list" ? !!match : !match;
+    }
     case "has":
     case "not_has": {
       const flags = v ?? [];

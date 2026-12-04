@@ -175,6 +175,7 @@ describe("regex rules", async () => {
     evaluateRules,
     getRules,
     saveRules,
+    testCondition,
   } = await import("../src/policy/rules.js");
 
   const rule = (value, extra = {}) => ({
@@ -334,6 +335,46 @@ describe("regex rules", async () => {
       "challenge",
     );
     expect(tail.flags).toEqual([]);
+  });
+
+  test(
+    "keeps the last known good rules when stored rules are invalid",
+    async () => {
+      const stored = [
+        {
+          id: "known-good",
+          name: "known good",
+          enabled: true,
+          match: "all",
+          action: "block",
+          conditions: [{ field: "ua", op: "contains", value: "bot" }],
+        },
+      ];
+      await saveRules("fallback-key", stored);
+      await db.set("rules:fallback-key", "{");
+      await Bun.sleep(5_100);
+      expect((await getRules("fallback-key")).map((r) => r.id)).toEqual([
+        "known-good",
+      ]);
+    },
+    7_000,
+  );
+
+  test("list lookup failures make list conditions not match", async () => {
+    await db.set("list:unavailable:items", "wrong type");
+    const ctx = { ip: "192.0.2.1" };
+    expect(
+      await testCondition(
+        { field: "list", op: "in_list", value: "unavailable" },
+        ctx,
+      ),
+    ).toBe(false);
+    expect(
+      await testCondition(
+        { field: "list", op: "not_in_list", value: "unavailable" },
+        ctx,
+      ),
+    ).toBe(false);
   });
 });
 
