@@ -670,13 +670,15 @@ describe("running server", () => {
     }
   });
 
-  test("widget routes follow the key's origins from the first request", async () => {
+  test("widget routes enforce the key's origins from the first request", async () => {
     const challenge = (origin) =>
       fetch(`${server.base}/${siteKey}/challenge`, {
         method: "POST",
-        headers: { origin, "content-type": "application/json" },
+        headers: { origin },
       });
     const evil = await challenge("https://evil.example");
+    expect(evil.status).toBe(403);
+    expect(await evil.json()).toEqual({ error: "Origin not allowed" });
     expect(evil.headers.get("access-control-allow-origin")).toBe(null);
     const good = await challenge("https://example.com");
     expect(good.headers.get("access-control-allow-origin")).toBe(
