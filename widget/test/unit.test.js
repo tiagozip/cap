@@ -123,7 +123,7 @@ describe("regression: shadow root re-attach guard (#243-ish)", () => {
 describe("regression: token sometimes not returned (widget@0.1.40)", () => {
   test("setToken writes the token into the hidden input", () => {
     expect(widgetSource).toMatch(
-      /#setToken\(value\)\s*\{[\s\S]*?querySelector\(`input\[name='\$\{this\.#fieldName\}'\]`\)[\s\S]*?\.value = value/,
+      /#setToken\(value\)\s*\{[\s\S]*?querySelector\("input\[type='hidden'\]"\)[\s\S]*?\.value = value/,
     );
   });
 

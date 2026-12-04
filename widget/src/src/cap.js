@@ -1023,7 +1023,7 @@
     }
 
     #setToken(value) {
-      const input = this.querySelector(`input[name='${this.#fieldName}']`);
+      const input = this.querySelector("input[type='hidden']");
       if (input) input.value = value;
     }
 
@@ -1183,7 +1183,10 @@
       const workers = this.getAttribute("data-cap-worker-count");
       const parsedWorkers = workers ? parseInt(workers, 10) : null;
       this.setWorkersCount(parsedWorkers || navigator.hardwareConcurrency || 8);
-      this.#host.innerHTML = `<input type="hidden" name="${this.#fieldName}">`;
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = this.#fieldName;
+      this.#host.replaceChildren(input);
 
       log.debug(T(), `widget ready (workers=${this.#workersCount}, haptics=${this.#hasHaptics})`);
       this.#attachInteractionListeners();
@@ -1898,10 +1901,11 @@
       );
       this.#trigger.setAttribute("aria-live", "polite");
       this.#trigger.setAttribute("disabled", "true");
-      this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></svg></div><p part="label" class="label-wrapper"><span class="label active">${this.getI18nText(
+      this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></svg></div><p part="label" class="label-wrapper"><span class="label active"></span></p>`;
+      this.#trigger.querySelector(".label.active").textContent = this.getI18nText(
         "initial-state",
         "Verify you're human",
-      )}</span></p>`;
+      );
       this.#div.appendChild(this.#trigger);
 
       this.#troubleshootLink = document.createElement("a");
