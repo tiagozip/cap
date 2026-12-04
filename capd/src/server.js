@@ -855,7 +855,15 @@ export const server = new Elysia({
   )
   .post(
     "/settings/apikeys",
-    async ({ body, set }) => {
+    async ({ body, scope, set }) => {
+      if (scope) {
+        set.status = 403;
+        return {
+          success: false,
+          error: "Only dashboard sessions can create API keys.",
+        };
+      }
+
       const siteKeys = [...new Set(body.siteKeys || [])];
       for (const sk of siteKeys) {
         if (!(await db.exists(`key:${sk}`))) {
