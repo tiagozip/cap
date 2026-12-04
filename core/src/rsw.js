@@ -30,7 +30,9 @@ function modinv(a, m) {
   return ((old_s % m) + m) % m;
 }
 
-function isProbablePrime(n, k = 4) {
+const PRIME_TEST_ROUNDS = 64;
+
+function isProbablePrime(n, k = PRIME_TEST_ROUNDS) {
   if (n < 2n) return false;
   for (const p of [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n]) {
     if (n === p) return true;
@@ -68,7 +70,7 @@ function randomPrime(bits) {
     x |= 1n << BigInt(bits - 1);
     x |= 1n << BigInt(bits - 2);
     x &= (1n << BigInt(bits)) - 1n;
-    if (isProbablePrime(x, 4)) return x;
+    if (isProbablePrime(x)) return x;
   }
 }
 
