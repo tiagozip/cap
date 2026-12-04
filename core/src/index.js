@@ -400,6 +400,26 @@ function fail(reason, extra) {
   return { success: false, reason, ...(extra || {}) };
 }
 
+function verifiedWork(expected) {
+  const work = [];
+  const sha = expected.filter((e) => e.protocol === "sha256-pow");
+  if (sha.length) {
+    work.push({
+      protocol: "sha256-pow",
+      challengeCount: sha.length,
+      challengeDifficulty: Math.min(...sha.map((e) => e.target.length)),
+    });
+  }
+  const hashwx = expected.filter((e) => e.protocol === "hashwx");
+  if (hashwx.length) {
+    work.push({
+      protocol: "hashwx",
+      difficulty: hashwx.reduce((sum, e) => sum + e.d, 0),
+    });
+  }
+  return work;
+}
+
 export async function validateChallenge(secret, body, opts = {}) {
   assertSecret(secret);
 
@@ -521,6 +541,13 @@ export async function validateChallenge(secret, body, opts = {}) {
 
   const tokenTtlMs = opts.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS;
   const tokenExpires = Date.now() + tokenTtlMs;
+  const work = [
+    {
+      protocol: "sha256-pow",
+      challengeCount: c,
+      challengeDifficulty: difficulty,
+    },
+  ];
 
   if (typeof opts.signToken === "function") {
     const signed = await opts.signToken({
@@ -535,6 +562,7 @@ export async function validateChallenge(secret, body, opts = {}) {
       scope: payload.sk ?? null,
       iat: payload.iat,
       riskFlags,
+      work,
       ...(behavior && { behavior }),
       ...(agent && { agent }),
     };
@@ -551,6 +579,7 @@ export async function validateChallenge(secret, body, opts = {}) {
     scope: payload.sk ?? null,
     iat: payload.iat,
     riskFlags,
+    work,
     ...(behavior && { behavior }),
     ...(agent && { agent }),
   };
@@ -749,6 +778,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
 
   const tokenTtlMs = opts.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS;
   const tokenExpires = Date.now() + tokenTtlMs;
+  const work = verifiedWork(expected);
 
   if (typeof opts.signToken === "function") {
     const signed = await opts.signToken({
@@ -763,6 +793,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       scope: payload.sk ?? null,
       iat: payload.iat,
       riskFlags,
+      work,
       ...(behavior && { behavior }),
       ...(agent && { agent }),
     };
@@ -779,6 +810,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     scope: payload.sk ?? null,
     iat: payload.iat,
     riskFlags,
+    work,
     ...(behavior && { behavior }),
     ...(agent && { agent }),
   };

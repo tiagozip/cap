@@ -681,6 +681,25 @@
       return session ? session.finalize() : Promise.resolve(null);
     }
 
+    async #solveChallengeResponse(resp, signal) {
+      if (resp.format === 2 && Array.isArray(resp.challenges)) {
+        return this.solveChallengesV2(resp.challenges, signal, resp);
+      }
+      const { challenge, token } = resp;
+      let challenges = challenge;
+      if (!Array.isArray(challenges)) {
+        let i = 0;
+        challenges = Array.from({ length: challenge.c }, () => {
+          i++;
+          return [
+            prng(`${token}${i}`, challenge.s),
+            prng(`${token}${i}d`, challenge.d),
+          ];
+        });
+      }
+      return this.solveChallenges(challenges, signal);
+    }
+
     #fetchChallenge(signal) {
       const spec = this.#speculative;
       if (!spec) return Promise.reject(_err("aborted", "aborted"));
@@ -1002,8 +1021,28 @@
         }
 
         if (this.#speculative !== spec) return;
-        if (!resp.success)
+        if (!resp.success) {
+          if (resp.reason === "harder_required" && resp.challenge) {
+            const replacement = resp.challenge;
+            replacement._apiEndpoint = apiEndpoint;
+            challengeResp._instr?.stop();
+            spec.challengeResp = replacement;
+            spec.challenges = null;
+            spec.results = [];
+            spec.completedCount = 0;
+            spec.solvePromise = null;
+            spec.promoteFn = null;
+            spec.pendingPromotion = null;
+            spec.fetchP = null;
+            spec.redeemError = null;
+            spec.state = "idle";
+            this.#startInstr(replacement);
+            this.#scheduleRefresh(spec, replacement);
+            spec.notify();
+            return;
+          }
           throw new Error(resp.error || "Invalid solution");
+        }
 
         spec.token = resp.token;
         spec.tokenExpires = new Date(resp.expires).getTime();
@@ -1216,7 +1255,7 @@
       setTimeout(() => this.#div?.classList.remove("invalid"), 1500);
     };
 
-    async solve() {
+    async solve(harderRetries = 0) {
       if (this.#solving) {
         return;
       }
@@ -1329,15 +1368,13 @@
 
             if (
               this.#speculative.state === "idle" &&
-              this.#speculative.challengeResp?.format === 2 &&
-              Array.isArray(this.#speculative.challengeResp.challenges)
+              this.#speculative.challengeResp
             ) {
               challengeResp = this.#takeChallenge();
               usedResp = challengeResp;
-              solutions = await this.solveChallengesV2(
-                challengeResp.challenges,
-                signal,
+              solutions = await this.#solveChallengeResponse(
                 challengeResp,
+                signal,
               );
             } else {
               if (this.#speculative.state !== "done") {
@@ -1368,31 +1405,10 @@
             challengeResp = this.#takeChallenge();
             if (!challengeResp) throw _err("network_error", "Failed to fetch challenge");
             usedResp = challengeResp;
-
-            if (
-              challengeResp.format === 2 &&
-              Array.isArray(challengeResp.challenges)
-            ) {
-              solutions = await this.solveChallengesV2(
-                challengeResp.challenges,
-                signal,
-                challengeResp,
-              );
-            } else {
-              const { challenge, token } = challengeResp;
-              let challenges = challenge;
-              if (!Array.isArray(challenges)) {
-                let i = 0;
-                challenges = Array.from({ length: challenge.c }, () => {
-                  i++;
-                  return [
-                    prng(`${token}${i}`, challenge.s),
-                    prng(`${token}${i}d`, challenge.d),
-                  ];
-                });
-              }
-              solutions = await this.solveChallenges(challenges, signal);
-            }
+            solutions = await this.#solveChallengeResponse(
+              challengeResp,
+              signal,
+            );
           }
 
           usedResp = challengeResp;
@@ -1508,6 +1524,21 @@
 
           this.dispatchEvent("progress", { progress: 100 });
           if (!resp.success) {
+            if (
+              resp.reason === "harder_required" &&
+              resp.challenge &&
+              harderRetries < 1
+            ) {
+              const replacement = resp.challenge;
+              replacement._apiEndpoint = apiEndpoint;
+              this.#retireSpeculativeState();
+              this.#speculative.challengeResp = replacement;
+              this.#startInstr(replacement);
+              this.#scheduleRefresh(this.#speculative, replacement);
+              return Promise.resolve().then(() =>
+                this.solve(harderRetries + 1),
+              );
+            }
             this.#lastServerFailure = {
               status: redeemResponse.status,
               reason: resp.reason ?? null,

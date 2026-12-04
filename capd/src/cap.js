@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
+  DEFAULT_HASHWX_CHALLENGE_COUNT,
   generateChallenge as coreGenerateChallenge,
   validateChallenge as coreValidateChallenge,
 } from "capjs-core";
@@ -123,6 +124,136 @@ const blockedReasons = new Set([
   "instr_automated_interaction",
   "instr_wasm_available",
 ]);
+
+function shaChallengeCount(keyConfig, factor) {
+  return Math.min(
+    500,
+    Math.round((keyConfig.challengeCount ?? 80) * factor),
+  );
+}
+
+function hashwxDifficulty(keyConfig, factor) {
+  const raw =
+    (Number(keyConfig.hashwxDifficulty) || DEFAULT_HASHWX_D) * factor;
+  return Math.min(
+    MAX_HASHWX_D,
+    Math.max(MIN_HASHWX_D, Math.round(raw)),
+  );
+}
+
+function buildChallengeOptions(
+  keyConfig,
+  { siteKey, factor = 1, noWasm = false, allowed = false },
+) {
+  const instrumentation =
+    keyConfig.instrumentation !== false
+      ? {
+          blockAutomatedBrowsers:
+            !allowed && keyConfig.blockAutomatedBrowsers === true,
+          detectAutomatedInteractions:
+            keyConfig.detectAutomatedInteractions === true ||
+            keyConfig.signalActions?.interaction_synthetic_clicks === "block" ||
+            keyConfig.signalActions?.interaction_synthetic_keydowns === "block",
+          blockAutomatedInteractions:
+            !allowed &&
+            (keyConfig.blockAutomatedInteractions === true ||
+              (keyConfig.signalActions?.interaction_synthetic_clicks ===
+                "block" &&
+                keyConfig.signalActions?.interaction_synthetic_keydowns ===
+                  "block")),
+          obfuscationLevel: keyConfig.obfuscationLevel,
+          ...(noWasm && { noWasm }),
+        }
+      : false;
+
+  const behavior =
+    keyConfig.behavior === "report" || keyConfig.behavior === "block"
+      ? {
+          block: !allowed && keyConfig.behavior === "block",
+          ...(keyConfig.behaviorThreshold && {
+            threshold: keyConfig.behaviorThreshold,
+          }),
+          ...(keyConfig.behaviorStrict && { strict: true }),
+          ...(keyConfig.requireInteraction !== true && {
+            requireInteraction: false,
+          }),
+          blockAgents: false,
+        }
+      : false;
+
+  if (noWasm) {
+    return {
+      format: 2,
+      protocols: ["sha256-pow", "instrumentation"],
+      challengeCount: shaChallengeCount(keyConfig, factor),
+      challengeSize: keyConfig.saltSize ?? 32,
+      challengeDifficulty: keyConfig.difficulty ?? 4,
+      expiresMs: CHALLENGE_TTL_MS,
+      scope: siteKey,
+      instrumentation,
+      behavior,
+      extra: { pf: "sha256-pow" },
+    };
+  }
+
+  if (resolveProtocol(keyConfig) === "hashwx") {
+    return {
+      format: 2,
+      protocols:
+        keyConfig.instrumentation !== false
+          ? ["hashwx", "instrumentation"]
+          : ["hashwx"],
+      hashwxDifficulty: hashwxDifficulty(keyConfig, factor),
+      expiresMs: CHALLENGE_TTL_MS,
+      scope: siteKey,
+      instrumentation,
+      behavior,
+    };
+  }
+
+  return {
+    challengeCount: shaChallengeCount(keyConfig, factor),
+    challengeSize: keyConfig.saltSize ?? 32,
+    challengeDifficulty: keyConfig.difficulty ?? 4,
+    expiresMs: CHALLENGE_TTL_MS,
+    scope: siteKey,
+    instrumentation,
+    behavior,
+  };
+}
+
+function verifiedWorkMeets(keyConfig, work, factor) {
+  const protocol = resolveProtocol(keyConfig);
+  let actual = work?.find((entry) => entry.protocol === protocol);
+  let noWasm = false;
+  if (
+    !actual &&
+    protocol === "hashwx" &&
+    keyConfig.sha256Fallback === true &&
+    keyConfig.instrumentation !== false
+  ) {
+    actual = work?.find((entry) => entry.protocol === "sha256-pow");
+    noWasm = !!actual;
+  }
+  if (!actual) return { meets: false, noWasm: false };
+
+  if (actual.protocol === "sha256-pow") {
+    return {
+      meets:
+        actual.challengeCount >= shaChallengeCount(keyConfig, factor) &&
+        actual.challengeDifficulty >= (keyConfig.difficulty ?? 4),
+      noWasm,
+    };
+  }
+
+  const requested = hashwxDifficulty(keyConfig, factor);
+  const required =
+    Math.max(
+      1,
+      Math.round(requested / DEFAULT_HASHWX_CHALLENGE_COUNT),
+    ) * DEFAULT_HASHWX_CHALLENGE_COUNT;
+  return { meets: actual.difficulty >= required, noWasm: false };
+}
 
 export const capServer = new Elysia({
   detail: {
@@ -254,94 +385,13 @@ export const capServer = new Elysia({
         }
       }
 
-      const instrumentationOpts =
-        keyConfig.instrumentation !== false
-          ? {
-              blockAutomatedBrowsers:
-                !allowed && keyConfig.blockAutomatedBrowsers === true,
-              detectAutomatedInteractions:
-                keyConfig.detectAutomatedInteractions === true ||
-                keyConfig.signalActions?.interaction_synthetic_clicks ===
-                  "block" ||
-                keyConfig.signalActions?.interaction_synthetic_keydowns ===
-                  "block",
-              blockAutomatedInteractions:
-                !allowed &&
-                (keyConfig.blockAutomatedInteractions === true ||
-                  (keyConfig.signalActions?.interaction_synthetic_clicks ===
-                    "block" &&
-                    keyConfig.signalActions?.interaction_synthetic_keydowns ===
-                      "block")),
-              obfuscationLevel: keyConfig.obfuscationLevel,
-              ...(noWasm && { noWasm }),
-            }
-          : false;
-
-      const behaviorOpts =
-        keyConfig.behavior === "report" || keyConfig.behavior === "block"
-          ? {
-              block: !allowed && keyConfig.behavior === "block",
-              ...(keyConfig.behaviorThreshold && {
-                threshold: keyConfig.behaviorThreshold,
-              }),
-              ...(keyConfig.behaviorStrict && { strict: true }),
-              ...(keyConfig.requireInteraction !== true && {
-                requireInteraction: false,
-              }),
-              blockAgents: false,
-            }
-          : false;
-
       const factor = decision.factor || 1;
-      let challengeOpts;
-      if (noWasm) {
-        challengeOpts = {
-          format: 2,
-          protocols: ["sha256-pow", "instrumentation"],
-          challengeCount: Math.min(
-            500,
-            Math.round((keyConfig.challengeCount ?? 80) * factor),
-          ),
-          challengeSize: keyConfig.saltSize ?? 32,
-          challengeDifficulty: keyConfig.difficulty ?? 4,
-          expiresMs: CHALLENGE_TTL_MS,
-          scope: params.siteKey,
-          instrumentation: instrumentationOpts,
-          behavior: behaviorOpts,
-          extra: { pf: "sha256-pow" },
-        };
-      } else if (protocol === "hashwx") {
-        const rawD =
-          (Number(keyConfig.hashwxDifficulty) || DEFAULT_HASHWX_D) * factor;
-        challengeOpts = {
-          format: 2,
-          protocols:
-            keyConfig.instrumentation !== false
-              ? ["hashwx", "instrumentation"]
-              : ["hashwx"],
-          hashwxDifficulty: Math.min(
-            MAX_HASHWX_D,
-            Math.max(MIN_HASHWX_D, Math.round(rawD)),
-          ),
-          expiresMs: CHALLENGE_TTL_MS,
-          scope: params.siteKey,
-          instrumentation: instrumentationOpts,
-          behavior: behaviorOpts,
-        };
-      } else {
-        challengeOpts = {
-          challengeCount: Math.min(
-            500,
-            Math.round((keyConfig.challengeCount ?? 80) * factor),
-          ),
-          challengeSize: keyConfig.saltSize ?? 32,
-          challengeDifficulty: keyConfig.difficulty ?? 4,
-          expiresMs: CHALLENGE_TTL_MS,
-          scope: params.siteKey,
-          instrumentation: instrumentationOpts,
-          behavior: behaviorOpts,
-        };
-      }
+      const challengeOpts = buildChallengeOptions(keyConfig, {
+        siteKey: params.siteKey,
+        factor,
+        noWasm,
+        allowed,
+      });
 
       let result;
       try {
@@ -562,7 +612,7 @@ export const capServer = new Elysia({
       ctx.flags = result.riskFlags ?? [];
       ctx.solve_ms = base.solve_ms;
 
-      let decision = { action: null, flags: [], matched: [] };
+      let decision = { action: null, flags: [], factor: 1, matched: [] };
       try {
         const rules = await getRules(params.siteKey);
         if (rules.needsVelocity && ctx.ip) {
@@ -640,6 +690,47 @@ export const capServer = new Elysia({
             `signal:${policy.blockedBy}`,
             {
               outcome: "block",
+              flags,
+            },
+          );
+        }
+      }
+
+      const factor = decision.factor || 1;
+      if (factor > 1) {
+        const verified = verifiedWorkMeets(keyConfig, result.work, factor);
+        if (!verified.meets) {
+          let challenge;
+          try {
+            challenge = await coreGenerateChallenge(
+              jwtSecret,
+              buildChallengeOptions(keyConfig, {
+                siteKey: params.siteKey,
+                factor,
+                noWasm: verified.noWasm,
+                allowed: decision.action === "allow",
+              }),
+            );
+          } catch (err) {
+            console.error("[cap] generateChallenge failed:", err);
+            return deny(
+              500,
+              { error: "Failed to generate replacement challenge" },
+              "challenge_generation_failed",
+              { flags },
+            );
+          }
+          return deny(
+            409,
+            {
+              success: false,
+              error: "A harder challenge is required",
+              reason: "harder_required",
+              challenge,
+            },
+            `harder_x${factor}`,
+            {
+              rule: decision.matched[0] ?? "",
               flags,
             },
           );

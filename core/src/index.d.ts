@@ -361,6 +361,14 @@ export interface ValidateChallengeOptions {
   ) => Promise<boolean> | boolean;
 }
 
+export type VerifiedWork =
+  | {
+      protocol: "sha256-pow";
+      challengeCount: number;
+      challengeDifficulty: number;
+    }
+  | { protocol: "hashwx"; difficulty: number };
+
 export interface ValidateChallengeSuccess {
   success: true;
   token: string;
@@ -369,6 +377,7 @@ export interface ValidateChallengeSuccess {
   scope: string | null;
   iat?: number;
   riskFlags: string[];
+  work: VerifiedWork[];
   behavior?: BehaviorResult;
   agent?: AgentResult;
 }

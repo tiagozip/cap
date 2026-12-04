@@ -97,6 +97,13 @@ describe("validateChallenge", () => {
     expect(r.token.split(":")).toHaveLength(2);
     expect(r.tokenKey.split(":")).toHaveLength(2);
     expect(r.expires).toBeGreaterThan(Date.now());
+    expect(r.work).toEqual([
+      {
+        protocol: "sha256-pow",
+        challengeCount: 4,
+        challengeDifficulty: 2,
+      },
+    ]);
   });
 
   test("rejects wrong secret", async () => {

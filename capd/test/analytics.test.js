@@ -322,6 +322,38 @@ if (!redisAvailable) {
       expect(verify.rules).toEqual(["pt", "chrome-flag"]);
     });
 
+    test("result-stage harder rule returns a sufficient replacement", async () => {
+      await saveRules(SITE_KEY, [
+        {
+          id: "fast",
+          name: "fast",
+          enabled: true,
+          match: "all",
+          action: "harder",
+          factor: 3,
+          conditions: [{ field: "solve_ms", op: "gte", value: 0 }],
+        },
+      ]);
+      try {
+        const first = await fullSolve();
+        expect(first.status).toBe(409);
+        expect(first.body.reason).toBe("harder_required");
+        expect(first.body.challenge.challenge).toHaveLength(6);
+
+        const challenge = first.body.challenge;
+        const red = await call(`${SITE_KEY}/redeem`, {
+          body: {
+            token: challenge.token,
+            solutions: solve(challenge.challenge),
+          },
+        });
+        expect(red.status).toBe(200);
+        expect((await red.json()).success).toBe(true);
+      } finally {
+        await saveRules(SITE_KEY, []);
+      }
+    });
+
     test("result rules block at redeem, allow rules skip signal blocks", async () => {
       await saveRules(SITE_KEY, [
         {

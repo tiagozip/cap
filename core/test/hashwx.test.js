@@ -89,6 +89,7 @@ describe("hashwx verification", () => {
       solutions,
     });
     expect(ok.success).toBe(true);
+    expect(ok.work).toEqual([{ protocol: "hashwx", difficulty: 64 }]);
 
     const tampered = await validateChallenge(TEST_SECRET, {
       token: pub.token,
