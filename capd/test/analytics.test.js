@@ -44,31 +44,8 @@ if (!redisAvailable) {
   await events.initEvents();
   webhooks.startWebhooks();
 
-  const fnv1a = (str) => {
-    let hash = 2166136261;
-    for (let i = 0; i < str.length; i++) {
-      hash ^= str.charCodeAt(i);
-      hash +=
-        (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
-    }
-    return hash >>> 0;
-  };
-  const prng = (seed, length) => {
-    let state = fnv1a(seed);
-    let result = "";
-    while (result.length < length) {
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      state >>>= 0;
-      result += state.toString(16).padStart(8, "0");
-    }
-    return result.substring(0, length);
-  };
-  const solve = (token, c, s, d) =>
-    Array.from({ length: c }, (_, i) => {
-      const salt = prng(`${token}${i + 1}`, s);
-      const target = prng(`${token}${i + 1}d`, d);
+  const solve = (challenges) =>
+    challenges.map(([salt, target]) => {
       for (let n = 0; ; n++) {
         if (
           createHash("sha256")
@@ -122,12 +99,7 @@ if (!redisAvailable) {
     if (res.status !== 200)
       return { status: res.status, stage: "challenge", body: await res.json() };
     const ch = await res.json();
-    const solutions = solve(
-      ch.token,
-      ch.challenge.c,
-      ch.challenge.s,
-      ch.challenge.d,
-    );
+    const solutions = solve(ch.challenge);
     const red = await call(`${SITE_KEY}/redeem`, {
       ...opts,
       body: { token: ch.token, solutions },
@@ -340,7 +312,7 @@ if (!redisAvailable) {
         },
       ]);
       const r = await fullSolve();
-      expect(r.challenge.challenge.c).toBe(6);
+      expect(r.challenge.challenge).toHaveLength(6);
       const verify = await (
         await call("siteverify", {
           body: { secret: SECRET_KEY, response: r.body.token },

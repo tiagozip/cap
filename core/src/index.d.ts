@@ -4,6 +4,8 @@ export interface ChallengeSpec {
   d: number;
 }
 
+export type Sha256Challenge = [salt: string, target: string];
+
 export interface InstrumentationOptions {
   blockAutomatedBrowsers?: boolean;
   detectAutomatedInteractions?: boolean;
@@ -194,7 +196,7 @@ export interface Format2ChallengeEntry {
 }
 
 export interface Format1ChallengeResult {
-  challenge: ChallengeSpec;
+  challenge: Sha256Challenge[];
   token: string;
   expires: number;
   instrumentation?: string;

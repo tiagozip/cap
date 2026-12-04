@@ -58,28 +58,6 @@ if (!redisAvailable) {
     invalidateKeyCache(SITE_KEY);
   }
 
-  function fnv1a(str) {
-    let hash = 2166136261;
-    for (let i = 0; i < str.length; i++) {
-      hash ^= str.charCodeAt(i);
-      hash +=
-        (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
-    }
-    return hash >>> 0;
-  }
-  function prng(seed, length) {
-    let state = fnv1a(seed);
-    let result = "";
-    while (result.length < length) {
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      state >>>= 0;
-      result += state.toString(16).padStart(8, "0");
-    }
-    return result.substring(0, length);
-  }
-
   let mode = "off";
   let blockMode = false;
 
@@ -127,9 +105,7 @@ if (!redisAvailable) {
   async function round(behavior, headers = {}, { ag = [], body = {} } = {}) {
     const { ch, meta } = await issue();
     const solutions = [];
-    for (let i = 1; i <= ch.challenge.c; i++) {
-      const salt = prng(`${ch.token}${i}`, ch.challenge.s);
-      const target = prng(`${ch.token}${i}d`, ch.challenge.d);
+    for (const [salt, target] of ch.challenge) {
       let n = 0;
       while (!sha(salt + n).startsWith(target)) n++;
       solutions.push(n);

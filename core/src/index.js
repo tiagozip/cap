@@ -13,6 +13,7 @@ import {
 import {
   decryptGcm,
   encryptGcm,
+  hmacSha256,
   jwtSigHex,
   jwtSign,
   jwtVerify,
@@ -64,7 +65,6 @@ export {
   setHashwxModule,
 } from "./hashwx.js";
 
-import { fnv1a, fnv1aResume, prngFromHash } from "./prng.js";
 import {
   buildRswMinter as _buildRswMinter,
   deserializeRswKeypair,
@@ -119,6 +119,38 @@ const DEFAULT_TOKEN_TTL_MS = 20 * 60 * 1000;
 const MAX_CHALLENGE_COUNT = 1000;
 const MAX_CHALLENGE_SIZE = 256;
 const MAX_CHALLENGE_DIFFICULTY = 16;
+
+function expandShaChallenge(root, label, index, length) {
+  let out = "";
+  for (let block = 0; out.length < length; block++) {
+    out += hmacSha256(
+      root,
+      JSON.stringify([label, index, block]),
+    ).toString("hex");
+  }
+  return out.slice(0, length);
+}
+
+function deriveShaChallenges(secret, payload) {
+  const root = hmacSha256(
+    secret,
+    JSON.stringify([
+      "cap:sha256-pow",
+      payload.sk ?? "",
+      payload.n,
+      payload.c,
+      payload.s,
+      payload.d,
+    ]),
+  );
+  return Array.from({ length: payload.c }, (_, i) => {
+    const index = i + 1;
+    return [
+      expandShaChallenge(root, "salt", index, payload.s),
+      expandShaChallenge(root, "target", index, payload.d),
+    ];
+  });
+}
 
 function assertSecret(secret) {
   if (!secret) {
@@ -354,7 +386,11 @@ export async function generateChallenge(secret, opts = {}) {
   }
 
   const token = jwtSign(payload, secret);
-  const result = { challenge: { c, s, d }, token, expires };
+  const result = {
+    challenge: deriveShaChallenges(secret, payload),
+    token,
+    expires,
+  };
   if (instrumentation) result.instrumentation = instrumentation;
   if (bh) result.behavior = true;
   return result;
@@ -397,7 +433,10 @@ export async function validateChallenge(secret, body, opts = {}) {
     size < 1 ||
     size > MAX_CHALLENGE_SIZE ||
     difficulty < 1 ||
-    difficulty > MAX_CHALLENGE_DIFFICULTY
+    difficulty > MAX_CHALLENGE_DIFFICULTY ||
+    typeof payload.n !== "string" ||
+    !/^[0-9a-f]{50}$/.test(payload.n) ||
+    (payload.sk !== undefined && typeof payload.sk !== "string")
   ) {
     return fail("invalid_token");
   }
@@ -407,14 +446,9 @@ export async function validateChallenge(secret, body, opts = {}) {
     if (typeof solutions[i] !== "number") return fail("invalid_solutions");
   }
 
-  const token = body.token;
-  const tokenFnv = fnv1a(token);
+  const challenges = deriveShaChallenges(secret, payload);
   for (let i = 0; i < c; i++) {
-    const idxStr = String(i + 1);
-    const saltSeed = fnv1aResume(tokenFnv, idxStr);
-    const targetSeed = fnv1aResume(saltSeed, "d");
-    const salt = prngFromHash(saltSeed, size);
-    const target = prngFromHash(targetSeed, difficulty);
+    const [salt, target] = challenges[i];
     const hash = sha256Bytes(salt + solutions[i]);
     if (!powMatchesPrefix(hash, parseHexPrefix(target))) {
       return fail("invalid_solution");

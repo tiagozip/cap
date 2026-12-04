@@ -28,27 +28,6 @@ if (!redisAvailable) {
   const { generateChallenge: cgChallenge } = await import("capjs-core");
   const { createHash } = await import("node:crypto");
 
-  function fnv1a(str) {
-    let hash = 2166136261;
-    for (let i = 0; i < str.length; i++) {
-      hash ^= str.charCodeAt(i);
-      hash +=
-        (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
-    }
-    return hash >>> 0;
-  }
-  function prng(seed, length) {
-    let state = fnv1a(seed);
-    let result = "";
-    while (result.length < length) {
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      state >>>= 0;
-      result += state.toString(16).padStart(8, "0");
-    }
-    return result.substring(0, length);
-  }
   function sha256Hex(s) {
     return createHash("sha256").update(s).digest("hex");
   }
@@ -81,11 +60,9 @@ if (!redisAvailable) {
     }
   });
 
-  function solve(token, c, s, d) {
+  function solve(challenges) {
     const solutions = [];
-    for (let i = 1; i <= c; i++) {
-      const salt = prng(`${token}${i}`, s);
-      const target = prng(`${token}${i}d`, d);
+    for (const [salt, target] of challenges) {
       let n = 0;
       while (true) {
         const hash = sha256Hex(salt + n);
@@ -109,9 +86,9 @@ if (!redisAvailable) {
       );
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.challenge.c).toBe(3);
-      expect(body.challenge.s).toBe(16);
-      expect(body.challenge.d).toBe(2);
+      expect(body.challenge).toHaveLength(3);
+      expect(body.challenge[0][0]).toMatch(/^[0-9a-f]{16}$/);
+      expect(body.challenge[0][1]).toMatch(/^[0-9a-f]{2}$/);
       expect(typeof body.token).toBe("string");
       expect(body.token.split(".")).toHaveLength(3);
       expect(body.expires).toBeGreaterThan(Date.now());
@@ -142,16 +119,16 @@ if (!redisAvailable) {
         instrumentation: false,
       };
       invalidateKeyCache(SITE_KEY);
-      expect((await issue()).challenge.c).toBe(3);
+      expect((await issue()).challenge).toHaveLength(3);
       await db.send("HSET", [
         `key:${SITE_KEY}`,
         "config",
         JSON.stringify({ ...base, challengeCount: 5 }),
       ]);
       try {
-        expect((await issue()).challenge.c).toBe(3);
+        expect((await issue()).challenge).toHaveLength(3);
         invalidateKeyCache(SITE_KEY);
-        expect((await issue()).challenge.c).toBe(5);
+        expect((await issue()).challenge).toHaveLength(5);
       } finally {
         await db.send("HSET", [
           `key:${SITE_KEY}`,
@@ -190,12 +167,7 @@ if (!redisAvailable) {
           }),
         )
         .then((r) => r.json());
-      const solutions = solve(
-        ch.token,
-        ch.challenge.c,
-        ch.challenge.s,
-        ch.challenge.d,
-      );
+      const solutions = solve(ch.challenge);
       const r = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",
@@ -220,12 +192,7 @@ if (!redisAvailable) {
           }),
         )
         .then((r) => r.json());
-      const solutions = solve(
-        ch.token,
-        ch.challenge.c,
-        ch.challenge.s,
-        ch.challenge.d,
-      );
+      const solutions = solve(ch.challenge);
       const a = await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",

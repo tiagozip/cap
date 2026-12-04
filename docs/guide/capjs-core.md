@@ -91,6 +91,8 @@ return await generateChallenge(SECRET, {
 
 `format: 1` switches back to SHA-256 proof of work, and so does passing `challengeCount`, `challengeSize` or `challengeDifficulty` without a `format`. The widget detects the format on its own, and `validateChallenge` handles both. HashWX needs widget 0.1.58 or later, so update a pinned widget before you update the library.
 
+Format-1 salts and targets are derived on the server with HMAC-SHA256 from the secret, a fresh random challenge nonce, the scope and the puzzle parameters. The widget receives ordinary `[salt, target]` string pairs, so this does not require browser cryptography support. Including the scope keeps puzzle sets separate when an application shares one secret across sites or actions.
+
 | Option | Default | What it does |
 | --- | --- | --- |
 | `hashwxDifficulty` | `1_000_000` | Expected hashes per solve, across all sub-challenges. |
@@ -234,7 +236,7 @@ With behavior on, a successful result has `behavior: { score, verdict, flags, si
 | `hashwxDifficulty`, `hashwxChallengeCount`, `hashwxNoncesPerHash` | see [HashWX](#format-2-hashwx) | HashWX settings for format 2. |
 | `keypair`, `t`, `rsw` | none | Settings for the deprecated RSW protocol. |
 
-Format 1 returns `{ challenge, token, expires, instrumentation? }`, and format 2 returns `{ token, format: 2, challenges, expires }`. Both add `behavior: true` when behavior scoring is on. Send the whole object to the widget.
+Format 1 returns `{ challenge, token, expires, instrumentation? }`, where `challenge` is an array of `[salt, target]` pairs. Format 2 returns `{ token, format: 2, challenges, expires }`. Both add `behavior: true` when behavior scoring is on. Send the whole object to the widget.
 
 ### `validateChallenge(secret, body, options?)`
 
