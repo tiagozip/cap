@@ -48,7 +48,7 @@ if (result.success) {
 Issues HashWX proof of work by default. HashWX needs widget 0.1.58 or later.
 
 - `secret` — string or Buffer ≥16 bytes. Master HMAC key.
-- `opts.format` — `2` by default. `1` issues SHA-256 proof of work and returns `{ challenge, token, expires, instrumentation? }`
+- `opts.format` — `2` by default. `1` issues SHA-256 proof of work and returns `{ challenge, token, expires, instrumentation? }`, where `challenge` is an array of `[salt, target]` pairs
 - `opts.protocols` — format-2 protocols, default `["hashwx"]` plus `"instrumentation"` when instrumentation or behavior is on
 - `opts.challengeCount` — format 1, default `50`. Passing it, `challengeSize` or `challengeDifficulty` without `format` picks format 1
 - `opts.challengeSize` — format 1, default `32`
@@ -62,13 +62,13 @@ Issues HashWX proof of work by default. HashWX needs widget 0.1.58 or later.
 
 A custom generator should return what `generateInstrumentation(opts)` returns, including `binding`. A generator that returns `expectedVals` without a `binding` only has its state checked, so the server ignores any collected data and a challenge that asks for behavior fails with `behavior_missing`. If the result has neither, `generateChallenge` throws, so a generator written for 0.1.6 that copies `expectedVals` from `generateInstrumentation` fails when it issues a challenge instead of on every redeem. Return the whole result, or copy `binding` as well.
 
-The `token` is a signed JWT containing the challenge config; `expires` is when it expires; `instrumentation` is the deflate+base64 client-side script (if requested).
+The `token` is a signed JWT containing the challenge config; `expires` is when it expires; `instrumentation` is the deflate+base64 client-side script (if requested). Format-1 salts and targets are derived on the server with HMAC-SHA256 from the secret, random challenge nonce, scope and puzzle parameters. The scope therefore separates puzzle sets when one secret is shared across sites or actions.
 
 ### `validateChallenge(secret, body, opts?) → { success, ... }`
 
 `body`:
 - `token` — challenge token from `generateChallenge`
-- `solutions` — number array (length = `challenge.c`)
+- `solutions` — number array (length = `challenge.length`)
 - `instr` — instrumentation result (if enabled), exactly `{ i, state, d }`. `d` is the canonical JSON of everything the script collected, and the script folds a seeded hash of `d` into `state`, so editing `d` breaks the state check. The server reads nothing about the browser from outside `d`.
 - `instr_blocked`, `instr_timeout` — flags from the widget
 

@@ -197,8 +197,10 @@ async function compile(id) {
     const { e } = parseMeta(value);
     const { kind, value: v } = splitEntry(entry);
     if (kind === "ip") m.ips.set(v, e);
-    else if (kind === "cidr") m.cidrs.push([parseCidr(v), e, v]);
-    else if (kind === "asn") m.asns.set(Number(v), e);
+    else if (kind === "cidr") {
+      const parsed = parseCidr(v);
+      if (parsed) m.cidrs.push([parsed, e, v]);
+    } else if (kind === "asn") m.asns.set(Number(v), e);
     else if (kind === "org") m.orgs.set(v, e);
     else if (kind === "country") m.countries.set(v, e);
     else if (kind === "ua") m.uas.push([v.toLowerCase(), e, v]);
@@ -209,7 +211,16 @@ async function compile(id) {
 }
 
 export async function matchList(id, ctx) {
-  const m = await compile(id);
+  let m;
+  try {
+    m = await compile(id);
+  } catch (error) {
+    console.error(
+      `[cap] list lookup failed for ${id}:`,
+      error?.message ?? error,
+    );
+    return undefined;
+  }
   const now = Date.now();
   const live = (e) => !e || e > now;
   const ip = ctx.ip ? unmapIpv4(ctx.ip).toLowerCase() : ctx.ip;

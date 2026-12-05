@@ -1,4 +1,33 @@
+import { isIP } from "node:net";
+import { ipv6ToBytes } from "./ip.js";
+
 export const SIGNAL_GROUPS = [
+  {
+    id: "request_binding",
+    label: "Challenge request binding",
+    signals: [
+      [
+        "request_ua_changed",
+        "User agent changed between challenge issuance and redemption",
+      ],
+      [
+        "request_ip_changed",
+        "IP address changed between challenge issuance and redemption",
+      ],
+      [
+        "request_subnet_changed",
+        "IP moved outside the original /24 or /48 network",
+      ],
+      [
+        "request_asn_changed",
+        "Network ASN changed between challenge issuance and redemption",
+      ],
+      [
+        "request_asn_unknown",
+        "Network ASN could not be compared after the IP changed",
+      ],
+    ],
+  },
   {
     id: "instrumentation",
     label: "Headless browser detection",
@@ -289,6 +318,50 @@ const INTERACTION_FLAGS = [
   "interaction_synthetic_clicks",
   "interaction_synthetic_keydowns",
 ];
+
+const sameRequestSubnet = (left, right) => {
+  const family = isIP(left);
+  if (!family || family !== isIP(right)) return false;
+  if (family === 4) {
+    return (
+      left.split(".").slice(0, 3).join(".") ===
+      right.split(".").slice(0, 3).join(".")
+    );
+  }
+  const a = ipv6ToBytes(left.split("%")[0]);
+  const b = ipv6ToBytes(right.split("%")[0]);
+  return a.slice(0, 6).every((byte, i) => byte === b[i]);
+};
+
+const sameRequestIp = (left, right) => {
+  if (left === right) return true;
+  const family = isIP(left);
+  if (!family || family !== isIP(right)) return false;
+  if (family === 4) {
+    const a = left.split(".");
+    const b = right.split(".");
+    return a.every((byte, i) => Number(byte) === Number(b[i]));
+  }
+  const a = ipv6ToBytes(left.split("%")[0]);
+  const b = ipv6ToBytes(right.split("%")[0]);
+  return a.every((byte, i) => byte === b[i]);
+};
+
+export function requestBindingSignals(actual, expected) {
+  const flags = [];
+  if (actual.userAgentHash !== expected.userAgentHash)
+    flags.push("request_ua_changed");
+
+  if (!sameRequestIp(actual.ip, expected.ip)) {
+    flags.push("request_ip_changed");
+    if (!sameRequestSubnet(actual.ip, expected.ip))
+      flags.push("request_subnet_changed");
+    if (!actual.asn || !expected.asn) flags.push("request_asn_unknown");
+    else if (actual.asn !== expected.asn) flags.push("request_asn_changed");
+  }
+
+  return flags;
+}
 
 export function applySignalPolicy(config, result) {
   const actions = config.signalActions ?? {};

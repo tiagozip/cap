@@ -4,6 +4,8 @@ export interface ChallengeSpec {
   d: number;
 }
 
+export type Sha256Challenge = [salt: string, target: string];
+
 export interface InstrumentationOptions {
   blockAutomatedBrowsers?: boolean;
   detectAutomatedInteractions?: boolean;
@@ -172,6 +174,7 @@ export interface GenerateChallengeOptions {
   expiresMs?: number;
   scope?: string;
   extra?: Record<string, unknown>;
+  requestBinding?: RequestBinding;
   instrumentation?: boolean | InstrumentationOptions;
   instrumentationGenerator?: (
     opts: InstrumentationOptions,
@@ -188,13 +191,19 @@ export interface GenerateChallengeOptions {
   hashwxChallengeCount?: number;
 }
 
+export interface RequestBinding {
+  ip: string;
+  userAgentHash: string;
+  asn: number;
+}
+
 export interface Format2ChallengeEntry {
   protocol: ProtocolName;
   payload: Record<string, unknown>;
 }
 
 export interface Format1ChallengeResult {
-  challenge: ChallengeSpec;
+  challenge: Sha256Challenge[];
   token: string;
   expires: number;
   instrumentation?: string;
@@ -359,6 +368,14 @@ export interface ValidateChallengeOptions {
   ) => Promise<boolean> | boolean;
 }
 
+export type VerifiedWork =
+  | {
+      protocol: "sha256-pow";
+      challengeCount: number;
+      challengeDifficulty: number;
+    }
+  | { protocol: "hashwx"; difficulty: number };
+
 export interface ValidateChallengeSuccess {
   success: true;
   token: string;
@@ -367,6 +384,8 @@ export interface ValidateChallengeSuccess {
   scope: string | null;
   iat?: number;
   riskFlags: string[];
+  work: VerifiedWork[];
+  requestBinding?: RequestBinding;
   behavior?: BehaviorResult;
   agent?: AgentResult;
 }

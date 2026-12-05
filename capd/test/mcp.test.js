@@ -174,6 +174,7 @@ if (!redisAvailable) {
         (t) => t.name,
       );
       expect(all).toContain("create_site_key");
+      expect(all).not.toContain("create_api_key");
       expect(ro).not.toContain("create_site_key");
       expect(ro).toContain("search_events");
     });
@@ -314,26 +315,30 @@ if (!redisAvailable) {
       const tools = (await rpc(tok.json.access_token, "tools/list")).json.result
         .tools;
       expect(tools.map((t) => t.name)).toContain("create_webhook");
+      expect(tools.map((t) => t.name)).not.toContain("create_api_key");
+      const mint = await call("POST", "/server/settings/apikeys", {
+        auth: `Bearer ${tok.json.access_token}`,
+        body: { name: "persistent" },
+      });
+      expect(mint.status).toBe(403);
       const created = await tool(tok.json.access_token, "create_list", {
         name: "From an agent",
       });
       expect(created.isError).toBe(false);
 
-      const again = await call("POST", "/oauth/token", {
-        form: {
-          grant_type: "refresh_token",
-          refresh_token: tok.json.refresh_token,
-          client_id: c2,
-        },
-      });
+      const refresh = () =>
+        call("POST", "/oauth/token", {
+          form: {
+            grant_type: "refresh_token",
+            refresh_token: tok.json.refresh_token,
+            client_id: c2,
+          },
+        });
+      const attempts = await Promise.all([refresh(), refresh()]);
+      expect(attempts.map((r) => r.status).sort()).toEqual([200, 400]);
+      const again = attempts.find((r) => r.status === 200);
       expect(again.json.access_token).toStartWith("capo_");
-      const reused = await call("POST", "/oauth/token", {
-        form: {
-          grant_type: "refresh_token",
-          refresh_token: tok.json.refresh_token,
-          client_id: c2,
-        },
-      });
+      const reused = await refresh();
       expect(reused.status).toBe(400);
 
       const grants = await call("GET", "/server/oauth/grants", { auth: admin });

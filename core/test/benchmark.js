@@ -1,6 +1,5 @@
 import { sha256Hex } from "../src/crypto.js";
 import { generateChallenge, validateChallenge } from "../src/index.js";
-import { prng } from "../src/prng.js";
 
 const SECRET = "benchmark-secret-meow-meow-meow-meow";
 
@@ -19,11 +18,9 @@ async function bench(label, fn, opts = {}) {
   return { opsPerSec, nsPerOp };
 }
 
-function solveChallenge(token, c, s, d) {
+function solveChallenge(challenges) {
   const solutions = [];
-  for (let i = 1; i <= c; i++) {
-    const salt = prng(`${token}${i}`, s);
-    const target = prng(`${token}${i}d`, d);
+  for (const [salt, target] of challenges) {
     let n = 0;
     while (true) {
       const hash = sha256Hex(salt + n);
@@ -109,12 +106,7 @@ const benchPub = await generateChallenge(SECRET, {
   challengeSize: 32,
   challengeDifficulty: 4,
 });
-const benchSolutions = solveChallenge(
-  benchPub.token,
-  benchPub.challenge.c,
-  benchPub.challenge.s,
-  benchPub.challenge.d,
-);
+const benchSolutions = solveChallenge(benchPub.challenge);
 await bench("validateChallenge (c=50 s=32 d=4, valid)", () =>
   validateChallenge(SECRET, {
     token: benchPub.token,
@@ -127,12 +119,7 @@ const smallPub = await generateChallenge(SECRET, {
   challengeSize: 16,
   challengeDifficulty: 2,
 });
-const smallSolutions = solveChallenge(
-  smallPub.token,
-  smallPub.challenge.c,
-  smallPub.challenge.s,
-  smallPub.challenge.d,
-);
+const smallSolutions = solveChallenge(smallPub.challenge);
 await bench("validateChallenge (c=5 s=16 d=2, valid)", () =>
   validateChallenge(SECRET, {
     token: smallPub.token,
@@ -145,12 +132,7 @@ const largePub = await generateChallenge(SECRET, {
   challengeSize: 64,
   challengeDifficulty: 4,
 });
-const largeSolutions = solveChallenge(
-  largePub.token,
-  largePub.challenge.c,
-  largePub.challenge.s,
-  largePub.challenge.d,
-);
+const largeSolutions = solveChallenge(largePub.challenge);
 await bench(
   "validateChallenge (c=200 s=64 d=4, valid)",
   () =>

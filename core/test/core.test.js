@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { sha256Hex } from "../src/crypto.js";
 import { generateChallenge, validateChallenge } from "../src/index.js";
+import { prng } from "../src/prng.js";
 import { solveChallengeFromPublic, TEST_SECRET } from "./helpers.js";
 
 describe("generateChallenge", () => {
@@ -9,7 +11,11 @@ describe("generateChallenge", () => {
       challengeSize: 16,
       challengeDifficulty: 2,
     });
-    expect(r.challenge).toEqual({ c: 5, s: 16, d: 2 });
+    expect(r.challenge).toHaveLength(5);
+    for (const [salt, target] of r.challenge) {
+      expect(salt).toMatch(/^[0-9a-f]{16}$/);
+      expect(target).toMatch(/^[0-9a-f]{2}$/);
+    }
     expect(typeof r.token).toBe("string");
     expect(r.token.split(".")).toHaveLength(3);
     expect(typeof r.expires).toBe("number");
@@ -35,7 +41,9 @@ describe("generateChallenge", () => {
 
   test("format 1 keeps the SHA-256 defaults", async () => {
     const r = await generateChallenge(TEST_SECRET, { format: 1 });
-    expect(r.challenge).toEqual({ c: 50, s: 32, d: 4 });
+    expect(r.challenge).toHaveLength(50);
+    expect(r.challenge[0][0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(r.challenge[0][1]).toMatch(/^[0-9a-f]{4}$/);
   });
 
   test("respects custom expiresMs", async () => {
@@ -72,11 +80,23 @@ describe("generateChallenge", () => {
 
 describe("validateChallenge", () => {
   test("accepts a valid solution", async () => {
+    const requestBinding = {
+      ip: "203.0.113.7",
+      userAgentHash: "01234567",
+      asn: 64500,
+    };
     const pub = await generateChallenge(TEST_SECRET, {
       challengeCount: 4,
       challengeSize: 16,
       challengeDifficulty: 2,
+      requestBinding,
     });
+    const claims = JSON.parse(
+      Buffer.from(pub.token.split(".")[1], "base64url").toString(),
+    );
+    expect(typeof claims.er).toBe("string");
+    expect(JSON.stringify(claims)).not.toContain(requestBinding.ip);
+    expect(JSON.stringify(claims)).not.toContain(requestBinding.userAgentHash);
     const solutions = await solveChallengeFromPublic(pub);
 
     const r = await validateChallenge(TEST_SECRET, {
@@ -89,6 +109,14 @@ describe("validateChallenge", () => {
     expect(r.token.split(":")).toHaveLength(2);
     expect(r.tokenKey.split(":")).toHaveLength(2);
     expect(r.expires).toBeGreaterThan(Date.now());
+    expect(r.work).toEqual([
+      {
+        protocol: "sha256-pow",
+        challengeCount: 4,
+        challengeDifficulty: 2,
+      },
+    ]);
+    expect(r.requestBinding).toEqual(requestBinding);
   });
 
   test("rejects wrong secret", async () => {
@@ -118,6 +146,35 @@ describe("validateChallenge", () => {
       solutions: wrong,
     });
     if (!r.success) expect(r.reason).toBe("invalid_solution");
+  });
+
+  test("rejects solutions derived with the legacy 32-bit PRNG", async () => {
+    const pub = await generateChallenge(TEST_SECRET, {
+      challengeCount: 4,
+      challengeSize: 8,
+      challengeDifficulty: 2,
+    });
+    const solutions = [];
+    for (let i = 1; i <= 4; i++) {
+      const salt = prng(`${pub.token}${i}`, 8);
+      const target = prng(`${pub.token}${i}d`, 2);
+      const [currentSalt, currentTarget] = pub.challenge[i - 1];
+      let nonce = 0;
+      while (
+        !sha256Hex(salt + nonce).startsWith(target) ||
+        (i === 1 &&
+          sha256Hex(currentSalt + nonce).startsWith(currentTarget))
+      ) {
+        nonce++;
+      }
+      solutions.push(nonce);
+    }
+    const r = await validateChallenge(TEST_SECRET, {
+      token: pub.token,
+      solutions,
+    });
+    expect(r.success).toBe(false);
+    expect(r.reason).toBe("invalid_solution");
   });
 
   test("rejects mismatched solution count", async () => {

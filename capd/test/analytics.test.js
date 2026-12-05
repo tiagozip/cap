@@ -44,31 +44,8 @@ if (!redisAvailable) {
   await events.initEvents();
   webhooks.startWebhooks();
 
-  const fnv1a = (str) => {
-    let hash = 2166136261;
-    for (let i = 0; i < str.length; i++) {
-      hash ^= str.charCodeAt(i);
-      hash +=
-        (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
-    }
-    return hash >>> 0;
-  };
-  const prng = (seed, length) => {
-    let state = fnv1a(seed);
-    let result = "";
-    while (result.length < length) {
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      state >>>= 0;
-      result += state.toString(16).padStart(8, "0");
-    }
-    return result.substring(0, length);
-  };
-  const solve = (token, c, s, d) =>
-    Array.from({ length: c }, (_, i) => {
-      const salt = prng(`${token}${i + 1}`, s);
-      const target = prng(`${token}${i + 1}d`, d);
+  const solve = (challenges) =>
+    challenges.map(([salt, target]) => {
       for (let n = 0; ; n++) {
         if (
           createHash("sha256")
@@ -122,12 +99,7 @@ if (!redisAvailable) {
     if (res.status !== 200)
       return { status: res.status, stage: "challenge", body: await res.json() };
     const ch = await res.json();
-    const solutions = solve(
-      ch.token,
-      ch.challenge.c,
-      ch.challenge.s,
-      ch.challenge.d,
-    );
+    const solutions = solve(ch.challenge);
     const red = await call(`${SITE_KEY}/redeem`, {
       ...opts,
       body: { token: ch.token, solutions },
@@ -340,7 +312,7 @@ if (!redisAvailable) {
         },
       ]);
       const r = await fullSolve();
-      expect(r.challenge.challenge.c).toBe(6);
+      expect(r.challenge.challenge).toHaveLength(6);
       const verify = await (
         await call("siteverify", {
           body: { secret: SECRET_KEY, response: r.body.token },
@@ -348,6 +320,38 @@ if (!redisAvailable) {
       ).json();
       expect(verify.riskFlags).toContain("rule:chrome-flag");
       expect(verify.rules).toEqual(["pt", "chrome-flag"]);
+    });
+
+    test("result-stage harder rule returns a sufficient replacement", async () => {
+      await saveRules(SITE_KEY, [
+        {
+          id: "fast",
+          name: "fast",
+          enabled: true,
+          match: "all",
+          action: "harder",
+          factor: 3,
+          conditions: [{ field: "solve_ms", op: "gte", value: 0 }],
+        },
+      ]);
+      try {
+        const first = await fullSolve();
+        expect(first.status).toBe(409);
+        expect(first.body.reason).toBe("harder_required");
+        expect(first.body.challenge.challenge).toHaveLength(6);
+
+        const challenge = first.body.challenge;
+        const red = await call(`${SITE_KEY}/redeem`, {
+          body: {
+            token: challenge.token,
+            solutions: solve(challenge.challenge),
+          },
+        });
+        expect(red.status).toBe(200);
+        expect((await red.json()).success).toBe(true);
+      } finally {
+        await saveRules(SITE_KEY, []);
+      }
     });
 
     test("result rules block at redeem, allow rules skip signal blocks", async () => {
@@ -404,6 +408,35 @@ if (!redisAvailable) {
         statuses.push((await call(`${SITE_KEY}/challenge`, { ip })).status);
       expect(statuses.slice(0, 3)).toEqual([200, 200, 200]);
       expect(statuses.at(-1)).toBe(403);
+      await saveRules(SITE_KEY, []);
+    });
+
+    test("ip velocity uses its memory buffer when storage fails", async () => {
+      await saveRules(SITE_KEY, [
+        {
+          id: "buffered-burst",
+          name: "buffered burst",
+          enabled: true,
+          match: "all",
+          action: "block",
+          conditions: [{ field: "ip_velocity", op: "gt", value: 3 }],
+        },
+      ]);
+      const ip = `198.18.2.${Math.floor(Math.random() * 200) + 1}`;
+      const base = `vel:${SITE_KEY}:ip:${ip}`;
+      const minute = Math.floor(Date.now() / 60_000);
+      for (const m of [minute - 1, minute, minute + 1])
+        await db.send("HSET", [`${base}:${m}`, "wrong", "type"]);
+      const statuses = [];
+      for (let i = 0; i < 5; i++)
+        statuses.push((await call(`${SITE_KEY}/challenge`, { ip })).status);
+      expect(statuses.slice(0, 3)).toEqual([200, 200, 200]);
+      expect(statuses.at(-1)).toBe(403);
+      await db.del(
+        `${base}:${minute - 1}`,
+        `${base}:${minute}`,
+        `${base}:${minute + 1}`,
+      );
       await saveRules(SITE_KEY, []);
     });
 

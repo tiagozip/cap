@@ -225,6 +225,20 @@ if (!redisAvailable) {
       expect(existing.json.some((k) => k.name === "escalated")).toBe(false);
     });
 
+    test("unscoped writable key cannot mint api keys", async () => {
+      const { json } = await makeApiKey({ name: "unscoped-mint" });
+      const mint = await call("POST", "/server/settings/apikeys", {
+        body: { name: "persistent" },
+        auth: `Bot ${json.apiKey}`,
+      });
+      expect(mint.status).toBe(403);
+      expect(mint.json.error).toContain("dashboard sessions");
+      const existing = await call("GET", "/server/settings/apikeys", {
+        auth: admin,
+      });
+      expect(existing.json.some((k) => k.name === "persistent")).toBe(false);
+    });
+
     test("read-only key cannot write a config with a valid body", async () => {
       const { json } = await makeApiKey({
         name: "ro-config",

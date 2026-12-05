@@ -5,16 +5,13 @@ import {
   generateInstrumentation,
   serializeBound,
 } from "../src/instrumentation.js";
-import { prng } from "../src/prng.js";
 
 export const TEST_SECRET =
   "meow-meow-meow-meow-dont-use-in-prod-meow-meow-meow-meow";
 
-export async function solveChallenge(token, c, s, d) {
+export async function solveChallenge(challenges) {
   const solutions = [];
-  for (let i = 1; i <= c; i++) {
-    const salt = prng(`${token}${i}`, s);
-    const target = prng(`${token}${i}d`, d);
+  for (const [i, [salt, target]] of challenges.entries()) {
     let n = 0;
     while (true) {
       const hash = await sha256Hex(salt + n);
@@ -25,7 +22,7 @@ export async function solveChallenge(token, c, s, d) {
       n++;
       if (n > 5_000_000) {
         throw new Error(
-          `solver gave up at challenge ${i}/${c} (target=${target})`,
+          `solver gave up at challenge ${i + 1}/${challenges.length} (target=${target})`,
         );
       }
     }
@@ -34,12 +31,7 @@ export async function solveChallenge(token, c, s, d) {
 }
 
 export async function solveChallengeFromPublic(pub) {
-  return await solveChallenge(
-    pub.token,
-    pub.challenge.c,
-    pub.challenge.s,
-    pub.challenge.d,
-  );
+  return await solveChallenge(pub.challenge);
 }
 
 export const emptyTrace = () => ({

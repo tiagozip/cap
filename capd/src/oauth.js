@@ -92,9 +92,13 @@ const issueTokens = async (grant, clientId) => {
 };
 
 const take = async (key) => {
-  const value = await readJson(key);
+  const value = await db.getdel(key);
   if (!value) return null;
-  return (await db.del(key)) ? value : null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 };
 
 const sessionOnly = ({ scope, set }) => {

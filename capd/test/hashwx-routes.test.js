@@ -32,6 +32,7 @@ if (!redisAvailable) {
     "../src/cap.js"
   );
   const { db } = await import("../src/db.js");
+  const { setHeaders } = await import("../src/settings-cache.js");
   const { hashwxReady, hashwxSeed, hashwxHash, hashwxTarget } = await import(
     "capjs-core"
   );
@@ -41,6 +42,9 @@ if (!redisAvailable) {
   const SECRET = "test-jwt-secret-32-bytes-padding-junk-1!";
   const DIFFICULTY = 60_000;
   const UA = "Mozilla/5.0 Chrome/120";
+  const IP = "198.51.100.7";
+
+  setHeaders({ ipHeader: "X-Forwarded-For", countryHeader: "", asnHeader: "" });
 
   const seedKey = async (config) => {
     await db.send("HSET", [
@@ -72,7 +76,11 @@ if (!redisAvailable) {
       await app.handle(
         new Request(`http://localhost/${SITE_KEY}/challenge`, {
           method: "POST",
-          headers: { "content-type": "application/json", "user-agent": UA },
+          headers: {
+            "content-type": "application/json",
+            "user-agent": UA,
+            "x-forwarded-for": IP,
+          },
           body: "{}",
         }),
       )
@@ -83,7 +91,11 @@ if (!redisAvailable) {
       await app.handle(
         new Request(`http://localhost/${SITE_KEY}/redeem`, {
           method: "POST",
-          headers: { "content-type": "application/json", "user-agent": UA },
+          headers: {
+            "content-type": "application/json",
+            "user-agent": UA,
+            "x-forwarded-for": IP,
+          },
           body: JSON.stringify(body),
         }),
       )
@@ -281,7 +293,11 @@ if (!redisAvailable) {
         await app.handle(
           new Request(`http://localhost/${SITE_KEY}/challenge?wasm=0`, {
             method: "POST",
-            headers: { "content-type": "application/json", "user-agent": UA },
+            headers: {
+              "content-type": "application/json",
+              "user-agent": UA,
+              "x-forwarded-for": IP,
+            },
             body: "{}",
           }),
         )

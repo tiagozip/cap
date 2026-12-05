@@ -26,15 +26,20 @@ if (!redisAvailable) {
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
   const { auth } = await import("../src/auth.js");
   const { server } = await import("../src/server.js");
-  const { capServer } = await import("../src/cap.js");
+  const { capServer, requestBinding } = await import("../src/cap.js");
   const { siteverifyServer } = await import("../src/siteverify.js");
   const { db } = await import("../src/db.js");
+  const { setHeaders } = await import("../src/settings-cache.js");
   const app = new Elysia()
     .use(auth)
     .use(server)
     .use(capServer)
     .use(siteverifyServer);
   const created = [];
+  const IP = "198.51.100.7";
+  const UA = "Mozilla/5.0 Chrome/120";
+
+  setHeaders({ ipHeader: "X-Forwarded-For", countryHeader: "", asnHeader: "" });
   const call = async (path, body, authorization, method = "POST") =>
     (
       await app.handle(
@@ -42,7 +47,8 @@ if (!redisAvailable) {
           method,
           headers: {
             "content-type": "application/json",
-            "user-agent": "Mozilla/5.0 Chrome/120",
+            "user-agent": UA,
+            "x-forwarded-for": IP,
             ...(authorization && { authorization }),
           },
           ...(body && { body: JSON.stringify(body) }),
@@ -55,6 +61,7 @@ if (!redisAvailable) {
       format: 2,
       protocols: ["instrumentation"],
       scope: siteKey,
+      requestBinding: requestBinding({ ip: IP, ua: UA, asn: 0 }),
       instrumentation,
       instrumentationGenerator: async (o) => {
         meta = await generateInstrumentation(o);

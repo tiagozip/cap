@@ -230,7 +230,15 @@ export function createApp(options = {}, { docs = true } = {}) {
       if (!target) return;
       set.headers.vary = "Origin";
       const from = request.headers.get("origin");
-      if (from && (target.any || (await checkCorsOrigin(target.siteKey, from))))
+      if (
+        from &&
+        !target.any &&
+        !(await checkCorsOrigin(target.siteKey, from))
+      ) {
+        set.status = 403;
+        return { error: "Origin not allowed" };
+      }
+      if (from)
         set.headers["access-control-allow-origin"] = target.any ? "*" : from;
       if (request.method !== "OPTIONS") return;
       set.headers["access-control-allow-methods"] = "GET, POST";

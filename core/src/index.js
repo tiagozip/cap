@@ -13,6 +13,7 @@ import {
 import {
   decryptGcm,
   encryptGcm,
+  hmacSha256,
   jwtSigHex,
   jwtSign,
   jwtVerify,
@@ -64,7 +65,6 @@ export {
   setHashwxModule,
 } from "./hashwx.js";
 
-import { fnv1a, fnv1aResume, prngFromHash } from "./prng.js";
 import {
   buildRswMinter as _buildRswMinter,
   deserializeRswKeypair,
@@ -119,6 +119,81 @@ const DEFAULT_TOKEN_TTL_MS = 20 * 60 * 1000;
 const MAX_CHALLENGE_COUNT = 1000;
 const MAX_CHALLENGE_SIZE = 256;
 const MAX_CHALLENGE_DIFFICULTY = 16;
+
+function expandShaChallenge(root, label, index, length) {
+  let out = "";
+  for (let block = 0; out.length < length; block++) {
+    out += hmacSha256(
+      root,
+      JSON.stringify([label, index, block]),
+    ).toString("hex");
+  }
+  return out.slice(0, length);
+}
+
+function deriveShaChallenges(secret, payload) {
+  const root = hmacSha256(
+    secret,
+    JSON.stringify([
+      "cap:sha256-pow",
+      payload.sk ?? "",
+      payload.n,
+      payload.c,
+      payload.s,
+      payload.d,
+    ]),
+  );
+  return Array.from({ length: payload.c }, (_, i) => {
+    const index = i + 1;
+    return [
+      expandShaChallenge(root, "salt", index, payload.s),
+      expandShaChallenge(root, "target", index, payload.d),
+    ];
+  });
+}
+
+function sealRequestBinding(binding) {
+  if (binding === undefined) return undefined;
+  if (
+    !binding ||
+    typeof binding !== "object" ||
+    typeof binding.ip !== "string" ||
+    binding.ip.length === 0 ||
+    binding.ip.length > 64 ||
+    typeof binding.userAgentHash !== "string" ||
+    !/^[0-9a-f]{8}$/.test(binding.userAgentHash) ||
+    !Number.isInteger(binding.asn) ||
+    binding.asn < 0 ||
+    binding.asn > 4_294_967_295
+  ) {
+    throw new Error(
+      "[capjs-core] requestBinding requires an IP string, an 8-character lowercase hex userAgentHash, and an ASN number",
+    );
+  }
+  return { ip: binding.ip, ua: binding.userAgentHash, asn: binding.asn };
+}
+
+function openRequestBinding(binding) {
+  if (
+    !binding ||
+    typeof binding !== "object" ||
+    typeof binding.ip !== "string" ||
+    binding.ip.length === 0 ||
+    binding.ip.length > 64 ||
+    typeof binding.ua !== "string" ||
+    !/^[0-9a-f]{8}$/.test(binding.ua) ||
+    !Number.isInteger(binding.asn) ||
+    binding.asn < 0 ||
+    binding.asn > 4_294_967_295
+  ) {
+    return null;
+  }
+  return {
+    ip: binding.ip,
+    userAgentHash: binding.ua,
+    asn: binding.asn,
+  };
+}
 
 function assertSecret(secret) {
   if (!secret) {
@@ -342,6 +417,14 @@ export async function generateChallenge(secret, opts = {}) {
   };
   if (opts.scope) payload.sk = String(opts.scope);
   if (opts.extra && typeof opts.extra === "object") payload.x = opts.extra;
+  const requestBinding = sealRequestBinding(opts.requestBinding);
+  if (requestBinding) {
+    payload.er = encryptGcm(
+      requestBinding,
+      secret,
+      "cap:request-binding",
+    );
+  }
   const bh = behaviorPolicy(opts.behavior);
   if (bh) payload.bh = bh;
 
@@ -354,7 +437,11 @@ export async function generateChallenge(secret, opts = {}) {
   }
 
   const token = jwtSign(payload, secret);
-  const result = { challenge: { c, s, d }, token, expires };
+  const result = {
+    challenge: deriveShaChallenges(secret, payload),
+    token,
+    expires,
+  };
   if (instrumentation) result.instrumentation = instrumentation;
   if (bh) result.behavior = true;
   return result;
@@ -362,6 +449,26 @@ export async function generateChallenge(secret, opts = {}) {
 
 function fail(reason, extra) {
   return { success: false, reason, ...(extra || {}) };
+}
+
+function verifiedWork(expected) {
+  const work = [];
+  const sha = expected.filter((e) => e.protocol === "sha256-pow");
+  if (sha.length) {
+    work.push({
+      protocol: "sha256-pow",
+      challengeCount: sha.length,
+      challengeDifficulty: Math.min(...sha.map((e) => e.target.length)),
+    });
+  }
+  const hashwx = expected.filter((e) => e.protocol === "hashwx");
+  if (hashwx.length) {
+    work.push({
+      protocol: "hashwx",
+      difficulty: hashwx.reduce((sum, e) => sum + e.d, 0),
+    });
+  }
+  return work;
 }
 
 export async function validateChallenge(secret, body, opts = {}) {
@@ -397,9 +504,21 @@ export async function validateChallenge(secret, body, opts = {}) {
     size < 1 ||
     size > MAX_CHALLENGE_SIZE ||
     difficulty < 1 ||
-    difficulty > MAX_CHALLENGE_DIFFICULTY
+    difficulty > MAX_CHALLENGE_DIFFICULTY ||
+    typeof payload.n !== "string" ||
+    !/^[0-9a-f]{50}$/.test(payload.n) ||
+    (payload.sk !== undefined && typeof payload.sk !== "string")
   ) {
     return fail("invalid_token");
+  }
+
+  let requestBinding;
+  if (payload.er !== undefined) {
+    if (typeof payload.er !== "string") return fail("invalid_token");
+    requestBinding = openRequestBinding(
+      decryptGcm(payload.er, secret, "cap:request-binding"),
+    );
+    if (!requestBinding) return fail("invalid_token");
   }
 
   if (solutions.length !== c) return fail("invalid_solutions");
@@ -407,14 +526,9 @@ export async function validateChallenge(secret, body, opts = {}) {
     if (typeof solutions[i] !== "number") return fail("invalid_solutions");
   }
 
-  const token = body.token;
-  const tokenFnv = fnv1a(token);
+  const challenges = deriveShaChallenges(secret, payload);
   for (let i = 0; i < c; i++) {
-    const idxStr = String(i + 1);
-    const saltSeed = fnv1aResume(tokenFnv, idxStr);
-    const targetSeed = fnv1aResume(saltSeed, "d");
-    const salt = prngFromHash(saltSeed, size);
-    const target = prngFromHash(targetSeed, difficulty);
+    const [salt, target] = challenges[i];
     const hash = sha256Bytes(salt + solutions[i]);
     if (!powMatchesPrefix(hash, parseHexPrefix(target))) {
       return fail("invalid_solution");
@@ -487,6 +601,13 @@ export async function validateChallenge(secret, body, opts = {}) {
 
   const tokenTtlMs = opts.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS;
   const tokenExpires = Date.now() + tokenTtlMs;
+  const work = [
+    {
+      protocol: "sha256-pow",
+      challengeCount: c,
+      challengeDifficulty: difficulty,
+    },
+  ];
 
   if (typeof opts.signToken === "function") {
     const signed = await opts.signToken({
@@ -501,6 +622,8 @@ export async function validateChallenge(secret, body, opts = {}) {
       scope: payload.sk ?? null,
       iat: payload.iat,
       riskFlags,
+      work,
+      ...(requestBinding && { requestBinding }),
       ...(behavior && { behavior }),
       ...(agent && { agent }),
     };
@@ -517,6 +640,8 @@ export async function validateChallenge(secret, body, opts = {}) {
     scope: payload.sk ?? null,
     iat: payload.iat,
     riskFlags,
+    work,
+    ...(requestBinding && { requestBinding }),
     ...(behavior && { behavior }),
     ...(agent && { agent }),
   };
@@ -597,12 +722,17 @@ async function generateChallengeV2(secret, opts) {
     }
   }
 
+  const requestBinding = sealRequestBinding(opts.requestBinding);
   const tokenPayload = {
     f: 2,
     n: randomHex(16),
     exp,
     iat: now,
-    ev: encryptGcm({ expected }, secret, "cap:fmt2-v1"),
+    ev: encryptGcm(
+      { expected, ...(requestBinding && { requestBinding }) },
+      secret,
+      "cap:fmt2-v1",
+    ),
   };
   if (opts.scope) tokenPayload.sk = String(opts.scope);
   if (opts.extra && typeof opts.extra === "object") tokenPayload.x = opts.extra;
@@ -622,6 +752,11 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
   if (!decrypted || !Array.isArray(decrypted.expected))
     return fail("invalid_token");
   const expected = decrypted.expected;
+  let requestBinding;
+  if (decrypted.requestBinding !== undefined) {
+    requestBinding = openRequestBinding(decrypted.requestBinding);
+    if (!requestBinding) return fail("invalid_token");
+  }
   const solutions = body.solutions;
   let riskFlags = [];
   let bound = null;
@@ -715,6 +850,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
 
   const tokenTtlMs = opts.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS;
   const tokenExpires = Date.now() + tokenTtlMs;
+  const work = verifiedWork(expected);
 
   if (typeof opts.signToken === "function") {
     const signed = await opts.signToken({
@@ -729,6 +865,8 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       scope: payload.sk ?? null,
       iat: payload.iat,
       riskFlags,
+      work,
+      ...(requestBinding && { requestBinding }),
       ...(behavior && { behavior }),
       ...(agent && { agent }),
     };
@@ -745,6 +883,8 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     scope: payload.sk ?? null,
     iat: payload.iat,
     riskFlags,
+    work,
+    ...(requestBinding && { requestBinding }),
     ...(behavior && { behavior }),
     ...(agent && { agent }),
   };

@@ -212,10 +212,6 @@ export const CATALOG = {
     "List dashboard sign-in sessions.",
   ],
   "GET /server/settings/apikeys": ["list_api_keys", "List API keys."],
-  "POST /server/settings/apikeys": [
-    "create_api_key",
-    "Create an API key, optionally limited to some site keys or read-only. The response holds the key, shown only once.",
-  ],
   "DELETE /server/settings/apikeys/:id": [
     "delete_api_key",
     "Delete an API key.",
@@ -317,6 +313,7 @@ export const CATALOG = {
 export const EXCLUDED = new Set([
   "POST /server/logout",
   "GET /server/api-docs",
+  "POST /server/settings/apikeys",
   "PUT /server/settings/proxy-auth",
   "POST /server/settings/proxy-auth/secret",
   "GET /server/keys/:siteKey/events/export",

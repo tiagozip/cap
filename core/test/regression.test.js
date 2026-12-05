@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { jwtSign, jwtVerify, sha256Hex } from "../src/crypto.js";
 import { generateChallenge, validateChallenge } from "../src/index.js";
-import { prng } from "../src/prng.js";
 import { solveChallengeFromPublic, TEST_SECRET } from "./helpers.js";
 
 describe("regression: nonce 0 is a valid solution (server@3.0.1)", () => {
@@ -13,8 +12,7 @@ describe("regression: nonce 0 is a valid solution (server@3.0.1)", () => {
         challengeSize: 8,
         challengeDifficulty: 1,
       });
-      const salt = prng(`${pub.token}1`, 8);
-      const target = prng(`${pub.token}1d`, 1);
+      const [salt, target] = pub.challenge[0];
       const hash = await sha256Hex(salt + 0);
       if (hash.startsWith(target)) {
         const r = await validateChallenge(TEST_SECRET, {
@@ -35,8 +33,7 @@ describe("regression: nonce 0 is a valid solution (server@3.0.1)", () => {
         challengeSize: 8,
         challengeDifficulty: 2,
       });
-      const salt = prng(`${pub.token}1`, 8);
-      const target = prng(`${pub.token}1d`, 2);
+      const [salt, target] = pub.challenge[0];
       const hash = await sha256Hex(salt + 0);
       if (!hash.startsWith(target)) {
         const r = await validateChallenge(TEST_SECRET, {
