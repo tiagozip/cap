@@ -241,4 +241,52 @@ if (!redisAvailable) {
       else expect(result.success).toBe(true);
     }
   });
+
+  test("siteverify limit saves, validates and applies right away", async () => {
+    const key = await call(
+      "/server/keys",
+      { name: "siteverify-limit-test" },
+      authorization,
+    );
+    created.push(key);
+    const put = (body) =>
+      call(`/server/keys/${key.siteKey}/config`, body, authorization, "PUT");
+    const stored = async () =>
+      JSON.parse(await db.hget(`key:${key.siteKey}`, "config"));
+    for (const [field, value, ok] of [
+      ["siteverifyMax", 0, false],
+      ["siteverifyMax", 100_001, false],
+      ["siteverifyMax", 1.5, false],
+      ["siteverifyDuration", 999, false],
+      ["siteverifyDuration", 3_600_001, false],
+      ["siteverifyMax", 100_000, true],
+      ["siteverifyDuration", 3_600_000, true],
+    ])
+      expect([
+        field,
+        value,
+        (await put({ [field]: value })).success === true,
+      ]).toEqual([field, value, ok]);
+    await put({ siteverifyMax: 1, siteverifyDuration: 60_000 });
+    await put({ name: "renamed" });
+    expect(await stored()).toMatchObject({
+      siteverifyMax: 1,
+      siteverifyDuration: 60_000,
+    });
+    const verify = async () => {
+      const token = `${key.siteKey}:${Math.random().toString(16).slice(2)}:x`;
+      await db.set(`token:${token}`, String(Date.now() + 60_000));
+      const res = await app.handle(
+        new Request(`http://localhost/${key.siteKey}/siteverify`, {
+          headers: { "x-cap-secret": key.secretKey, "x-cap-token": token },
+        }),
+      );
+      return [res.status, res.headers.get("x-ratelimit-limit")];
+    };
+    expect(await verify()).toEqual([200, "1"]);
+    expect(await verify()).toEqual([429, "1"]);
+    await put({ siteverifyMax: null });
+    expect((await stored()).siteverifyMax).toBeNull();
+    expect(await verify()).toEqual([200, "10000"]);
+  });
 }

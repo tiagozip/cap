@@ -10,6 +10,8 @@ export const BROWSER_HEADERS = [
   "sec-ch-ua-platform",
 ];
 
+export const SITEVERIFY_DEFAULT = { max: 10_000, duration: 10_000 };
+
 export const protocolOf = (config) =>
   config?.protocol === "sha256-pow" || (!config?.protocol && !config?.rsw)
     ? "sha256-pow"
@@ -34,6 +36,10 @@ export const formFrom = (key) => {
     allowVerifiedAgents: !!c.allowVerifiedAgents,
     ratelimitMax: c.ratelimitMax ?? null,
     ratelimitSeconds: c.ratelimitDuration ? c.ratelimitDuration / 1000 : null,
+    siteverifyMax: c.siteverifyMax ?? null,
+    siteverifySeconds: c.siteverifyDuration
+      ? c.siteverifyDuration / 1000
+      : null,
     corsOn: !!c.corsOrigins?.length,
     origins: [...(c.corsOrigins ?? [])],
     blockNonBrowserUA: !!c.blockNonBrowserUA,
@@ -52,6 +58,7 @@ export const payloadOf = (f) => {
   const num = (v) =>
     v === null || v === "" || v === undefined ? null : Number(v);
   const seconds = num(f.ratelimitSeconds);
+  const verifySeconds = num(f.siteverifySeconds);
   return {
     name: f.name.trim(),
     protocol: f.protocol,
@@ -71,6 +78,9 @@ export const payloadOf = (f) => {
     allowVerifiedAgents: f.allowVerifiedAgents,
     ratelimitMax: num(f.ratelimitMax),
     ratelimitDuration: seconds === null ? null : Math.round(seconds * 1000),
+    siteverifyMax: num(f.siteverifyMax),
+    siteverifyDuration:
+      verifySeconds === null ? null : Math.round(verifySeconds * 1000),
     corsOrigins: origins.length ? [...new Set(origins)] : null,
     blockNonBrowserUA: f.blockNonBrowserUA,
     requiredHeaders: headers.length ? headers : null,

@@ -22,7 +22,7 @@ import Integration from "../integration/Integration.svelte";
 import Webhooks from "../rules/Webhooks.svelte";
 import Advanced from "./Advanced.svelte";
 import DangerZone from "./DangerZone.svelte";
-import { changesOf, formFrom, payloadOf } from "./form.js";
+import { changesOf, formFrom, payloadOf, SITEVERIFY_DEFAULT } from "./form.js";
 import Limits from "./Limits.svelte";
 import { normalizeOrigin } from "./origins.js";
 import ShareLinks from "./ShareLinks.svelte";
@@ -83,6 +83,8 @@ const items = $derived(
   describe(changes, payloadOf(baseline), {
     ratelimitMax: app.settings.ratelimit?.max ?? 30,
     ratelimitDuration: app.settings.ratelimit?.duration ?? 5000,
+    siteverifyMax: SITEVERIFY_DEFAULT.max,
+    siteverifyDuration: SITEVERIFY_DEFAULT.duration,
   }),
 );
 
@@ -114,6 +116,13 @@ function validate() {
     !inRange(p.ratelimitDuration, 1000, 3_600_000)
   )
     next.ratelimitSeconds = "The time window must be from 1 to 3,600 seconds.";
+  if (p.siteverifyMax !== null && !inRange(p.siteverifyMax, 1, 100_000))
+    next.siteverifyMax = "Max requests must be from 1 to 100,000.";
+  if (
+    p.siteverifyDuration !== null &&
+    !inRange(p.siteverifyDuration, 1000, 3_600_000)
+  )
+    next.siteverifySeconds = "The time window must be from 1 to 3,600 seconds.";
   const badOrigin = form.corsOn
     ? form.origins.findIndex((o) => o.trim() && !normalizeOrigin(o))
     : -1;
@@ -132,6 +141,8 @@ function validate() {
     challengeCount: "cfgChallengeCount",
     ratelimitMax: "cfgRatelimitMax",
     ratelimitSeconds: "cfgRatelimitSeconds",
+    siteverifyMax: "cfgSiteverifyMax",
+    siteverifySeconds: "cfgSiteverifySeconds",
     origins: `cfgOrigin-${Math.max(badOrigin, 0)}`,
   };
   document.getElementById(ids[first])?.focus();
@@ -179,7 +190,7 @@ async function save() {
     {
       id: "cfgAccess",
       label: "Access",
-      dot: ["ratelimitMax", "ratelimitDuration", "corsOrigins", "blockNonBrowserUA", "requiredHeaders"].some((k) => k in changes),
+      dot: ["ratelimitMax", "ratelimitDuration", "siteverifyMax", "siteverifyDuration", "corsOrigins", "blockNonBrowserUA", "requiredHeaders"].some((k) => k in changes),
     },
     {
       id: "cfgPuzzle",

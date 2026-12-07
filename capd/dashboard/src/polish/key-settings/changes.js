@@ -9,6 +9,12 @@ const FIELDS = {
     "cfgRatelimitSeconds",
     (v) => `${(v / 1000).toLocaleString()} seconds`,
   ],
+  siteverifyMax: ["Siteverify limit requests", "cfgSiteverifyMax"],
+  siteverifyDuration: [
+    "Siteverify limit window",
+    "cfgSiteverifySeconds",
+    (v) => `${(v / 1000).toLocaleString()} seconds`,
+  ],
   corsOrigins: ["Allowed websites", "cfgCorsEnabled"],
   blockNonBrowserUA: ["Block non-browsers", "cfgBlockNonBrowserUA", onOff],
   requiredHeaders: ["Required headers", "cfgRequiredHeadersEnabled"],

@@ -23,7 +23,7 @@ The add dialog shows a live preview of the message for the service and condition
 | Every token check | Your backend calls siteverify |
 | Blocked requests | Rules, lists or detection block a request |
 | Failed solves | A wrong answer, or an expired or reused challenge |
-| Rate-limited requests | A visitor goes over the rate limit |
+| Rate-limited requests | A visitor goes over the rate limit, or a key goes over its siteverify limit |
 | Failed token checks | Your backend sends a token that doesn't verify |
 | Solves with risk flags | A solve passes, but a detection signal fired |
 | Risk score over a value | Behavior scoring rates the solve at or above the score you set |
