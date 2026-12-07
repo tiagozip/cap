@@ -63,6 +63,18 @@ const STRINGS = {
       ["server", "คำนวณคำตอบใหม่จากสิ่งที่จด ฟิลด์ที่ถูกแก้หรือหายไปจึงไม่ผ่าน จากนั้นให้ผ่าน ติดธง หรือบล็อกการแก้โจทย์นั้น"],
     ],
   },
+  tr: {
+    server: "Sunucunuz",
+    browser: "Ziyaretçinin tarayıcısı",
+    label: "Instrumentation sınaması nasıl işler",
+    steps: [
+      ["server", "Bu sınama için rastgele matematik işlemleri ve DOM adımlarından yeni bir program yazar ve cevabı kendine saklar."],
+      ["browser", "Widget programı gizli bir iframe'de çalıştırır. Önce tarayıcının yerleşik fonksiyonlarının değiştirilmediğini kontrol eder."],
+      ["browser", "Program, tarayıcıya dair bilgileri ve yapay zeka agent'larının bıraktığı izleri not eder. Site anahtarı istiyorsa işaretçi ve tuş hareketlerini de kaydeder."],
+      ["browser", "Not ettiği her şeyi hash'leyerek cevaba katar ve cevabı iş kanıtıyla birlikte gönderir."],
+      ["server", "Cevabı notlardan yeniden hesaplar; bu yüzden değiştirilmiş ya da eksik bir alan kontrolden geçemez. Ardından çözümü geçirir, işaretler ya da engeller."],
+    ],
+  },
 };
 
 const { lang } = useData();
