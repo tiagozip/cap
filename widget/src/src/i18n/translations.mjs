@@ -8,6 +8,7 @@ export const shipped = [
   "ja",
   "de",
   "fr",
+  "tr",
 ];
 
 export const shippedKeys = [
@@ -464,14 +465,14 @@ export const translations = {
     "Ben insanım",
     "Doğrulanıyor...",
     "İnsansınız",
-    "Hata. Tekrar deneyin.",
+    "Hata. Yeniden deneyin.",
     "Lütfen insan olduğunuzu doğrulayın",
     "Sorun giderme",
     "Cap doğrulaması",
     "İnsan olduğunuzu doğrulamak için tıklayın",
     "İnsan olduğunuz doğrulanıyor, lütfen bekleyin",
-    "İnsan olduğunuzu doğruladık, devam edebilirsiniz",
-    "Bir hata oluştu, tekrar deneyin",
+    "İnsan olduğunuzu doğruladık, artık devam edebilirsiniz",
+    "Bir hata oluştu, lütfen yeniden deneyin",
     "Çok daha hızlı çözüm için WASM'ı etkinleştirin",
   ],
   vi: [

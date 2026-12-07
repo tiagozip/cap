@@ -178,7 +178,7 @@ Jedes Event ist ein `CustomEvent`.
 
 ## Sprachen {#languages}
 
-Das Widget folgt der Browsersprache für Arabisch, vereinfachtes Chinesisch, Französisch, Deutsch, Hindi, Japanisch, Portugiesisch, Russisch und Spanisch. Sonst nutzt es Englisch. Setze `data-cap-lang="de"` am Widget oder `window.CAP_LANG = "de"` für die gesamte Seite, um selbst eine Sprache zu wählen.
+Das Widget folgt der Browsersprache für Arabisch, vereinfachtes Chinesisch, Französisch, Deutsch, Hindi, Japanisch, Portugiesisch, Russisch, Spanisch und Türkisch. Sonst nutzt es Englisch. Setze `data-cap-lang="de"` am Widget oder `window.CAP_LANG = "de"` für die gesamte Seite, um selbst eine Sprache zu wählen.
 
 Um eine Beschriftung zu ändern, setze ihr `data-cap-i18n-*`-Attribut:
 

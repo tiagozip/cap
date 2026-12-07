@@ -63,6 +63,7 @@ const LANGS = [
   ["pt", "Portuguese"],
   ["ru", "Russian"],
   ["es", "Spanish"],
+  ["tr", "Turkish"],
 ];
 
 const defaults = () => ({
