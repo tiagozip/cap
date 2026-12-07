@@ -178,7 +178,7 @@ Each event is a `CustomEvent`.
 
 ## Languages
 
-The widget follows the browser's language for Arabic, Chinese (Simplified), French, German, Hindi, Japanese, Portuguese, Russian and Spanish, and uses English otherwise. Set `data-cap-lang="de"` on a widget, or `window.CAP_LANG = "de"` for the whole page, to choose one yourself.
+The widget follows the browser's language for Arabic, Chinese (Simplified), French, German, Hindi, Japanese, Portuguese, Russian, Spanish and Turkish, and uses English otherwise. Set `data-cap-lang="de"` on a widget, or `window.CAP_LANG = "de"` for the whole page, to choose one yourself.
 
 To change any label, set its `data-cap-i18n-*` attribute:
 
