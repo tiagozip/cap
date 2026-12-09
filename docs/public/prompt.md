@@ -133,6 +133,7 @@ Environment variables:
 | --- | --- | --- |
 | `ADMIN_KEY` | none | Required. Dashboard password, at least 12 characters. It also encrypts stored site secrets, so changing it makes them unrevealable until you reset them. |
 | `VALKEY_URL` | `redis://localhost:6379` | Valkey connection string. Redis works too. Use `rediss://` for TLS, with `VALKEY_TLS_CA`, `VALKEY_TLS_CERT` and `VALKEY_TLS_KEY` as needed. |
+| `VALKEY_SENTINELS` | (unset) | Comma-separated Sentinel `host:port` list. Cap resolves the master through them and follows failovers. Use with `VALKEY_SENTINEL_MASTER` (default `mymaster`) and optional `VALKEY_SENTINEL_USERNAME` / `VALKEY_SENTINEL_PASSWORD`. |
 | `CLICKHOUSE_URL` | unset | Stores events in ClickHouse, for example `http://cap:password@clickhouse:8123/cap`. |
 | `ANALYTICS` | DuckDB, or ClickHouse when `CLICKHOUSE_URL` is set | `duckdb`, `clickhouse`, `redis` for hourly totals in Valkey that every Cap container shares, or `off`. Verification, rules and webhooks work in every mode. |
 | `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | `256MB`, `2` | DuckDB limits. |

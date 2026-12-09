@@ -2,7 +2,7 @@ import { RedisClient } from "bun";
 import { Elysia } from "elysia";
 import { db } from "#db";
 import { authBeforeHandle } from "./auth.js";
-import { valkeyOptions, valkeyUrl } from "./config.js";
+import { resolveValkeyUrl, valkeyOptions } from "./config.js";
 import { getClientIp } from "./events/context.js";
 import { onFlush } from "./events/index.js";
 import { scopeGuard } from "./guards.js";
@@ -30,7 +30,7 @@ const notify = (keys) => {
 
 export async function startLive() {
   try {
-    subscriber = new RedisClient(valkeyUrl(), valkeyOptions());
+    subscriber = new RedisClient(await resolveValkeyUrl(), valkeyOptions());
     await subscriber.subscribe(
       `${process.env.REDIS_PREFIX || ""}${CHANNEL}`,
       (message) => {
