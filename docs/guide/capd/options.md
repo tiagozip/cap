@@ -13,6 +13,9 @@ Most settings live in the dashboard, under **Instance settings** for the whole s
 | `ADMIN_KEY` | Dashboard password, at least 12 characters. Required. |
 | `VALKEY_URL` | Valkey connection string, `redis://localhost:6379` by default. Redis works too. |
 | `VALKEY_TLS_CA` | Path to a CA certificate in PEM format to trust for Valkey over TLS, for a server with a self-signed certificate. Use a `rediss://` URL. `VALKEY_TLS_CERT` and `VALKEY_TLS_KEY` add a client certificate when the server asks for one. |
+| `VALKEY_SENTINELS` | Comma-separated Sentinel addresses (`host:port`, port defaults to `26379`). When set, Cap asks the sentinels for the current master and reconnects to the new one after a failover. The host and port in `VALKEY_URL` are ignored; its scheme, credentials and database are still used. |
+| `VALKEY_SENTINEL_MASTER` | Master name the sentinels monitor, `mymaster` by default. |
+| `VALKEY_SENTINEL_USERNAME`, `VALKEY_SENTINEL_PASSWORD` | Credentials for the sentinels themselves, when they need auth. |
 | `CLICKHOUSE_URL` | Stores events in ClickHouse instead of DuckDB, for example `http://cap:password@clickhouse:8123/cap`. Write the password without URL encoding. |
 | `ANALYTICS` | Where Cap keeps analytics: `duckdb`, `clickhouse`, `redis` or `off`. `redis` keeps hourly totals in Valkey and `off` stores nothing, see [totals only or no analytics](./index.md#analytics-off). When unset, Cap uses ClickHouse if `CLICKHOUSE_URL` is set and DuckDB otherwise. |
 | `WEBHOOK_ALLOW_PRIVATE` | Set to `true` to let webhooks post to private and loopback addresses, like an n8n on your LAN. |

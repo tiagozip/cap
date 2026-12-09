@@ -1,18 +1,34 @@
 import { RedisClient } from "bun";
-import { valkeyOptions, valkeyUrl } from "./config.js";
+import { resolveValkeyUrl, sentinelConfig, valkeyOptions } from "./config.js";
 
-const redisUrl = valkeyUrl();
-const clientOptions = valkeyOptions();
 const prefix = process.env.REDIS_PREFIX || "";
+const useSentinel = !!sentinelConfig();
+// With sentinels, Bun's built-in reconnect would keep retrying the dead master
+// (~30s) instead of failing fast so we can ask the sentinels for the new one.
+const clientOptions = useSentinel
+  ? { ...valkeyOptions(), autoReconnect: false }
+  : valkeyOptions();
+const redact = (url) => url.replace(/\/\/[^@/]*@/, "//");
 
+// In sentinel mode, make sure the node we reached is really the master: right
+// after a failover a sentinel can briefly still report the old one.
+async function checkConnection(c) {
+  await c.send("PING", []);
+  if (!useSentinel) return;
+  const role = await c.send("ROLE", []);
+  if (!Array.isArray(role) || role[0] !== "master")
+    throw new Error(`node is not a master (role: ${role?.[0]})`);
+}
+
+let redisUrl = await resolveValkeyUrl();
 let client = new RedisClient(redisUrl, clientOptions);
 let reconnecting = null;
 
 try {
-  await client.send("PING", []);
+  await checkConnection(client);
 } catch (e) {
   console.error(
-    `[cap] Couldn't reach Valkey at ${redisUrl.replace(/\/\/[^@/]*@/, "//")}. Set VALKEY_URL to your Valkey server, for example redis://valkey:6379.`,
+    `[cap] Couldn't reach Valkey at ${redact(redisUrl)}. Set VALKEY_URL to your Valkey server, for example redis://valkey:6379.`,
   );
   throw e;
 }
@@ -22,18 +38,27 @@ const CONNECTION_ERRORS = new Set([
   "ERR_REDIS_CONNECTION_TIMEOUT",
 ]);
 
+// A demoted master answers writes with READONLY; reconnecting re-resolves the
+// master through the sentinels.
+const needsReconnect = (error) =>
+  CONNECTION_ERRORS.has(error?.code) ||
+  (useSentinel && /^READONLY\b/.test(error?.message ?? ""));
+
 const reconnect = () => {
   reconnecting ??= (async () => {
     console.error("[cap] Valkey connection lost, reconnecting");
     for (let delay = 500; ; delay = Math.min(delay * 2, 15000)) {
-      const next = new RedisClient(redisUrl, {
-        ...clientOptions,
-        connectionTimeout: 3000,
-      });
+      let url = redisUrl;
+      let next;
       try {
-        await next.send("PING", []);
+        if (useSentinel) url = await resolveValkeyUrl();
+        next = new RedisClient(url, {
+          ...clientOptions,
+          connectionTimeout: 3000,
+        });
+        await checkConnection(next);
       } catch {
-        next.close();
+        next?.close();
         await Bun.sleep(delay);
         continue;
       }
@@ -41,6 +66,9 @@ const reconnect = () => {
         client.close();
       } catch {}
       client = next;
+      if (url !== redisUrl)
+        console.error(`[cap] Valkey master is now ${redact(url)}`);
+      redisUrl = url;
       console.error("[cap] Valkey reconnected");
       return;
     }
@@ -54,12 +82,12 @@ async function withReconnect(run) {
   try {
     return await run();
   } catch (error) {
-    if (!CONNECTION_ERRORS.has(error?.code)) throw error;
+    if (!needsReconnect(error)) throw error;
     await Promise.race([reconnect(), Bun.sleep(4000)]);
     try {
       return await run();
     } catch (retryError) {
-      if (CONNECTION_ERRORS.has(retryError?.code)) reconnect();
+      if (needsReconnect(retryError)) reconnect();
       throw retryError;
     }
   }

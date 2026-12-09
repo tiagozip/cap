@@ -48,6 +48,83 @@ export function clickhouseConfig(env = process.env) {
 export const valkeyUrl = (env = process.env) =>
   env.VALKEY_URL || env.REDIS_URL || "redis://localhost:6379";
 
+export function parseSentinels(raw) {
+  return String(raw ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const match = /^\[?([^\]]+?)\]?(?::(\d+))?$/.exec(entry);
+      if (!match) throw new Error(`VALKEY_SENTINELS: invalid entry "${entry}"`);
+      return { host: match[1], port: Number(match[2] || 26379) };
+    });
+}
+
+export const sentinelConfig = (env = process.env) => {
+  const sentinels = parseSentinels(env.VALKEY_SENTINELS);
+  if (!sentinels.length) return null;
+  return {
+    sentinels,
+    master: env.VALKEY_SENTINEL_MASTER || "mymaster",
+    username: env.VALKEY_SENTINEL_USERNAME || "",
+    password: env.VALKEY_SENTINEL_PASSWORD || "",
+  };
+};
+
+// Replaces host:port in the configured URL, keeping scheme, credentials and db.
+export function withMasterAddress(url, host, port) {
+  const parsed = new URL(url);
+  parsed.hostname = host.includes(":") ? `[${host}]` : host;
+  parsed.port = String(port);
+  return parsed.toString();
+}
+
+const SENTINEL_TIMEOUT_MS = 3000;
+
+// Asks each sentinel in turn for the current master and returns a connection URL
+// for it. Without VALKEY_SENTINELS this is just valkeyUrl().
+export async function resolveValkeyUrl(
+  env = process.env,
+  { createClient = (url, opts) => new Bun.RedisClient(url, opts) } = {},
+) {
+  const base = valkeyUrl(env);
+  const config = sentinelConfig(env);
+  if (!config) return base;
+
+  const scheme = /^rediss:/i.test(base) ? "rediss" : "redis";
+  const auth = config.password
+    ? `${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}@`
+    : "";
+  const errors = [];
+  for (const { host, port } of config.sentinels) {
+    const h = host.includes(":") ? `[${host}]` : host;
+    const client = createClient(`${scheme}://${auth}${h}:${port}`, {
+      ...valkeyOptions(env),
+      connectionTimeout: SENTINEL_TIMEOUT_MS,
+      autoReconnect: false,
+    });
+    try {
+      const addr = await client.send("SENTINEL", [
+        "GET-MASTER-ADDR-BY-NAME",
+        config.master,
+      ]);
+      if (Array.isArray(addr) && addr.length === 2) {
+        return withMasterAddress(base, String(addr[0]), Number(addr[1]));
+      }
+      errors.push(`${h}:${port}: unknown master "${config.master}"`);
+    } catch (e) {
+      errors.push(`${h}:${port}: ${e.message}`);
+    } finally {
+      try {
+        client.close();
+      } catch {}
+    }
+  }
+  throw new Error(
+    `[cap] No sentinel returned a master for "${config.master}" (${errors.join("; ")})`,
+  );
+}
+
 export function valkeyOptions(env = process.env) {
   const files = {
     ca: env.VALKEY_TLS_CA,
