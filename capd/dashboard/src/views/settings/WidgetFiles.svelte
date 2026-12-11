@@ -10,12 +10,12 @@ import {
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
+import { highlight } from "../../lib/highlight.js";
 import { samples } from "../../lib/samples.js";
 import { toast } from "../../lib/ui.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
 import Health from "../../polish/settings-c/Health.svelte";
 import { setWidgetFiles, widgetScript } from "../integration/embed.svelte.js";
-import { highlight } from "../integration/highlight.js";
 
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,32})?$/;
 
@@ -238,9 +238,8 @@ const check = async () => {
         >
           <div class="flex min-h-0 flex-col gap-3 overflow-hidden">
             <p class="pt-2 text-sm text-pretty text-muted-foreground">
-              Load the widget from this server on any page that uses one of its keys, and replace
-              <code class="font-mono text-[0.9em] text-foreground">&lt;site-key&gt;</code> with the key's site key.
-              Each key's setup section already shows this snippet with its own key filled in.
+              Replace <code class="font-mono text-[0.9em] text-foreground">&lt;site-key&gt;</code> with a key's site key.
+              Each key's setup section shows this snippet filled in.
             </p>
             <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={usage} html={highlight(usage)} />
           </div>

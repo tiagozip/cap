@@ -1,37 +1,38 @@
 <script setup>
-import { onBeforeUnmount, onMounted } from "vue";
+import { onBeforeUnmount, onMounted, provide } from "vue";
 import ToolboxApi from "./ToolboxApi.vue";
 import ToolboxModes from "./ToolboxModes.vue";
 import ToolboxPow from "./ToolboxPow.vue";
-import ToolboxPrivacy from "./ToolboxPrivacy.vue";
-import ToolboxRate from "./ToolboxRate.vue";
-import ToolboxSize from "./ToolboxSize.vue";
 
 defineProps({ t: { type: Object, required: true }, lp: { type: String, default: "" } });
+
+provide("tbWall", (depth) =>
+  Array.from(
+    { length: depth },
+    (_, n) => `${n + 1}px ${n + 1}px 0 var(--iso-wall)`,
+  ).join(", "),
+);
 
 const cleanups = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 onMounted(() => {
-  const installId = setTimeout(() => {
-    const prev = window.CAP_CUSTOM_FETCH;
-    const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
-    const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    const mine = async (url, options) => {
-      if (!url.startsWith("/toolbox/")) return prev ? prev(url, options) : fetch(url, options);
-      if (url.endsWith("challenge")) {
-        await sleep(350);
-        return json({ challenge: Array.from({ length: 50 }, () => [hex(16), hex(2)]), token: "", expires: Date.now() + 600000 });
-      }
-      await sleep(650);
-      return json({ success: true, token: `${hex(5)}:${hex(12)}`, expires: Date.now() + 3600000 });
-    };
-    window.CAP_CUSTOM_FETCH = mine;
-    cleanups.push(() => {
-      if (window.CAP_CUSTOM_FETCH === mine) window.CAP_CUSTOM_FETCH = prev;
-    });
-  }, 60);
-  cleanups.push(() => clearTimeout(installId));
+  const prev = window.CAP_CUSTOM_FETCH;
+  const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const mine = async (url, options) => {
+    if (!url.startsWith("/toolbox/")) return prev ? prev(url, options) : fetch(url, options);
+    if (url.endsWith("challenge")) {
+      await sleep(350);
+      return json({ challenge: Array.from({ length: 50 }, () => [hex(16), hex(2)]), token: "", expires: Date.now() + 600000 });
+    }
+    await sleep(650);
+    return json({ success: true, token: `${hex(5)}:${hex(12)}`, expires: Date.now() + 3600000 });
+  };
+  window.CAP_CUSTOM_FETCH = mine;
+  cleanups.push(() => {
+    if (window.CAP_CUSTOM_FETCH === mine) window.CAP_CUSTOM_FETCH = prev;
+  });
 });
 
 onBeforeUnmount(() => {
@@ -43,11 +44,22 @@ onBeforeUnmount(() => {
   <div class="grid">
     <ToolboxModes :t="t" :lp="lp" />
     <ToolboxPow :t="t" :lp="lp" />
-    <ToolboxRate :t="t" :lp="lp" />
-    <ToolboxPrivacy :t="t" :lp="lp" />
-    <ToolboxSize :t="t" :lp="lp" />
     <ToolboxApi :t="t" :lp="lp" />
   </div>
+  <ul class="tb-facts">
+    <li>
+      <h3>{{ t.cellRateTitle }}</h3>
+      <p>{{ t.cellRateBody }}</p>
+    </li>
+    <li>
+      <h3>{{ t.cellPrivacyTitle }}</h3>
+      <p>{{ t.cellPrivacyBody }}</p>
+    </li>
+    <li>
+      <h3>{{ t.cellSizeTitle }}</h3>
+      <p>{{ t.cellSizeBody }}</p>
+    </li>
+  </ul>
 </template>
 
 <style>
@@ -65,25 +77,39 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-areas:
     "modes modes pow"
-    "rate priv pow"
-    "size api api";
-  grid-template-rows: repeat(3, 340px);
+    "api api pow";
+  grid-template-rows: repeat(2, 340px);
   gap: 12px;
+}
+#homev2 .tb-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#homev2 .tb-facts li {
+  padding-left: 16px;
+  box-shadow: inset 1px 0 var(--edge-strong);
+}
+#homev2 .tb-facts h3 {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--text);
+}
+#homev2 .tb-facts p {
+  margin-top: 6px;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  text-wrap: pretty;
 }
 #homev2 .tb-c-modes {
   grid-area: modes;
 }
 #homev2 .tb-c-pow {
   grid-area: pow;
-}
-#homev2 .tb-c-rate {
-  grid-area: rate;
-}
-#homev2 .tb-c-priv {
-  grid-area: priv;
-}
-#homev2 .tb-c-size {
-  grid-area: size;
 }
 #homev2 .tb-c-api {
   grid-area: api;
@@ -95,9 +121,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   border-radius: 16px;
   background: #1a1a29;
-  box-shadow:
-    inset 0 1px 0 #ffffff0a,
-    inset 0 0 0 1px #ffffff09;
+  box-shadow: inset 0 0 0 1px #ffffff09;
   overflow: hidden;
 }
 #homev2 .tb-copy {
@@ -145,32 +169,47 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-#homev2 .tb-plate {
-  --c: 18px;
-  position: absolute;
-  pointer-events: none;
+#homev2 .tb-glass {
+  --g-tint: #89b4fa;
+  --g-r: 14px;
+  --g-d: 5px;
+  --g-body: var(--g-tint);
+  --g-wall: color-mix(in oklab, var(--g-tint) 45%, #11111b);
+  position: relative;
+  border-radius: var(--g-r);
+  background: var(--g-body);
+  box-shadow:
+    inset 0 0 0 1px #ffffff2e,
+    0 var(--g-d) 0 var(--g-wall),
+    var(--g-contact, 0 0 0 #0000);
 }
-#homev2 .tb-plate::before,
-#homev2 .tb-plate::after {
-  content: "";
+#homev2 .tb-iso {
+  --iso: 160px;
+  --iso-tint: #89b4fa;
+  --iso-r: 21%;
   position: absolute;
-  clip-path: polygon(var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% 100%, 0 100%, 0 var(--c));
+  width: var(--iso);
+  height: var(--iso);
+  transform: scaleY(0.58) rotate(45deg);
 }
-#homev2 .tb-plate::before {
+#homev2 .tb-iso-slab {
+  --iso-body: var(--iso-tint);
+  --iso-wall: color-mix(in oklab, var(--iso-body) 45%, #11111b);
+  position: absolute;
   inset: 0;
-  background: linear-gradient(#ffffff17, #ffffff0b);
+  overflow: hidden;
+  border-radius: var(--iso-r);
+  background: var(--iso-body);
+  box-shadow:
+    inset 0 0 0 1px #ffffff2e,
+    var(--iso-walls),
+    var(--iso-contact, 0 0 0 #0000);
 }
-#homev2 .tb-plate::after {
-  inset: 1px 1px 0;
-  background: linear-gradient(#242437, #1f1f30);
-}
-#homev2 .tb-shelf {
+#homev2 .tb-iso-slab svg {
   position: absolute;
-  inset: auto 0 0;
-  background: linear-gradient(#1f1f30, #1a1a29 85%);
-  box-shadow: inset 0 1px 0 #ffffff0b;
-  z-index: 0;
-  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 #homev2 .j-k {
@@ -197,16 +236,18 @@ onBeforeUnmount(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
       "modes modes"
-      "pow rate"
-      "pow priv"
-      "size size"
+      "pow pow"
       "api api";
+  }
+  #homev2 .tb-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
 }
 @media (max-width: 600px) {
   #homev2 .grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "modes" "pow" "rate" "priv" "size" "api";
+    grid-template-areas: "modes" "pow" "api";
   }
 }
 </style>

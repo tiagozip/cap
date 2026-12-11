@@ -4,10 +4,11 @@ import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import Bone from "../../components/cap/Bone.svelte";
 import {
   Button,
+  Checkbox,
+  Dialog,
   Drawer,
   Icon,
   Segmented,
-  Tag,
 } from "../../components/cap/index.js";
 import { agentIconId } from "../../lib/agents.js";
 import { api } from "../../lib/api.js";
@@ -27,13 +28,25 @@ api("GET", "/oauth/grants").then((r) => {
   grants = r;
 });
 
-const revoke = (g) => {
+let asking = $state(null);
+let dropKeys = $state(true);
+
+const disconnect = (g) => {
+  if (!g.apiKeys?.length) return revoke(g);
+  dropKeys = true;
+  asking = g;
+};
+
+const revoke = (g, apiKeys = "keep") => {
   const at = grants.indexOf(g);
   grants = grants.filter((x) => x.id !== g.id);
   undoable({
     message: `${g.clientName} disconnected`,
     commit: async () => {
-      const res = await api("DELETE", `/oauth/grants/${g.id}`);
+      const res = await api(
+        "DELETE",
+        `/oauth/grants/${g.id}?apiKeys=${apiKeys}`,
+      );
       return res?.success ? null : res?.error || "Couldn't disconnect the app";
     },
     undo: () => {
@@ -162,6 +175,8 @@ const shown = $derived(
   ),
 );
 const keyName = (sk) => app.keys.find((k) => k.siteKey === sk)?.name ?? sk;
+const projectName = (pid) =>
+  app.projects.find((p) => p.id === pid)?.name ?? pid;
 const time = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "medium",
@@ -213,27 +228,31 @@ const failure = (status) =>
     {/each}
   </div>
 {:else if !grants.length}
-  <p class="pb-5 text-sm text-pretty text-muted-foreground">No apps yet. Add the server to your agent with the setup above and it will ask you to approve it here.</p>
+  <Empty art="link" class="pt-6 pb-10" title="No apps yet">Add the server to your agent with the setup above, then approve it here.</Empty>
 {:else}
   <ul class="flex flex-col pb-3">
     {#each grants as g (g.id)}
       <li class="app-row relative flex items-center gap-3 border-b border-border py-3 last:border-b-0" animate:flip={{ delay: still() ? 0 : 110, duration: still() ? 0 : 220, easing: (t) => 1 - (1 - t) ** 3 }} in:rowIn out:rowOut>
         <span class="relative grid size-9 shrink-0 place-items-center rounded-[10px] bg-muted ring-1 ring-foreground/10">
           <AgentIcon id={agentIconId(g.clientName)} size={18} />
-          {#if live(g.lastUsed)}<span class="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-success ring-2 ring-background" title="Active in the last 10 minutes"><span class="sr-only">Active in the last 10 minutes</span></span>{/if}
+          {#if live(g.lastUsed)}<span class="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-success ring-2 ring-background"><span class="sr-only">Active in the last 10 minutes</span></span>{/if}
         </span>
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
           <span class="flex min-w-0 items-center gap-2">
-            <button type="button" class="app-open truncate text-start text-sm font-medium outline-none" title={g.clientName} aria-label="Show what {g.clientName} did" onclick={() => showLog(g)}>{g.clientName}</button>
-            <Tag tone={g.access === "read" ? "neutral" : "warning"}>{g.access === "read" ? "Read-only" : "Full access"}</Tag>
+            <button type="button" class="app-open truncate text-start text-sm font-medium outline-none" aria-label="Show what {g.clientName} did" onclick={() => showLog(g)}>{g.clientName}</button>
           </span>
           <span class="flex min-w-0 flex-wrap items-center gap-x-3 text-xs text-muted-foreground tabular-nums">
-            <span title={g.siteKeys?.map(keyName).join(", ")}>{g.siteKeys ? (g.siteKeys.length === 1 ? keyName(g.siteKeys[0]) : `${g.siteKeys.length} site keys`) : "All site keys"}</span>
+            <span>{g.access === "read" ? "Read-only" : "Full access"}</span>
+            {#if g.projects}
+              <span title={g.projects.map(projectName).join(", ")}>{g.projects.length === 1 ? projectName(g.projects[0]) : `${g.projects.length} projects`}</span>
+            {:else}
+              <span title={g.siteKeys?.map(keyName).join(", ")}>{g.siteKeys ? (g.siteKeys.length === 1 ? keyName(g.siteKeys[0]) : `${g.siteKeys.length} site keys`) : "All projects"}</span>
+            {/if}
             <span class={live(g.lastUsed) ? "text-foreground" : ""}>{g.lastUsed ? `Used ${ago(g.lastUsed)}` : "Not used yet"}</span>
           </span>
         </div>
-        <Icon name="right" size={14} class="app-chevron hidden shrink-0 text-faint-foreground sm:block" />
-        <Button variant="ghost" size="sm" class="relative z-10 shrink-0" aria-label="Disconnect {g.clientName}" onclick={() => revoke(g)}>Disconnect</Button>
+        <Icon name="right" size={14} class="app-chevron shrink-0 text-faint-foreground" />
+        <Button size="sm" class="relative z-10 shrink-0 text-destructive" aria-label="Disconnect {g.clientName}" onclick={() => disconnect(g)}>Disconnect</Button>
       </li>
     {/each}
   </ul>
@@ -247,12 +266,12 @@ const failure = (status) =>
   {#snippet actions()}
     {#if viewing && grants?.some((x) => x.id === viewing.id)}
       <Button
-        variant="ghost"
         size="sm"
+        class="text-destructive"
         aria-label="Disconnect {viewing.clientName}"
         onclick={() => {
           open = false;
-          revoke(viewing);
+          disconnect(viewing);
         }}>Disconnect</Button>
     {/if}
   {/snippet}
@@ -403,3 +422,29 @@ const failure = (status) =>
   }
 
 </style>
+
+{#if asking}
+  <Dialog
+    title="Disconnect {asking.clientName}?"
+    description="It created {asking.apiKeys.length === 1 ? 'an API key that keeps' : `${asking.apiKeys.length} API keys that keep`} working without it."
+    onclose={() => (asking = null)}
+  >
+    <label class="flex cursor-pointer items-center gap-2.5 text-sm">
+      <Checkbox label="Delete the API keys it created" bind:checked={dropKeys} />
+      <span class="flex min-w-0 flex-col gap-1">
+        <span>Delete {asking.apiKeys.length === 1 ? "the API key" : `the ${asking.apiKeys.length} API keys`} it created</span>
+        <span class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{asking.apiKeys.map((k) => k.name).join(", ")}</span>
+      </span>
+    </label>
+    {#snippet footer()}
+      <Button variant="ghost" onclick={() => (asking = null)}>Cancel</Button>
+      <Button
+        variant="primary"
+        onclick={() => {
+          const g = asking;
+          asking = null;
+          revoke(g, dropKeys ? "delete" : "keep");
+        }}>Disconnect app</Button>
+    {/snippet}
+  </Dialog>
+{/if}

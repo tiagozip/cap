@@ -4,14 +4,32 @@ import {
   validateChallenge as coreValidateChallenge,
 } from "capjs-core";
 import { Elysia } from "elysia";
-
 import { db, incrWithTtl } from "#db";
+import { runtime } from "#platform";
+import { accountHash } from "./account/identity.js";
+import { accountConfig, sitePressureFactor } from "./account/policy.js";
+import { networkPressure } from "./account/reputation.js";
+import { accountsSupported } from "./account/routes.js";
+import { projectConfig, scopeOf } from "./account/scope.js";
+import { siteStats } from "./account/store.js";
 import { requestContext } from "./events/context.js";
 import { contextFields, recordEvent } from "./events/index.js";
+import { ipKinds } from "./ipintel.js";
 import { evaluateRules, getRules } from "./policy/rules.js";
 import { applySignalPolicy } from "./policy/signals.js";
+import { zoneMismatch } from "./policy/timezone.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { getFiltering, getRatelimit } from "./settings-cache.js";
+
+const quick = (promise, ms = 50) => {
+  let timer;
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
 
 const DEFAULT_HASHWX_D = 1_000_000;
 const MIN_HASHWX_D = 50_000;
@@ -24,7 +42,14 @@ export function resolveProtocol(keyConfig) {
 }
 
 const CHALLENGE_TTL_MS = 15 * 60 * 1000;
+const HEAVY_SLOTS = 2;
+const HEAVY_QUEUE = 32;
+let heavyRunning = 0;
+const heavyWaiting = [];
+let signedHosts = new Set();
+let signedHostsAt = 0;
 const MAX_REDEEM_BYTES = 256 * 1024;
+const RANDOMIZED_FLAGS = new Set(["canvas_noise", "signals_tamper"]);
 const TOO_LARGE = Object.freeze({});
 const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -181,6 +206,34 @@ export const capServer = new Elysia({
         } catch {}
       }
 
+      const acctCfg = accountConfig(
+        await projectConfig(params.siteKey, keyConfig),
+      );
+      let siteFactor = 1;
+      let network = { factor: 1, reasons: [] };
+      const accounts = accountsSupported && acctCfg.enabled;
+      if (accounts) {
+        const scope = await scopeOf(params.siteKey);
+        const [stats, net] = await Promise.all([
+          rules.needsSite || acctCfg.sitePressure
+            ? quick(siteStats(scope))
+            : null,
+          networkPressure(
+            scope,
+            ctx,
+            ipKinds(ctx, request.headers),
+            acctCfg.maxFactor,
+          ),
+        ]);
+        if (stats) {
+          ctx.site_fail_ratio_5m = stats.fail_ratio_5m;
+          ctx.site_attempts_5m = stats.attempts_5m;
+          siteFactor = sitePressureFactor(stats, acctCfg);
+        }
+        network = net;
+      }
+      const enforced = acctCfg.mode === "enforce";
+
       let decision = { action: null, flags: [], factor: 1 };
       try {
         decision = await evaluateRules(rules, ctx, "challenge");
@@ -223,6 +276,15 @@ export const capServer = new Elysia({
         }
       }
 
+      const costly =
+        runtime !== "cloudflare-workers" &&
+        keyConfig.instrumentation !== false &&
+        keyConfig.obfuscationLevel >= 8;
+      const overflow =
+        costly &&
+        heavyRunning >= HEAVY_SLOTS &&
+        heavyWaiting.length >= HEAVY_QUEUE;
+      const gated = costly && !overflow;
       const instrumentationOpts =
         keyConfig.instrumentation !== false
           ? {
@@ -241,7 +303,7 @@ export const capServer = new Elysia({
                     "block" &&
                     keyConfig.signalActions?.interaction_synthetic_keydowns ===
                       "block")),
-              obfuscationLevel: keyConfig.obfuscationLevel,
+              obfuscationLevel: overflow ? 7 : keyConfig.obfuscationLevel,
               ...(noWasm && { noWasm }),
             }
           : false;
@@ -261,57 +323,89 @@ export const capServer = new Elysia({
             }
           : false;
 
-      const factor = decision.factor || 1;
+      const ruleFactor = decision.factor || 1;
+      const factor = Math.min(
+        10,
+        Math.max(
+          ruleFactor,
+          enforced ? siteFactor : 1,
+          enforced ? network.factor : 1,
+        ),
+      );
+      const harder = [
+        ...(siteFactor > 1
+          ? [enforced ? "site_pressure" : "observe_site_pressure"]
+          : []),
+        ...network.reasons.map((r) =>
+          enforced ? `harder:${r}` : `observe_harder:${r}`,
+        ),
+        ...(network.skipped ? ["harder_skipped"] : []),
+      ];
+      decision.flags = [...decision.flags, ...harder];
+      const baseCount = keyConfig.challengeCount ?? 80;
+      const count = Math.min(500, Math.round(baseCount * factor));
+      const baseD = Number(keyConfig.hashwxDifficulty) || DEFAULT_HASHWX_D;
+      const hashwxD = Math.min(
+        MAX_HASHWX_D,
+        Math.max(MIN_HASHWX_D, Math.round(baseD * factor)),
+      );
+      const paid =
+        Math.floor(
+          (protocol === "hashwx" && !noWasm
+            ? hashwxD / baseD
+            : count / baseCount) * 10,
+        ) / 10;
+      const extra = {
+        ...(paid > 1 && { hx: paid }),
+        ...(network.skipped && { hs: 1 }),
+        ...(paid < factor - 0.05 && { hc: 1 }),
+      };
+      const hasExtra = Object.keys(extra).length > 0;
       let challengeOpts;
       if (noWasm) {
         challengeOpts = {
           format: 2,
           protocols: ["sha256-pow", "instrumentation"],
-          challengeCount: Math.min(
-            500,
-            Math.round((keyConfig.challengeCount ?? 80) * factor),
-          ),
+          challengeCount: count,
           challengeSize: keyConfig.saltSize ?? 32,
           challengeDifficulty: keyConfig.difficulty ?? 4,
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
           behavior: behaviorOpts,
-          extra: { pf: "sha256-pow" },
+          extra: { pf: "sha256-pow", ...extra },
         };
       } else if (protocol === "hashwx") {
-        const rawD =
-          (Number(keyConfig.hashwxDifficulty) || DEFAULT_HASHWX_D) * factor;
         challengeOpts = {
           format: 2,
           protocols:
             keyConfig.instrumentation !== false
               ? ["hashwx", "instrumentation"]
               : ["hashwx"],
-          hashwxDifficulty: Math.min(
-            MAX_HASHWX_D,
-            Math.max(MIN_HASHWX_D, Math.round(rawD)),
-          ),
+          hashwxDifficulty: hashwxD,
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
           behavior: behaviorOpts,
+          ...(hasExtra && { extra }),
         };
       } else {
         challengeOpts = {
-          challengeCount: Math.min(
-            500,
-            Math.round((keyConfig.challengeCount ?? 80) * factor),
-          ),
+          challengeCount: count,
           challengeSize: keyConfig.saltSize ?? 32,
           challengeDifficulty: keyConfig.difficulty ?? 4,
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
           behavior: behaviorOpts,
+          ...(hasExtra && { extra }),
         };
       }
 
+      if (gated) {
+        if (heavyRunning < HEAVY_SLOTS) heavyRunning++;
+        else await new Promise((resolve) => heavyWaiting.push(resolve));
+      }
       let result;
       try {
         result = await coreGenerateChallenge(jwtSecret, challengeOpts);
@@ -319,14 +413,20 @@ export const capServer = new Elysia({
         console.error("[cap] generateChallenge failed:", err);
         set.status = 500;
         return { error: "Failed to generate challenge" };
+      } finally {
+        if (gated) {
+          const next = heavyWaiting.shift();
+          if (next) next();
+          else heavyRunning--;
+        }
       }
 
       recordEvent({
         ...base,
         outcome: "pass",
         reason:
-          factor > 1
-            ? `harder_x${factor}`
+          paid > 1
+            ? `harder_x${paid}`
             : allowed
               ? `allowed:${decision.rule.id}`
               : "",
@@ -349,6 +449,14 @@ export const capServer = new Elysia({
         set.status = 400;
         return { error: "Missing required fields" };
       }
+      if (
+        typeof body.token !== "string" ||
+        !/^[\w-]+\.[\w-]+\.[\w-]{43}$/.test(body.token) ||
+        Buffer.from(body.token.slice(-43), "base64url").toString(
+          "base64url",
+        ) !== body.token.slice(-43)
+      )
+        body.token = "malformed";
 
       const { jwtSecret, config: configStr } = await getKeyFields(
         params.siteKey,
@@ -359,6 +467,34 @@ export const capServer = new Elysia({
       }
       const keyConfig = JSON.parse(configStr);
       const ctx = await requestContext(request, srv);
+      const claims = (() => {
+        try {
+          return JSON.parse(
+            Buffer.from(body.token.split(".")[1], "base64url").toString(),
+          );
+        } catch {
+          return null;
+        }
+      })();
+      if (Date.now() - signedHostsAt > 60_000) {
+        signedHostsAt = Date.now();
+        signedHosts = new Set(
+          process.env.WEB_BOT_AUTH_HOSTS
+            ? process.env.WEB_BOT_AUTH_HOSTS.toLowerCase()
+                .split(",")
+                .map((h) => h.trim())
+                .filter(Boolean)
+            : await db.smembers("auth:hosts").catch(() => []),
+        );
+      }
+      const requestHost = (
+        request.headers.get("host") || new URL(request.url).host
+      ).toLowerCase();
+      const tokenProtocol =
+        claims?.x?.pf === "sha256-pow"
+          ? "sha256-pow"
+          : resolveProtocol(keyConfig);
+      const paidFactor = Number(claims?.x?.hx) || 1;
 
       const result = await coreValidateChallenge(
         jwtSecret,
@@ -394,6 +530,11 @@ export const capServer = new Elysia({
             headers: request.headers,
           },
           verifyWebBotAuth: true,
+          ...(signedHosts.size && {
+            webBotAuthAuthority: signedHosts.has(requestHost)
+              ? requestHost
+              : "host.invalid",
+          }),
           webBotAuthNonceCheck: async (nonce, ttlMs) => {
             const claim = await db.send("SET", [
               `wbanonce:${createHash("sha256").update(nonce).digest("hex")}`,
@@ -423,15 +564,7 @@ export const capServer = new Elysia({
         ...contextFields(ctx),
         site_key: params.siteKey,
         type: "redeem",
-        protocol: (() => {
-          try {
-            const claims = JSON.parse(
-              Buffer.from(body.token.split(".")[1], "base64url").toString(),
-            );
-            if (claims.x?.pf === "sha256-pow") return "sha256-pow";
-          } catch {}
-          return resolveProtocol(keyConfig);
-        })(),
+        protocol: tokenProtocol,
         solve_ms: result.iat ? Date.now() - result.iat : null,
         score: behavior?.score ?? null,
         verdict: behavior?.verdict ?? "",
@@ -523,15 +656,58 @@ export const capServer = new Elysia({
         );
       }
 
+      const acctCfg = accountConfig(
+        await projectConfig(params.siteKey, keyConfig),
+      );
+      const accounts = accountsSupported && acctCfg.enabled;
+      if (accounts && acctCfg.mode === "enforce") {
+        const scope = await scopeOf(params.siteKey);
+        const [now, stats] = await Promise.all([
+          networkPressure(
+            scope,
+            ctx,
+            ipKinds(ctx, request.headers),
+            acctCfg.maxFactor,
+          ),
+          acctCfg.sitePressure ? quick(siteStats(scope)) : null,
+        ]);
+        const site = stats ? sitePressureFactor(stats, acctCfg) : 1;
+        const owed = Math.max(now.factor, site);
+        if (
+          !now.skipped &&
+          !claims?.x?.hs &&
+          !claims?.x?.hc &&
+          owed >= paidFactor * 1.5 &&
+          owed > paidFactor + 0.25
+        )
+          return deny(
+            403,
+            { error: "Challenge expired", reason: "expired" },
+            "stale_difficulty",
+            {
+              flags: [
+                ...now.reasons.map((r) => `harder:${r}`),
+                ...(site > paidFactor ? ["site_pressure"] : []),
+              ],
+            },
+          );
+      }
+
       ctx.score = behavior?.score;
       ctx.verdict = behavior?.verdict;
       ctx.agent = base.agent;
       ctx.agent_confidence = base.agent_confidence;
       ctx.agent_verified = !!agent?.verified;
+      if (zoneMismatch(result.zone, ctx.country))
+        result.riskFlags = [
+          ...(result.riskFlags ?? []),
+          "timezone_country_mismatch",
+        ];
       ctx.flags = result.riskFlags ?? [];
       ctx.solve_ms = base.solve_ms;
 
       let decision = { action: null, flags: [], matched: [] };
+      let ruleOwed = 1;
       try {
         const rules = await getRules(params.siteKey);
         if (rules.needsVelocity && ctx.ip) {
@@ -540,12 +716,28 @@ export const capServer = new Elysia({
           } catch {}
         }
         decision = await evaluateRules(rules, ctx, "redeem");
+        ruleOwed = (await evaluateRules(rules, ctx, "challenge")).factor;
       } catch (e) {
         console.error("[cap] rule evaluation failed:", e);
       }
+      if (
+        !claims?.x?.hc &&
+        ruleOwed >= paidFactor * 1.5 &&
+        ruleOwed > paidFactor + 0.25
+      )
+        return deny(
+          403,
+          { error: "Challenge expired", reason: "expired" },
+          "stale_difficulty",
+          { flags: ["harder:rule"] },
+        );
 
       const policy = applySignalPolicy(keyConfig, result);
-      const flags = [...policy.flags, ...decision.flags];
+      const flags = [
+        ...policy.flags,
+        ...decision.flags,
+        ...(paidFactor > 1 ? [`harder_x${paidFactor}`] : []),
+      ];
 
       if (decision.action === "block") {
         return deny(
@@ -615,6 +807,21 @@ export const capServer = new Elysia({
         }
       }
 
+      const randomized = (result.riskFlags ?? []).some((f) =>
+        RANDOMIZED_FLAGS.has(f),
+      );
+      const massProduced =
+        ctx.platform !== "Desktop" ||
+        (result.touch && !/Windows NT/.test(ctx.ua ?? ""));
+      const device =
+        accounts && result.traits && !randomized
+          ? (
+              await accountHash(
+                await scopeOf(params.siteKey),
+                `fpr:${result.traits}|${massProduced ? ctx.asn || 0 : ""}|${ctx.country || ""}`,
+              )
+            ).slice(0, 16)
+          : null;
       const redeemToken = result.token;
       const tokenExpires = result.expires;
       const tokenTtlSecs = Math.ceil(TOKEN_TTL_MS / 1000);
@@ -634,6 +841,8 @@ export const capServer = new Elysia({
           },
         }),
         ...(decision.matched.length && { r: decision.matched }),
+        ...(base.solve_ms != null && { t: base.solve_ms }),
+        ...(device && { fr: device }),
         c: {
           ip: ctx.ip,
           country: ctx.country,
@@ -642,6 +851,15 @@ export const capServer = new Elysia({
           lon: ctx.lon,
           asn: ctx.asn,
           asn_org: ctx.asn_org,
+          ...(accounts && {
+            fp: ctx.fp,
+            ua: ctx.ua?.slice(0, 512),
+            browser: ctx.browser,
+            os: ctx.os,
+            platform: ctx.platform,
+            lang: ctx.lang,
+            ik: ipKinds(ctx, request.headers),
+          }),
         },
       });
       await db.send("SET", [

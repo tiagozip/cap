@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Elysia } from "elysia";
 import { db, incrWithTtl } from "#db";
+import { resolveAccess } from "./account/scope.js";
 import { getClientIp, requestContext } from "./events/context.js";
 import { OLD_API_KEY_ERROR } from "./hash-migration.js";
 import { verifyAccessToken } from "./oauth-tokens.js";
@@ -28,27 +29,40 @@ if (ADMIN_KEY.length < 32)
 
 const LOGIN_WINDOW_MS = 10 * 60_000;
 const CLIENT_FAILURES = 10;
+const TOTAL_FAILURES = 100;
+const STRANGER_HOLD_MS = 10_000;
+const KNOWN_CLIENT_TTL = 30 * 86_400;
 const SEEN_EVERY_MS = 60_000;
 const seenSlots = new Map();
 
 const windowId = () => Math.floor(Date.now() / LOGIN_WINDOW_MS);
 
-const throttled = async (scope, limit) => {
-  const failures = Number(await db.get(`auth:failures:${scope}:${windowId()}`));
-  if (!(failures >= limit)) return false;
-  const slot = await db.send("SET", [
-    `auth:login-slot:${scope}`,
+const throttled = async (scope, limit, slot = scope, holdMs = 1000) => {
+  const failures =
+    Number(await db.get(`auth:failures:${scope}:${windowId()}`)) || 0;
+  if (failures < limit) {
+    const live = await incrWithTtl(
+      `auth:attempts:${scope}:${Math.floor(Date.now() / 1000)}`,
+      2,
+    );
+    if (failures + live <= limit) return false;
+  }
+  const won = await db.send("SET", [
+    `auth:login-slot:${slot}`,
     "1",
     "PX",
-    "1000",
+    String(holdMs),
     "NX",
   ]);
-  return slot !== "OK";
+  return won !== "OK";
 };
 
 async function recordLoginFailure(client) {
-  const key = `auth:failures:ip:${client}:${windowId()}`;
-  await incrWithTtl(key, Math.ceil(LOGIN_WINDOW_MS / 1000) + 1);
+  const ttl = Math.ceil(LOGIN_WINDOW_MS / 1000) + 1;
+  await Promise.all([
+    client && incrWithTtl(`auth:failures:ip:${client}:${windowId()}`, ttl),
+    incrWithTtl(`auth:failures:all:${windowId()}`, ttl),
+  ]);
 }
 
 export const auth = new Elysia({
@@ -83,6 +97,23 @@ export const auth = new Elysia({
       };
     }
 
+    if (
+      !(client && (await db.exists(`auth:known:${client}`))) &&
+      (await throttled(
+        "all",
+        TOTAL_FAILURES,
+        client ? `all:${client}` : "all",
+        client ? STRANGER_HOLD_MS : 1000,
+      ))
+    ) {
+      set.status = 429;
+      set.headers["retry-after"] = client ? "10" : "1";
+      return {
+        success: false,
+        error: "Too many failed logins. Try again in a few seconds.",
+      };
+    }
+
     const hash = (v) => createHash("sha256").update(v).digest();
 
     if (
@@ -90,7 +121,7 @@ export const auth = new Elysia({
       !ADMIN_KEY ||
       !timingSafeEqual(hash(admin_key), hash(ADMIN_KEY))
     ) {
-      if (client) await recordLoginFailure(client);
+      await recordLoginFailure(client);
       const from = await signedInFrom(request, srv);
       notifyInstance({
         trigger: "login_failed",
@@ -103,6 +134,22 @@ export const auth = new Elysia({
       return { success: false };
     }
 
+    const second = Math.floor(Date.now() / 1000);
+    await db.del(
+      `auth:attempts:ip:${client}:${second}`,
+      `auth:attempts:all:${second}`,
+    );
+    await db.sadd(
+      "auth:hosts",
+      (request.headers.get("host") || new URL(request.url).host).toLowerCase(),
+    );
+    if (client)
+      await db.send("SET", [
+        `auth:known:${client}`,
+        "1",
+        "EX",
+        String(KNOWN_CLIENT_TTL),
+      ]);
     return createSession(cookie, request, srv, "Admin key");
   })
   .post("/proxy", async ({ set, cookie, request, server: srv }) => {
@@ -124,7 +171,20 @@ export const auth = new Elysia({
       set.status = 401;
       return { success: false, mode };
     }
-    return createSession(cookie, request, srv, "Sign-in proxy");
+    const user = [
+      "remote-user",
+      "x-forwarded-preferred-username",
+      "x-forwarded-user",
+      "x-auth-request-preferred-username",
+      "x-auth-request-user",
+      "remote-email",
+      "x-forwarded-email",
+      "x-auth-request-email",
+      "cf-access-authenticated-user-email",
+    ]
+      .map((h) => request.headers.get(h)?.trim())
+      .find(Boolean);
+    return createSession(cookie, request, srv, "Sign-in proxy", user);
   });
 
 async function signedInFrom(request, srv) {
@@ -142,7 +202,7 @@ async function signedInFrom(request, srv) {
   }
 }
 
-async function createSession(cookie, request, srv, method) {
+async function createSession(cookie, request, srv, method, user) {
   const session_token = randomBytes(30).toString("hex");
   const created = Date.now();
   const expires = created + 30 * 24 * 60 * 60 * 1000;
@@ -152,7 +212,13 @@ async function createSession(cookie, request, srv, method) {
 
   await db.set(
     `session:${hashedToken}`,
-    JSON.stringify({ created, expires, ...from }),
+    JSON.stringify({
+      created,
+      expires,
+      ...from,
+      method,
+      ...(user && { user: user.slice(0, 120) }),
+    }),
   );
   await db.expire(`session:${hashedToken}`, ttlSeconds);
   await db.sadd("sessions", hashedToken);
@@ -190,7 +256,7 @@ export const authBeforeHandle = async (ctx) => {
         error: "Unauthorized. This sign-in expired or was revoked.",
       };
     }
-    ctx.scope = scope;
+    ctx.scope = await resolveAccess(scope, headers["x-capd-project"]);
     ctx.actor = { type: "mcp", grant: scope.grant };
     return;
   }
@@ -208,6 +274,9 @@ export const authBeforeHandle = async (ctx) => {
       "tokenHash",
       "siteKeys",
       "readonly",
+      "projects",
+      "grant",
+      "app",
     ]);
     const tokenHash = fields?.[0];
 
@@ -229,11 +298,19 @@ export const authBeforeHandle = async (ctx) => {
       return { success: false, error: "Unauthorized. Invalid bot token." };
     }
 
-    ctx.scope = {
-      siteKeys: fields[1] ? JSON.parse(fields[1]) : null,
-      readonly: fields[2] === "true",
+    ctx.scope = await resolveAccess(
+      {
+        siteKeys: fields[1] ? JSON.parse(fields[1]) : null,
+        projects: fields[3] ? JSON.parse(fields[3]) : null,
+        readonly: fields[2] === "true",
+      },
+      headers["x-capd-project"],
+    );
+    ctx.actor = {
+      type: "api",
+      id,
+      ...(fields[4] && { grant: fields[4], app: fields[5] ?? "" }),
     };
-    ctx.actor = { type: "api", id };
     return;
   }
 
@@ -298,7 +375,7 @@ export const authBeforeHandle = async (ctx) => {
     };
   }
 
-  ctx.actor = { type: "dashboard" };
+  ctx.actor = { type: "dashboard", session: hash };
   const now = Date.now();
   const slot = Math.floor(now / SEEN_EVERY_MS);
   if (seenSlots.get(hash) !== slot) {

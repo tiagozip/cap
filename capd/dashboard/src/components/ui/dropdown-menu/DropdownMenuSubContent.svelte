@@ -28,6 +28,7 @@ $effect(() => {
 });
 </script>
 
+<DropdownMenu.Portal>
 <DropdownMenu.SubContent
   bind:ref
   {align}
@@ -47,3 +48,4 @@ $effect(() => {
   <span bind:this={pad} data-slot="menu-glide" aria-hidden="true"></span>
   {@render children?.()}
 </DropdownMenu.SubContent>
+</DropdownMenu.Portal>

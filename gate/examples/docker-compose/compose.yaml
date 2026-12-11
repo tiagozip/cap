@@ -1,0 +1,13 @@
+services:
+  gate:
+    image: ghcr.io/tiagozip/cap-gate
+    restart: unless-stopped
+    ports: ["80:8923"]
+    environment:
+      TARGET: http://app:3000
+      CAP_GATE_SECRET: ${CAP_GATE_SECRET:?set CAP_GATE_SECRET to a random string of 32 or more characters}
+    depends_on: [app]
+  app:
+    image: your-app
+    restart: unless-stopped
+    expose: ["3000"]

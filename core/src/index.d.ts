@@ -228,6 +228,10 @@ export interface ProbeVector {
   isExtended?: boolean | null;
   fontWidths?: number[] | null;
   tamper?: Record<string, boolean> | null;
+  sg?: Record<
+    string,
+    { s: 0; v: unknown } | { s: -1 | -3; v: null } | { e: string }
+  > | null;
 }
 
 export interface DetectionCheck {
@@ -275,6 +279,9 @@ export interface InstrumentationVerdict {
     browser: string | null;
   };
   trace?: BehaviorTrace | null;
+  traits?: string | null;
+  touch?: boolean;
+  zone?: string | null;
 }
 
 export const MAX_BOUND_DATA: number;
@@ -369,6 +376,9 @@ export interface ValidateChallengeSuccess {
   riskFlags: string[];
   behavior?: BehaviorResult;
   agent?: AgentResult;
+  traits?: string;
+  touch?: boolean;
+  zone?: string;
 }
 
 export interface ValidateChallengeFailure {

@@ -1,11 +1,11 @@
 ---
 title: "CAPTCHA Comparison: Cap vs reCAPTCHA, Turnstile & More"
-description: "Compare Cap against reCAPTCHA, hCaptcha, Turnstile, Altcha and more. See how the open-source, self-hosted, proof-of-work CAPTCHA stacks up on privacy and cost."
+description: "How Cap compares with reCAPTCHA, hCaptcha, Turnstile, Altcha and other CAPTCHAs on privacy, cost, user experience and bot resistance."
 ---
 
-# CAPTCHA Feature Comparison: Cap vs the Alternatives
+# CAPTCHA feature comparison: Cap vs the alternatives
 
-Cap is a free, open-source, self-hosted CAPTCHA alternative that uses proof-of-work and [instrumentation challenges](./instrumentation.md) instead of image puzzles. Here is how it compares to reCAPTCHA, hCaptcha, Cloudflare Turnstile, Altcha, FriendlyCaptcha, SilentShield, and others across 12 criteria.
+Cap is a free, open-source, self-hosted CAPTCHA that uses proof of work and [instrumentation challenges](./instrumentation.md) instead of image puzzles. The table compares it with reCAPTCHA, hCaptcha, Cloudflare Turnstile, Altcha, FriendlyCaptcha, SilentShield and others on 12 criteria.
 
 | CAPTCHA              | Open-source | Free | Private | Fast to solve | Easy for humans | Small error rate | GDPR compliant | Customizable | Hard for bots | Instrumentation | RSW support | Easy to integrate |
 | :------------------- | :---------- | :--- | :------ | :------------ | :-------------- | :--------------- | :------------- | :----------- | :------------ | :-------------- | :---------- | :---------------- |
@@ -20,91 +20,86 @@ Cap is a free, open-source, self-hosted CAPTCHA alternative that uses proof-of-w
 | GeeTest              | ❌          | ❌   | ❌      | 🟨            | 🟨              | 🟨               | ✅             | ❌           | 🟨            | ❌              | ❌          | 🟨                |
 | Arkose Labs          | ❌          | ❌   | ❌      | ❌            | ❌              | ❌               | ✅             | 🟨           | 🟨            | 🟨              | 🟨          | 🟨                |
 
-The table leaves out hosting. Cap has no hosted version, so you always run it yourself. If you don't want to run any infrastructure, Cloudflare Turnstile or FriendlyCaptcha fits better.
+In internal testing, Cap had lower challenge abandonment and worked in more privacy browsers than the other CAPTCHAs in the table.
 
-::: tip Note
+The table leaves out hosting. Cap has no hosted version, so you always run it yourself.
 
-Based on internal testing, Cap achieved lower challenge abandonment rates and higher privacy-browser compatibility than competing solutions.
-
-"Hard for bots" refers to resistance against commodity automation, including headless browsers, scripted attacks, and self-operated bot networks. For Cap, this is primarily provided by PoW and instrumentation. This category does not consider commercial CAPTCHA-solving services or human-assisted solver platforms, as their effectiveness is difficult to independently verify.
+::: tip How the table was scored
+"Hard for bots" means resistance to automation that an attacker runs themselves, such as headless browsers, scripts and bot networks. For Cap, that resistance comes from the proof of work and the instrumentation check. The column doesn't consider commercial CAPTCHA-solving services or human solver farms, because their effectiveness is difficult to verify independently.
 :::
 
 ## All alternatives
 
 ### Cloudflare Turnstile
 
-Cloudflare Turnstile is a great alternative to Cap, but it is widely reported to fail or loop for users on privacy browsers such as Brave or Librewolf, because its verdicts rely on fingerprinting signals those browsers deliberately break.
+Turnstile is free and runs invisibly for most visitors. Its verdicts use fingerprinting signals, and privacy browsers block or change some of those signals, so Turnstile can fail or loop for people on Brave and similar browsers. [Brave's issue tracker](https://github.com/brave/brave-browser/issues/45608) has reports of it failing in Brave while Chrome and Firefox pass on the same machine.
 
-Additionally, unlike Turnstile, Cap is open-source and self-hosted. With Turnstile, if Cloudflare's algorithm marks a user as "suspicious," you cannot override it. Cap puts the levers of control in your hands, so you decide the difficulty and strictness, not a third party.
+Turnstile is closed source and runs on Cloudflare's servers. When it decides a visitor looks suspicious, you can't override that decision. Cap is open source and self-hosted, and you set the difficulty yourself.
 
-[Full comparison: Cap vs Cloudflare Turnstile →](./alternatives/turnstile.md)
+More detail is in [Cap vs Cloudflare Turnstile](./alternatives/turnstile.md).
 
 ### reCAPTCHA
 
-Not only is Cap significantly smaller and faster than reCAPTCHA, it's open-source, fully free, and much more private. Cap doesn't require you to check traffic signs or solve puzzles, and it doesn't track users or collect data.
+Cap's widget script is about 20 KB gzipped. In December 2026, reCAPTCHA's main script was about 360 KB gzipped. Cap is open source and free, it doesn't show image puzzles, and it sends no visitor data to a third party.
 
-reCAPTCHA v2 ("I'm not a robot") is getting harder for humans while remaining trivial for AI solvers (especially audio challenges). v3 (Invisible) is great, but if Google thinks you are "suspicious" (e.g., using a VPN or privacy tools), it often blocks you entirely or forces a hard puzzle loop with no way out.
+reCAPTCHA v2 shows the "I'm not a robot" checkbox and falls back to image puzzles. A [2023 study by Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf) found that people took 15 to 26 seconds on reCAPTCHA's image challenges, while the fastest published solver took 17.5 seconds and was right 85 percent of the time. reCAPTCHA v3 is invisible and returns a score instead. If v3 scores a visitor as suspicious, for example because they use a VPN, your site may block them or send them to a puzzle.
 
-[Full comparison: Cap vs reCAPTCHA →](./alternatives/recaptcha.md)
+More detail is in [Cap vs reCAPTCHA](./alternatives/recaptcha.md).
 
 ### hCAPTCHA
 
-Pretty much the same as reCAPTCHA, however, while it's significantly more resistant to bots, it imposes a heavy "Puzzle Tax" on your users.
+hCaptcha works like reCAPTCHA v2, with a checkbox and image puzzles, and it shows those puzzles more often. In the [Searles et al. study](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf), people took 18 to 32 seconds on hCaptcha challenges and answered 71 to 81 percent of them correctly. hCaptcha's paid Pro plan adds a mostly passive mode that shows fewer puzzles. Drop-off on hCaptcha challenges can reach 5 to 15 percent, depending on difficulty.
 
-Users hate puzzles. They leave. Drop-off rates on hCaptcha challenges can be **5-15%** depending on difficulty. Additionally, hCaptcha's free tier is aggressive with serving puzzles to save their own costs, which hurts your conversion rates.
-
-[Full comparison: Cap vs hCaptcha →](./alternatives/hcaptcha.md)
+More detail is in [Cap vs hCaptcha](./alternatives/hcaptcha.md).
 
 ### Altcha
 
-Cap is slightly smaller than Altcha and includes extra features like progress tracking, instrumentation challenges, and a simpler dashboard. If you don't need these, Altcha is still a solid choice.
+Altcha is an open-source proof-of-work CAPTCHA like Cap. Cap's widget script is smaller, at about 20 KB gzipped against about 37 KB for Altcha 3.8.0. Cap also shows solve progress, adds instrumentation challenges and comes with a dashboard. The open-source Altcha widget has none of those.
 
-[Full comparison: Cap vs Altcha →](./alternatives/altcha.md)
+More detail is in [Cap vs Altcha](./alternatives/altcha.md).
 
 ### mCAPTCHA
 
-While mCAPTCHA is similar to both Cap and Altcha, it is still pre-1.0 with infrequent releases and has a larger widget bundle.
+mCAPTCHA is an open-source proof-of-work CAPTCHA similar to Cap and Altcha. It is still before version 1.0, releases are infrequent, and its widget bundle is larger than Cap's.
 
 ### FriendlyCaptcha
 
-Unlike FriendlyCaptcha, Cap is completely free and self-hosted at any volume (FriendlyCaptcha's Starter plan is €9/month for 1,000 requests/month, with higher tiers as you scale).
+FriendlyCaptcha is a hosted proof-of-work service. Its Starter plan costs €9 a month for 1,000 requests a month, and higher tiers cost more as you scale. Cap is free at any volume because you host it yourself.
 
-[Full comparison: Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)
+More detail is in [Cap vs FriendlyCaptcha](./alternatives/friendlycaptcha.md).
 
 ### SilentShield
 
-SilentShield is a hosted, invisible bot-protection service that scores mouse, keyboard, and scroll behavior instead of running a challenge. It's convenient on WordPress, but it's closed-source, can't be self-hosted, and its free tier caps at 500 requests/month (paid tiers from €9/month for 5,000 requests).
+SilentShield is a hosted, invisible bot-protection service that scores mouse, keyboard and scroll behavior instead of running a challenge. It has a convenient WordPress plugin. It is closed source and can't be self-hosted. The free tier allows 500 requests a month, and paid tiers start at €9 a month for 5,000 requests.
 
-Cap imposes a real computational cost on bots rather than guessing from behavior, is fully open-source, and is free at any volume on your own infrastructure.
+Cap makes every solve cost the bot CPU time instead of classifying behavior. It is open source and free at any volume on your own infrastructure.
 
-[Full comparison: Cap vs SilentShield →](./alternatives/silentshield.md)
+More detail is in [Cap vs SilentShield](./alternatives/silentshield.md).
 
 ### MTCaptcha
 
-MTCaptcha relies heavily on image challenges, which are usually easily solvable by LLMs and OCRs and have high drop-off rates. Cap is also lightweight, self-hostable and doesn't rely on obfuscation.
+MTCaptcha shows distorted-text challenges. Automated solvers read distorted text with up to 99.8 percent accuracy, according to the figures collected by [Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf), while people in the same study got 50 to 84 percent right. Cap is also lightweight and self-hostable.
 
 ### GeeTest
 
-Cap is free, self-hosted, and open-source, while GeeTest is a paid service. Cap is also more private and doesn't rely on tracking users or collecting data. GeeTest is also China-based, which may be a concern for some users regarding data sovereignty.
+GeeTest is a paid, closed-source service run by a company based in China. Cap is free, self-hosted and open source, and it doesn't track visitors or collect data about them.
 
 ### Arkose Labs
 
-Arkose's CAPTCHA is known for being hard, slow, and annoying for humans to solve. It is also a paid, closed-source service mostly available to big enterprises.
+Arkose Labs is a paid, closed-source service sold mostly to large companies. In the [Searles et al. study](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf), people took 18 to 42 seconds to solve its challenges.
 
-They also only operate in the US, Canada, Argentina, India, Israel and a small set of other countries, excluding many EU countries.
+Arkose operates only in the US, Canada, Argentina, India, Israel and a small set of other countries, which leaves out many EU countries.
 
 ### Anubis
 
-While Anubis is a great scraper deterrent and uses the same proof-of-work concept as Cap, it uses a low difficulty by default (which is easier for bots to solve) and does not provide a standalone CAPTCHA server.
+Anubis uses proof of work like Cap and puts a check in front of whole sites. It doesn't provide a standalone CAPTCHA server for forms. Cap protects forms and logins with its widget and whole sites with [Cap Gate](./gate/index.md), and it adds [instrumentation challenges](./instrumentation.md) that a bot has to pass after it solves the proof of work.
 
-Cap also implements dynamic instrumentation challenges, which make it harder for bots to finish the process after solving PoW.
-
-[Full comparison: Cap vs Anubis →](./alternatives/anubis.md)
+More detail is in [Cap vs Anubis](./alternatives/anubis.md).
 
 ## Related guides
 
-- [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md): the full field, ranked with criteria
-- [Open-source CAPTCHA options](./open-source-captcha.md): Cap, ALTCHA, mCAPTCHA, and Anubis compared
-- [CAPTCHA and conversion rate](./captcha-conversion-rate.md): how challenges cost you signups
-- [Bot protection for mobile forms](./mobile-form-bot-protection.md): puzzle-free protection on touch devices
-- [Migrate from reCAPTCHA](./alternatives/migrate-from-recaptcha.md): the URL-swap migration path
+- [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md), with the criteria for each
+- [Open-source CAPTCHA options](./open-source-captcha.md): Cap, ALTCHA, mCAPTCHA and Anubis
+- [CAPTCHA and conversion rate](./captcha-conversion-rate.md)
+- [Bot protection for mobile forms](./mobile-form-bot-protection.md)
+- [Migrating from reCAPTCHA](./alternatives/migrate-from-recaptcha.md)

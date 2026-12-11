@@ -380,6 +380,13 @@ if (!SHOULD_RUN_E2E) {
         () => document.getElementById("cap").token,
       );
       expect(tokenAfter).toBeFalsy();
+      const label = await page.evaluate(() =>
+        document
+          .getElementById("cap")
+          .shadowRoot.querySelector(".captcha-trigger")
+          .getAttribute("aria-label"),
+      );
+      expect(label).toBe("Click to verify you're a human");
       await page.close();
     }, 90_000);
   });

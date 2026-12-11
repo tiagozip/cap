@@ -1,0 +1,36 @@
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: wordpress
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+  wordpress:
+    image: wordpress:php8.3-apache
+    depends_on: [db]
+    ports: ["18990:80"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      CAP_GATE_URL: ${CAP_GATE_URL:-http://host.docker.internal:18932}
+    volumes:
+      - wp:/var/www/html
+      - ./cap-gate:/var/www/html/wp-content/plugins/cap-gate:ro
+  cli:
+    image: wordpress:cli-php8.3
+    depends_on: [wordpress]
+    user: "33:33"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+    volumes:
+      - wp:/var/www/html
+      - ./cap-gate:/var/www/html/wp-content/plugins/cap-gate:ro
+volumes:
+  wp:

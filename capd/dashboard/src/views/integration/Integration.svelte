@@ -16,6 +16,7 @@ import {
   PasswordEye,
 } from "../../components/ui/index.js";
 import { ago } from "../../lib/format.js";
+import { highlight } from "../../lib/highlight.js";
 import { app, openEvents } from "../../lib/state.svelte.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
 import { aiPrompt } from "../../polish/first-run/prompt.js";
@@ -30,7 +31,6 @@ import {
   widgetFiles,
   widgetScript,
 } from "./embed.svelte.js";
-import { highlight } from "./highlight.js";
 import { watchProgress } from "./progress.svelte.js";
 import { STACKS, stackCode } from "./stacks.js";
 
@@ -134,6 +134,8 @@ const envHtml = $derived(
 const STACK_KEY = "cap_server_stack";
 let stack = $state(remember(STACK_KEY, STACKS, "node"));
 let stackSwitched = $state(false);
+let widgetCode = $state(null);
+let serverCode = $state(null);
 const pickStack = (id) => {
   stackSwitched = true;
   try {
@@ -170,6 +172,7 @@ const solveStatus = $derived.by(() => {
     events: ["type:redeem", `-origin:${location.host}`, "range:30d"],
   };
 });
+const widgetShown = $derived(widgetCode ?? solveStatus?.tone !== "done");
 const verifyStatus = $derived.by(() => {
   if (!live.loaded) return null;
   const v = live.verify;
@@ -192,6 +195,7 @@ const verifyStatus = $derived.by(() => {
     text: `Last check failed ${since(v.ts)}, ${FAILURES[v.reason] ?? "the token was rejected"}`,
   };
 });
+const serverShown = $derived(serverCode ?? verifyStatus?.tone !== "done");
 
 const prompt = createReceipt(2000);
 
@@ -231,6 +235,19 @@ $effect(() =>
 );
 let revealArmed = $state(false);
 </script>
+
+{#snippet codeToggle(shown, id, toggle)}
+  <button
+    type="button"
+    class="flex h-7 max-lg:h-11 cursor-pointer items-center gap-1 self-start rounded-md ps-2 pe-1.5 -ms-2 text-[13px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-foreground/6 [@media(hover:hover)]:hover:text-foreground"
+    aria-expanded={shown}
+    aria-controls={id}
+    onclick={toggle}
+  >
+    {shown ? "Hide code" : "Show code"}
+    <Icon name="down" size={14} class="transition-[rotate] duration-150 motion-reduce:transition-none {shown ? 'rotate-180' : ''}" />
+  </button>
+{/snippet}
 
 {#snippet status(st)}
   <p class="flex min-h-5 items-start pt-1 text-[13px] leading-5 text-pretty {st?.tone === 'warn' ? 'text-warning' : st?.tone === 'fail' ? 'text-destructive' : st?.tone === 'done' ? 'text-foreground/85' : 'text-muted-foreground'}">
@@ -330,18 +347,23 @@ let revealArmed = $state(false);
             </p>
             {@render status(solveStatus)}
           </div>
-          <Segmented label="Framework" size="sm" options={FRAMEWORKS} bind:value={framework} onchange={pickFramework} />
+          {#if widgetShown}
+            <Segmented label="Framework" size="sm" options={FRAMEWORKS} bind:value={framework} onchange={pickFramework} />
+          {/if}
         </div>
-        {#key framework}
-          <div class="flex min-w-0 flex-col gap-3 {switched ? 'code-swap' : ''}">
-            {#if framework === "html"}
-              <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={widget} html={highlight(widget)} />
-            {:else}
-              <CodeBlock class="min-w-0" filename="Terminal" language="sh" download={false} lineNumbers={false} code={install} />
-              <CodeBlock class="min-w-0" filename={component.filename} language={component.language} download={false} code={component.code} html={highlight(component.code)} />
-            {/if}
-          </div>
-        {/key}
+        {@render codeToggle(widgetShown, "widget-code", () => (widgetCode = !widgetShown))}
+        {#if widgetShown}
+          {#key framework}
+            <div id="widget-code" class="flex min-w-0 flex-col gap-3 {switched ? 'code-swap' : ''}">
+              {#if framework === "html"}
+                <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={widget} html={highlight(widget)} />
+              {:else}
+                <CodeBlock class="min-w-0" filename="Terminal" language="sh" download={false} lineNumbers={false} code={install} />
+                <CodeBlock class="min-w-0" filename={component.filename} language={component.language} download={false} code={component.code} html={highlight(component.code)} />
+              {/if}
+            </div>
+          {/key}
+        {/if}
       </div>
     </li>
     <li class="step">
@@ -359,47 +381,52 @@ let revealArmed = $state(false);
           </p>
           {@render status(verifyStatus)}
         </div>
-        {#if !entry.error}
-          <CodeBlock
-            class="min-w-0"
-            filename=".env"
-            language="env"
-            download={false}
-            lineNumbers={false}
-            code={envText(shown ? entry.value : "")}
-            html={envHtml}
-            copyText={async () => {
-              const value = await loadSecret();
-              return value ? envText(value) : null;
-            }}
-          >
-            {#snippet actions(action)}
-              <button
-                type="button"
-                class={action}
-                aria-label={shown ? "Hide secret" : "Reveal secret"}
-                aria-pressed={shown}
-                disabled={entry.busy}
-                onclick={() => {
-                  revealArmed = true;
-                  toggleSecret();
-                }}
-              >
-                <PasswordEye revealed={shown} />
-              </button>
-            {/snippet}
-          </CodeBlock>
-        {/if}
-        <div class="flex min-w-0 flex-col gap-3">
-          <div class="-mx-1 -my-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <Segmented label="Server language" size="sm" class="w-max" options={STACKS} bind:value={stack} onchange={pickStack} />
-          </div>
-          {#key stack}
-            <div class="flex min-w-0 flex-col {stackSwitched ? 'code-swap' : ''}">
-              <CodeBlock class="min-w-0" filename={server.filename} language={server.language} download={false} lineNumbers={stack !== "curl"} code={server.code} html={highlight(server.code)} />
+        {@render codeToggle(serverShown, "server-code", () => (serverCode = !serverShown))}
+        {#if serverShown}
+          <div id="server-code" class="flex min-w-0 flex-col gap-3">
+          {#if !entry.error}
+            <CodeBlock
+              class="min-w-0"
+              filename=".env"
+              language="env"
+              download={false}
+              lineNumbers={false}
+              code={envText(shown ? entry.value : "")}
+              html={envHtml}
+              copyText={async () => {
+                const value = await loadSecret();
+                return value ? envText(value) : null;
+              }}
+            >
+              {#snippet actions(action)}
+                <button
+                  type="button"
+                  class={action}
+                  aria-label={shown ? "Hide secret" : "Reveal secret"}
+                  aria-pressed={shown}
+                  disabled={entry.busy}
+                  onclick={() => {
+                    revealArmed = true;
+                    toggleSecret();
+                  }}
+                >
+                  <PasswordEye revealed={shown} />
+                </button>
+              {/snippet}
+            </CodeBlock>
+          {/if}
+          <div class="flex min-w-0 flex-col gap-3">
+            <div class="-mx-1 -my-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <Segmented label="Server language" size="sm" class="w-max" options={STACKS} bind:value={stack} onchange={pickStack} />
             </div>
-          {/key}
-        </div>
+            {#key stack}
+              <div class="flex min-w-0 flex-col {stackSwitched ? 'code-swap' : ''}">
+                <CodeBlock class="min-w-0" filename={server.filename} language={server.language} download={false} lineNumbers={stack !== "curl"} code={server.code} html={highlight(server.code)} />
+              </div>
+            {/key}
+          </div>
+          </div>
+        {/if}
       </div>
     </li>
   </ol>

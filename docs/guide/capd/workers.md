@@ -1,42 +1,53 @@
 ---
-description: "Run capd on Cloudflare Workers with D1: the same code, dashboard, site keys and siteverify API, with no server or container to run."
+description: "How to deploy capd to Cloudflare Workers with D1, update it, run it locally, and what works differently from the Docker image."
 ---
 
 # Cloudflare Workers
 
+capd can run on Cloudflare Workers with a D1 database instead of Docker and Valkey. It's the same code, with the same dashboard, site keys and `/siteverify` API, and you don't have a server or container to look after.
+
 Workers support is **experimental**. If you find a bug, please [report it](https://github.com/tiagozip/cap/issues).
 
-## Deploying
+D1 runs a database's queries one at a time, so a busy site outgrows the database long before it outgrows the Worker. If you expect more than about 50 solves a second across all your site keys, use the [Docker image](./index.md) instead.
+
+## Deployment
 
 You need Node 22 or later, [Bun](https://bun.sh) to build the dashboard, and a Cloudflare account.
 
-```bash
-git clone https://github.com/tiagozip/cap.git
-cd cap/workers && npm install
-npm run deploy
-npx wrangler secret put ADMIN_KEY
-```
+1. Clone the repository and install the Worker's dependencies:
 
-`npm run deploy` installs capd's packages, builds the dashboard, deploys the Worker and then applies the D1 migrations, because `wrangler deploy` creates the database the first time. `ADMIN_KEY` is the dashboard password. Generate one with `openssl rand -hex 24`.
+   ```bash
+   git clone https://github.com/tiagozip/cap.git
+   cd cap/workers && npm install
+   ```
 
-Open the `workers.dev` URL Wrangler printed and log in. To serve it on your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) to the Worker.
+2. Build and deploy:
 
-To update, pull the repository and run the same commands again, except `secret put`.
+   ```bash
+   npm run deploy
+   ```
 
-## How it differs from the Docker image
+   This also creates the D1 tables. Wrangler prints the Worker's `workers.dev` URL when it's done.
 
-- **Settings take a few seconds to apply everywhere.** Each isolate reloads settings every 10 s, and caches key config and lists for 5 s and the siteverify CORS origins for 60 s.
-- **Redeem is slower.** Every D1 write goes to the database's primary region, and redeem makes several in a row, so visitors far from the primary wait longer.
-- **The IP database settings are turned off**, because Cloudflare already gives the Worker each visitor's country and ASN.
-- **Obfuscation levels 4 to 10 skip their minify pass**, because esbuild can't run in a Worker. The widget solves the same way.
-- **Webhooks retry after 1 s and 5 s.** The third retry, 30 s later, runs past the time Cloudflare gives a Worker after its response, so it usually doesn't happen.
-- **Live mode on the Events page checks for new events every 4 s.** The Docker image pushes them over a WebSocket, which a Worker can't fan out without a Durable Object.
-- **There are no API docs at `/swagger`.** The Docker image's docs describe the same API.
-- **There is no migration from the Docker image's data.** Site keys, settings and events start empty.
+3. Set the admin key, which is the dashboard password:
 
-D1 runs a database's queries one at a time, so a busy site outgrows the database long before the Worker. Past about 50 solves a second across every site key, use the Docker image.
+   ```bash
+   npx wrangler secret put ADMIN_KEY
+   ```
 
-## Running it locally
+   Wrangler asks for the value. Generate one with `openssl rand -hex 24`.
+
+4. Open the `workers.dev` URL and log in with the admin key.
+
+To serve capd on your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) to the Worker.
+
+## Updates
+
+To update, pull the repository and run `npm install` and `npm run deploy` again. You don't need to set the admin key again.
+
+## Local development
+
+To run the Worker on your machine, put an admin key in `.dev.vars` and start the dev server:
 
 ```bash
 cd workers && npm install
@@ -44,4 +55,33 @@ echo "ADMIN_KEY=$(openssl rand -hex 24)" > .dev.vars
 npm run dev
 ```
 
-`npm run dev` builds the dashboard, applies the migrations to a local database and starts `wrangler dev`.
+`npm run dev` uses a local D1 database, separate from the one you deployed.
+
+## Differences from Docker
+
+Most of capd works the same on Workers.
+
+| Feature | On Workers |
+| --- | --- |
+| Account protection | Not available. The **Accounts** pages don't work, and `/siteverify` answers an `account` check with `allow` and `available: false` |
+| Webhook summaries | Not available. Webhooks send each event instead |
+| Live mode on **Events** | Checks for new events every 4 seconds instead of using a WebSocket |
+| `/swagger` API docs | Not served. The API is the same as on Docker |
+| Migration from Docker | Not possible, so site keys, settings and events start empty |
+| IP database settings | Turned off, because Cloudflare gives the Worker each visitor's country and ASN |
+| Proxy header settings | Ignored. The IP, country and ASN always come from Cloudflare |
+| Obfuscation levels 8 to 10 | Behave as level 7 |
+| Obfuscation levels 4 to 10 | Skip minification, which doesn't affect solving |
+| Version preview URLs | Turned off in `wrangler.jsonc` |
+
+| Timing or limit | On Workers |
+| --- | --- |
+| Instance settings | Apply within 10 seconds |
+| Key settings and lists | Apply within 5 seconds |
+| `/siteverify` CORS origins | Apply within 60 seconds |
+| Rate limits | On top of capd's own limits, Cloudflare allows 60 requests per 10 seconds from each IP, or 1,000 per 10 seconds for `/siteverify` |
+| Background jobs | Event pruning, widget file updates, update checks and feeds run every 30 minutes |
+| Webhook retries | 2, within about 5 seconds |
+| Event exports | 20,000 rows instead of 100,000 |
+
+Redeeming a solved challenge is also slower on Workers, and visitors far from the D1 database's primary region wait longer.

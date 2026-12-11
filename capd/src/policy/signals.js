@@ -36,6 +36,11 @@ export const SIGNAL_GROUPS = [
         "timezone_override",
         "The timezone was overridden through DevTools, as automation tools do",
       ],
+      [
+        "timezone_country_mismatch",
+        "The browser's timezone doesn't fit the IP's country, as behind a proxy or VPN",
+        "weak",
+      ],
       ["libc_mismatch", "The C library doesn't match the claimed OS"],
       ["editing_mismatch", "Text editing behaves like a different OS"],
       ["languages_inconsistent", "Browser languages are empty or disagree"],
@@ -83,6 +88,20 @@ export const SIGNAL_GROUPS = [
         "An automation tool's attribute is on the page's root element",
       ],
       ["automation_globals", "Automation tool variables found in the page"],
+      [
+        "signals_bot",
+        "Browser signals found Node, webdriver, an automation framework or a constant Math.random, or no signal result came back",
+      ],
+      [
+        "signals_bot_hints",
+        "Browser signals found an embedded browser, missing APIs or attack-tool globals",
+        "weak",
+      ],
+      [
+        "signals_tamper",
+        "Browser signals found patched navigator values or forged prototypes",
+      ],
+      ["signals_missing", "The browser signal result is missing", "weak"],
       [
         "juggler_package",
         "Firefox with Playwright's Juggler package registered",

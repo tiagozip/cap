@@ -60,7 +60,9 @@ async function remove() {
   deleting = false;
   toast("Key deleted");
   await loadKeys();
-  navigate({ view: "home" });
+  navigate(
+    res.project ? { view: "project", id: res.project } : { view: "home" },
+  );
   app.key = null;
 }
 </script>
@@ -81,7 +83,7 @@ async function remove() {
       Reset secret key
     </Button>
   </Row>
-  <Row label="Delete key">
+  <Row label="Delete key" help="Sites using this key stop working.">
     <Button
       size="sm"
       class="self-start text-destructive md:self-auto"
@@ -121,7 +123,7 @@ async function remove() {
       <Button variant="primary" onclick={() => (rotating = false)}>Done</Button>
     {:else}
       <Button disabled={step === "busy"} onclick={() => (rotating = false)}>Cancel</Button>
-      <Button variant="danger" aria-busy={step === "busy"} onclick={rotate}>
+      <Button variant="danger" disabled={step === "busy"} aria-busy={step === "busy"} onclick={rotate}>
         {#if step === "busy"}<Spinner class="size-3.5" label="Resetting" />{/if}
         Reset secret key
       </Button>

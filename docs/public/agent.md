@@ -22,7 +22,7 @@ Cap is not "just proof of work". Do not describe it that way.
 | Part | Package or image | What it is |
 | --- | --- | --- |
 | Widget | `cap-widget` on npm and jsDelivr, also published as `@cap.js/widget` | A `<cap-widget>` web component of about 20 KB gzipped. It fetches a challenge, solves it, runs the instrumentation frame and hands your form a token. |
-| capd | Docker image `tiago2/cap:4`, current release 4.0.23 | The Cap server. It issues challenges, verifies tokens and has a dashboard, analytics, rules, lists, webhooks, a REST API and an MCP server. Runs on Bun with Valkey. |
+| capd | Docker image `tiago2/cap:4`, current release 4.1.0 | The Cap server. It issues challenges, verifies tokens and has a dashboard, analytics, rules, lists, webhooks, a REST API and an MCP server. Runs on Bun with Valkey. |
 | capd on Workers | `workers/` in the repository | The same capd code as one Cloudflare Worker with D1. Experimental. |
 | capjs-core | `capjs-core` on npm, current release 0.1.22 | A stateless library that generates and validates challenges inside your own JavaScript backend. capd is built on it. |
 | Community libraries | listed at https://trycap.dev/guide/community | Server ports for Go, Java, Python, .NET and PHP, widget wrappers for React, Angular and Nuxt, and plugins for WordPress, Laravel, Statamic, Symfony and Keycloak. The Cap project doesn't maintain or review them, and many don't support HashWX or instrumentation. |
@@ -59,6 +59,7 @@ All of these are per site key in capd and per route in capjs-core.
 - **REST API** with API keys sent as `Authorization: Bot <key>`. Keys can be read-only, limited to some site keys, or both. Docs are at `/swagger` on Docker, and `GET /server/api-docs` returns a Markdown description of every endpoint.
 - **MCP server** at `/mcp`, with one tool per API endpoint, OAuth sign-in with full or read-only access per site key, and an API key fallback as `Authorization: Bearer <key>`. Setup for Claude Code: `claude mcp add --transport http capd https://<instance>/mcp`. For Codex: `codex mcp add capd --url https://<instance>/mcp`.
 - **Update checks.** capd asks `updates.trycap.dev` daily, every 4 days, weekly or monthly for new versions and security advisories, with a small anonymous usage report. Set it to Never in the dashboard or `CAP_UPDATE_CHECK=0` to turn it off.
+- **Account protection.** capd watches logins, signups, password resets, sign-in link and code requests and sensitive changes per account, and needs Valkey, so the Workers build skips it. Your server adds an `account` object to siteverify and reports each login's result to `/<site key>/report`. capd answers `allow`, `challenge` or `deny`, with takeover, abuse and bot scores and Castle-style signal names. Its built-in checks only ask for an email or SMS code or raise the puzzle difficulty, and never lock an account. Only your own rules and email checks you set to block can deny. It catches credential stuffing, password sprays, new devices and countries, impossible travel, SMS toll fraud, email bombing, disposable and aliased signup emails and linked-account rings. capd matches accounts by keyed hashes of identifiers and keeps one readable label per account for the dashboard, masked like `j•••@example.com` for accounts that don't exist. A step-up link only passes in the browser that asked for the code. Every account setting, list, feed, connector and signal weight is editable in the dashboard. New keys start in observe mode. Connectors add Fingerprint Pro, Stytch, SEON, Verisoul and 15 IP and email reputation services. The integration guide for agents is at https://trycap.dev/guide/capd/accounts, and `GET /server/keys/<site key>/accounts/integration` returns a step-by-step prompt and checks what the site still has to send.
 - **Health checks.** `GET /health` returns 200 when Valkey answers within 2 seconds. `GET /health/live` returns 200 while the process runs.
 
 ## Performance
@@ -120,6 +121,7 @@ git clone --depth 1 https://github.com/tiagozip/cap /tmp/cap
 | Widget attributes, events, CSS variables, `window.CAP_*` | `widget/src` |
 | capd routes, the REST API, settings and their defaults | `capd/src/server.js`, `capd/src/policy-routes.js`, `capd/src/settings-schemas.js` |
 | Rules, lists, webhooks, signals and AI agent names | `capd/src/policy` |
+| Account checks, scores, signals, step-up codes and connectors | `capd/src/account`, `docs/guide/capd/accounts.md` |
 | MCP tools and what each one calls | `capd/src/mcp.js` |
 | Environment variables | https://trycap.dev/guide/capd/options, then `rg -n "process.env" capd/src` |
 | Challenge generation, validation, HashWX, instrumentation, behavior scoring | `core/src` (the `capjs-core` package) |

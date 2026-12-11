@@ -1,9 +1,13 @@
 import { Elysia } from "elysia";
 import { db } from "#db";
 import pkg from "../package.json";
+import { ACCOUNTS_OFF, CHECK_THRESHOLDS } from "./account/policy.js";
+import { accountsOff } from "./account/scope.js";
 import { authBeforeHandle } from "./auth.js";
+import { readPosts } from "./guards.js";
 import { publicOrigin } from "./oauth.js";
 import { logToolCall } from "./oauth-tokens.js";
+import { pawName } from "./policy/pawname.js";
 import valkeyRateLimit from "./ratelimit.js";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -24,11 +28,39 @@ export const CATALOG = {
   ],
   "PUT /server/keys/:siteKey/config": [
     "update_site_key",
-    "Change a site key's settings. Pass only the fields to change.",
+    "Change a site key's settings. Pass only the fields to change. account.email sets the email checks. Each of disposable, relay, subaddress, alias, generated, invalid, unreachable, fraudulent and lowQuality takes off, flag, challenge or block. subaddress covers plus tags and Gmail dots, and alias is one mailbox behind several signups. flag only adds to the abuse score, and challenge asks for a code. allowDomains skips every email check, blockDomains counts as disposable, aliasWindow is 24h, 7d or 30d, and onLogin applies the actions on logins as well as signups. Fields you leave out of account.email keep their value. account.enabled turns account checks on or off, and account.mode is observe or enforce. The other account fields are maxFactor, sitePressure, sendsPerHour, sendsPerDay, ipSendsPerHour, ipSendAccounts, smsPerHour, smsPerIpHour, smsPerPhoneHour, tollIpAccounts, tollIpCountries, tollAsnAccounts, tollAsnCountries, phoneBlockNumbers, sensitiveEvents, networkProof, mailProof, challengeWhenSlow and refusePaidNumbers. challengeWhenSlow answers challenge instead of allow when the account checks time out. The check thresholds are whole numbers that default to the values in the docs: accountFailures 10, accountNetworks 4, newNetworkFailures 3, successNetworks 5, ipAccounts 10, ipFailures 5, ipFailurePercent 50, ipUnknownAccounts 3, rangeUnknownAccounts 10, asnAccounts 20, sprayAccounts 30, siteFailures 20, ipSignups 3, domainSignups 20, signupSurge 20, dormantDays 90, deviceAccounts 3, emailAliases 2, accountAttempts 10, deviceAttempts 20, networkBrowserAccounts 10 and travelKm 500. takeoverScore and abuseScore, 80 by default, are the scores at which a login or signup is asked for a code. riskyScore, 70 by default, is where the dashboard, review and backtests call an account risky. fastSolveBot, agentBot and verifiedAgentBot, 30, 60 and 30 by default, are the bot points for a fast solve, an AI agent and a verified AI agent. Send the default to reset one. Out of range values are refused. Turning on enforce, turning checks off or changing networkProof, mailProof, challengeWhenSlow, sensitiveEvents or any threshold other than riskyScore changes what real users see, so ask first and pass confirm: true.",
   ],
   "DELETE /server/keys/:siteKey": [
     "delete_site_key",
     "Delete a site key. Its widgets stop working and this can't be undone.",
+  ],
+  "GET /server/projects": [
+    "list_projects",
+    "List projects and their keys. Keys in a project share one set of accounts, lists and account rules. A key outside a named project is its own project.",
+  ],
+  "POST /server/projects": [
+    "create_project",
+    "Turn a key into a named project. The key keeps its accounts and the project's ID is its site key.",
+  ],
+  "GET /server/projects/:pid": [
+    "get_project",
+    "Read a project's keys and how many accounts it holds.",
+  ],
+  "DELETE /server/projects/:pid": [
+    "delete_project",
+    "Delete a project with every key in it and all of its accounts. Sites using these keys stop working and this can't be undone.",
+  ],
+  "PATCH /server/projects/:pid": [
+    "update_project",
+    "Rename a project or change its account settings, which apply to every key in it. account.email sets the email checks. Each of disposable, relay, subaddress, alias, generated, invalid, unreachable, fraudulent and lowQuality takes off, flag, challenge or block. subaddress covers plus tags and Gmail dots, and alias is one mailbox behind several signups. flag only adds to the abuse score, and challenge asks for a code. allowDomains skips every email check, blockDomains counts as disposable, aliasWindow is 24h, 7d or 30d, and onLogin applies the actions on logins as well as signups. Fields you leave out of account.email keep their value. account.enabled turns account checks on or off, and account.mode is observe or enforce. The other account fields are maxFactor, sitePressure, sendsPerHour, sendsPerDay, ipSendsPerHour, ipSendAccounts, smsPerHour, smsPerIpHour, smsPerPhoneHour, tollIpAccounts, tollIpCountries, tollAsnAccounts, tollAsnCountries, phoneBlockNumbers, sensitiveEvents, networkProof, mailProof, challengeWhenSlow and refusePaidNumbers. challengeWhenSlow answers challenge instead of allow when the account checks time out. The check thresholds are whole numbers that default to the values in the docs: accountFailures 10, accountNetworks 4, newNetworkFailures 3, successNetworks 5, ipAccounts 10, ipFailures 5, ipFailurePercent 50, ipUnknownAccounts 3, rangeUnknownAccounts 10, asnAccounts 20, sprayAccounts 30, siteFailures 20, ipSignups 3, domainSignups 20, signupSurge 20, dormantDays 90, deviceAccounts 3, emailAliases 2, accountAttempts 10, deviceAttempts 20, networkBrowserAccounts 10 and travelKm 500. takeoverScore and abuseScore, 80 by default, are the scores at which a login or signup is asked for a code. riskyScore, 70 by default, is where the dashboard, review and backtests call an account risky. fastSolveBot, agentBot and verifiedAgentBot, 30, 60 and 30 by default, are the bot points for a fast solve, an AI agent and a verified AI agent. Send the default to reset one. Out of range values are refused. Turning on enforce, turning checks off or changing networkProof, mailProof, challengeWhenSlow, sensitiveEvents or any threshold other than riskyScore changes what real users see, so ask first and pass confirm: true.",
+  ],
+  "POST /server/projects/:pid/keys": [
+    "move_key_to_project",
+    "Move a key into a project so it shares the project's accounts. The key's own account data is deleted, which needs discard: true.",
+  ],
+  "DELETE /server/projects/:pid/keys/:sk": [
+    "remove_key_from_project",
+    "Move a key out of a project. It becomes its own project with no accounts.",
   ],
   "POST /server/keys/:siteKey/rotate-secret": [
     "rotate_secret_key",
@@ -36,7 +68,7 @@ export const CATALOG = {
   ],
   "GET /server/keys/:siteKey/secret": [
     "get_secret_key",
-    "Read a site key's secret key.",
+    "Read a site key's secret key. Ask the user first, since whoever holds it can verify tokens and report for the site.",
   ],
   "GET /server/keys/:siteKey/geo-stats": [
     "get_geo_stats",
@@ -69,6 +101,10 @@ export const CATALOG = {
   "GET /server/keys/:siteKey/analytics": [
     "get_analytics",
     "Read totals and charts for a site key: solves, blocks, flags and failures.",
+  ],
+  "GET /server/keys/:siteKey/gate": [
+    "get_gate_stats",
+    "Read Cap Gate decisions for a site key: challenged, denied, maze and allowed requests over time, with the top rules, paths, hosts, countries and networks. Search the requests themselves with search_events and type:gate.",
   ],
   "GET /server/keys/:siteKey/analytics/insights": [
     "get_insights",
@@ -110,6 +146,202 @@ export const CATALOG = {
     "preview_rules",
     "Replay a draft rule list against recent traffic without saving it. Send the whole list like set_rules. Returns matches per rule and how many requests would be blocked or let through compared with the saved rules.",
   ],
+  "POST /server/keys/:siteKey/rules/backtest": [
+    "backtest_account_rules",
+    "Replay the account rules of a draft rule list over stored account events, 7d by default, without saving it. Send the whole list like set_rules. Returns allow, challenge and deny counts before and after, the users and events that change outcome, a daily series and per rule matches. Conditions that need live counts, metrics or data events don't store are left out and listed per rule.",
+  ],
+  "GET /server/keys/:siteKey/accounts/integration": [
+    "check_account_integration",
+    "Check which parts of a site's account protection integration Cap has seen in the last 7 days, with a fix for each gap. prompt holds step-by-step instructions for adding account protection to the site's code. Call it before and after changing a site's login code.",
+  ],
+  "GET /server/keys/:siteKey/accounts/overview": [
+    "get_account_activity",
+    "Read a site key's account events over a range, 24h by default: totals, the accounts and networks with the most failures, the 25 latest challenged, denied or failed events, risk against the previous period and step-up counts for the last 7 days. f and q filter the events like the events list.",
+  ],
+  "GET /server/keys/:siteKey/accounts/:account": [
+    "get_account",
+    "Read one account by the 16-character hash from account events, with its login history, factors, trusted networks and live counters.",
+  ],
+  "GET /server/keys/:siteKey/accounts/directory": [
+    "list_accounts",
+    "Page through a site key's accounts with account events in a range. search matches a synced label or the start of a hash, sort picks the column.",
+  ],
+  "GET /server/keys/:siteKey/entities/:kind": [
+    "list_entities",
+    "Page through the users, devices or IPs behind account events over a range, 7d by default, with scores from 0 to 100, outcomes, signals and lists. kind is user, device or ip. preset narrows to risky, meaning a latest takeover or abuse score at or above the project's riskyScore, 70 by default, or to new, challenged, denied or failed, and counts gives each preset's size. search matches a synced label, the start of a hash, a pawprint or an IP. sort picks the order. list narrows to one list's entries, or to entries on no list with none.",
+  ],
+  "GET /server/keys/:siteKey/entity-lists": [
+    "list_entity_lists",
+    "List the operator lists that hold users, devices or IPs, with how many live entries of each kind they hold and the kind each list mostly holds.",
+  ],
+  "GET /server/keys/:siteKey/signals/:name": [
+    "get_account_signal",
+    "Read one account signal, such as datacenter_ip, or built-in reason, such as site_stuffing, over a range, 7d by default: what it means, how much it raises each score, who it fired for, the rules that check it and a page of its events. only=events returns just the page.",
+  ],
+  "GET /server/keys/:siteKey/clusters": [
+    "list_account_clusters",
+    "List groups of accounts linked by a shared device, an IP shared in two or more 6-hour windows, aliases of one email or a burst of signups with the same email pattern, over a range, 7d by default, ranked by a score from 0 to 100. ring marks the large risky ones. Use it to find sybil rings and fake-signup farms, then get_account_cluster for the members and block_entities to block them.",
+  ],
+  "GET /server/keys/:siteKey/clusters/:id": [
+    "get_account_cluster",
+    "Read one linked-account cluster by its id or any member's account hash: its users with scores and block state, shared devices, IPs and emails, the links between them and a timeline of signups and logins.",
+  ],
+  "GET /server/keys/:siteKey/ips/:ip": [
+    "get_ip_profile",
+    "Read one IP's profile over a range, 30d by default: its network and location, whether it's a datacenter, VPN, Tor or proxy address, its scores from 0 to 100, the users and devices seen on it, its lists and a page of its events. only=events returns just the page.",
+  ],
+  "GET /server/keys/:siteKey/metrics": [
+    "list_account_metrics",
+    "List a key's account metrics, built-in and custom, such as failed logins per IP in 1 hour or distinct users per device in 24 hours. Each comes with its definition, the rules that compare against it and its current top values, 10 by default. Account rules use one with the field metric:<id> and the ops gt, gte or lt.",
+  ],
+  "GET /server/keys/:siteKey/metrics/:id": [
+    "get_account_metric",
+    "Read one account metric with its current top values, 25 by default and up to 50, such as the IPs with the most failed logins in the last hour. Account values are 16-character hashes with a label when one was synced.",
+  ],
+  "POST /server/keys/:siteKey/metrics": [
+    "create_account_metric",
+    "Add a custom account metric. count is events or distinct, of is the field a distinct metric counts, per is the field each value is kept for (account, fp, ip, asn, country or email_domain), event narrows to actions such as login:failed, and window is 5m, 1h, 24h or 7d. Counting starts from now.",
+  ],
+  "PUT /server/keys/:siteKey/metrics/:id": [
+    "update_account_metric",
+    "Rename a custom account metric or change what it counts. Changing count, of, per, event or window resets its counts. Built-in metrics can't be changed.",
+  ],
+  "DELETE /server/keys/:siteKey/metrics/:id": [
+    "delete_account_metric",
+    "Delete a custom account metric. Refused while a rule still uses it.",
+  ],
+  "GET /server/keys/:siteKey/custom-signals": [
+    "list_custom_signals",
+    "List a key's custom signals: named condition sets over account event fields that add the flag signal:custom_<id> and their takeover and abuse weights when they match.",
+  ],
+  "POST /server/keys/:siteKey/custom-signals": [
+    "create_custom_signal",
+    "Create a custom signal from a name, match (all or any), up to 12 conditions in the rule shape and takeover and abuse weights from 0 to 100. Read get_rule_catalog for fields and operators first. Custom signals only raise scores, they never deny.",
+  ],
+  "PUT /server/keys/:siteKey/custom-signals/:id": [
+    "update_custom_signal",
+    "Replace one custom signal's name, conditions, match and weights. The id and its flag stay the same.",
+  ],
+  "DELETE /server/keys/:siteKey/custom-signals/:id": [
+    "delete_custom_signal",
+    "Delete one custom signal. Past events keep its flag. Ask before calling it.",
+  ],
+  "GET /server/keys/:siteKey/connectors": [
+    "list_connectors",
+    "List the outside services a project can check account events with: device intelligence (fingerprint, stytch, seon, verisoul), IP reputation (ipqs, maxmind, ipinfo, abuseipdb, spur, greynoise, ipdata, proxycheck, ipapi_is, ip2location), email reputation (ipqs_email, kickbox, zerobounce, neverbounce, emailable) and webhook for the site's own service. Each shows whether it's on, its events and options, the signals and values it adds, and today's ok and failed lookups with the last error. Keys are never returned.",
+  ],
+  "PUT /server/keys/:siteKey/connectors/:id": [
+    "set_connector",
+    "Turn a connector on or off or change its options and events. Keys can only be set here if the user pasted one to you, never invent one. Leave out secret to keep the stored key. Ask before calling it.",
+  ],
+  "DELETE /server/keys/:siteKey/connectors/:id": [
+    "remove_connector",
+    "Turn a connector off and forget its key and options. Ask before calling it.",
+  ],
+  "POST /server/keys/:siteKey/connectors/:id/test": [
+    "test_connector",
+    "Run one lookup through a connector with its stored key and return the signals and values it found or the error, such as a rejected key or a timeout. ip and email pick what to look up, and device connectors need device_token from a real page load.",
+  ],
+  "GET /server/keys/:siteKey/signals": [
+    "list_account_signals",
+    "List every signal and built-in reason Cap can put on account events over a range, 7d by default, with what each means, how much it raises the scores from 0 to 100 and how often it fired. adds names the signal a reason also turns on. Signals that never fired come back with zero counts. patterns lists the signals that fire together most.",
+  ],
+  "GET /server/keys/:siteKey/signal-weights": [
+    "list_signal_weights",
+    "List the key's changes to built-in signal weights: takeover, abuse and bot from 0 to 100 that replace the defaults, and off: true for signals turned off on the key.",
+  ],
+  "PUT /server/keys/:siteKey/signal-weights/:name": [
+    "set_signal_weights",
+    "Change how much a built-in signal or reason such as datacenter_ip adds to the takeover, abuse and bot scores on one key, from 0 to 100, or turn it off with off: true. Run backtest_signal_weights first and ask before calling it.",
+  ],
+  "DELETE /server/keys/:siteKey/signal-weights/:name": [
+    "reset_signal_weights",
+    "Put a built-in signal back on its default weights and turn it back on.",
+  ],
+  "GET /server/keys/:siteKey/signals/:name/backtest": [
+    "backtest_signal_weights",
+    "Rescore the account events a signal fired on in a range, 7d by default, with proposed takeover and abuse weights or off: true, and count the accounts whose peak score reaches the project's riskyScore, 70 by default, before and after. Nothing is saved.",
+  ],
+  "GET /server/keys/:siteKey/accounts/network": [
+    "investigate_account_network",
+    "Investigate one IP or ASN behind account attacks. Send exactly one of ip or asn. Returns the accounts it tried with results for each, and the countries, networks, IPs, user agents and built-in reasons seen. Accounts with succeeded above 0 logged in from there.",
+  ],
+  "GET /server/keys/:siteKey/accounts/:account/activity": [
+    "get_account_activity_history",
+    "Read one account's activity over 30 days by default: totals, a time series of attempts, failures and step-ups, and the countries, networks, user agents and built-in reasons seen.",
+  ],
+  "GET /server/keys/:siteKey/accounts/:account/trust": [
+    "get_account_trust",
+    "Read the networks and browsers Cap trusts for one account, when each was trusted, and the shared lists the account is on.",
+  ],
+  "DELETE /server/keys/:siteKey/accounts/:account/trust": [
+    "revoke_account_trust",
+    "Stop trusting one network or browser for an account, or all of them with kind all. The account is never locked, but its next logins may be asked for a code. Ask before calling it.",
+  ],
+  "GET /server/keys/:siteKey/accounts/:account/timeline": [
+    "get_account_timeline",
+    "Read one account's recent logins grouped by token into sessions: what Cap decided and why, whether it asked for a code and the result, the login outcome, network and browser.",
+  ],
+  "POST /server/keys/:siteKey/accounts/lookup": [
+    "lookup_account",
+    "Look up what Cap knows about one account on a site key, by the email, username or user ID the site sends. Cap hashes it for the lookup and doesn't store it.",
+  ],
+  "DELETE /server/keys/:siteKey/accounts": [
+    "erase_account",
+    "Delete Cap's counters, known networks and events for one account. Ask before calling it.",
+  ],
+  "GET /server/keys/:siteKey/accounts/insight": [
+    "get_account_insight",
+    "Read how one event, login by default or signup, went over a range, 24h by default, against the previous period: attempts, failures, step-ups, outcomes, top rules, signals, failure reasons and login methods. attack holds the logins Cap flagged as a site-wide wave.",
+  ],
+  "GET /server/keys/:siteKey/users/:account": [
+    "get_user_profile",
+    "Read one account by its 16-character hash over a range, 30d by default: its scores from 0 to 100 and what drove them, its devices, IPs, networks, trust, lists and a page of its events. event, status, outcome and changes narrow the page, and only=events returns just the page.",
+  ],
+  "GET /server/keys/:siteKey/devices/:fp": [
+    "get_device",
+    "Read one pawprint over a range, 30d by default, shaped like get_user_profile: its browser, scores from 0 to 100, the accounts seen on it, its IPs, locations, lists and a page of its events. event, status, outcome and changes narrow the page, and only=events returns just the page.",
+  ],
+  "GET /server/keys/:siteKey/query/schema": [
+    "describe_events",
+    "Read what query_events and act_on_query accept: every event column with its type and filter operators, the aggregates, time steps and limits, the signal and flag names, account actions seen on the key, its lists and example queries.",
+  ],
+  "POST /server/keys/:siteKey/query": [
+    "query_events",
+    'Run a structured JSON query over a key\'s stored events and get rows with column types. Needs range or from and to. where is an Explore filter tree, select takes { field } or { agg, field, where, as }, groupBy takes fields, { bucket: "time", every } or { top, n }, then having, orderBy and limit up to 10,000. Pass next back as cursor for the next page.',
+  ],
+  "POST /server/keys/:siteKey/act": [
+    "act_on_query",
+    "Block, challenge, allow, unblock, add to a list, mark fraud or legit, or erase every user, device or IP a where filter matches over a range. The first call changes nothing and returns a plan with a confirmToken. A second call with the same arguments and the token applies it, unless the matching set changed.",
+  ],
+  "GET /server/keys/:siteKey/explore/schema": [
+    "get_explore_schema",
+    "Read the fields explore_events can filter, group and split by, with their types, operators and known values.",
+  ],
+  "POST /server/keys/:siteKey/explore": [
+    "explore_events",
+    "Filter a key's events with a tree of $and and $or groups of { field, op, value }, and get totals, a time series split by one field, and a page of events or groups. Read get_explore_schema first.",
+  ],
+  "GET /server/keys/:siteKey/explore/views": [
+    "list_explore_views",
+    "List a key's saved Explore views. With counts=true each view carries how many events match it now.",
+  ],
+  "PUT /server/keys/:siteKey/explore/views": [
+    "set_explore_views",
+    "Replace a key's saved Explore views. Read them with list_explore_views first and send the whole list back.",
+  ],
+  "GET /server/keys/:siteKey/users/:account/export": [
+    "export_account_data",
+    "Export everything Cap holds about one account, by its 16-character hash, for a user's access request.",
+  ],
+  "DELETE /server/keys/:siteKey/users/:account": [
+    "delete_account_data",
+    "Delete everything Cap holds about one account, by its 16-character hash, events included. Use it for a user's erasure request. Ask before calling it.",
+  ],
+  "DELETE /server/keys/:siteKey/accounts/data": [
+    "delete_all_account_data",
+    "Delete every account's data on a key, account events included. Captcha events stay. Ask before calling it.",
+  ],
   "GET /server/keys/:siteKey/rules": [
     "get_rules",
     "Read a site key's rules in the order Cap checks them.",
@@ -117,6 +349,30 @@ export const CATALOG = {
   "PUT /server/keys/:siteKey/rules": [
     "set_rules",
     "Replace a site key's rules. Read them with get_rules and the allowed fields with get_rule_catalog first, then send the whole list back.",
+  ],
+  "GET /server/keys/:siteKey/rules/revisions": [
+    "list_rule_revisions",
+    "List a site key's rule revisions, newest first, with who saved each one and which rules it added, removed or changed.",
+  ],
+  "GET /server/keys/:siteKey/rules/revisions/:revision": [
+    "get_rule_revision",
+    "Read the full rule set of one revision and how it differs from the live rules.",
+  ],
+  "POST /server/keys/:siteKey/rules/revisions/:revision/restore": [
+    "restore_rule_revision",
+    "Put the rules from a revision back live. This saves a new revision, so it can be undone the same way.",
+  ],
+  "GET /server/keys/:siteKey/audit": [
+    "get_key_change_log",
+    "Read who changed a site key's settings, rules, blocks, webhooks, feeds, metrics, custom signals or share links, newest first. Filter by kind, actor and time, and page with cursor.",
+  ],
+  "GET /server/projects/:pid/audit": [
+    "get_project_change_log",
+    "Read who changed anything in a project, newest first: its keys' settings and rules, account settings, lists, blocks, webhooks, feeds, renames and keys moving in or out. Filter by siteKey (or project for project-only changes), kind, actor and time, and page with cursor.",
+  ],
+  "GET /server/audit": [
+    "get_change_log",
+    "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings. Filter by siteKey, kind, actor and time, and page with cursor.",
   ],
   "GET /server/policy/catalog": [
     "get_rule_catalog",
@@ -131,6 +387,10 @@ export const CATALOG = {
     "Create a shared list, optionally with entries.",
   ],
   "GET /server/lists/:id": ["get_list", "Read a list and its entries."],
+  "POST /server/lists/disposable": [
+    "refresh_disposable_domains",
+    "Create or refresh the shared list of disposable email domains, downloaded from the disposable-email-domains project. Use it in an account rule with the account_list field.",
+  ],
   "PUT /server/lists/:id": [
     "update_list",
     "Rename a list or change its description.",
@@ -141,11 +401,47 @@ export const CATALOG = {
   ],
   "POST /server/lists/:id/items": [
     "add_list_items",
-    "Add entries to a list. kind is ip, cidr, asn, country, ua or visitor. ttl is in seconds.",
+    "Add entries to a list. kind is ip, cidr, asn, org, country, ua, visitor, account or email_domain, where account takes the 16-character account hash. Account and email_domain entries only match in rules that use the account_list field. ttl is in seconds.",
+  ],
+  "PATCH /server/lists/:id/items": [
+    "update_list_items",
+    "Change the expiry or note of entries already on a list, keeping when and by whom they were added. ttl is seconds from now and 0 means never expires, or pass expires as a Unix time in milliseconds. An empty note clears it.",
+  ],
+  "GET /server/keys/:siteKey/lists": [
+    "list_key_lists",
+    "List the shared lists a site key can use, with entries per kind across the instance and the rules that use each.",
+  ],
+  "GET /server/keys/:siteKey/lists/:id": [
+    "get_key_list",
+    "Read one shared list for a site key: the rules on this key that use it and a page of entries, newest first, with this key's scores for users, devices and IPs. search matches value, note or label.",
   ],
   "DELETE /server/lists/:id/items": [
     "remove_list_items",
     "Remove entries from a list.",
+  ],
+  "POST /server/keys/:siteKey/blocks": [
+    "block_entities",
+    "Block, challenge or unblock users, emails, devices, IPs or CIDR ranges on one site key. Pass targets as { kind, value }, or an Explore filter tree with entity user, device or ip to act on everyone who matched, up to 10,000. expires is seconds or null for forever. Set dryRun to see the count and a sample first.",
+  ],
+  "GET /server/keys/:siteKey/blocks": [
+    "list_blocks",
+    "List a site key's blocked and challenged users, devices and IPs with expiry, note and who added them. action narrows to block or challenge, or lists the accounts marked safe with allow. kind and search narrow it.",
+  ],
+  "GET /server/keys/:siteKey/review": [
+    "list_review_queue",
+    "List the accounts on a site key that need a human decision: users from the last 7 days by default whose latest takeover or abuse score is at or above the project's riskyScore, 70 by default, or who were asked for a code, with no decision yet. Highest score first. Each row says why it is there: scores, top signals, rules that matched, the latest event, devices, IPs and countries. skip takes comma-separated account hashes to leave out. total is how many are left.",
+  ],
+  "POST /server/keys/:siteKey/review/:account": [
+    "decide_review_account",
+    "Decide on one account from the review queue. decision is block, challenge (ask for a code) or allow (mark safe). Block marks it fraud, challenge marks it suspicious without lifting an existing block, and allow marks it legit and lets it through every account rule. Each decision is kept in the account's review history, which lookup_profile returns. expires is seconds or null for forever. Tell the user which account and decision before you send it.",
+  ],
+  "POST /server/keys/:siteKey/review/:account/undo": [
+    "undo_review_decision",
+    "Undo the latest review decision on an account, putting its block, challenge or allow entry and its fraud or legit mark back to how they were.",
+  ],
+  "GET /server/keys/:siteKey/review/quality": [
+    "get_review_quality",
+    "For each signal and rule, how many accounts marked fraud and how many marked legit it fired on, 90 days by default, so you can see which signals and rules are noisy.",
   ],
   "GET /server/keys/:siteKey/webhooks": [
     "list_webhooks",
@@ -153,7 +449,7 @@ export const CATALOG = {
   ],
   "POST /server/keys/:siteKey/webhooks": [
     "create_webhook",
-    "Create a webhook. Set service to generic for signed JSON to your own URL, or to a service like discord, slack, telegram or ntfy with its config fields. GET /server/policy/catalog lists the services and their fields. triggers takes the ids in webhookTriggers from the catalog, and filters narrows them: rules, flags, agents and reasons take lists of ids, score takes 0.05 to 1, countries with exceptCountries limits by country. Set digest to a number of seconds to group events into one message, and min to skip summaries with fewer events. For generic webhooks the response holds the signing secret, shown only once.",
+    "Create a webhook. Set service to generic for signed JSON to your own URL, or to a service like discord, slack, telegram or ntfy with its config fields. GET /server/policy/catalog lists the services and their fields. triggers takes the ids in webhookTriggers from the catalog, and filters narrows them: rules, flags, agents and reasons take lists of ids, accountReasons narrows account_failed to bad_password, unknown_account, locked, mfa_failed or other, sensitiveEvents narrows account_sensitive to password_change, email_change, phone_change, mfa_change, recovery or oauth_link, sensitiveChallenged: true keeps only the sensitive changes Cap challenged, proofFactors narrows account_proof to passkey, security_key, totp, push, sms or email, score takes 0.05 to 1, countries with exceptCountries limits by country. Set digest to a number of seconds to group events into one message, and min to skip summaries with fewer events. For generic webhooks the response holds the signing secret, shown only once.",
   ],
   "PUT /server/keys/:siteKey/webhooks/:id": [
     "update_webhook",
@@ -178,6 +474,30 @@ export const CATALOG = {
   "GET /server/keys/:siteKey/webhooks/:id/deliveries": [
     "list_webhook_deliveries",
     "List a webhook's recent deliveries and their responses.",
+  ],
+  "GET /server/keys/:siteKey/feeds": [
+    "list_feeds",
+    "List the URLs Cap pulls blocks, challenges or safe entries from for a site key's project, with each feed's secret hint and last run: time, HTTP status, entries added and removed, and the error if it failed.",
+  ],
+  "POST /server/keys/:siteKey/feeds": [
+    "create_feed",
+    'Add an https URL Cap fetches on a schedule to block, challenge or allow what it lists. format is json, csv or lines. kind is user, email, device, ip or cidr. action is block, challenge or allow, where allow marks entries safe. interval is in seconds, from 300 to 604800. headers takes extra [{ name, value }]. The response holds the feed\'s signing secret once: Cap sends cap-signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.GET <url>"> on every fetch, and the site should check it before returning the list. Entries that leave the feed are removed, and Cap never touches entries added another way.',
+  ],
+  "PUT /server/keys/:siteKey/feeds/:id": [
+    "update_feed",
+    "Change a feed. Pass only the fields to change. Changing kind or action removes the feed's current entries and fetches it again.",
+  ],
+  "DELETE /server/keys/:siteKey/feeds/:id": [
+    "delete_feed",
+    "Delete a feed and remove the entries it added.",
+  ],
+  "POST /server/keys/:siteKey/feeds/:id/run": [
+    "run_feed",
+    "Fetch a feed now and apply its changes. Returns the run's status.",
+  ],
+  "POST /server/keys/:siteKey/feeds/:id/rotate": [
+    "rotate_feed_secret",
+    "Give a feed a new signing secret. The response holds it, shown only once. The site must check the new secret before Cap's next fetch succeeds.",
   ],
   "GET /server/settings/webhooks": [
     "list_server_webhooks",
@@ -214,7 +534,7 @@ export const CATALOG = {
   "GET /server/settings/apikeys": ["list_api_keys", "List API keys."],
   "POST /server/settings/apikeys": [
     "create_api_key",
-    "Create an API key, optionally limited to some site keys or read-only. The response holds the key, shown only once.",
+    "Create an API key, optionally limited to some site keys or read-only. The response holds the key, shown only once. The key keeps working after this connection is revoked, so ask the user first.",
   ],
   "DELETE /server/settings/apikeys/:id": [
     "delete_api_key",
@@ -294,7 +614,7 @@ export const CATALOG = {
   ],
   "PUT /server/settings/analytics": [
     "set_event_storage",
-    "Set how long events are kept, how IPs are stored (full, truncate or none) and whether every challenge is logged.",
+    "Set how long events are kept, whether IPs are stored full, truncated or not at all, and whether every challenge is logged.",
   ],
   "GET /server/settings/updates": [
     "get_update_notices",
@@ -317,24 +637,79 @@ export const CATALOG = {
 export const EXCLUDED = new Set([
   "POST /server/logout",
   "GET /server/api-docs",
+  "GET /server/docs",
   "PUT /server/settings/proxy-auth",
   "POST /server/settings/proxy-auth/secret",
   "GET /server/keys/:siteKey/events/export",
+  "GET /server/keys/:siteKey/entities/:kind/export",
   "GET /server/settings/login-background",
   "PUT /server/settings/login-background",
   "PUT /server/settings/login-background/image",
   "DELETE /server/settings/login-background/image",
+  "GET /server/keys/:siteKey/accounts/labels",
+  "GET /server/keys/:siteKey/accounts/export",
 ]);
+
+const BLOCKS = "POST /server/keys/:siteKey/blocks";
+const ENTITIES = "GET /server/keys/:siteKey/entities/:kind";
+
+const DESTRUCTIVE = new Set([
+  "POST /server/projects/:pid/keys",
+  BLOCKS,
+  "POST /server/keys/:siteKey/review/:account",
+  "POST /server/keys/:siteKey/rotate-secret",
+  "POST /server/keys/:siteKey/webhooks/:id/rotate",
+  "POST /server/settings/webhooks/:id/rotate",
+  "POST /server/keys/:siteKey/feeds/:id/rotate",
+  "PUT /server/keys/:siteKey/explore/views",
+  "GET /server/keys/:siteKey/secret",
+  "POST /server/settings/apikeys",
+  "PUT /server/keys/:siteKey/rules",
+  "PUT /server/settings/headers",
+  "POST /server/keys/:siteKey/shares",
+]);
+
+const ACCOUNT_SETTINGS = new Set([
+  "PUT /server/keys/:siteKey/config",
+  "PATCH /server/projects/:pid",
+]);
+
+const changesWhatUsersSee = (key, input) => {
+  if (!ACCOUNT_SETTINGS.has(key)) return false;
+  const account = input.account ?? input.body?.account;
+  return (
+    !!account &&
+    (account.mode === "enforce" ||
+      account.enabled === false ||
+      "allowDomains" in (account.email ?? {}) ||
+      [
+        "networkProof",
+        "mailProof",
+        "challengeWhenSlow",
+        "sensitiveEvents",
+      ].some((k) => k in account) ||
+      CHECK_THRESHOLDS.some((k) => k !== "riskyScore" && k in account))
+  );
+};
+
+const SUPERSEDED = {
+  "POST /server/keys/:siteKey/block-ip": BLOCKS,
+  "POST /server/keys/:siteKey/unblock-ip": BLOCKS,
+  "GET /server/keys/:siteKey/blocked-ips": "GET /server/keys/:siteKey/blocks",
+};
 
 const PARAMS = {
   siteKey: "Site key, from list_site_keys",
+  pid: "Project ID, from list_projects",
+  sk: "Site key, from list_projects",
   id: "ID from the matching list call",
+  revision: "Revision number, from list_rule_revisions",
 };
 
 const QUERY = {
-  range: "Time range, 24h by default",
-  from: "Start as a Unix time in milliseconds, instead of range",
-  to: "End as a Unix time in milliseconds, instead of range",
+  range: "Time range, 24h by default unless the tool description names another",
+  from: "Start as an ISO date or Unix milliseconds, instead of range",
+  to: "End as an ISO date or Unix milliseconds, instead of range",
   f: "Filters as field:value, for example outcome:blocked or country:US",
   q: "Free-text search over IP, user agent and reason",
   dims: "Comma-separated dimensions: country, city, asn_org, flag, agent, reason, browser, os",
@@ -365,6 +740,115 @@ const BODY_HINTS = {
 BODY_HINTS["PUT /server/keys/:siteKey/webhooks/:id"] = {
   ...BODY_HINTS["POST /server/keys/:siteKey/webhooks"],
   required: [],
+};
+
+const QUERY_OP = "POST /server/keys/:siteKey/query";
+const ACT_OP = "POST /server/keys/:siteKey/act";
+const DESCRIBE_OP = "GET /server/keys/:siteKey/query/schema";
+
+const WHERE = {
+  description:
+    'Filter tree: a leaf is { field, op, value } and a group is { $and: [...] } or { $or: [...] }. A list of leaves means $and. Example: { $and: [{ field: "outcome", op: "eq", value: "block" }, { field: "signal", op: "eq", value: "datacenter_ip" }] }. describe_events lists the fields and ops',
+};
+const WINDOW = {
+  range: {
+    type: "string",
+    enum: ["15m", "1h", "6h", "24h", "7d", "30d", "90d", "1y", "all"],
+    description: "Time range ending now. Send this or from",
+  },
+  from: {
+    anyOf: [{ type: "number" }, { type: "string" }],
+    description: "Start as Unix milliseconds or an ISO date, instead of range",
+  },
+  to: {
+    anyOf: [{ type: "number" }, { type: "string" }],
+    description: "End as Unix milliseconds or an ISO date, now by default",
+  },
+};
+BODY_HINTS[QUERY_OP] = {
+  type: "object",
+  properties: {
+    ...WINDOW,
+    where: WHERE,
+    select: {
+      type: "array",
+      description:
+        'Columns: "ip" or { field: "ip" }, or aggregates { agg, field?, where?, as }. agg is count, count_distinct, sum, avg, min, max, p50, p90, p99 or rate, where rate is the share of events matching its where. Leave out to list events or to count per group',
+      items: {},
+    },
+    groupBy: {
+      type: "array",
+      description:
+        'Fields such as "asn", "flag" or "signal", { bucket: "time", every: "1h" } with every 1m, 5m, 15m, 1h, 6h, 1d or 7d, or { top: "ip", n: 10 } to keep the busiest values',
+      items: {},
+    },
+    having: {
+      description:
+        "Filter on result columns after grouping, same tree shape as where, with ops eq, neq, gt, gte, lt, lte, between and in",
+    },
+    orderBy: {
+      type: "array",
+      description:
+        'Result columns as { field, dir: "asc" | "desc" } or "-name" for descending',
+      items: {},
+    },
+    limit: {
+      type: "number",
+      description: "Rows per page, 100 by default, up to 10,000",
+    },
+    cursor: {
+      type: "string",
+      description: "next from the previous page of the same query",
+    },
+    format: {
+      type: "string",
+      enum: ["objects", "arrays"],
+      description: "arrays returns each row as a list in column order",
+    },
+  },
+  required: [],
+};
+BODY_HINTS[ACT_OP] = {
+  type: "object",
+  properties: {
+    ...WINDOW,
+    where: WHERE,
+    entity: {
+      type: "string",
+      enum: ["user", "device", "ip"],
+      description: "What to act on: each distinct one the where matched",
+    },
+    action: {
+      type: "string",
+      enum: [
+        "block",
+        "challenge",
+        "allow",
+        "unblock",
+        "add_to_list",
+        "mark_fraud",
+        "mark_legit",
+        "erase",
+      ],
+      description:
+        "challenge asks for a code, allow marks safe, mark_fraud and mark_legit only record a verdict, erase deletes account data for good. mark and erase take entity user",
+    },
+    list: {
+      type: "string",
+      description: "List id for add_to_list, from list_lists",
+    },
+    expires: {
+      anyOf: [{ type: "number" }, { type: "null" }],
+      description: "Seconds until blocks or list entries lift, null for never",
+    },
+    note: { type: "string", description: "Why, kept with each entry" },
+    confirmToken: {
+      type: "string",
+      description:
+        "From the plan. Send it with the exact same arguments, after the user agrees",
+    },
+  },
+  required: ["entity", "action", "where"],
 };
 
 const clean = (schema) => {
@@ -423,13 +907,15 @@ const routeList = (app) =>
     (r) => r.path.startsWith("/server/") && r.method !== "OPTIONS",
   );
 
-export function buildTools(app) {
+export function buildOperations(app) {
   return routeList(app)
     .filter((r) => CATALOG[`${r.method} ${r.path}`])
     .map((r) => {
-      const [name, description] = CATALOG[`${r.method} ${r.path}`];
+      const key = `${r.method} ${r.path}`;
+      const [name, description] = CATALOG[key];
       const { inputSchema, where, body } = describe(r.method, r.path, r.hooks);
       return {
+        key,
         name,
         description,
         inputSchema,
@@ -438,10 +924,13 @@ export function buildTools(app) {
         tag: r.hooks?.detail?.tags?.[0] ?? "Other",
         body,
         where,
-        write: r.method !== "GET",
+        write: r.method !== "GET" && !readPosts.has(r.path),
+        destructive: r.method === "DELETE" || DESTRUCTIVE.has(key),
         call: (args) => {
           const path = r.path.replace(/:(\w+)/g, (_, p) =>
-            encodeURIComponent(String(args[p])),
+            /^\.{1,2}$/.test(String(args[p]))
+              ? "%2E"
+              : encodeURIComponent(String(args[p])),
           );
           const qs = new URLSearchParams();
           let payload;
@@ -480,7 +969,7 @@ const typeOf = (s) => {
 };
 
 export function apiDocs(app, base) {
-  const tools = buildTools(app);
+  const tools = buildOperations(app);
   const lines = [
     "# capd API",
     "",
@@ -488,9 +977,29 @@ export function apiDocs(app, base) {
     "",
     "Every request needs an API key in the Authorization header: `Authorization: Bot <api-key>`. Create one under API and MCP in the capd dashboard. Requests and responses are JSON.",
     "",
-    "AI agents that speak MCP can use the MCP server at `/mcp` instead. It has a tool for each endpoint below and signs agents in with OAuth.",
+    "AI agents that speak MCP can use the MCP server at `/mcp` instead. It signs agents in with OAuth and has a few tools for common work. Every endpoint below is also an MCP operation, named under its heading, that agents find with `search_operations` and call with `run_operation`.",
     "",
     `Example: \`curl ${base}/keys -H "Authorization: Bot <api-key>"\``,
+    "",
+    "## Conventions",
+    "",
+    '- Errors come back as `{ success: false, error }` with a 4xx or 5xx status. A body that fails validation gets `error: "VALIDATION"` and `detail` with the path and the problem.',
+    "- Lists page with `cursor`, passing back the `next` or cursor value from the last page, or with `page`.",
+    "- Admin routes are rate limited per client IP, between 30 and 240 requests a minute depending on the route. A 429 means wait and retry.",
+    "- Read-only API keys can call every GET route plus the POST routes that only read: explore, query, act plans, rule previews, backtests and account lookups.",
+    "",
+    "## Event queries",
+    "",
+    "`POST /keys/:siteKey/query` runs a JSON query over stored events and returns `columns` with their types, `rows`, the resolved `range`, a cost `estimate` and `next` when there are more rows. There is no SQL: every field and function comes from an allowlist, values are bound as parameters and the site key comes from the path. `GET /keys/:siteKey/query/schema` lists the fields, operators, signals, account actions and example queries.",
+    "",
+    "- `range` (15m, 1h, 6h, 24h, 7d, 30d, 90d, 1y or all) or `from` and `to` as Unix milliseconds or ISO dates. Required, and clipped to the retention window.",
+    "- `where`: an Explore filter tree. A leaf is `{ field, op, value }`, a group is `{ $and: [...] }` or `{ $or: [...] }`, and a plain list means `$and`.",
+    '- `select`: fields such as `"ip"`, or aggregates `{ agg, field, where, as }` where agg is count, count_distinct, sum, avg, min, max, p50, p90, p99 or rate.',
+    '- `groupBy`: up to 4 of a field name, `flag` or `signal` to split by each flag, `{ bucket: "time", every: "1h" }`, or `{ top: "ip", n: 10 }`.',
+    "- `having`, `orderBy` and `limit` up to 10,000, then `cursor` for the next page.",
+    "- Queries stop after 15 seconds, run with a memory cap, and are refused up front when the range holds too many events for the shape of the query.",
+    "",
+    "`POST /keys/:siteKey/act` takes the same `range` and `where` with `entity` (user, device or ip) and `action` (block, challenge, allow, unblock, add_to_list, mark_fraud, mark_legit or erase). The first call returns a plan and a `confirmToken`. Sending the same body with the token within 5 minutes applies it, unless the matching set changed, which returns a new plan with status 409.",
   ];
   let tag = null;
   for (const t of [...tools].sort((a, b) => a.tag.localeCompare(b.tag))) {
@@ -503,6 +1012,8 @@ export function apiDocs(app, base) {
       `### ${t.method} ${t.path.replace(/^\/server/, "")}`,
       "",
       t.description,
+      "",
+      `MCP operation: \`${t.name}\`${t.destructive ? ", needs `confirm: true`" : ""}`,
     );
     for (const [part, title] of [
       ["path", "Path"],
@@ -525,7 +1036,934 @@ export function apiDocs(app, base) {
 }
 
 const INSTRUCTIONS =
-  "These tools manage this capd server: site keys, their settings and secrets, analytics, events, rules, shared lists, webhooks, API keys and instance settings. Site keys are short hex IDs, so call list_site_keys first. Ask before deleting anything or rotating secrets. If you need to know how a setting, rule field, signal or error code behaves and the tool descriptions don't say, clone the source with `git clone --depth 1 https://github.com/tiagozip/cap` and search capd/src and core/src with rg instead of guessing. The code is always current.";
+  "These tools manage this capd server. Site keys are short hex IDs that almost every call needs, so call list_site_keys first. The named tools cover the usual work: searching events, reading user, device and IP profiles, insights, blocking and rules. query_events answers any other question about traffic with a JSON query, and act_on_query blocks, marks, lists or erases everyone a query matches after a plan the user approves. Everything else, such as key settings, secrets, lists, webhooks, review, clusters, metrics, custom signals, feeds, audit log, API keys and instance settings, is an operation. Call search_operations with a few keywords to get matching names and input schemas, then call run_operation with a name and its arguments. Operations marked destructive delete data or replace secrets and need confirm: true, so ask the user before you pass it. Responses leave out null and empty-text fields, empty lists inside rows and the site key you passed, and give times as ISO dates in UTC. Any from or to argument takes an ISO date or Unix milliseconds. Devices come with device_name, the three-word name the dashboard shows for a pawprint, so use it when you tell the user about a device. Pass full: true to any tool for the raw response. Resources hold the event schema, rule catalog and signal list, and prompts walk through investigating an account, finding an attack, finding linked-account rings, drafting a rule and working through the review queue. If you need to know how a setting, rule field, signal or error code behaves and the descriptions don't say, clone the source with `git clone --depth 1 https://github.com/tiagozip/cap` and search capd/src and core/src with rg instead of guessing. The code is always current.";
+
+const SITE_KEY = {
+  type: "string",
+  description: "Site key, from list_site_keys",
+};
+const RANGE = {
+  type: "string",
+  enum: ["1h", "24h", "7d", "30d", "90d", "1y", "all"],
+  description: "Time range",
+};
+const FILTERS = {
+  anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
+  description:
+    "Filters as field:value, for example outcome:blocked, country:US or ip:203.0.113.7",
+};
+const LIMIT = { type: "number", description: "How many rows to return" };
+
+const object = (properties, required = []) => ({
+  type: "object",
+  properties,
+  required,
+  additionalProperties: false,
+});
+
+const parse = (r) => {
+  try {
+    return JSON.parse(r.text);
+  } catch {
+    return r.text;
+  }
+};
+const answer = (data) => ({
+  ok: true,
+  status: 200,
+  text: JSON.stringify(data),
+});
+const refuse = (text) => ({ ok: false, status: 400, text });
+
+const USERS = "GET /server/keys/:siteKey/users/:account";
+const LOOKUP = "POST /server/keys/:siteKey/accounts/lookup";
+const CLUSTER = "GET /server/keys/:siteKey/clusters/:id";
+const CLUSTERS = "GET /server/keys/:siteKey/clusters";
+const INSIGHTS = {
+  traffic: "GET /server/keys/:siteKey/analytics/insights",
+  changes: "GET /server/keys/:siteKey/analytics/movers",
+  accounts: "GET /server/keys/:siteKey/accounts/insight",
+};
+
+const TOOLS = [
+  {
+    name: "list_site_keys",
+    description:
+      "List the site keys with their solves in the last 24 hours. Call it first, since almost every other tool needs a siteKey from it.",
+    inputSchema: object({}),
+    ops: ["GET /server/keys"],
+    run: (args, { exec }) => exec("GET /server/keys", args),
+  },
+  {
+    name: "get_site_key",
+    description:
+      "Read one site key's settings and solve chart. Use it to see how a key is set up before changing it with the update_site_key operation.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        chartDuration: {
+          type: "string",
+          enum: [
+            "today",
+            "yesterday",
+            "last7days",
+            "last28days",
+            "last91days",
+            "alltime",
+          ],
+        },
+      },
+      ["siteKey"],
+    ),
+    ops: ["GET /server/keys/:siteKey"],
+    run: (args, { exec }) => exec("GET /server/keys/:siteKey", args),
+  },
+  {
+    name: "search_events",
+    description:
+      "Find a site key's events, newest first, to answer what happened: who was blocked or challenged, from where and why. f narrows by field:value and q searches IP, user agent and reason. Read one event in full with get_event. For $and and $or filters, grouping or splitting, run the explore_events operation.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        range: { ...RANGE, description: "Time range, 24h by default" },
+        from: {
+          type: "number",
+          description:
+            "Start as an ISO date or Unix milliseconds, instead of range",
+        },
+        to: {
+          type: "number",
+          description:
+            "End as an ISO date or Unix milliseconds, instead of range",
+        },
+        f: FILTERS,
+        q: {
+          type: "string",
+          description: "Free-text search over IP, user agent and reason",
+        },
+        limit: LIMIT,
+        cursor: {
+          type: "string",
+          description: "Cursor from the previous page",
+        },
+      },
+      ["siteKey"],
+    ),
+    ops: ["GET /server/keys/:siteKey/events"],
+    run: (args, { exec }) => exec("GET /server/keys/:siteKey/events", args),
+  },
+  {
+    name: "get_event",
+    description:
+      "Read one event with every signal Cap recorded for it, to explain a single decision. context: true adds the history of its IP, network and visitor, the lists they are on and the rules that match it now.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        id: { type: "string", description: "Event ID from search_events" },
+        context: { type: "boolean" },
+      },
+      ["siteKey", "id"],
+    ),
+    ops: [
+      "GET /server/keys/:siteKey/events/:id",
+      "GET /server/keys/:siteKey/events/:id/context",
+    ],
+    run: async (args, { exec }) => {
+      const event = await exec("GET /server/keys/:siteKey/events/:id", args);
+      if (!args.context || !event.ok) return event;
+      const context = await exec(
+        "GET /server/keys/:siteKey/events/:id/context",
+        args,
+      );
+      return answer({ event: parse(event), context: parse(context) });
+    },
+  },
+  {
+    name: "lookup_profile",
+    accounts: true,
+    description:
+      "Read the profile of one user, device or IP on a site key, 30d by default: latest and highest takeover, abuse and bot scores, what raised them, the devices, IPs, networks and users linked to it, the lists it is on, whether it is blocked and a page of its events. A user in a linked-account cluster also gets cluster, with its id for get_account_cluster, its size and whether it looks like a ring. Send exactly one of user, email, device or ip. Use it to investigate an account or answer who is behind an event.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        user: {
+          type: "string",
+          description:
+            "The 16-character account hash from events, or the site's own user ID",
+        },
+        email: {
+          type: "string",
+          description:
+            "An email or username the site sends. Cap hashes it like siteverify does and never stores it",
+        },
+        device: {
+          type: "string",
+          description:
+            "Pawprint, the 16-character device ID, or its device_name such as quiet amber otter",
+        },
+        ip: { type: "string", description: "IP address" },
+        range: { ...RANGE, description: "Time range, 30d by default" },
+        limit: {
+          type: "number",
+          description: "How many events to return, 10 by default",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "The events next value from the last answer, for the next page of events",
+        },
+      },
+      ["siteKey"],
+    ),
+    ops: [
+      USERS,
+      LOOKUP,
+      CLUSTER,
+      "GET /server/keys/:siteKey/devices/:fp",
+      "GET /server/keys/:siteKey/ips/:ip",
+      ENTITIES,
+    ],
+    run: async (args, { exec }) => {
+      const {
+        siteKey,
+        user,
+        email,
+        device,
+        ip,
+        range,
+        limit = 10,
+        cursor,
+      } = args;
+      if ([user, email, device, ip].filter(Boolean).length !== 1)
+        return refuse("Send exactly one of user, email, device or ip.");
+      if (ip)
+        return exec("GET /server/keys/:siteKey/ips/:ip", {
+          siteKey,
+          ip,
+          range,
+          limit,
+          cursor,
+        });
+      if (device) {
+        let fp = device.trim().toLowerCase();
+        if (!/^[0-9a-f]{16}$/.test(fp)) {
+          const found = await exec(ENTITIES, {
+            siteKey,
+            kind: "device",
+            search: fp,
+            range: range ?? "90d",
+            limit: 5,
+          });
+          if (!found.ok) return found;
+          const rows = parse(found)?.rows ?? [];
+          if (rows.length !== 1)
+            return refuse(
+              rows.length
+                ? `${rows.length} devices are called ${device}: ${rows.map((r) => r.v).join(", ")}. Pass one pawprint.`
+                : `No device called ${device} was seen in this range. Pass its pawprint or a longer range.`,
+            );
+          fp = rows[0].v;
+        }
+        return exec("GET /server/keys/:siteKey/devices/:fp", {
+          siteKey,
+          fp,
+          range,
+          limit,
+          cursor,
+        });
+      }
+      const withCluster = async (account) => {
+        const [profile, linked] = await Promise.all([
+          exec(USERS, { siteKey, account, range, limit, cursor }),
+          exec(CLUSTER, { siteKey, id: account, range: range ?? "30d" }),
+        ]);
+        if (!profile.ok || !linked.ok) return profile;
+        const c = parse(linked);
+        return answer({
+          ...parse(profile),
+          cluster: {
+            id: c.id,
+            accounts: c.size,
+            ring: c.ring,
+            score: c.score,
+            risky: c.risky,
+            links: c.links,
+          },
+        });
+      };
+      if (/^[0-9a-f]{16}$/.test(user ?? "")) return withCluster(user);
+      const found = await exec(
+        LOOKUP,
+        email ? { siteKey, identifier: email } : { siteKey, id: user },
+      );
+      if (!found.ok) return found;
+      const lookup = parse(found);
+      const profile = await withCluster(lookup.account);
+      if (!profile.ok) return profile;
+      return answer({ lookup, profile: parse(profile) });
+    },
+  },
+  {
+    name: "get_insights",
+    description:
+      "Read what stands out on a site key. Start here when asked what is happening on a site. view traffic, the default, lists notable changes such as spikes and new sources of blocks. view changes ranks the countries, networks, signals, agents, block reasons and rules that moved most against the previous period. view accounts compares logins or signups, failures and how Cap answered them with the previous period, flags attack waves and names the riskiest linked-account clusters, with how many look like rings.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        view: { type: "string", enum: Object.keys(INSIGHTS) },
+        range: {
+          ...RANGE,
+          description:
+            "Time range, 24h by default. view changes takes up to 30d",
+        },
+        f: {
+          ...FILTERS,
+          description: `${FILTERS.description}. Not for view accounts`,
+        },
+        q: {
+          type: "string",
+          description:
+            "Free-text search over IP, user agent and reason. Not for view accounts",
+        },
+        event: {
+          type: "string",
+          enum: ["login", "signup"],
+          description: "For view accounts, login by default",
+        },
+      },
+      ["siteKey"],
+    ),
+    ops: [...Object.values(INSIGHTS), CLUSTERS],
+    run: async (args, { exec }) => {
+      if (args.view !== "accounts")
+        return exec(INSIGHTS[args.view ?? "traffic"], args);
+      const [insight, linked] = await Promise.all([
+        exec(INSIGHTS.accounts, args),
+        exec(CLUSTERS, {
+          siteKey: args.siteKey,
+          range: args.range,
+          sort: "risk",
+          limit: 5,
+        }),
+      ]);
+      if (!insight.ok || !linked.ok) return insight;
+      const c = parse(linked);
+      return answer({
+        ...parse(insight),
+        clusters: {
+          total: c.total,
+          rings: c.rings,
+          accounts: c.accounts,
+          top: c.rows.map((r) => ({
+            id: r.id,
+            accounts: r.size,
+            score: r.score,
+            ring: r.ring,
+          })),
+        },
+      });
+    },
+  },
+  {
+    name: "block",
+    accounts: true,
+    write: true,
+    description:
+      "Block, challenge or unblock users, emails, devices, IPs or CIDR ranges on a site key. Challenge asks the site to step the visitor up with a code instead of denying them, and unblock removes an entry from both. Pass targets for values you know, and ask the user before blocking anyone they didn't name, or filter with entity to act on every distinct user, device or IP that matches an Explore filter tree, up to 10,000. Run a filter with dryRun: true first, tell the user the count, then send it again with confirm: true. Pass cluster to act on a linked-account cluster's users, devices and IPs at once, again with dryRun first and confirm: true after. For ASNs or countries, add them to the key's blk_<siteKey> list with the add_list_items operation.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        action: { type: "string", enum: ["block", "challenge", "unblock"] },
+        targets: {
+          type: "array",
+          items: object(
+            {
+              kind: {
+                type: "string",
+                enum: ["user", "email", "device", "ip", "cidr"],
+                description:
+                  "user takes the account hash or the site's user ID, device takes a pawprint",
+              },
+              value: { type: "string" },
+            },
+            ["kind", "value"],
+          ),
+        },
+        filter: {
+          type: "object",
+          description:
+            "Explore filter tree of $and and $or groups of { field, op, value }. The get_explore_schema operation lists the fields",
+        },
+        entity: {
+          type: "string",
+          enum: ["user", "device", "ip"],
+          description: "What a filter acts on",
+        },
+        cluster: {
+          type: "string",
+          description:
+            "A linked-account cluster id or any member's account hash, to act on its users, devices and IPs together",
+        },
+        range: { ...RANGE, description: "How far back a filter looks" },
+        expires: {
+          anyOf: [{ type: "number" }, { type: "null" }],
+          description:
+            "Seconds until the entry lifts, null or left out for never",
+        },
+        note: { type: "string", description: "Why, shown next to the entry" },
+        dryRun: {
+          type: "boolean",
+          description:
+            "Return the count and a sample without changing anything",
+        },
+        confirm: {
+          type: "boolean",
+          description: "Needed to apply a filter for real",
+        },
+      },
+      ["siteKey", "action"],
+    ),
+    ops: [BLOCKS, CLUSTER],
+    run: async (args, { exec }) => {
+      const { siteKey, confirm, cluster, ...body } = args;
+      if (cluster) {
+        const found = await exec(CLUSTER, {
+          siteKey,
+          id: cluster,
+          range: body.range ?? "30d",
+        });
+        if (!found.ok) return found;
+        const c = parse(found);
+        const targets = [
+          ...c.nodes.users.map((u) => ({ kind: "user", value: u.account })),
+          ...c.nodes.devices.map((d) => ({ kind: "device", value: d.fp })),
+          ...c.nodes.ips.map((i) => ({ kind: "ip", value: i.ip })),
+        ];
+        const counts = {
+          users: c.nodes.users.length,
+          devices: c.nodes.devices.length,
+          ips: c.nodes.ips.length,
+        };
+        if (body.dryRun)
+          return answer({
+            cluster: c.id,
+            ...counts,
+            sample: targets.slice(0, 10),
+          });
+        if (confirm !== true)
+          return refuse(
+            `This cluster covers ${counts.users} users, ${counts.devices} devices and ${counts.ips} IPs. Tell the user, then call again with confirm: true.`,
+          );
+        return exec(
+          BLOCKS,
+          { siteKey },
+          {
+            action: body.action,
+            expires: body.expires,
+            note: body.note,
+            targets,
+          },
+        );
+      }
+      const mass = body.filter != null || !!body.entity;
+      if (!body.targets?.length && !mass)
+        return refuse("Send targets, or a filter with entity.");
+      if (mass && !body.dryRun && confirm !== true)
+        return refuse(
+          "A filter can reach up to 10,000 users, devices or IPs. Run it with dryRun: true, tell the user the count, then call again with confirm: true.",
+        );
+      return exec(BLOCKS, { siteKey }, body);
+    },
+  },
+  {
+    name: "list_blocks",
+    accounts: true,
+    description:
+      "Page through who is blocked or challenged on a site key: users, emails, devices, IPs and ranges, with expiry, note and who added each. Use it to answer whether something is blocked, or before unblocking.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        action: { type: "string", enum: ["block", "challenge"] },
+        kind: {
+          type: "string",
+          enum: ["user", "email", "device", "ip", "cidr"],
+        },
+        search: { type: "string" },
+        page: { type: "number" },
+      },
+      ["siteKey"],
+    ),
+    ops: ["GET /server/keys/:siteKey/blocks"],
+    run: (args, { exec }) => exec("GET /server/keys/:siteKey/blocks", args),
+  },
+  {
+    name: "get_rules",
+    description:
+      "Read a site key's rules in the order Cap checks them. catalog: true adds the fields, operators and actions rules can use, which you need before set_rules. stats: true adds how often each rule matched over range, with outcomes and the last hit.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        catalog: { type: "boolean" },
+        stats: { type: "boolean" },
+        range: { ...RANGE, description: "Range for stats, 24h by default" },
+      },
+      ["siteKey"],
+    ),
+    ops: [
+      "GET /server/keys/:siteKey/rules",
+      "GET /server/policy/catalog",
+      "GET /server/keys/:siteKey/rules/stats",
+    ],
+    run: async (args, { exec }) => {
+      const rules = await exec("GET /server/keys/:siteKey/rules", args);
+      if (!rules.ok || !(args.catalog || args.stats)) return rules;
+      const [catalog, stats] = await Promise.all([
+        args.catalog && exec("GET /server/policy/catalog", {}),
+        args.stats && exec("GET /server/keys/:siteKey/rules/stats", args),
+      ]);
+      return answer({
+        rules: parse(rules),
+        ...(catalog && { catalog: parse(catalog) }),
+        ...(stats && { stats: parse(stats) }),
+      });
+    },
+  },
+  {
+    name: "set_rules",
+    write: true,
+    destructive: true,
+    description:
+      "Replace a site key's whole rule list. Read it with get_rules first, with catalog: true for the fields and operators, then send every rule back, since rules you leave out are deleted. preview: true replays the draft against recent traffic without saving it and returns matches per rule and how many requests would be blocked or let through compared with the saved rules. Preview before saving a rule that blocks or challenges.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        rules: { type: "array", items: { type: "object" } },
+        preview: { type: "boolean" },
+        range: {
+          type: "string",
+          enum: ["1h", "24h", "7d"],
+          description: "Traffic a preview replays, 24h by default",
+        },
+      },
+      ["siteKey", "rules"],
+    ),
+    ops: [
+      "PUT /server/keys/:siteKey/rules",
+      "POST /server/keys/:siteKey/rules/preview",
+    ],
+    run: (args, { exec }) =>
+      exec(
+        args.preview
+          ? "POST /server/keys/:siteKey/rules/preview"
+          : "PUT /server/keys/:siteKey/rules",
+        args,
+      ),
+  },
+  {
+    name: "query_events",
+    description:
+      "Answer questions about a site key's traffic that the other tools can't: counts, distinct counts, rates, percentiles and top values over any event field, split by time or by up to 4 fields. Send a JSON query, never SQL. A range is required, where is an Explore filter tree, select takes fields or aggregates, and groupBy takes fields, time buckets or { top, n }. Without select or groupBy it lists events newest first. Read describe: true once, or the capd://keys/{siteKey}/events/schema resource, for the fields, signal names and examples. When the result has next, pass it as cursor with the same query for the next page.",
+    inputSchema: object(
+      {
+        siteKey: SITE_KEY,
+        ...BODY_HINTS[QUERY_OP].properties,
+        describe: {
+          type: "boolean",
+          description:
+            "Return the schema with fields, signals, account actions and example queries instead of running a query",
+        },
+      },
+      ["siteKey"],
+    ),
+    ops: [QUERY_OP, DESCRIBE_OP],
+    run: ({ describe: schema, ...args }, { exec }) =>
+      exec(schema ? DESCRIBE_OP : QUERY_OP, args),
+  },
+  {
+    name: "act_on_query",
+    destructive: true,
+    description:
+      "Act on every user, device or IP that a where filter matches over a range: block, challenge, allow, unblock, add_to_list, mark_fraud, mark_legit or erase. The first call never changes anything. It returns a plan with how many users, devices and IPs match, a sample with labels and current state, and a confirmToken. Show the user the plan, and only after they agree, call again with the exact same arguments plus confirmToken. If the matches changed in between you get a new plan instead. One call changes up to 10,000 targets, or 1,000 for erase, and the result lists what changed so you can undo it.",
+    inputSchema: object(
+      { siteKey: SITE_KEY, ...BODY_HINTS[ACT_OP].properties },
+      ["siteKey", ...BODY_HINTS[ACT_OP].required],
+    ),
+    ops: [ACT_OP],
+    run: (args, { exec }) => exec(ACT_OP, args),
+  },
+  {
+    name: "search_operations",
+    description:
+      "Find capd operations the other tools don't cover: key settings and secrets, analytics, lists, webhooks, API keys, share links, saved views, account data requests and instance settings. Pass a few keywords, an area, or both, to get each match's name, description, whether it changes or destroys data and its input schema. With neither, it lists every area with its operation names. Run a match with run_operation.",
+    inputSchema: object({
+      query: { type: "string", description: "Keywords, such as webhook test" },
+      area: {
+        type: "string",
+        description:
+          "Keys, Analytics, Accounts, Rules, Lists, Webhooks, Instance webhooks, Settings or Other",
+      },
+      limit: { type: "number", description: "How many matches, 10 by default" },
+    }),
+    ops: [],
+    run: ({ query, area, limit }, { byName, wrapped, scope }) => {
+      const ops = [...byName.values()].filter(
+        (o) => !(scope?.readonly && o.write),
+      );
+      const flags = (o) => ({
+        ...(o.write && { write: true }),
+        ...(o.destructive && { destructive: true }),
+        ...(wrapped.has(o.key) && { tool: wrapped.get(o.key) }),
+      });
+      if (!query && !area)
+        return answer({
+          areas: [...Map.groupBy(ops, (o) => o.tag)].map(([name, list]) => ({
+            area: name,
+            operations: list.map((o) => ({
+              name: o.name,
+              summary: o.description.split(/(?<=\.)\s/)[0],
+              ...flags(o),
+            })),
+          })),
+        });
+      const words = (query ?? "")
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean)
+        .map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+      const scored = ops
+        .filter((o) => !area || o.tag.toLowerCase() === area.toLowerCase())
+        .map((o) => {
+          const hay = `${o.description} ${o.path} ${o.tag}`.toLowerCase();
+          return [
+            o,
+            words.reduce(
+              (n, w) => n + (o.name.includes(w) ? 3 : Number(hay.includes(w))),
+              0,
+            ),
+          ];
+        })
+        .filter(([, n]) => !words.length || n > 0)
+        .sort((a, b) => b[1] - a[1]);
+      const max = Math.min(Math.max(limit ?? (words.length ? 10 : 50), 1), 50);
+      return answer({
+        operations: scored.slice(0, max).map(([o]) => ({
+          name: o.name,
+          area: o.tag,
+          description: o.description,
+          route: `${o.method} ${o.path.replace(/^\/server/, "")}`,
+          ...flags(o),
+          inputSchema: o.inputSchema,
+        })),
+        ...(scored.length > max && { more: scored.length - max }),
+      });
+    },
+  },
+  {
+    name: "run_operation",
+    destructive: true,
+    description:
+      "Run one operation from search_operations by name, with arguments that follow its input schema. Operations marked destructive delete data or replace secrets: ask the user first, then pass confirm: true.",
+    inputSchema: object(
+      {
+        name: { type: "string", description: "Operation name" },
+        arguments: { type: "object", description: "The operation's arguments" },
+        confirm: {
+          type: "boolean",
+          description:
+            "Needed for destructive operations, after the user agrees",
+        },
+      },
+      ["name"],
+    ),
+    ops: [],
+    run: (args, { exec, byName }) => {
+      const op = byName.get(args.name);
+      if (!op) {
+        const close = nearest(args.name, [...byName.keys()]);
+        return refuse(
+          `There is no operation named ${args.name}.${close.length ? ` Did you mean ${close.join(", ")}?` : ""} Find one with search_operations.`,
+        );
+      }
+      if (op.destructive && args.confirm !== true)
+        return refuse(
+          `${op.name} is destructive: it deletes data, replaces a secret or can change thousands of entries at once. Ask the user, then call run_operation again with confirm: true.`,
+        );
+      const input = args.arguments ?? {};
+      if (changesWhatUsersSee(op.key, input) && args.confirm !== true)
+        return refuse(
+          `This ${op.name} call changes which real users get codes or blocks. Ask the user, then call run_operation again with confirm: true.`,
+        );
+      const missing = op.inputSchema.required.find(
+        (k) => input[k] === undefined || input[k] === null || input[k] === "",
+      );
+      if (missing) return refuse(`Missing argument for ${op.name}: ${missing}`);
+      return exec(op.key, input);
+    },
+  },
+];
+
+const TIME_KEY =
+  /^(ts|at|b|first|last|from|to|since|until|created|updated|expires)$|[a-z](At|Ts)$|^last[A-Z]/;
+const isMs = (x) => Number.isInteger(x) && x >= 1e12 && x < 1e13;
+
+const compact = (v, siteKey, row = false) => {
+  if (Array.isArray(v)) return v.map((x) => compact(x, siteKey, true));
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v))
+    if (
+      x !== null &&
+      x !== "" &&
+      !(row && Array.isArray(x) && !x.length) &&
+      !(k === "site_key" && x === siteKey)
+    )
+      out[k] =
+        TIME_KEY.test(k) && isMs(x)
+          ? new Date(x).toISOString()
+          : compact(x, siteKey);
+  const fp = v.fp ?? (v.kind === "device" ? v.value : null);
+  if (/^[0-9a-f]{16}$/.test(fp ?? "") && !v.device_name)
+    out.device_name = pawName(fp);
+  return out;
+};
+
+const datesToMs = (v) => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const out = { ...v };
+  for (const k of ["from", "to"])
+    if (typeof out[k] === "string" && !/^\d+$/.test(out[k])) {
+      const t = Date.parse(out[k]);
+      if (!Number.isNaN(t)) out[k] = t;
+    }
+  if (out.range && typeof out.range === "object")
+    out.range = datesToMs(out.range);
+  return out;
+};
+
+const nearest = (wanted, names) => {
+  const words = String(wanted ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2);
+  return names
+    .map((n) => [n, words.filter((w) => n.includes(w)).length])
+    .filter(([, n]) => n)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([n]) => n);
+};
+
+const FULL = {
+  type: "boolean",
+  description:
+    "Return the response exactly as the API sends it. By default null and empty-text fields, empty lists inside rows and the site key you passed are left out, and times are ISO dates in UTC",
+};
+
+const RESOURCES = [
+  {
+    uri: "capd://docs/llms.txt",
+    name: "llms.txt",
+    description: "How to use this capd over HTTP, with every operation",
+    mimeType: "text/markdown",
+  },
+  {
+    uri: "capd://docs/api",
+    name: "API reference",
+    description: "Every endpoint with its parameters and MCP operation name",
+    mimeType: "text/markdown",
+  },
+  {
+    uri: "capd://rules/catalog",
+    name: "Rule catalog",
+    description:
+      "The fields, operators and actions rules can use, and the webhook services and triggers",
+    mimeType: "application/json",
+  },
+];
+
+const KEY_RESOURCES = {
+  "events/schema": [
+    DESCRIBE_OP,
+    "Event schema",
+    "Fields, aggregates, signals, account actions and example queries for query_events and act_on_query",
+  ],
+  signals: [
+    "GET /server/keys/:siteKey/signals",
+    "Signal catalog",
+    "Every account signal and built-in reason with what it means, how much it raises the scores and how often it fired in 7 days",
+  ],
+  rules: [
+    "GET /server/keys/:siteKey/rules",
+    "Rules",
+    "The key's rules in the order Cap checks them",
+  ],
+};
+
+const ARG = {
+  siteKey: {
+    name: "siteKey",
+    description: "Site key, from list_site_keys",
+    required: true,
+  },
+};
+
+const PROMPTS = [
+  {
+    name: "investigate_account",
+    accounts: true,
+    description:
+      "Look into one account: who it is, what happened to it and whether to act",
+    arguments: [
+      ARG.siteKey,
+      {
+        name: "account",
+        description: "Account hash, email or the site's user ID",
+        required: true,
+      },
+    ],
+    text: ({ siteKey, account }) =>
+      [
+        `Investigate the account ${account} on site key ${siteKey}.`,
+        "",
+        `1. Call lookup_profile with siteKey ${siteKey} and ${account.includes("@") ? `email "${account}"` : `user "${account}"`} to read its scores and what raised them, its devices, IPs, networks, lists and recent events.${account.includes("@") ? "" : ` If that finds nothing, ${account} may be a username, so call it again with email "${account}", which also takes usernames.`}`,
+        "2. Open the events that look off with get_event and context: true. If the profile has a cluster, open it with the get_account_cluster operation to see the linked accounts.",
+        "3. If you need numbers the profile doesn't give, such as failed logins per hour or how many accounts share its devices, use query_events with a where on account, fp or ip.",
+        "4. Tell me who this looks like, what happened, how sure you are and what you would do. Don't block, mark or erase anything until I say so.",
+      ].join("\n"),
+  },
+  {
+    name: "find_attack",
+    description:
+      "Check whether a site key is under attack and describe the attack",
+    arguments: [
+      ARG.siteKey,
+      {
+        name: "range",
+        description: "How far back to look, 1h by default",
+      },
+    ],
+    text: ({ siteKey, range = "1h" }) =>
+      [
+        `Find out whether site key ${siteKey} was attacked in the last ${range}.`,
+        "",
+        `1. Call get_insights for range ${range}, once with view traffic and once with view accounts, then with view changes to see which countries, networks, signals and rules moved.`,
+        '2. Confirm the pattern with query_events. Useful shapes: blocked and failed events grouped by asn with count_distinct of account and ip, groupBy signal to see which signals fired, and { bucket: "time", every: "5m" } to see when it started.',
+        "3. Report when it started, where it comes from, which accounts it targets, what Cap already stopped and what got through.",
+        "4. Suggest a response, such as a rule, act_on_query to block the sources, or nothing. Don't apply it until I agree.",
+      ].join("\n"),
+  },
+  {
+    name: "draft_rule",
+    description: "Write a rule for a traffic pattern and test it before saving",
+    arguments: [
+      ARG.siteKey,
+      {
+        name: "pattern",
+        description: "What the rule should catch, in plain words",
+        required: true,
+      },
+    ],
+    text: ({ siteKey, pattern }) =>
+      [
+        `Draft a rule for site key ${siteKey} that catches this: ${pattern}`,
+        "",
+        "1. Call get_rules with catalog: true for the current rules and the fields, operators and actions rules can use.",
+        "2. Measure the pattern with query_events over 7d, so you know how much traffic it covers and how much of it looks legitimate.",
+        "3. Write the rule and replay the whole list with set_rules and preview: true. For account rules, also run the backtest_account_rules operation. Tune it until it catches the pattern without catching real users.",
+        "4. Show me the rule, the preview numbers and the tradeoffs. Save it with set_rules only after I approve, and send back every rule, not just the new one.",
+      ].join("\n"),
+  },
+  {
+    name: "find_rings",
+    description:
+      "Find groups of linked accounts, such as fake-signup farms, and decide what to do with them",
+    arguments: [
+      ARG.siteKey,
+      { name: "range", description: "How far back to look, 7d by default" },
+    ],
+    text: ({ siteKey, range = "7d" }) =>
+      [
+        `Find linked-account rings on site key ${siteKey} over the last ${range}.`,
+        "",
+        `1. Run the list_account_clusters operation for range ${range}. Start with the ones marked ring and the highest scores.`,
+        "2. Open each with get_account_cluster. Note what links the accounts, such as one device or datacenter IPs, how many are new and whether they signed up in a burst.",
+        "3. Check a few members with lookup_profile. Shared office or school networks and family devices also link real people, so look for signs of automation or stuffing before calling it a ring.",
+        "4. For each ring, tell me what links it, how sure you are and what you would block: the shared devices and IPs, the accounts, or nothing. Then wait for my answer. To act on a whole ring, call block with its cluster id and dryRun: true first.",
+      ].join("\n"),
+  },
+  {
+    name: "triage_review",
+    accounts: true,
+    description: "Work through the accounts waiting for a review decision",
+    arguments: [ARG.siteKey],
+    text: ({ siteKey }) =>
+      [
+        `Work through the review queue on site key ${siteKey}.`,
+        "",
+        "1. Run the list_review_queue operation.",
+        "2. For each account, read why it's there and use lookup_profile when the reason isn't clear.",
+        "3. Propose block, challenge or allow for each, with one line of reasoning, grouped by decision.",
+        "4. Don't decide on any account until I approve. Then use the decide_review_account operation, or act_on_query with mark_fraud or mark_legit for large groups.",
+      ].join("\n"),
+  },
+];
+
+export function llmsTxt(app, origin) {
+  const ops = buildOperations(app);
+  const lines = [
+    "# capd",
+    "",
+    "> capd is the server behind Cap, a proof-of-work CAPTCHA with account protection. This file is for agents that manage this server.",
+    "",
+    "## Access",
+    "",
+    `- MCP server: POST ${origin}/mcp. It signs agents in with OAuth, or takes \`Authorization: Bearer <api-key>\`.`,
+    `- HTTP API: ${origin}/server, with \`Authorization: Bot <api-key>\`. Create API keys under API and MCP in the dashboard. Requests and responses are JSON.`,
+    `- [API reference](${origin}/server/docs): every endpoint with its parameters. It needs an API key.`,
+    "- Errors come back as `{ success: false, error }` with a 4xx status. Validation errors add `detail` with the path that failed.",
+    "- Lists page with `cursor` and `next`, or with `page`.",
+    "",
+    "## Querying events",
+    "",
+    `POST ${origin}/server/keys/{siteKey}/query takes JSON, never SQL. GET /server/keys/{siteKey}/query/schema lists the fields, signals and examples.`,
+    "",
+    "```json",
+    JSON.stringify(
+      {
+        range: "24h",
+        where: { field: "account_event", op: "eq", value: "login" },
+        groupBy: [{ top: "asn", n: 10 }],
+        select: [
+          { agg: "count", as: "logins" },
+          {
+            agg: "rate",
+            where: { field: "account_step", op: "eq", value: "failed" },
+            as: "fail_rate",
+          },
+        ],
+        orderBy: ["-logins"],
+      },
+      null,
+      2,
+    ),
+    "```",
+    "",
+    `POST ${origin}/server/keys/{siteKey}/act takes the same where with an entity and an action. The first call returns a plan and a confirmToken, and only a second call with the token changes anything.`,
+    "",
+    "## Operations",
+  ];
+  for (const [tag, list] of Map.groupBy(
+    [...ops].sort((a, b) => a.tag.localeCompare(b.tag)),
+    (o) => o.tag,
+  )) {
+    lines.push("", `### ${tag}`, "");
+    for (const o of list)
+      lines.push(
+        `- \`${o.method} ${o.path}\` ${o.name}: ${o.description.split(/(?<=\.)\s/)[0]}`,
+      );
+  }
+  return `${lines.join("\n")}\n`;
+}
 
 const ok = (id, result) => ({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => ({
@@ -536,18 +1974,32 @@ const fail = (id, code, message) => ({
 
 export function mcpServer(getApp) {
   let used = false;
-  let tools = null;
-  const toolMap = () => {
-    tools ??= new Map(buildTools(getApp()).map((t) => [t.name, t]));
-    return tools;
+  let cache = null;
+  const registry = () => {
+    if (cache) return cache;
+    const all = buildOperations(getApp());
+    const byKey = new Map(all.map((o) => [o.key, o]));
+    const tools = TOOLS.filter((t) => t.ops.every((k) => byKey.has(k)));
+    cache = {
+      byKey,
+      byName: new Map(
+        all
+          .filter((o) => !byKey.has(SUPERSEDED[o.key]))
+          .map((o) => [o.name, o]),
+      ),
+      tools: new Map(tools.map((t) => [t.name, t])),
+      wrapped: new Map(tools.flatMap((t) => t.ops.map((k) => [k, t.name]))),
+    };
+    return cache;
   };
 
-  const callApi = async (authorization, method, path, body) => {
+  const callApi = async (authorization, project, method, path, body) => {
     const res = await getApp().handle(
       new Request(`http://capd.internal${path}`, {
         method,
         headers: {
           authorization,
+          ...(project && { "x-capd-project": project }),
           ...(body !== undefined && { "content-type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -557,64 +2009,227 @@ export function mcpServer(getApp) {
     return { ok: res.ok, status: res.status, text };
   };
 
-  const handle = async (msg, { authorization, scope }) => {
+  const explain = (op, r) => {
+    if (r.ok) return r;
+    let body = null;
+    try {
+      body = JSON.parse(r.text);
+    } catch {}
+    if (r.status === 429)
+      return {
+        ...r,
+        text: `${op.name} is rate limited. Wait a minute, then try again with fewer calls.`,
+      };
+    if (body?.error === "VALIDATION")
+      return {
+        ...r,
+        text: JSON.stringify({
+          error: `The arguments don't match ${op.name}'s input schema. Fix the fields in detail and call it again.`,
+          ...(body.detail && { detail: body.detail }),
+          inputSchema: op.inputSchema,
+        }),
+      };
+    if (body?.error === "NOT_FOUND")
+      return {
+        ...r,
+        text: `${op.name} found nothing at that address. Check the ids in its arguments.`,
+      };
+    return r;
+  };
+
+  const makeExec =
+    ({ authorization, project, scope }) =>
+    async (key, input, body) => {
+      const op = registry().byKey.get(key);
+      if (!op) return refuse(`This capd has no ${key} route.`);
+      if (scope?.readonly && op.write)
+        return {
+          ok: false,
+          status: 403,
+          text: `This sign-in is read-only, so it can't run ${op.name}.`,
+        };
+      if (!used) {
+        used = true;
+        db.send("SET", ["usage:mcp", "1", "EX", "2592000"]).catch(() => {});
+      }
+      const [m, path, payload] = op.call(datesToMs(input));
+      const r = await callApi(
+        authorization,
+        project,
+        m,
+        path,
+        datesToMs(body ?? payload),
+      );
+      if (scope?.grant)
+        logToolCall(scope.grant, {
+          t: Date.now(),
+          tool: op.name,
+          status: r.status,
+          ...(typeof input.siteKey === "string" && {
+            siteKey: input.siteKey.slice(0, 64),
+          }),
+        }).catch(() => {});
+      return explain(op, r);
+    };
+
+  const readResource = async (uri, exec, origin) => {
+    if (uri === "capd://docs/llms.txt")
+      return ["text/markdown", llmsTxt(getApp(), origin)];
+    if (uri === "capd://docs/api")
+      return ["text/markdown", apiDocs(getApp(), `${origin}/server`)];
+    const m = String(uri).match(/^capd:\/\/keys\/([^/]+)\/(.+)$/);
+    const key =
+      uri === "capd://rules/catalog"
+        ? "GET /server/policy/catalog"
+        : m && Object.hasOwn(KEY_RESOURCES, m[2])
+          ? KEY_RESOURCES[m[2]][0]
+          : null;
+    if (!key) return null;
+    const r = await exec(key, m ? { siteKey: decodeURIComponent(m[1]) } : {});
+    return r.ok ? ["application/json", r.text] : r;
+  };
+
+  const handle = async (msg, { authorization, project, scope, origin }) => {
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return fail(msg?.id, -32600, "Invalid request");
     const { id, method, params } = msg;
     if (id === undefined) return null;
+    const exec = makeExec({ authorization, project, scope });
     if (method === "initialize") {
       const asked = params?.protocolVersion;
       return ok(id, {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {}, prompts: {} },
         serverInfo: { name: "capd", version: pkg.version },
         instructions: INSTRUCTIONS,
       });
     }
     if (method === "ping") return ok(id, {});
-    if (method === "tools/list")
+    if (method === "resources/list") {
+      const keys = await exec("GET /server/keys", {});
+      const list = keys.ok ? JSON.parse(keys.text) : [];
       return ok(id, {
-        tools: [...toolMap().values()]
-          .filter((t) => !(scope?.readonly && t.write))
-          .map(({ name, description, inputSchema, write, method: m }) => ({
+        resources: [
+          ...RESOURCES,
+          ...(Array.isArray(list) ? list : []).slice(0, 20).flatMap((k) =>
+            Object.entries(KEY_RESOURCES).map(
+              ([path, [, name, description]]) => ({
+                uri: `capd://keys/${encodeURIComponent(k.siteKey)}/${path}`,
+                name: `${name} for ${k.name || k.siteKey}`,
+                description,
+                mimeType: "application/json",
+              }),
+            ),
+          ),
+        ],
+      });
+    }
+    if (method === "resources/templates/list")
+      return ok(id, {
+        resourceTemplates: Object.entries(KEY_RESOURCES).map(
+          ([path, [, name, description]]) => ({
+            uriTemplate: `capd://keys/{siteKey}/${path}`,
             name,
             description,
-            inputSchema,
+            mimeType: "application/json",
+          }),
+        ),
+      });
+    if (method === "resources/read") {
+      const uri = params?.uri;
+      const r = await readResource(uri, exec, origin);
+      if (!r)
+        return fail(
+          id,
+          -32002,
+          `Resource not found: ${uri}. resources/list and resources/templates/list have the addresses.`,
+        );
+      if (!Array.isArray(r))
+        return fail(id, -32603, r.text || `HTTP ${r.status}`);
+      return ok(id, { contents: [{ uri, mimeType: r[0], text: r[1] }] });
+    }
+    if (method === "prompts/list")
+      return ok(id, {
+        prompts: PROMPTS.map(({ name, description, arguments: a }) => ({
+          name,
+          description,
+          arguments: a,
+        })),
+      });
+    if (method === "prompts/get") {
+      const prompt = PROMPTS.find((p) => p.name === params?.name);
+      if (!prompt)
+        return fail(
+          id,
+          -32602,
+          `Unknown prompt: ${params?.name}. The prompts are ${PROMPTS.map((p) => p.name).join(", ")}.`,
+        );
+      const args = params.arguments ?? {};
+      const missing = prompt.arguments.find(
+        (a) => a.required && !String(args[a.name] ?? "").trim(),
+      );
+      if (missing) return fail(id, -32602, `Missing argument: ${missing.name}`);
+      if (prompt.accounts && (await accountsOff(args.siteKey)))
+        return fail(id, -32602, ACCOUNTS_OFF);
+      return ok(id, {
+        description: prompt.description,
+        messages: [
+          {
+            role: "user",
+            content: { type: "text", text: prompt.text(args) },
+          },
+        ],
+      });
+    }
+    if (method === "tools/list")
+      return ok(id, {
+        tools: [...registry().tools.values()]
+          .filter((t) => !(scope?.readonly && t.write))
+          .map(({ name, description, inputSchema, write, destructive }) => ({
+            name,
+            description,
+            inputSchema: {
+              ...inputSchema,
+              properties: { ...inputSchema.properties, full: FULL },
+            },
             title: name[0].toUpperCase() + name.slice(1).replaceAll("_", " "),
             annotations: {
-              readOnlyHint: !write,
-              destructiveHint: m === "DELETE",
-              idempotentHint: m !== "POST",
+              readOnlyHint: !write && (!destructive || !!scope?.readonly),
+              destructiveHint: !!destructive && !scope?.readonly,
+              idempotentHint: !write && !destructive,
             },
           })),
       });
     if (method === "tools/call") {
-      const tool = toolMap().get(params?.name);
-      if (!tool) return fail(id, -32602, `Unknown tool: ${params?.name}`);
-      const args = params.arguments ?? {};
+      const reg = registry();
+      const tool = reg.tools.get(params?.name);
+      if (!tool) {
+        const op = reg.byName.get(params?.name);
+        const close = nearest(params?.name, [...reg.tools.keys()]);
+        return fail(
+          id,
+          -32602,
+          op
+            ? `${params?.name} is an operation, not a tool. Call run_operation with name ${params?.name}.`
+            : `Unknown tool: ${params?.name}.${close.length ? ` Did you mean ${close.join(" or ")}?` : ""} search_operations finds everything else.`,
+        );
+      }
+      const { full, ...args } = params.arguments ?? {};
       const missing = tool.inputSchema.required.find(
         (k) => args[k] === undefined || args[k] === null || args[k] === "",
       );
-      if (missing)
-        return ok(id, {
-          content: [{ type: "text", text: `Missing argument: ${missing}` }],
-          isError: true,
-        });
-      if (!used) {
-        used = true;
-        db.send("SET", ["usage:mcp", "1", "EX", "2592000"]).catch(() => {});
-      }
-      const r = await callApi(authorization, ...tool.call(args));
-      if (scope?.grant)
-        logToolCall(scope.grant, {
-          t: Date.now(),
-          tool: tool.name,
-          status: r.status,
-          ...(typeof args.siteKey === "string" && {
-            siteKey: args.siteKey.slice(0, 64),
-          }),
-        }).catch(() => {});
-      const text = r.text || `HTTP ${r.status}`;
+      const r = missing
+        ? refuse(
+            `Missing argument: ${missing}. ${tool.inputSchema.properties[missing]?.description ?? ""}`.trim(),
+          )
+        : tool.accounts && (await accountsOff(args.siteKey))
+          ? refuse(ACCOUNTS_OFF)
+          : await tool.run(args, { ...reg, exec, scope });
+      let text = r.text || `HTTP ${r.status}`;
+      if (!full && r.ok && /^[[{]/.test(text))
+        try {
+          text = JSON.stringify(compact(JSON.parse(text), args.siteKey));
+        } catch {}
       return ok(id, {
         content: [
           {
@@ -633,27 +2248,48 @@ export function mcpServer(getApp) {
 
   const challenge = async (ctx) => {
     const res = await authBeforeHandle(ctx);
+    const project = ctx.headers["x-capd-project"];
     if (res)
       ctx.set.headers["www-authenticate"] =
-        `Bearer resource_metadata="${publicOrigin(ctx.request)}/.well-known/oauth-protected-resource/mcp"`;
+        `Bearer resource_metadata="${publicOrigin(ctx.request)}/.well-known/oauth-protected-resource/mcp${project ? `?project=${encodeURIComponent(project)}` : ""}"`;
     return res;
+  };
+
+  const docs = ({ request, set }) => {
+    set.headers["content-type"] = "text/markdown; charset=utf-8";
+    return apiDocs(getApp(), `${publicOrigin(request)}/server`);
   };
 
   return new Elysia({ detail: { hide: true } })
     .use(valkeyRateLimit({ max: 60, duration: 10_000 }))
-    .onBeforeHandle(({ headers }) => {
+    .get("/llms.txt", ({ request, set }) => {
+      set.headers["content-type"] = "text/markdown; charset=utf-8";
+      set.headers["cache-control"] = "private, max-age=300";
+      set.headers.vary = "x-forwarded-host, x-forwarded-proto";
+      return llmsTxt(getApp(), publicOrigin(request));
+    })
+    .onBeforeHandle(({ headers, query, path }) => {
+      if (path === "/mcp") {
+        const project = String(query?.project ?? "").trim();
+        if (project && project.length <= 64)
+          headers["x-capd-project"] = project;
+        else delete headers["x-capd-project"];
+      }
       const token = headers.authorization?.match(
         /^Bearer\s+(?!capo_)([^\s_]+_[^\s_]+)$/,
       )?.[1];
       if (token) headers.authorization = `Bot ${token}`;
     })
     .onBeforeHandle(challenge)
-    .get("/server/api-docs", ({ request, set }) => {
-      set.headers["content-type"] = "text/markdown; charset=utf-8";
-      return apiDocs(getApp(), `${publicOrigin(request)}/server`);
-    })
-    .post("/mcp", async ({ body, headers, scope, set }) => {
-      const ctx = { authorization: headers.authorization, scope };
+    .get("/server/api-docs", docs)
+    .get("/server/docs", docs)
+    .post("/mcp", async ({ body, headers, scope, set, request }) => {
+      const ctx = {
+        authorization: headers.authorization,
+        project: headers["x-capd-project"],
+        scope,
+        origin: publicOrigin(request),
+      };
       if (Array.isArray(body)) {
         if (body.length > 20) {
           set.status = 413;

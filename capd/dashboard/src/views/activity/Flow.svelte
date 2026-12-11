@@ -3,11 +3,18 @@ import Odometer from "../../components/cap/Odometer.svelte";
 import { compact } from "../../lib/format.js";
 import { app, navigate, openEvents } from "../../lib/state.svelte.js";
 
-let { flow, previous = null, grow = false, onpick = openEvents } = $props();
+let {
+  flow,
+  previous = null,
+  grow = false,
+  onpick = openEvents,
+  steps: make,
+  empty = "No challenges in this period.",
+} = $props();
 
 let hot = $state(null);
 
-const build = (rows) => {
+const challenges = (rows) => {
   const c = (type, outcome) =>
     rows
       .filter((r) => r.type === type && (!outcome || r.outcome === outcome))
@@ -90,7 +97,7 @@ const build = (rows) => {
 };
 
 const steps = $derived.by(() =>
-  build(flow).map((step, i, all) => {
+  (make ?? challenges)(flow).map((step, i, all) => {
     const kept = all[i + 1]?.n ?? step.n;
     let room = step.n - kept;
     const parts = [{ n: kept, color: "var(--chart-2)", key: -1 }];
@@ -104,8 +111,8 @@ const steps = $derived.by(() =>
 );
 
 const before = $derived.by(() => {
-  if (!previous?.length) return null;
-  const prev = build(previous);
+  if (!previous || (!make && !previous.length)) return null;
+  const prev = (make ?? challenges)(previous);
   return prev[0].n ? prev.map((s) => s.n / prev[0].n) : null;
 });
 
@@ -122,6 +129,7 @@ const shift = (i) => {
 };
 
 const unchecked = $derived.by(() => {
+  if (make) return null;
   const solved = steps[2].n;
   if (solved < 50) return null;
   const share = 1 - steps[3].n / solved;
@@ -141,7 +149,7 @@ const focus = (step, key) => {
 </script>
 
 {#if !steps[0].n}
-  <p class="m-auto py-10 text-sm text-muted-foreground">No challenges in this period.</p>
+  <p class="m-auto py-10 text-sm text-muted-foreground">{empty}</p>
 {:else}
   <ol class="flex flex-col gap-3">
     {#each steps as s, i (s.label)}
@@ -158,7 +166,7 @@ const focus = (step, key) => {
           </button>
           {#if pts}
             <span class="ms-auto text-xs tabular-nums text-muted-foreground" title="Change in share since the previous period">
-              {pts > 0 ? "+" : "−"}{Math.abs(pts)} pts
+              {pts > 0 ? "+" : "−"}{Math.abs(pts)} {Math.abs(pts) === 1 ? "pt" : "pts"} vs previous
             </span>
           {/if}
           <Odometer class="font-medium {pts ? '' : 'ms-auto'}" value={s.n} format={compact} />
@@ -183,13 +191,13 @@ const focus = (step, key) => {
                 <li>
                   {#if d.filters}
                     <button type="button" class="-mx-1 flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" onclick={() => onpick(d.filters)} {...focus(i, k)}>
-                      <span class="size-1.5 rounded-full" style:background={d.color}></span>
+                      <span class="size-2 shrink-0 rounded-[2px]" style:background={d.color} aria-hidden="true"></span>
                       {d.label}
                       <span class="text-foreground tabular-nums">{compact(d.n)}</span>
                     </button>
                   {:else}
                     <span class="flex h-6 items-center gap-1.5 text-xs text-muted-foreground" {...focus(i, k)}>
-                      <span class="size-1.5 rounded-full" style:background={d.color}></span>
+                      <span class="size-2 shrink-0 rounded-[2px]" style:background={d.color} aria-hidden="true"></span>
                       {d.label}
                       <span class="text-foreground tabular-nums">{compact(d.n)}</span>
                     </span>

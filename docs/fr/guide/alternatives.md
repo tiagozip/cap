@@ -22,7 +22,7 @@ Cap est une alternative aux CAPTCHA, gratuite, open source et auto-hébergée, q
 
 Un critère que Cap échoue volontairement : il n'existe pas d'hébergement géré. Si vous refusez de gérer la moindre infrastructure, Cloudflare Turnstile ou FriendlyCaptcha conviendront mieux.
 
-::: tip Remarque
+::: tip
 
 D'après nos tests internes, Cap obtient de meilleurs taux d'achèvement des défis et une meilleure compatibilité avec les navigateurs axés sur la vie privée que les solutions concurrentes.
 

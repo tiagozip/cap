@@ -14,9 +14,10 @@ import {
   Textarea,
 } from "../../components/cap/index.js";
 import { TableBody, TableCell, TableRow } from "../../components/ui/index.js";
-import { api } from "../../lib/api.js";
+import { api, qs } from "../../lib/api.js";
 import { ago, compact, fullFmt, until } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
+import { app } from "../../lib/state.svelte.js";
 import { confirm, copy, toast } from "../../lib/ui.svelte.js";
 import {
   COUNT_LABELS,
@@ -64,6 +65,7 @@ let leaving = $state(new Set());
 let kindFilter = $state("all");
 let hits = $state(null);
 let hitRange = $state("7d");
+let labels = $state({});
 
 const view = $derived(list ?? samples.list);
 const existing = $derived(new Set(view.items.map(keyOf)));
@@ -118,7 +120,7 @@ const matching = $derived.by(() => {
     ? items.filter(probe)
     : q
       ? items.filter((i) =>
-          `${i.kind === "asn" ? `as${i.value}` : i.value} ${KIND_LABELS[i.kind] ?? i.kind} ${i.kind === "country" ? countryName(i.value) : ""} ${i.note}`
+          `${i.kind === "asn" ? `as${i.value}` : i.value} ${KIND_LABELS[i.kind] ?? i.kind} ${i.kind === "country" ? countryName(i.value) : ""} ${labels[i.value] ?? ""} ${i.note}`
             .toLowerCase()
             .includes(q),
         )
@@ -141,7 +143,7 @@ const asLine = (i) => {
   const v =
     i.kind === "asn"
       ? `AS${i.value}`
-      : i.kind === "org" || i.kind === "ua"
+      : i.kind === "org" || i.kind === "ua" || i.kind === "account"
         ? `${i.kind}:${i.value}`
         : i.value;
   return i.note ? `${v} # ${i.note}` : v;
@@ -195,12 +197,40 @@ async function loadHits() {
   hits = res?.hits ? res : null;
 }
 
+async function loadLabels() {
+  const hashes = [
+    ...new Set(
+      (list?.items ?? [])
+        .filter((i) => i.kind === "account" && !(i.value in labels))
+        .map((i) => i.value),
+    ),
+  ].slice(0, 1000);
+  const keys = app.keys?.filter((k) => k.accounts) ?? [];
+  if (!hashes.length || !keys.length) return;
+  const batches = [];
+  for (let i = 0; i < hashes.length; i += 200)
+    batches.push(hashes.slice(i, i + 200).join(","));
+  const found = await Promise.all(
+    keys.flatMap((k) =>
+      batches.map((h) =>
+        api("GET", `/keys/${k.siteKey}/accounts/labels${qs({ h })}`),
+      ),
+    ),
+  );
+  labels = Object.assign(
+    {},
+    labels,
+    ...found.filter((r) => r && !r.error && typeof r === "object"),
+  );
+}
+
 async function load() {
   const detail = await api("GET", `/lists/${listId}`);
   list = detail?.id ? detail : null;
   name = list?.name ?? "";
   loading = false;
   loadHits();
+  loadLabels();
 }
 if (listId) load();
 
@@ -345,7 +375,7 @@ async function deleteList() {
 >
   <Skeleton {loading} empty={!!listId && !list} label="Loading list">
     {#snippet emptyMessage()}
-      <Empty title="This list no longer exists">Someone deleted it. Close this and pick another list.</Empty>
+      <Empty art="lists" title="This list no longer exists">Someone deleted it. Close this and pick another list.</Empty>
     {/snippet}
     <div class="flex flex-col gap-6">
       {#if listId && usedBy}
@@ -366,9 +396,9 @@ async function deleteList() {
           />
         </Field>
         {#if !listId}
-          <Button type="submit" variant="primary" disabled={savingName}>{savingName ? "Creating" : "Create list"}</Button>
+          <Button type="submit" variant="primary" loading={savingName}>Create list</Button>
         {:else if name.trim() !== view.name}
-          <Button type="submit" disabled={savingName}>{savingName ? "Saving" : "Save name"}</Button>
+          <Button type="submit" loading={savingName}>Save name</Button>
         {/if}
       </form>
 
@@ -416,7 +446,7 @@ async function deleteList() {
               id="listInput"
               rows={3}
               mono
-              placeholder={"One per line, or drop a file\n203.0.113.7\n198.51.100.0/24"}
+              placeholder={"One per line, or drop a file\n203.0.113.7\nmailinator.com"}
               bind:value={input}
               invalid={!!inputError}
               aria-describedby="listPreview{inputError ? ' listInput-error' : ''}"
@@ -467,7 +497,7 @@ async function deleteList() {
                 {/if}
               </ul>
             {:else}
-              <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes or user agents. Start a line with <code class="font-mono">org:</code> for a network name, and end it with <code class="font-mono"># note</code> to label it.</p>
+              <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes, email domains or user agents. An email domain also covers its subdomains. Start a line with <code class="font-mono">account:</code> for an account hash from the dashboard, <code class="font-mono">org:</code> for a network name, and end it with <code class="font-mono"># note</code> to label it.</p>
             {/if}
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -536,13 +566,14 @@ async function deleteList() {
               <TableBody>
                 {#each shown as i (keyOf(i))}
                   {@const k = keyOf(i)}
+                  {@const label = i.kind === "account" ? labels[i.value] : ""}
                   <TableRow class="le-row hover:bg-transparent {fresh.has(k) ? 'le-enter' : ''}" data-leaving={leaving.has(k) || undefined}>
                     <TableCell class="max-w-56 ps-0">
                       <span class="flex min-w-0 flex-col">
-                        <span class="truncate" title={i.value}>
-                          {#if i.kind === "country"}<span class="me-1.5">{countryFlag(i.value)}</span>{/if}<code class="font-mono text-xs">{i.kind === "asn" ? `AS${i.value}` : i.value}</code>
+                        <span class="truncate" title={label ? `${label}, ${i.value}` : i.value}>
+                          {#if i.kind === "country"}<span class="me-1.5">{countryFlag(i.value)}</span>{/if}{#if label}<span class="text-sm">{label}</span>{:else}<code class="font-mono text-xs">{i.kind === "asn" ? `AS${i.value}` : i.value}</code>{/if}
                         </span>
-                        <span class="truncate text-xs text-muted-foreground" title={i.note || undefined}>{[i.kind === "country" ? countryName(i.value) || "Country" : (KIND_LABELS[i.kind] ?? i.kind), i.note, hitOf(i) && i.expires ? `ends in ${until(i.expires)}` : ""].filter(Boolean).join(", ")}</span>
+                        <span class="truncate text-xs text-muted-foreground" title={i.note || undefined}>{[i.kind === "country" ? countryName(i.value) || "Country" : label ? `Account ${i.value}` : (KIND_LABELS[i.kind] ?? i.kind), i.note, hitOf(i) && i.expires ? `ends in ${until(i.expires)}` : ""].filter(Boolean).join(", ")}</span>
                       </span>
                     </TableCell>
                     {@const h = hitOf(i)}
@@ -559,7 +590,7 @@ async function deleteList() {
                       {/if}
                     </TableCell>
                     <TableCell class="w-px pe-0 text-end">
-                      <Button variant="ghost" size="sm" icon class="-me-2 text-muted-foreground hover:text-foreground focus-visible:text-foreground" aria-label="Remove {i.value}" disabled={leaving.has(k)} onclick={() => removeItem(i)}>
+                      <Button variant="ghost" size="sm" icon class="-me-2 text-muted-foreground hover:text-foreground focus-visible:text-foreground" aria-label="Remove {labels[i.value] ?? i.value}" disabled={leaving.has(k)} onclick={() => removeItem(i)}>
                         <Icon name="x" size={14} />
                       </Button>
                     </TableCell>

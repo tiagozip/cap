@@ -61,6 +61,11 @@ const CHANGES = {
     (c) =>
       `Added ${count(c.body?.items?.length ?? 0, "entry", "entries")} to a list`,
   ],
+  "PATCH /lists/:id/items": [
+    "keys",
+    (c) =>
+      `Changed ${count(c.body?.items?.length ?? 0, "entry", "entries")} on a list`,
+  ],
   "DELETE /lists/:id/items": [
     "keys",
     (c) =>

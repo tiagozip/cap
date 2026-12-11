@@ -22,16 +22,10 @@ const moveWithWal = (from, to) => {
   if (existsSync(`${from}.wal`)) renameSync(`${from}.wal`, `${to}.wal`);
 };
 
-export async function convertFromDuckdb2(path) {
-  const version = await storageVersion(path);
-  if (version === null || version <= NEWEST_READABLE_STORAGE) return false;
+const rewriteWithDuckdb2 = async (path, backup) => {
   const target = `${path}.converting`;
-  const backup = `${path}.duckdb2`;
   rmSync(target, { force: true });
   rmSync(`${target}.wal`, { force: true });
-  console.log(
-    "[cap] Converting the event store to the DuckDB 1.4 format. This runs once.",
-  );
   const proc = Bun.spawn(
     [
       process.execPath,
@@ -46,14 +40,47 @@ export async function convertFromDuckdb2(path) {
   if (code !== 0) {
     rmSync(target, { force: true });
     rmSync(`${target}.wal`, { force: true });
+    return false;
+  }
+  moveWithWal(target, path);
+  return true;
+};
+
+export async function convertFromDuckdb2(path) {
+  const version = await storageVersion(path);
+  if (version === null || version <= NEWEST_READABLE_STORAGE) return false;
+  const backup = `${path}.duckdb2`;
+  console.log(
+    "[cap] Converting the event store to the DuckDB 1.4 format. This runs once.",
+  );
+  if (!(await rewriteWithDuckdb2(path, backup))) {
     console.error(
       `[cap] Couldn't convert the event store, so Cap is starting a new one. The old file is at ${backup}.`,
     );
     return false;
   }
-  moveWithWal(target, path);
   console.log(
     `[cap] Converted the event store. The old file is at ${backup}, and you can delete it once analytics look right.`,
+  );
+  return true;
+}
+
+export const isWalReplayError = (e) =>
+  /Failure while replaying WAL/i.test(String(e?.message ?? e));
+
+export async function recoverWal(path) {
+  if (!existsSync(`${path}.wal`)) return false;
+  const backup = `${path}.walfail`;
+  console.log(
+    "[cap] DuckDB 1.4 couldn't replay the event store's write-ahead log, so Cap is replaying it with DuckDB 2 and rewriting the store.",
+  );
+  if (!(await rewriteWithDuckdb2(path, backup))) {
+    moveWithWal(backup, path);
+    console.error("[cap] Couldn't recover the write-ahead log.");
+    return false;
+  }
+  console.log(
+    `[cap] Recovered the event store. The old file is at ${backup}, and you can delete it once analytics look right.`,
   );
   return true;
 }
@@ -71,7 +98,17 @@ const openDuckdb = async () => {
   const options = duckdbOptions();
   if (options.path !== ":memory:") await convertFromDuckdb2(options.path);
   const { createDuckdbStore } = await import("./duckdb.js");
-  return createDuckdbStore(options);
+  try {
+    return await createDuckdbStore(options);
+  } catch (e) {
+    if (
+      options.path === ":memory:" ||
+      !isWalReplayError(e) ||
+      !(await recoverWal(options.path))
+    )
+      throw e;
+    return createDuckdbStore(options);
+  }
 };
 
 const MODES = {

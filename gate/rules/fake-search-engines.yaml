@@ -1,0 +1,3 @@
+- name: unverified-search-engine
+  user_agent_regex: Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google|Mediapartners-Google|APIs-Google|FeedFetcher-Google|bingbot|BingPreview|msnbot|adidxbot|Applebot|DuckDuckBot|DuckAssistBot|YandexBot|YandexImages|YandexMobileBot|YandexRenderResourcesBot|Baiduspider
+  action: CHALLENGE

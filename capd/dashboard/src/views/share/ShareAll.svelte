@@ -1,5 +1,6 @@
 <script>
 import Dialog from "../../components/cap/Dialog.svelte";
+import Empty from "../../components/cap/Empty.svelte";
 import Input from "../../components/cap/Input.svelte";
 
 let { open = $bindable(false), title, rows, header, row } = $props();
@@ -15,13 +16,13 @@ const filtered = $derived.by(() => {
 
 <Dialog bind:open {title} size="md" onclose={() => (query = "")}>
   <Input icon="search" type="search" placeholder="Search {title.toLowerCase()}" aria-label="Search {title.toLowerCase()}" bind:value={query} />
-  <div class="-mx-2 overflow-y-auto" style:height={rows.length > 8 ? "min(60dvh, 26rem)" : undefined}>
+  <div class="-mx-2 overflow-y-auto {!filtered.length ? 'max-sm:h-auto! max-sm:[&>div:first-child]:hidden' : ''}" style:height={rows.length > 8 ? "min(60dvh, 26rem)" : undefined}>
     {@render header()}
     <ul class="flex flex-col gap-0.5">
       {#each filtered as r, i (r.value)}{@render row(r, i)}{/each}
     </ul>
     {#if !filtered.length}
-      <p class="py-8 text-center text-sm text-muted-foreground">Nothing matches "{query}"</p>
+      <Empty art="search" variant="filtered">Nothing matches "{query}".</Empty>
     {/if}
   </div>
 </Dialog>

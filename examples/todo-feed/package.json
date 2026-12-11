@@ -1,0 +1,17 @@
+{
+  "name": "cap-todo-feed-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot server.ts",
+    "start": "bun server.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cap-widget": "file:../../widget/src"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.8.0"
+  }
+}

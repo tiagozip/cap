@@ -12,6 +12,7 @@ import {
   Spinner,
 } from "../../components/cap/index.js";
 import { CopyButton } from "../../components/ui/index.js";
+import { highlight } from "../../lib/highlight.js";
 import { app } from "../../lib/state.svelte.js";
 import {
   endpointOf,
@@ -19,7 +20,6 @@ import {
   loadWidgetFiles,
   widgetScript,
 } from "../integration/embed.svelte.js";
-import { highlight } from "../integration/highlight.js";
 
 let { open = $bindable(false), dirty = false, onsave } = $props();
 

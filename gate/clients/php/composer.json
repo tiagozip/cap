@@ -1,0 +1,41 @@
+{
+    "name": "cap/gate",
+    "description": "PHP client for Cap Gate: plain PHP, PSR-15, Laravel and Symfony middleware.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "psr/http-server-middleware": "^1.0",
+        "psr/http-factory": "^1.0"
+    },
+    "require-dev": {
+        "illuminate/config": "^10.0 || ^11.0",
+        "illuminate/container": "^10.0 || ^11.0",
+        "illuminate/http": "^10.0 || ^11.0",
+        "illuminate/support": "^10.0 || ^11.0",
+        "nyholm/psr7": "^1.8",
+        "phpunit/phpunit": "^10.5",
+        "slim/slim": "^4.14",
+        "symfony/event-dispatcher": "^6.4 || ^7.0",
+        "symfony/http-foundation": "^6.4 || ^7.0",
+        "symfony/http-kernel": "^6.4 || ^7.0",
+        "vlucas/phpdotenv": "^5.8"
+    },
+    "suggest": {
+        "illuminate/support": "For the Laravel middleware and service provider",
+        "symfony/http-kernel": "For the Symfony event subscriber"
+    },
+    "autoload": {
+        "psr-4": { "Cap\\Gate\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Cap\\Gate\\Tests\\": "tests/" }
+    },
+    "extra": {
+        "laravel": {
+            "providers": ["Cap\\Gate\\Laravel\\CapGateServiceProvider"]
+        }
+    },
+    "config": { "sort-packages": true }
+}

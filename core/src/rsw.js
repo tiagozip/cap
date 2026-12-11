@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 
 function bigintFromBuf(buf) {
   let x = 0n;
@@ -171,5 +171,9 @@ export function verifyRswSolution(expectedYHex, claimedYHex) {
   if (typeof claimedYHex !== "string" || typeof expectedYHex !== "string")
     return false;
   const norm = (s) => s.replace(/^0x/, "").toLowerCase().replace(/^0+/, "");
-  return norm(expectedYHex) === norm(claimedYHex);
+  const expected = Buffer.from(norm(expectedYHex));
+  const claimed = Buffer.from(norm(claimedYHex));
+  return (
+    expected.length === claimed.length && timingSafeEqual(expected, claimed)
+  );
 }

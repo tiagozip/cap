@@ -1,4 +1,5 @@
 <script>
+import { pawName } from "../../../../src/policy/pawname.js";
 import { ago, compact } from "../../lib/format.js";
 import { openEvents } from "../../lib/state.svelte.js";
 
@@ -27,13 +28,13 @@ const percent = (s) => (s && s < 0.01 ? "<1%" : `${Math.round(s * 100)}%`);
         <li>
           <button
             type="button"
-            class="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-md px-2 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_5rem] sm:gap-x-6 [@media(hover:hover)]:hover:bg-nav-hover"
+            class="trail grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-md px-2 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_5rem] sm:gap-x-6 [@media(hover:hover)]:hover:bg-nav-hover"
             title="Show events from this browser"
             onclick={() => onpick([`fp:${r.fp}`])}
           >
             <span class="flex min-w-0 flex-col">
-              <span class="truncate">{r.browser || "Unknown"} on {r.os || "unknown"}</span>
-              <span class="truncate text-xs text-muted-foreground tabular-nums">{r.fp}<span class="ms-2 sm:hidden">{ago(r.last)}</span></span>
+              <span class="truncate">{pawName(r.fp)}</span>
+              <span class="truncate text-xs text-muted-foreground">{r.browser || "Unknown"} on {r.os || "unknown"}<span class="ms-2 sm:hidden">{ago(r.last)}</span></span>
             </span>
             <span class="flex min-w-0 flex-col gap-1.5 max-sm:col-span-2 max-sm:row-start-2">
               <span class="flex min-w-0 items-baseline gap-2">
@@ -56,5 +57,4 @@ const percent = (s) => (s && s < 0.01 ? "<1%" : `${Math.round(s * 100)}%`);
       {/each}
     </ul>
   </div>
-  <p class="mt-3 border-t border-border pt-3 text-sm text-pretty text-muted-foreground">One fingerprint behind many addresses is usually a bot rotating proxies.</p>
 {/if}

@@ -93,6 +93,141 @@ describe("webhook services", () => {
     }
   });
 
+  test("account events read as logins and attacks", () => {
+    const base = {
+      id: "e1",
+      ts: 0,
+      type: "account",
+      outcome: "challenge",
+      account: "0123456789abcdef",
+      account_label: "Jane Doe",
+      ip: "203.0.113.9",
+      country: "US",
+      asn_org: "Example Hosting",
+    };
+    const failed = formatMessage(
+      {
+        type: "cap.event",
+        site_key: "sk",
+        event: { ...base, action: "login:failed:bad_password", flags: [] },
+      },
+      { keyName: "Shop" },
+    );
+    expect(failed.title).toBe("Login failed: wrong password");
+    expect(failed.fields).toContainEqual([
+      "Account",
+      "Jane Doe (0123456789abcdef)",
+    ]);
+    const asked = formatMessage({
+      type: "cap.event",
+      site_key: "sk",
+      event: { ...base, action: "signup:attempt", flags: [] },
+    });
+    expect(asked.title).toBe("Signup asked for an email confirmation");
+    const attack = formatMessage(
+      {
+        type: "cap.account_attack",
+        site_key: "sk",
+        event: {
+          ...base,
+          action: "login:attempt",
+          flags: ["account:site_stuffing", "account:ip_many_accounts"],
+        },
+      },
+      { keyName: "Shop" },
+    );
+    expect(attack.title).toBe("Credential stuffing on Shop");
+    expect(attack.level).toBe("danger");
+    expect(attack.fields.find(([k]) => k === "Signals")[1]).toContain(
+      "IP trying many accounts",
+    );
+  });
+
+  test("sensitive changes, proof, SMS fraud and held sends read well", async () => {
+    const base = {
+      id: "e2",
+      ts: 0,
+      type: "account",
+      account: "0123456789abcdef",
+      account_label: "Jane Doe",
+      ip: "203.0.113.9",
+      country: "US",
+      asn_org: "Example Hosting",
+    };
+    const one = (e, type = "cap.event") =>
+      formatMessage(
+        { type, site_key: "sk", event: { ...base, ...e } },
+        { keyName: "Shop" },
+      );
+    expect(
+      one({
+        action: "email_change:attempt",
+        outcome: "challenge",
+        flags: ["account:sensitive_unproven"],
+      }).title,
+    ).toBe("Email change from an unproven browser");
+    expect(
+      one({ action: "mfa_change:attempt", outcome: "pass", flags: [] }).title,
+    ).toBe("Two-factor change allowed");
+    const proof = one({
+      action: "login:succeeded",
+      outcome: "pass",
+      flags: ["method:password", "factor:totp", "account:proof"],
+    });
+    expect(proof.title).toBe("Login proven with an authenticator app");
+    expect(proof.level).toBe("info");
+    expect(proof.fields.find(([k]) => k === "Flags")[1]).toContain(
+      "Factor: Authenticator app",
+    );
+    expect(
+      one({ action: "login:trusted", outcome: "pass", flags: ["factor:sms"] })
+        .title,
+    ).toBe("Login proven with an SMS code");
+    const fraud = one(
+      {
+        action: "otp_request:stepup_refused",
+        outcome: "block",
+        flags: ["account:sms_toll_fraud", "factor:sms"],
+      },
+      "cap.account_sms_fraud",
+    );
+    expect(fraud.title).toBe("Possible SMS toll fraud on Shop");
+    expect(fraud.level).toBe("danger");
+    expect(fraud.fields).toContainEqual(["Request", "Code request"]);
+    expect(fraud.fields).toContainEqual([
+      "Example account",
+      "Jane Doe (0123456789abcdef)",
+    ]);
+    const held = one(
+      {
+        action: "otp_request:attempt",
+        outcome: "challenge",
+        reason: "ip_many_send_accounts",
+        flags: ["account:ip_many_send_accounts", "method:sms_otp"],
+      },
+      "cap.account_send_held",
+    );
+    expect(held.title).toBe("SMS bombing on Shop");
+    expect(held.plain).toStartWith("Cap told your site");
+    expect(held.fields).toContainEqual(["Reason", "Codes for many accounts"]);
+    const watched = one(
+      {
+        action: "magic_link_request:attempt",
+        outcome: "pass",
+        flags: ["account:account_many_sends", "account_observe:challenge"],
+      },
+      "cap.account_send_held",
+    );
+    expect(watched.title).toBe("Email bombing on Shop");
+    expect(watched.plain).toStartWith("Cap would have told");
+    for (const service of ["slack", "discord", "telegram"]) {
+      const { config } = cleanServiceConfig(service, SAMPLE[service]);
+      const [r] = await buildRequests(service, config, fraud);
+      expect(r.body).toContain("Possible SMS toll fraud on Shop");
+      expect(r.body).not.toContain("+1");
+    }
+  });
+
   test("message text carries the event details", () => {
     const m = formatMessage(event, { keyName: "Shop" });
     expect(m.title).toBe("Blocked solve");
@@ -139,6 +274,38 @@ describe("webhook services", () => {
     const { config } = cleanServiceConfig("notifiarr", SAMPLE.notifiarr);
     const [r] = await buildRequests("notifiarr", config, formatMessage(event));
     expect(r.body).toContain('"channel":735481457153277994');
+  });
+
+  test("labels can't carry markup or mass mentions", () => {
+    const message = formatMessage({
+      type: "cap.entity",
+      site_key: "sk",
+      trigger: "entity_blocked",
+      entities: [
+        {
+          kind: "user",
+          value: "u1",
+          label:
+            "<!channel> @everyone [x](https://evil.example) jane@example.com",
+        },
+      ],
+    });
+    expect(message.title).not.toMatch(/[<>[\]()]/);
+    expect(message.title).not.toContain("@everyone");
+    expect(message.title).toContain("jane@example.com");
+    const account = formatMessage({
+      type: "cap.event",
+      site_key: "sk",
+      event: {
+        ...event.event,
+        type: "account",
+        action: "login",
+        account: "0123456789abcdef",
+        account_label: "**@here** `x`",
+      },
+    });
+    expect(JSON.stringify(account)).not.toContain("@here");
+    expect(JSON.stringify(account)).not.toContain("**");
   });
 
   test("rejects other hosts and fills defaults", () => {

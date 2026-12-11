@@ -16,9 +16,9 @@ let {
   stale = false,
   onpick,
   onpeek,
+  visible = 8,
+  class: cls = "",
 } = $props();
-
-const VISIBLE = 8;
 
 let active = $state(tabs[0].id);
 let details = $state(false);
@@ -58,10 +58,10 @@ const ordered = (list) =>
       );
 </script>
 
-{#snippet sorter(id, label)}
+{#snippet sorter(id, label, width = "w-16")}
   <button
     type="button"
-    class="-mx-1 flex h-6 w-16 items-center justify-end gap-0.5 rounded px-1 outline-none transition-[color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground {sort === id ? 'text-foreground' : ''}"
+    class="-mx-1 flex h-6 {width} shrink-0 items-center justify-end gap-0.5 rounded px-1 outline-none transition-[color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground {sort === id ? 'text-foreground' : ''}"
     aria-pressed={sort === id}
     title="Sort by {label.toLowerCase()}"
     onclick={() => (sort = id)}
@@ -75,10 +75,10 @@ const ordered = (list) =>
   <div class="flex items-center gap-2 px-2 pb-1 text-[11px] font-medium text-muted-foreground">
     <span class="mr-auto">{tab.column}</span>
     {#if tab.risk}
-      {@render sorter("blocked", "Blocked")}
-      {@render sorter("n", "Events")}
+      {@render sorter("blocked", tab.riskLabel ?? "Blocked", "w-12")}
+      {@render sorter("n", tab.countLabel ?? "Events", "w-14")}
     {:else}
-      <span class="w-14 text-right">Events</span>
+      <span class="w-14 text-right">{tab.countLabel ?? "Events"}</span>
     {/if}
   </div>
 {/snippet}
@@ -88,7 +88,7 @@ const ordered = (list) =>
   <li>
     <button
       type="button"
-      class="group relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] transition-[scale] duration-150"
+      class="group relative flex w-full items-center gap-2 rounded-md px-2 text-left min-h-8 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] transition-[scale] duration-150"
       onpointerenter={() => onpeek?.(tab.field, r.value)}
       onpointerleave={() => onpeek?.(tab.field, null)}
       onfocus={() => onpeek?.(tab.field, r.value)}
@@ -105,22 +105,47 @@ const ordered = (list) =>
         style:background="color-mix(in oklab, {tint} 10%, transparent)"
         style:--delay="{Math.min(i, 8) * 28}ms"
       ></span>
-      <span data-bone="ignore" class="absolute inset-0 rounded-md bg-foreground/0 transition-[background-color] duration-100 [@media(hover:hover)]:group-hover:bg-foreground/[0.035]"></span>
+      <span data-bone="ignore" class="trail absolute inset-0 rounded-md bg-foreground/0 transition-[background-color] duration-100 [@media(hover:hover)]:group-hover:bg-foreground/[0.035]"></span>
       <span class="relative flex min-w-0 flex-1 items-center gap-2">
         {#if tab.icon}{@render tab.icon(r)}{/if}
-        <span class="truncate">{tab.name(r)}</span>
+        <span class={"line-clamp-2 leading-5"}>{tab.name(r)}</span>
       </span>
       {#if tab.risk}
-        <span class="relative w-14 text-right text-xs tabular-nums {s >= 0.1 ? 'font-medium text-destructive' : 'text-muted-foreground'}">
-          {s ? `${s < 0.01 ? "<1" : Math.round(s * 100)}%` : ""}
+        <span class="relative shrink-0 text-right text-xs tabular-nums w-10 {s >= 0.1 ? 'font-medium text-destructive' : 'text-muted-foreground'}">
+          {s ? `${s < 0.01 ? "<1" : Math.round(s * 100)}%` : "0%"}
         </span>
       {/if}
-      <span class="relative w-14 text-right font-medium tabular-nums">{compact(r.n)}</span>
+      <span class="relative shrink-0 text-right font-medium tabular-nums w-12">{compact(r.n)}</span>
     </button>
   </li>
 {/snippet}
 
-<Card variant="layered" class="min-w-0">
+{#snippet content()}
+    {#if tab.body}
+      {@render tab.body()}
+    {:else}
+      <Skeleton class="skeleton-fill" data={rows} sample={samples.breakdown} empty={rows?.length === 0} preload={tab.image && rows?.slice(0, visible).map(tab.image)} label="Loading {tab.label.toLowerCase()}">
+        {#snippet emptyMessage()}
+          <p class="m-auto max-w-56 text-center text-sm text-balance text-muted-foreground">{tab.empty}</p>
+        {/snippet}
+        {#snippet children(list)}
+          {@render header()}
+          <ul class="flex flex-col gap-0.5">
+            {#each ordered(list).slice(0, visible) as r, i (r.value)}{@render row(r, i)}{/each}
+          </ul>
+          {#if list.length > visible}
+            <div class="mt-auto flex justify-center pt-2">
+              <Button variant="ghost" size="sm" onclick={() => (details = true)}>
+                Show all {list.length}
+              </Button>
+            </div>
+          {/if}
+        {/snippet}
+      </Skeleton>
+    {/if}
+{/snippet}
+
+<Card variant="layered" class="min-w-0 {cls}">
 <div class="flex flex-1 flex-col">
   <div class="overflow-x-auto px-1 pb-1">
     <SlidingTabs
@@ -136,28 +161,7 @@ const ordered = (list) =>
   <div
     class="flex flex-1 flex-col rounded-lg bg-background p-3 lg:min-h-72 transition-opacity duration-200 {stale ? 'opacity-60' : ''}"
   >
-    {#if tab.body}
-      {@render tab.body()}
-    {:else}
-      <Skeleton class="skeleton-fill" data={rows} sample={samples.breakdown} empty={rows?.length === 0} preload={tab.image && rows?.slice(0, VISIBLE).map(tab.image)} label="Loading {tab.label.toLowerCase()}">
-        {#snippet emptyMessage()}
-          <p class="m-auto max-w-56 text-center text-sm text-balance text-muted-foreground">{tab.empty}</p>
-        {/snippet}
-        {#snippet children(list)}
-          {@render header()}
-          <ul class="flex flex-col gap-0.5">
-            {#each ordered(list).slice(0, VISIBLE) as r, i (r.value)}{@render row(r, i)}{/each}
-          </ul>
-          {#if list.length > VISIBLE}
-            <div class="mt-auto flex justify-center pt-2">
-              <Button variant="ghost" size="sm" onclick={() => (details = true)}>
-                Show all {list.length}
-              </Button>
-            </div>
-          {/if}
-        {/snippet}
-      </Skeleton>
-    {/if}
+    {@render content()}
   </div>
 </div>
 </Card>

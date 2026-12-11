@@ -1,11 +1,5 @@
 <script>
-import {
-  Button,
-  Empty,
-  Icon,
-  Skeleton,
-  Tag,
-} from "../../components/cap/index.js";
+import { Button, Empty, Icon, Skeleton } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
@@ -26,6 +20,13 @@ const load = async () => {
   error = "";
   keys = r;
 };
+
+const reach = ({ projects, siteKeys }) =>
+  projects
+    ? `${projects.length} project${projects.length === 1 ? "" : "s"}`
+    : siteKeys
+      ? `${siteKeys.length} site key${siteKeys.length === 1 ? "" : "s"}`
+      : "All projects";
 
 const rowOf = (k) =>
   document.querySelector(`[data-apikey="${CSS.escape(k.id)}"]`);
@@ -54,7 +55,8 @@ const remove = async (k) => {
     <p class="py-5 text-sm text-destructive" role="alert">{error}</p>
   {/snippet}
   {#snippet emptyMessage()}
-    <Empty title="No API keys yet">
+    <Empty art="keys" title="No API keys yet">
+      Scripts and agents use these to call the capd API.
       {#snippet action()}
         <Button variant="primary" onclick={() => (creating = true)}><Icon name="plus" size={15} />Create API key</Button>
       {/snippet}
@@ -64,7 +66,7 @@ const remove = async (k) => {
     <div class="flex flex-col gap-2 pb-4">
       {#if list.some((k) => k.outdated)}
         <p class="text-sm text-pretty text-destructive" role="status">
-          Keys marked "From an older release" stopped working when Cap moved to SHA-256 hashes. Create a new key for each script that used one, then delete the old one.
+          Keys marked "From an older release" no longer work. Create a new key for each script that used one, then delete the old one.
         </p>
       {/if}
       <ul class="flex flex-col divide-y divide-border" aria-label="API keys">
@@ -76,17 +78,12 @@ const remove = async (k) => {
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
               <p class="flex min-w-0 items-center gap-2 text-sm font-medium">
                 <span class="truncate" title={k.name}>{k.name}</span>
-                {#if k.outdated}
-                  <Tag tone="danger" class="shrink-0">From an older release</Tag>
-                {:else}
-                  <Tag tone={k.readonly ? "neutral" : "warning"} class="shrink-0">{k.readonly ? "Read-only" : "Full access"}</Tag>
-                {/if}
               </p>
-              <p class="truncate text-sm text-muted-foreground tabular-nums">
-                {k.siteKeys ? `${k.siteKeys.length} site key${k.siteKeys.length === 1 ? "" : "s"}` : "All site keys"}, created {ago(Date.parse(k.created))}
+              <p class="text-sm text-pretty text-muted-foreground tabular-nums">
+                {#if k.outdated}<span class="text-destructive">From an older release</span>{:else}{k.readonly ? "Read-only" : "Full access"}{/if}, {reach(k).replace(/^All/, "all")}, created {ago(Date.parse(k.created))}{#if k.app}{" "}by {k.app.name}{#if !k.app.connected}, which is no longer connected{/if}{/if}
               </p>
             </div>
-            <Button variant="ghost" size="sm" class="shrink-0" aria-label="Delete API key {k.name}" onclick={() => remove(k)}>Delete</Button>
+            <Button size="sm" class="shrink-0 text-destructive" aria-label="Delete API key {k.name}" onclick={() => remove(k)}>Delete</Button>
           </li>
         {/each}
       </ul>

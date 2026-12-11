@@ -1,118 +1,116 @@
 ---
 title: "CAPTCHA Conversion Rate: The Cost of Puzzles"
-description: "How CAPTCHA affects conversion rates on signup, login and checkout forms, and how low-friction alternatives like Cap protect forms without losing users."
+description: "How CAPTCHAs affect conversion on signup, login and checkout forms, what studies measured, and how Cap protects forms without image puzzles."
 faq:
   - q: Does CAPTCHA reduce conversion rates?
-    a: "It can, and puzzle-based CAPTCHA reliably does. The three drivers are challenge time, retry loops, and false positives on privacy-conscious users. Low-friction, deterministic mechanisms minimize all three."
+    a: "It can. Studies have measured image challenges taking people 15 to 32 seconds on average, and people abandoning tasks when a CAPTCHA appears. The cost depends on how often visitors see a challenge and how hard it is."
   - q: What CAPTCHA is best for conversions?
-    a: "One with no puzzles and no misclassification. Cap never judges the user with a risk score: it runs proof-of-work silently and keeps the interaction to a single checkbox (or nothing, in floating mode)."
+    a: "One that rarely interrupts real visitors and never sends them to an image puzzle. Cap's widget is a single checkbox, or nothing visible at all in floating and invisible modes."
   - q: Is invisible CAPTCHA better for conversion rates?
-    a: "Only when its error rate is low. An invisible system that funnels a slice of users into hard puzzles or blocks can be worse than a visible checkbox that always passes humans."
+    a: "Only when it rarely gets people wrong. An invisible check that sends some visitors to hard puzzles or blocks them can cost more than a visible checkbox that real visitors always pass."
   - q: How does Cap avoid annoying users?
-    a: "No image selection, no text distortion, no audio challenges. A checkbox, a progress bar, a few seconds. And because it's self-hosted, there's no third-party script bloating your page."
+    a: "Cap doesn't use image selection, distorted text or audio challenges. Visitors click a checkbox and watch a progress percentage for about a second on a desktop."
   - q: What is the best CAPTCHA for signup forms?
-    a: "A deterministic, puzzle-free one. Cap was built for this: proof-of-work plus instrumentation, a ~20 KB widget, difficulty you control, and a reCAPTCHA-compatible API so you can migrate without rewriting your backend."
+    a: "One without puzzles, with a difficulty you control. Cap uses proof of work and instrumentation challenges, and its siteverify endpoint takes the same fields as reCAPTCHA's, so moving an existing signup form is a small change."
 ---
 
-# CAPTCHA Conversion Rate: How Puzzles Hurt Signups
+# CAPTCHA conversion rate: how puzzles hurt signups
 
-**Short answer:** yes, CAPTCHA reduces conversion rates when it adds visible friction. Visual puzzles take 10 to 26 seconds to solve, fail on retries, and are served most aggressively to mobile, VPN, and privacy-browser users; drop-off on hCaptcha challenge screens reaches 5-15% depending on difficulty. You can keep the bot protection and drop the interrogation. Cap is a free, open-source, self-hosted CAPTCHA alternative that runs proof-of-work silently behind a single checkbox, so real users are never judged by a risk score while automation stays expensive.
+A CAPTCHA can lower conversion when it adds visible work in front of the submit button. Image puzzles take people tens of seconds, some people fail them and try again, and score-based systems show them more often to visitors on VPNs and privacy browsers. Cap is a free, open-source, self-hosted CAPTCHA that runs a proof of work behind a single checkbox instead of showing puzzles.
 
-## How much does CAPTCHA reduce conversion rates?
+## Conversion impact
 
-Every form has a funnel, and a CAPTCHA sits directly in front of the submit button. Three failure modes cost you users:
+A CAPTCHA sits directly in front of the submit button, and it costs you visitors in three ways:
 
-1. **Time and effort.** Image puzzles ("select all traffic lights") take seconds to minutes, often across multiple rounds. Some users fail, retry, and give up. Drop-off on hCaptcha challenges can reach **5-15%** depending on difficulty.
-2. **False positives.** Score-based systems like reCAPTCHA v3 and fingerprint-based systems like Turnstile silently penalize users on VPNs, Brave, Librewolf, Tor Browser, or hardened Firefox. Those users get harder puzzles, endless loops, or flat rejections, with no path through and no way for you to override the vendor's verdict.
-3. **Accessibility barriers.** Visual puzzles are hostile to low-vision users, and audio fallbacks are both frustrating and, ironically, easier for AI solvers than for humans. Failed accessibility is lost conversion too.
+1. **Time and effort.** Image puzzles, like "select all traffic lights", can take several rounds. Some people fail, retry and give up.
+2. **False positives.** Score-based systems like reCAPTCHA v3, and fingerprint-based systems like Turnstile, can treat visitors on VPNs, Brave, Librewolf, Tor Browser or hardened Firefox as suspicious. Those visitors get harder puzzles, loops or rejections, and you can't override the vendor's decision.
+3. **Accessibility.** Visual puzzles are hard for people with low vision, and the audio fallbacks take longer than the image versions.
 
-The cruel part: the puzzles are increasingly *easier for bots than for humans*. Modern vision models solve traffic-light grids reliably, while your real users squint at blurry crosswalks.
+Automated solvers now solve many puzzle types better than people do. [Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf) collected published attacks and found that bots solved them with 85 to 100 percent accuracy, mostly above 96 percent, while the people in their study got 50 to 85 percent right.
 
-## What the research shows
+## Research
 
-- A Stanford study of over 1,100 participants (Bursztein et al.) found humans take about 9.8 seconds on average to solve a text CAPTCHA and 28.4 seconds for audio CAPTCHAs, with a large share of audio attempts abandoned.
-- A 2023 UC Irvine study (Searles et al.) measured 15 to 26 seconds for image-based challenges, with 71 to 85 percent human accuracy, while bots solved the same challenges faster and more accurately.
-- Industry reports put drop-off on hCaptcha visual challenges at 5 to 15 percent depending on difficulty.
+- A [2010 Stanford study by Bursztein et al.](https://web.stanford.edu/~jurafsky/burszstein_2010_captcha.pdf) had people solve more than 318,000 CAPTCHAs. Distorted-text CAPTCHAs took 9.8 seconds on average, and audio CAPTCHAs took 28.4 seconds.
+- A [2023 UC Irvine study by Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf) had 1,400 people solve 14,000 CAPTCHAs from popular websites. Image challenges took 15 to 32 seconds on average, and people answered 71 to 81 percent of them correctly.
+- In a separate part of the same study, 174 of the 574 people who started abandoned it before finishing, a 30 percent abandonment rate.
+- Drop-off on hCaptcha challenges can reach 5 to 15 percent, depending on difficulty.
+- [Baymard Institute](https://baymard.com/blog/captchas-in-checkout) found that 8.66 percent of 1,027 test subjects mistyped a CAPTCHA on the first try, and 29.45 percent did when it was case-sensitive. A further 1.47 percent abandoned the survey when the CAPTCHA appeared.
 
-The pattern is consistent: visible puzzles cost measurable conversion, the friction sits directly before the submit button, and it lands on every visitor, human or not.
+## Abandonment points
 
-## Where users abandon CAPTCHA challenges
+- **The first puzzle screen.** Some people leave as soon as a grid of images appears, especially on a low-commitment form like a newsletter signup or a contact form.
+- **The retry loop.** "Please try again" after a real attempt makes people give up, and visitors on privacy browsers see it more often.
+- **Mobile.** Tap targets are small, image grids need zooming, and puzzles interrupt autofill. Read about [bot protection for mobile forms](./mobile-form-bot-protection.md).
+- **Checkout.** Visitors who are about to pay have the most to lose from a delay, and in Baymard's testing people who got two CAPTCHAs wrong in a row were very likely to abandon the site.
 
-- **The first puzzle screen.** The moment a grid of images appears, a fraction of users leaves immediately, especially when the form was low-commitment (newsletter, contact form).
-- **The retry loop.** "Please try again" after a genuine attempt is the strongest abandonment trigger. Privacy-browser users see this loop far more often.
-- **Mobile.** Small tap targets, image grids that require zooming, and puzzles interrupting autofill flows. See [bot protection for mobile forms](./mobile-form-bot-protection.md).
-- **Checkout.** Users with payment intent are valuable and impatient. Every second of challenge time here is directly measurable revenue.
+## Low-friction CAPTCHA
 
-## Why low-friction CAPTCHA performs better
+A CAPTCHA that keeps conversion high has two properties:
 
-An ideal CAPTCHA for conversion has two properties:
+- **Few false positives.** Real visitors pass regardless of their network, extensions or privacy settings.
+- **Little visible effort.** At most one click, with clear progress if there's a wait.
 
-- **No risk-score false positives.** Humans are not classified at all: any browser that can run the challenge passes, regardless of network, extensions, or privacy settings.
-- **Minimal perceived effort.** One click or nothing at all, with clear progress feedback if there's any wait.
+Behavioral and fingerprint-based invisible systems have the second property but not always the first. Their models sometimes guess wrong, and the wrong guesses tend to land on visitors who look unusual, like people on privacy browsers. A proof of work is the same computation on every device, so a slow or unusual browser takes longer instead of failing.
 
-Behavioral and fingerprint-based "invisible" systems get the second property but sacrifice the first: their models must sometimes guess wrong, and the wrong guesses cluster on exactly the users a vendor's training data underrepresents. Proof-of-work gets both: the challenge is solved by the visitor's *device*, not judged against the visitor's *identity*, so there is nothing to misclassify.
+## Cap and conversion
 
-## How Cap protects conversion
+Cap checks visitors in two ways, and neither involves a puzzle:
 
-Cap replaces puzzles with two invisible layers:
+- **Proof of work.** The browser runs a short computation. At the default difficulty, a solve takes [about a second on a desktop and 1 to 2 seconds on recent phones](./hashwx.md#cost). That's cheap for one visitor and expensive for a bot that repeats it thousands of times. The visitor sees a checkbox and a progress percentage. You can read more about [how Cap works](./workings.md).
+- **[Instrumentation challenges](./instrumentation.md).** The browser runs a generated JavaScript program that checks it is a real browser. The idea comes from the custom challenges YouTube and X use.
 
-- **Proof-of-work**: the browser performs a short computation. Cheap for one legitimate visitor, expensive for a bot doing it a million times. The user sees a checkbox tick and a progress percentage, nothing else. [How it works →](./workings.md)
-- **Instrumentation challenges**: dynamic checks that the environment is a real browser, inspired by the custom challenges used by Twitter and YouTube. [Details →](./instrumentation.md)
+For forms where conversion matters, this means:
 
-For conversion-sensitive flows this means:
+- Cap never shows an image puzzle.
+- By default, Cap doesn't score visitors. [Behavior scoring](./instrumentation.md#behavior-scoring) is optional, and you choose whether it flags or blocks.
+- You set the difficulty per site key, for example higher on signup than on checkout.
+- [Floating](./floating.md) and [invisible](./invisible.md) modes keep the widget hidden until the form is submitted.
+- The widget script is about 20 KB gzipped, and the [benchmark](./benchmark.md) measures solving in your own browser.
 
-- No image puzzles, ever. There is no "hard mode" to fall into.
-- No risk scores, so no silent penalties for VPNs or privacy browsers.
-- You control difficulty per site key: crank it up on signup, keep it feather-light on checkout.
-- [Floating](./floating.md) and [invisible](./invisible.md) modes make it fully invisible until submit.
-- The widget is ~20 KB, so it doesn't slow the page it's supposed to protect. See the [benchmark](./benchmark.md).
+## Use cases
 
-Because Cap's proof-of-work is deterministic, no human is ever misclassified by a risk score: any browser that can run the challenge passes. Abandonment is limited to users unwilling to wait the few seconds the solve takes, and the widget's progress indicator keeps that wait legible.
-
-## By use case
-
-| Flow | What matters | Recommendation |
+| Flow | What matters | Suggested setup |
 | :-- | :-- | :-- |
-| Signup forms | Zero false positives; this is your growth funnel | Cap with default difficulty; instrumentation on |
-| Login forms | Throttle credential stuffing without punishing real users | Cap with higher difficulty, or trigger only after failed attempts |
-| Checkout | Every second is revenue | Cap in [floating mode](./floating.md), low difficulty |
-| Contact forms | Spam volume, low user commitment | Cap default; even a visible checkbox is fine here |
-| Mobile forms | No puzzles, small bundle, autofill-friendly | See the [mobile guide](./mobile-form-bot-protection.md) |
+| Signup forms | Few false positives, because this is where new users arrive | Cap at the default difficulty, with instrumentation on |
+| Login forms | Slowing credential stuffing without blocking real users | Cap with [account checks](./capd/accounts.md), which raise difficulty during an attack |
+| Checkout | Speed, because visitors are about to pay | Cap in [floating mode](./floating.md) at a low difficulty |
+| Contact forms | Spam volume on a low-commitment form | Cap at the default difficulty, where a visible checkbox is fine |
+| Mobile forms | No puzzles, a small script and working autofill | The setup in the [mobile guide](./mobile-form-bot-protection.md) |
 
-## How the alternatives compare on conversion
+## Alternatives compared
 
-- **reCAPTCHA v2**: the archetypal conversion killer; puzzle loops for anyone Google distrusts. [Cap vs reCAPTCHA →](./alternatives/recaptcha.md)
-- **reCAPTCHA v3**: invisible until it isn't; low scores silently gate users you never see. No override.
-- **hCaptcha**: strong protection, heavy puzzle tax, and the free tier serves puzzles aggressively. [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
-- **Turnstile**: invisible and free, but known for a high error rate on privacy browsers, and you can't override its verdicts. [Cap vs Turnstile →](./alternatives/turnstile.md)
-- **FriendlyCaptcha**: good low-friction PoW model, but hosted, quota-priced, and PoW-only. [Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)
-- **SilentShield**: invisible behavioral scoring, so the conversion experience is good *when the model is right*; misclassifications are out of your hands, and the free tier is capped at 500 requests/month, with paid tiers from €9/month for 5,000 requests. [Cap vs SilentShield →](./alternatives/silentshield.md)
+- **reCAPTCHA v2** shows image puzzles to anyone Google's score distrusts. More detail is in [Cap vs reCAPTCHA](./alternatives/recaptcha.md).
+- **reCAPTCHA v3** is invisible and returns a score. Visitors with low scores can be blocked without you seeing why.
+- **hCaptcha** resists bots well, but it shows image puzzles more often than reCAPTCHA, especially on the free tier. More detail is in [Cap vs hCaptcha](./alternatives/hcaptcha.md).
+- **Turnstile** is invisible and free, but it can fail on privacy browsers, and you can't override its verdicts. More detail is in [Cap vs Turnstile](./alternatives/turnstile.md).
+- **FriendlyCaptcha** uses proof of work too, but it is hosted, priced by request quota and has no second check. More detail is in [Cap vs FriendlyCaptcha](./alternatives/friendlycaptcha.md).
+- **SilentShield** scores behavior invisibly, so visitors don't notice it when the model is right. When it's wrong, you can't change the outcome. Its free tier allows 500 requests a month, and paid tiers start at €9 a month for 5,000. More detail is in [Cap vs SilentShield](./alternatives/silentshield.md).
 
 ## FAQ
 
 ### Does CAPTCHA reduce conversion rates?
 
-It can, and puzzle-based CAPTCHA reliably does. The three drivers are challenge time, retry loops, and false positives on privacy-conscious users. Low-friction, deterministic mechanisms minimize all three.
+It can. Studies have measured image challenges taking people 15 to 32 seconds on average, and people abandoning tasks when a CAPTCHA appears. The cost depends on how often visitors see a challenge and how hard it is.
 
 ### What CAPTCHA is best for conversions?
 
-One with no puzzles and no misclassification. Cap never judges the user with a risk score: it runs proof-of-work silently and keeps the interaction to a single checkbox (or nothing, in floating mode).
+One that rarely interrupts real visitors and never sends them to an image puzzle. Cap's widget is a single checkbox, or nothing visible at all in floating and invisible modes.
 
 ### Is invisible CAPTCHA better for conversion rates?
 
-Only when its error rate is low. An invisible system that funnels a slice of users into hard puzzles or blocks can be worse than a visible checkbox that always passes humans.
+Only when it rarely gets people wrong. An invisible check that sends some visitors to hard puzzles or blocks them can cost more than a visible checkbox that real visitors always pass.
 
 ### How does Cap avoid annoying users?
 
-No image selection, no text distortion, no audio challenges. A checkbox, a progress bar, a few seconds. And because it's self-hosted, there's no third-party script bloating your page.
+Cap doesn't use image selection, distorted text or audio challenges. Visitors click a checkbox and watch a progress percentage for about a second on a desktop.
 
 ### What is the best CAPTCHA for signup forms?
 
-A deterministic, puzzle-free one. Cap was built for this: proof-of-work plus instrumentation, ~20 KB widget, difficulty you control, and a reCAPTCHA-compatible API so you can migrate without rewriting your backend.
+One without puzzles, with a difficulty you control. Cap uses proof of work and instrumentation challenges, and its `/siteverify` endpoint takes the same fields as reCAPTCHA's, so moving an existing signup form is a small change.
 
 ## See also
 
-- [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md): the full field ranked
-- [Bot protection for mobile forms](./mobile-form-bot-protection.md): the mobile-specific version of this problem
-- [Effectiveness](./effectiveness.md): why making bots pay beats guessing who's human
-- [Live demo](./demo.md): feel the UX yourself
+- [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md)
+- [Bot protection for mobile forms](./mobile-form-bot-protection.md)
+- [Effectiveness](./effectiveness.md)
+- [Live demo](./demo.md)

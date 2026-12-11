@@ -3,7 +3,16 @@ import { tick, untrack } from "svelte";
 import Icon from "../../components/ui/icon/Icon.svelte";
 import { compact } from "../../lib/format.js";
 
-let { series, bucket, metric, metrics, onpick, previous } = $props();
+let {
+  series,
+  bucket,
+  metric,
+  metrics,
+  onpick,
+  previous,
+  band,
+  height = "h-56",
+} = $props();
 
 const DAY = 86_400_000;
 
@@ -88,16 +97,19 @@ const mean = (list) => {
     : 0;
 };
 const color = (id) => metrics.find((m) => m.id === id)?.color;
+const base = $derived(metrics[0].id);
 const parts = $derived(
   view.map((s) =>
-    metric === "challenges"
-      ? [
-          [Math.max(0, (s.solved ?? 0) - (s.flagged ?? 0)), color("solved")],
-          [s.flagged ?? 0, color("flagged")],
-          [s.failed ?? 0, color("failed")],
-          [s.blocked ?? 0, color("blocked")],
-        ]
-      : [[s[metric] ?? 0, current?.color]],
+    current?.stack
+      ? current.stack(s)
+      : metric === "challenges"
+        ? [
+            [Math.max(0, (s.solved ?? 0) - (s.flagged ?? 0)), color("solved")],
+            [s.flagged ?? 0, color("flagged")],
+            [s.failed ?? 0, color("failed")],
+            [s.blocked ?? 0, color("blocked")],
+          ]
+        : [[s[metric] ?? 0, current?.color]],
   ),
 );
 const values = $derived(parts.map((p) => p.reduce((a, [v]) => a + v, 0)));
@@ -130,7 +142,7 @@ const stepPath = $derived.by(() => {
       pen = false;
       return;
     }
-    const y = 100 - (v / scale.max) * 100;
+    const y = Math.max(0, 100 - (v / scale.max) * 100);
     d += pen ? `V${y}H${i + 1}` : `M${i} ${y}H${i + 1}`;
     pen = true;
   });
@@ -169,13 +181,22 @@ const spikes = $derived.by(() => {
 const pct = (v) => `${Math.round(v * 100)}%`;
 const share = (v) => (v > 0 && v < 0.01 ? "<1%" : pct(v));
 
+const cut = $derived.by(() => {
+  const seen = values.filter((v) => v > 0).sort((a, b) => a - b);
+  if (seen.length < 12) return null;
+  const usual = seen[Math.floor(seen.length * 0.95)];
+  return usual && seen.at(-1) > usual * 4 ? usual * 2 : null;
+});
+
 const scale = $derived.by(() => {
-  const peak = Math.max(...values, ...(before ?? []).map((v) => v ?? 0), 0);
+  const peak =
+    cut ?? Math.max(...values, ...(before ?? []).map((v) => v ?? 0), 0);
   if (!peak) return { max: 4, ticks: [0, 1, 2, 3, 4] };
   const top = peak * 1.04;
   const mag = 10 ** Math.floor(Math.log10(top / 5));
   const [step, count] = [1, 2, 2.5, 5, 10, 20]
     .map((m) => Math.max(1, m * mag))
+    .filter(Number.isInteger)
     .map((st) => [st, Math.max(2, Math.ceil(top / st))])
     .filter(([, n]) => n <= 6)
     .reduce((best, c) => (c[0] * c[1] < best[0] * best[1] ? c : best));
@@ -184,6 +205,16 @@ const scale = $derived.by(() => {
     ticks: Array.from({ length: count + 1 }, (_, i) => i * step),
   };
 });
+
+const over = $derived(values.map((v) => !!cut && v > scale.max));
+const peaks = $derived(
+  [...values.keys()].filter(
+    (i) =>
+      over[i] &&
+      !(over[i - 1] && values[i - 1] >= values[i]) &&
+      !(over[i + 1] && values[i + 1] > values[i]),
+  ),
+);
 
 const gap = $derived(
   view.length > 60 ? 1 : view.length > 32 ? 2 : view.length > 16 ? 3 : 4,
@@ -440,16 +471,16 @@ const readout = $derived.by(() => {
     .map((m) => `${m.label} ${(m.format ?? plain)(s[m.id] ?? 0)}`)
     .join(", ");
   const was = beforeRaw?.[hover];
-  return `${spanLabel(s.b)}: ${counts}${was != null ? `, previous period ${show(was)}` : ""}${k ? `, ${pct(k.rate)} flagged or blocked, usually ${pct(k.usual)}` : ""}`;
+  return `${spanLabel(s.b)}: ${counts}${was != null ? `, previous period ${show(was)}` : ""}${k ? `, ${pct(k.rate)} flagged or blocked, usually ${pct(k.usual)}` : ""}${band?.at.has(s.b) ? `, ${band.label.toLowerCase()}, ${plain(band.at.get(s.b))} ${band.unit}` : ""}`;
 });
 
 const summary = $derived(
-  `${current?.label}: ${current?.format ? `${show(mean(values))} on average` : plain(values.reduce((a, b) => a + b, 0))} in ${view.length} intervals, peaking at ${show(Math.max(0, ...values))}.${spikes.size ? ` Unusually many flagged or blocked: ${[...spikes.keys()].map((i) => spanLabel(view[i].b)).join("; ")}.` : ""} Use arrow keys to read each interval, Shift with arrows to select a range and Enter to zoom into it${onpick ? ", or Enter on one interval to view its events" : ""}.`,
+  `${current?.label}: ${current?.format ? `${show(mean(values))} on average` : plain(values.reduce((a, b) => a + b, 0))} in ${view.length} intervals, peaking at ${show(Math.max(0, ...values))}.${cut ? ` The scale stops at ${show(scale.max)} so usual volume stays readable, and taller bars are cut off with their value above them.` : ""}${spikes.size ? ` Unusually many flagged or blocked: ${[...spikes.keys()].map((i) => spanLabel(view[i].b)).join("; ")}.` : ""} Use arrow keys to read each interval, Shift with arrows to select a range and Enter to zoom into it${onpick ? ", or Enter on one interval to view its events" : ""}.`,
 );
 </script>
 
-<div class="relative grid grid-cols-[auto_1fr] gap-x-3">
-  <div class="relative h-56 w-8 text-right text-[11px] text-muted-foreground tabular-nums" aria-hidden="true">
+<div class="relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+  <div class="relative {height} w-8 text-right text-[11px] text-muted-foreground tabular-nums" aria-hidden="true">
     {#each scale.ticks as t (t)}
       <span class="tick level absolute inset-0" style:translate="0 {(-t / scale.max) * 100}%">
         <span class="absolute right-0 bottom-0 translate-y-1/2 leading-none">{(current?.format ?? compact)(t)}</span>
@@ -460,7 +491,7 @@ const summary = $derived(
   <div
     bind:this={plot}
     bind:clientWidth={plotWidth}
-    class="plot relative h-56 touch-pan-y rounded-[3px] outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+    class="plot relative min-w-0 {height} touch-pan-y rounded-[3px] outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
     class:brushing={brush}
     role="slider"
     aria-roledescription="chart"
@@ -523,19 +554,22 @@ const summary = $derived(
         {@const v = values[i]}
         {@const live = s.b + bucket > Date.now()}
         <div class="relative flex h-full min-w-0 flex-1 items-end">
+          {#if band?.at.has(s.b)}
+            <div class="absolute inset-0 -mx-px bg-destructive/12"></div>
+          {/if}
           {#if hover === i}
             <div class="absolute inset-0 -mx-px rounded-[3px] bg-foreground/[0.05]"></div>
           {/if}
           {#if spikes.has(i)}
             <span
               class="spike pointer-events-none absolute left-1/2 size-[5px] -translate-x-1/2 rounded-full bg-destructive"
-              style:bottom="calc({Math.max(2, (v / scale.max) * 100)}% + 5px)"
+              style:bottom="calc({Math.min(100, Math.max(2, (v / scale.max) * 100))}% + 5px)"
             ></span>
           {/if}
           <div
             class="bar relative flex w-full flex-col-reverse gap-px overflow-hidden rounded-t-[2px] {held ? 'bar-held' : stagger ? 'bar-rise' : ''}"
             class:live
-            style:height="{v ? Math.max(2, (v / scale.max) * 100) : 0}%"
+            style:height="{v ? Math.min(100, Math.max(2, (v / scale.max) * 100)) : 0}%"
             style:animation-delay={stagger ? `${Math.round((i / view.length) * 360)}ms` : null}
             style:opacity={span ? (i >= span[0] && i <= span[1] ? 1 : 0.35) : hover == null || hover === i ? 1 : 0.55}
           >
@@ -543,12 +577,19 @@ const summary = $derived(
               {#if n}<span class="part w-full shrink-0" style:height="{(n / v) * 100}%" style:background={c}></span>{/if}
             {/each}
           </div>
+          {#if over[i]}
+            <span class="cut pointer-events-none absolute inset-x-[-1px] top-1.5 h-[3px] -skew-y-12"></span>
+          {/if}
         </div>
       {/each}
     </div>
     {/key}
     </div>
 
+
+    {#each peaks as i (view[i].b)}
+      <span class="pointer-events-none absolute bottom-full mb-1 -translate-x-1/2 text-[11px] leading-none font-medium text-foreground tabular-nums" style:left="{((i + 0.5) / view.length) * 100}%" aria-hidden="true">{(current?.format ?? compact)(values[i])}</span>
+    {/each}
 
     {#if span}
       {@const left = (span[0] / view.length) * 100}
@@ -567,12 +608,14 @@ const summary = $derived(
 
     {#if view[tipAt] && !brush}
       {@const s = view[tipAt]}
-      {@const x = ((tipAt + 0.5) / view.length) * 100}
-      <div class="tip-track pointer-events-none absolute inset-x-0 top-2 z-10" class:glide style:translate="{x}% 0">
+      {@const x = ((tipAt + 0.5) / view.length) * plotWidth}
+      {@const tipWidth = Math.min(240, plotWidth)}
+      {@const tipLeft = Math.max(0, Math.min(x - tipWidth / 2, plotWidth - tipWidth))}
+      <div class="tip-track pointer-events-none absolute top-2 z-10" class:glide style:left="{tipLeft}px">
         <div
-          class="tip absolute left-0 w-60 rounded-lg bg-popover p-3 text-xs text-popover-foreground shadow-[0_0_0_1px_var(--border),0_2px_4px_-1px_rgb(0_0_0/0.06),0_8px_24px_-6px_rgb(0_0_0/0.18)]"
+          class="tip absolute left-0 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground"
           class:shown={hover != null}
-          style:translate={x < 22 ? "10px 0" : x > 78 ? "calc(-100% - 10px) 0" : "-50% 0"}
+          style:width="{tipWidth}px"
         >
           <p class="mb-2 font-medium text-muted-foreground">
             {spanLabel(s.b)}{#if s.b + bucket > Date.now()}<span class="block font-normal text-faint-foreground">In progress</span>{/if}
@@ -580,9 +623,9 @@ const summary = $derived(
           <ul class="flex flex-col gap-1.5">
             {#each metrics.filter((m) => m.chart) as m (m.id)}
               <li class="grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 {m.id === metric ? 'font-medium text-foreground' : 'text-muted-foreground'}">
-                <span class="size-2 shrink-0 rounded-full" style:background={m.color}></span>
+                <span class="size-2 shrink-0 rounded-[2px]" style:background={m.color}></span>
                 {m.label}
-                <span class="text-right font-normal text-faint-foreground tabular-nums">{m.id !== "challenges" && !m.format && s.challenges ? share((s[m.id] ?? 0) / s.challenges) : ""}</span>
+                <span class="text-right font-normal text-faint-foreground tabular-nums">{m.id !== base && !m.format && !m.whole && s[base] ? share((s[m.id] ?? 0) / s[base]) : ""}</span>
                 <span class="min-w-11 text-right tabular-nums {m.id === metric ? 'text-foreground' : ''}">{(m.format ?? plain)(s[m.id] ?? 0)}</span>
               </li>
             {/each}
@@ -600,16 +643,21 @@ const summary = $derived(
           {#if spikes.has(tipAt)}
             {@const k = spikes.get(tipAt)}
             <ul class="mt-2.5 flex flex-col gap-1.5 border-t border-border pt-2.5">
-              <li class="flex items-center gap-2 font-medium text-foreground">
-                <span class="size-2 shrink-0 rounded-full bg-destructive"></span>
+              <li class="flex items-center gap-2 font-medium text-destructive">
                 Flagged or blocked
                 <span class="ml-auto tabular-nums">{pct(k.rate)}</span>
               </li>
-              <li class="flex items-center gap-2 ps-4 text-muted-foreground">
+              <li class="flex items-center gap-2 text-muted-foreground">
                 Usually
                 <span class="ml-auto tabular-nums">{pct(k.usual)}</span>
               </li>
             </ul>
+          {/if}
+          {#if band?.at.has(s.b)}
+            <p class="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5 font-medium text-destructive">
+              {band.label}
+              <span class="ml-auto tabular-nums">{plain(band.at.get(s.b))} {band.unit}</span>
+            </p>
           {/if}
           {#if onpick}
             <p class="mt-2.5 border-t border-border pt-2.5 text-faint-foreground">{tapped === tipAt ? "Tap again" : "Click"} to view these events</p>
@@ -627,7 +675,7 @@ const summary = $derived(
         <span
           class="absolute whitespace-nowrap"
           style:left="{x * 100}%"
-          style:transform="translateX({x * plotWidth < 24 ? '0' : (1 - x) * plotWidth < 24 ? '-100%' : '-50%'})"
+          style:transform="translateX({x * plotWidth < 32 ? '0' : (1 - x) * plotWidth < 32 ? '-100%' : '-50%'})"
         >
           {tickLabel(s.b)}
         </span>
@@ -656,6 +704,16 @@ const summary = $derived(
       </button>
     </div>
   {/if}
+  {#if metric === "challenges" && !current?.stack}
+    <ul class="col-start-2 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
+      {#each ["solved", "flagged", "failed", "blocked"] as id (id)}
+        <li class="flex items-center gap-1.5">
+          <span class="size-2 shrink-0 rounded-[2px]" style:background={color(id)}></span>
+          {metrics.find((m) => m.id === id)?.label}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </div>
 
 <style>
@@ -674,6 +732,10 @@ const summary = $derived(
     from {
       opacity: 0;
     }
+  }
+
+  .cut {
+    background: var(--background);
   }
 
   .bar.live .part {
@@ -717,12 +779,8 @@ const summary = $derived(
       transition: background-color 240ms ease-out;
     }
 
-    .tip-track.glide,
-    .tip-track.glide .tip {
-      transition:
-        translate 160ms var(--ease-out),
-        opacity 120ms ease-out,
-        scale 120ms ease-out;
+    .tip-track.glide {
+      transition: left 160ms var(--ease-out);
     }
 
     .tick {

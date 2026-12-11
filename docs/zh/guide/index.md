@@ -37,20 +37,81 @@ docker compose up -d
 
 ## 2. 添加验证组件 {#_2-add-the-widget}
 
-加载脚本，并从[发布页面](https://github.com/tiagozip/cap/releases)选一个版本号固定下来：
+把验证组件放进你的表单。在框架里用 `npm i cap-widget` 安装；在普通 HTML 页面里，从 CDN 加载脚本：
 
-```html
+::: code-group
+
+```html [HTML]
 <script src="https://cdn.jsdelivr.net/npm/cap-widget@<version>"></script>
-```
 
-把验证组件放进你的表单：
-
-```html
 <form action="/submit" method="POST">
   <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
   <button type="submit">Submit</button>
 </form>
 ```
+
+```jsx [React]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```vue [Vue]
+<script setup>
+import "cap-widget";
+</script>
+
+<template>
+  <form action="/submit" method="POST">
+    <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+    <button type="submit">Submit</button>
+  </form>
+</template>
+```
+
+```svelte [Svelte]
+<script>
+  import "cap-widget";
+</script>
+
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+```
+
+```jsx [Solid]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```astro [Astro]
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+
+<script>
+  import "cap-widget";
+</script>
+```
+
+:::
 
 端点是 `https://<your-instance>/<site-key>/`。
 
@@ -62,7 +123,7 @@ document.querySelector("cap-widget").addEventListener("solve", (e) => {
 });
 ```
 
-[验证组件页面](./widget.md)提供了 React、Vue、Svelte 等框架的代码片段。
+[验证组件页面](./widget.md)里有更多框架，以及每个框架的注意事项。
 
 ## 3. 验证令牌 {#_3-verify-the-token}
 

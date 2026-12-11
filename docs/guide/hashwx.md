@@ -1,24 +1,34 @@
 ---
 outline: [2, 3]
-description: "HashWX is Cap's GPU-resistant proof of work. Each challenge generates a fresh hash function, so a GPU gains about 2x over a CPU instead of 150x."
+description: "How HashWX, Cap's default proof of work, generates a hash function per block of nonces, what it costs on servers, browsers and phones, and its limits."
 ---
 
 # HashWX
 
-[HashWX](https://github.com/tevador/hashwx) (designed by [tevador](https://github.com/tevador/hashwx)) is Cap's default proof of work. It's gpu-resistant -- where SHA-256 uses one fixed hash function, HashWX generates a new one for every block of nonces, built from integer operations and branches that GPUs run poorly.
+[HashWX](https://github.com/tevador/hashwx), designed by tevador, is Cap's default proof of work. On HashWX, a GPU is about 2 times faster than a CPU, against about 150 times on SHA-256. An attacker with graphics cards pays close to the same per solve as a visitor with a laptop.
 
-## Why not SHA-256
+## Algorithm
 
-What matters for bot protection is how many challenges an attacker clears per hour, not how long one takes. A GPU runs a fixed function like SHA-256 on thousands of lanes at once, while HashWX is designed to run on a single lane. Measured against a consumer GPU:
+SHA-256 is one fixed function, which a GPU runs on thousands of lanes at once. HashWX generates a new hash function for every 65,536 nonces by default. Each one is a short program of integer operations and branches, which a CPU runs well and a GPU runs poorly.
+
+A challenge is a random value and a difficulty `d`. A solver tries `d` nonces on average, and the server checks a solution by running the function once per sub-challenge.
+
+## Comparison with SHA-256
+
+For bot protection, the number to watch is how many challenges an attacker clears per hour. These are hash rates on a desktop CPU and a consumer GPU:
 
 | Algorithm | CPU, Ryzen 3700X, 16 threads | GPU, RTX 5060 Ti | GPU advantage |
 | --------- | ---------------------------: | ---------------: | ------------: |
 | SHA-256   |                      41 MH/s |        6150 MH/s |         ~150x |
 | HashWX    |                     2.8 MH/s |         5.8 MH/s |           ~2x |
 
+SHA-256 is still available, and it is the only option in [browsers without WebAssembly](#browsers-without-webassembly).
+
 ## Cost
 
-Server time per challenge on one Apple M3 core, median of 200 mints and 40 verifications:
+### On your server
+
+These are server times per challenge on one Apple M3 core, the median of 200 mints and 40 verifications:
 
 | Protocol                               |  Mint | Verify |  Total |
 | -------------------------------------- | ----: | -----: | -----: |
@@ -26,9 +36,13 @@ Server time per challenge on one Apple M3 core, median of 200 mints and 40 verif
 | HashWX, 4 sub-challenges (default)     | 20 µs | 129 µs | 149 µs |
 | SHA-256, 50 challenges at difficulty 4 |  4 µs |  83 µs |  87 µs |
 
-Difficulty doesn't change these numbers, since verifying is one hash per sub-challenge however long it took to find.
+Difficulty doesn't change these numbers, because verifying is one hash per sub-challenge.
 
-On the client, one challenge has a random solve time: the same difficulty can take 30 ms for one visitor and 3 s for the next. Cap splits the difficulty into four sub-challenges by default, which evens it out. Measured through the widget in Chrome on an 8-core M3, 72 solves each, with the two difficulties set for about the same median:
+### On the visitor's device
+
+The time to solve one challenge is random. At the same difficulty, one visitor might find a passing nonce in 30 ms and the next in 3 seconds. Cap splits the difficulty into 4 sub-challenges by default, because four smaller searches vary less than one large one, and an attacker pays the same either way.
+
+This table compares the two, measured through the widget in Chrome on an 8-core M3 with 72 solves each, at difficulties set so the medians come out about the same:
 
 |               | 1 challenge, d = 1,330,000 | 4 sub-challenges, d = 1,000,000 |
 | ------------- | -------------------------: | ------------------------------: |
@@ -36,9 +50,9 @@ On the client, one challenge has a random solve time: the same difficulty can ta
 | p90           |                    1447 ms |                          778 ms |
 | Slowest of 72 |                    2378 ms |                         1490 ms |
 
-The right column is the default. Against a capd key it measured a 578 ms median and a 0.9 s p90. Splitting doesn't change what an attacker pays, since the expected work is `d` hashes either way.
+The right column is the default. Against a capd key, which adds network round trips and instrumentation, the median was 578 ms and the p90 was 0.9 seconds.
 
-### Browsers
+### Desktop browsers
 
 The WebAssembly build runs at about 60% of native speed. Measured on the same M3:
 
@@ -48,13 +62,13 @@ The WebAssembly build runs at about 60% of native speed. Measured on the same M3
 | Firefox 156 | 420 KH/s | 1850 KH/s |             105 KH/s |
 | Safari 27.2 | 410 KH/s | 1480 KH/s |             105 KH/s |
 
-Safari reaches about 70% of Chrome's speed on all cores, so tune difficulty against Safari. At the default, that's about 0.5 s on Chrome and 0.7 s on Safari.
+Safari reaches about 70% of Chrome's speed with all cores in use, so tune difficulty against Safari. At the default difficulty, a solve takes about 0.5 seconds in Chrome and 0.7 seconds in Safari.
 
-If you measure this yourself, use release builds with the tab in front. Playwright's Firefox runs all WebAssembly three to six times slower than real Firefox, and a background tab can end up on efficiency cores.
+If you measure this yourself, use release builds and keep the tab in front. Playwright's build of Firefox runs all WebAssembly 3 to 6 times slower than the Firefox people install.
 
 ### Phones
 
-The default difficulty on real phones through BrowserStack, 15 solves each, each starting from a freshly loaded page:
+These are default-difficulty solves on real phones through BrowserStack, 15 solves each, each starting from a freshly loaded page:
 
 | Device         | OS         |    All cores | Median | Slowest |
 | -------------- | ---------- | -----------: | -----: | ------: |
@@ -67,22 +81,31 @@ The default difficulty on real phones through BrowserStack, 15 solves each, each
 | iPhone SE 2022 | iOS 15     |     588 KH/s |  2.4 s |   4.0 s |
 | Redmi Note 11  | Android 11 |     456 KH/s |  2.4 s |   4.8 s |
 
-Each solve includes two round trips to the test server, 80 to 190 ms each. A page that had already been running HashWX for a minute solved 24% to 29% faster, so benchmarks that warm up first look better than what visitors get.
+Each solve includes two round trips to the test server, which took 80 to 190 ms each. A page that had already been running HashWX for a minute solved 24% to 29% faster, so a benchmark that warms up first looks better than what visitors get. You can [run the same solve on your device](./benchmark.md).
 
-If most of your traffic is mobile, lower the difficulty. Solve time scales with it, so 500,000 roughly halves the solving part of these numbers.
+HashWX needs WebAssembly, and on iPhones it needs iOS 15 or newer.
 
-HashWX needs WebAssembly, and iOS 15 or newer on iPhones.
+## Difficulty
+
+Solve time scales linearly with difficulty. The default is 1,000,000, and 500,000 roughly halves the solving part of the times above. If most of your traffic comes from phones, start lower than the default.
+
+In capd, set the difficulty per key on the **Protection** page, between 50,000 and 5,000,000. In the core library, pass `hashwxDifficulty` to `generateChallenge`, as shown in the [core library reference](./capjs-core.md#format-2-hashwx).
 
 ## Browsers without WebAssembly
 
-Safari in Lockdown Mode has no WebAssembly, and a page whose CSP leaves out `'wasm-unsafe-eval'` can't compile it. For those browsers, use SHA-256, which has a JavaScript fallback, or turn on "Allow SHA-256 when WebAssembly is off" in a capd key's advanced settings.
+Safari in Lockdown Mode has no WebAssembly, and a page whose Content Security Policy leaves out `'wasm-unsafe-eval'` can't compile it. Those browsers can't solve HashWX. You can let them in two ways:
 
-With that setting on, a widget that can't compile WebAssembly asks for a SHA-256 challenge and gets one built from the key's SHA-256 difficulty and puzzle count. Every other browser still gets HashWX. The Relaxed preset turns it on, and it's off everywhere else because any client can make that request, so a bot can choose SHA-256 too, and GPUs solve SHA-256 faster than HashWX. With instrumentation on, the browser check tests whether WebAssembly compiles in its own frame. If it does, the solve fails with `instr_wasm_available`, and if it doesn't, the solve gets the `wasm_fallback` risk flag, which you can block or report like any other flag. That catches a script that asks for SHA-256 from a normal browser. It doesn't catch a browser launched with WebAssembly turned off, and the SHA-256 part can be solved anywhere.
+| Option | Effect |
+| --- | --- |
+| Switch the key to SHA-256 | Every browser gets SHA-256, which the widget can solve in plain JavaScript. |
+| Turn on **Allow SHA-256 when WebAssembly is off** in the key's puzzle settings | Browsers without WebAssembly get a SHA-256 challenge built from the key's SHA-256 difficulty and puzzle count. Every other browser still gets HashWX. The Relaxed preset turns this on. |
+
+The setting is off by default because a bot can ask for SHA-256 too, where a GPU gains about 150 times over a CPU. The SHA-256 challenge always carries a browser check. If WebAssembly compiles in the browser, the solve fails with `instr_wasm_available`, and otherwise it gets the `wasm_fallback` risk flag, which you can block or report like any other flag. This doesn't catch a browser launched with WebAssembly turned off.
 
 ## Limits
 
-- Custom hardware would still beat a CPU. An FPGA or ASIC built for HashWX costs millions to design, which makes no sense for solving CAPTCHAs, but that's an economic argument and not a cryptographic one.
+An FPGA or ASIC built for HashWX would beat a CPU, but designing one costs millions, which solving CAPTCHAs can't earn back. This rests on cost alone, since HashWX has no cryptographic guarantee against custom hardware.
 
-- Botnets could theoretically solve HashWX faster, but most botnets consist of extremely low-end hardware like old cameras that can't solve HashWX at any reasonable speeds. They're overkill here as well.
+A botnet spreads the work across many machines. Botnets built from cameras and routers solve HashWX slowly.
 
-- HashWX can still be solved by a server. Pair it with [instrumentation](./instrumentation.md) so a real browser is required too.
+A server can solve HashWX as well as a browser can. Pair it with [instrumentation](./instrumentation.md) so that each solve also needs a real browser.

@@ -5,7 +5,12 @@ const DAY = 86_400_000;
 const WINDOWS = 12;
 const PER_WINDOW = 100;
 const TTL = 60_000;
-const UNSUPPORTED = new Set(["header", "ip_velocity", "visitor_velocity"]);
+const UNSUPPORTED = new Set([
+  "header",
+  "ip_velocity",
+  "visitor_velocity",
+  "connector_value",
+]);
 
 const samples = new Map();
 const listCache = new Map();
@@ -152,6 +157,7 @@ function compileList(items) {
     countries: new Set(),
     uas: [],
     visitors: new Set(),
+    accounts: new Set(),
   };
   for (const { kind, value } of items) {
     const v = String(value).toLowerCase();
@@ -164,6 +170,7 @@ function compileList(items) {
     else if (kind === "country") m.countries.add(String(value).toUpperCase());
     else if (kind === "ua") m.uas.push(v);
     else if (kind === "visitor") m.visitors.add(String(value));
+    else if (kind === "account") m.accounts.add(v);
   }
   return m;
 }
@@ -187,7 +194,8 @@ const onList = (m, e) => {
     const ua = e.ua.toLowerCase();
     if (m.uas.some((n) => ua.includes(n))) return true;
   }
-  return !!e.fp && m.visitors.has(e.fp);
+  if (e.fp && m.visitors.has(e.fp)) return true;
+  return !!e.account && m.accounts.has(String(e.account).slice(0, 16));
 };
 
 const splitValues = (v) =>
@@ -285,13 +293,17 @@ function compileCondition(c, lists) {
 }
 
 export const stageOf = (rule) =>
-  rule.conditions.every((c) => catalog.fields[c.field]?.stage !== "result")
-    ? "challenge"
-    : "redeem";
+  rule.conditions.some((c) => catalog.fields[c.field]?.stage === "account")
+    ? "account"
+    : rule.conditions.every((c) => catalog.fields[c.field]?.stage !== "result")
+      ? "challenge"
+      : "redeem";
+
+export const isListField = (field) => catalog.fields[field]?.type === "list";
 
 export const listIdsOf = (rule) =>
   rule.conditions
-    .filter((c) => c.field === "list" && c.value)
+    .filter((c) => isListField(c.field) && c.value)
     .map((c) => c.value);
 
 export function compileRule(rule, lists = {}) {

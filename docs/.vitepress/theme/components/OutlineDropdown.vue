@@ -2,6 +2,7 @@
 import { onKeyStroke } from "@vueuse/core";
 import { getScrollOffset, onContentUpdated, useData } from "vitepress";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import CopyCheck from "./CopyCheck.vue";
 
 const props = defineProps({
   headers: { type: Array, default: () => [] },
@@ -180,11 +181,8 @@ const scrollToTop = () => {
       :tabindex="scrolled && !copied ? -1 : undefined"
       @click="copyMarkdown"
     >
-      <span class="toc-copy-icon" :data-state="copied || 'idle'" aria-hidden="true">
-        <svg class="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="2" /><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" /></svg>
-        <svg class="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
-      </span>
       <span role="status">{{ copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy markdown" }}</span>
+      <CopyCheck :copied="copied === 'ok'" :size="15" :stroke-width="1.6" />
     </button>
   </div>
 </template>
@@ -203,7 +201,7 @@ const scrollToTop = () => {
   gap: 7px;
   height: 32px;
   margin-left: auto;
-  padding: 0 10px 0 8px;
+  padding: 0 8px 0 10px;
   border-radius: 10px;
   font-size: 13px;
   color: var(--text-secondary);
@@ -228,41 +226,6 @@ const scrollToTop = () => {
     color: var(--text);
     background: #ffffff0d;
   }
-}
-
-.toc-copy-icon {
-  position: relative;
-  width: 14px;
-  height: 14px;
-}
-
-.toc-copy-icon svg {
-  position: absolute;
-  inset: 0;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition:
-    opacity 160ms,
-    scale 160ms var(--ease-out),
-    filter 160ms;
-}
-
-.toc-copy-icon .i-check,
-.toc-copy-icon[data-state="ok"] .i-copy {
-  opacity: 0;
-  scale: 0.25;
-  filter: blur(4px);
-}
-
-.toc-copy-icon[data-state="ok"] .i-check {
-  opacity: 1;
-  scale: 1;
-  filter: none;
 }
 
 .toc-trigger {
@@ -442,8 +405,7 @@ const scrollToTop = () => {
   .toc-leave-active,
   .toc-ring .toc-ring-fill,
   .toc-chevron,
-  .toc-copy,
-  .toc-copy-icon svg {
+  .toc-copy {
     transition: none;
   }
 }

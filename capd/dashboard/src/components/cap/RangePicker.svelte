@@ -72,9 +72,10 @@ const move = (e) => {
 >
   <PopoverTrigger>
     {#snippet child({ props })}
-      <Button {...props} class="focus-visible:z-10 {className}" aria-label="Time range: {label}">
-        <span class="tabular-nums">{label}</span>
-        <Icon name="selector" size={13} class="-mr-0.5 text-muted-foreground" />
+      <Button {...props} class="pe-3 focus-visible:z-10 {className}" aria-label="Time range: {label}">
+        <span class="tabular-nums {!custom && current.short ? 'max-sm:hidden' : ''}">{label}</span>
+        {#if !custom && current.short}<span class="tabular-nums sm:hidden">{current.short}</span>{/if}
+        <Icon name="selector" size={13} class="text-muted-foreground" />
       </Button>
     {/snippet}
   </PopoverTrigger>
@@ -94,7 +95,7 @@ const move = (e) => {
         <button
           type="button"
           aria-pressed={active}
-          class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm outline-hidden select-none focus-visible:bg-accent focus-visible:text-accent-foreground [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-accent-foreground"
+          class="trail flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm outline-hidden select-none focus-visible:bg-accent focus-visible:text-accent-foreground [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-accent-foreground"
           onclick={() => pick(r.id)}
         >
           <span class="min-w-0 flex-1">{r.label}</span>
@@ -108,7 +109,7 @@ const move = (e) => {
           type="button"
           aria-pressed={!!custom}
           aria-expanded={picking}
-          class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm outline-hidden select-none focus-visible:bg-accent focus-visible:text-accent-foreground [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-accent-foreground {picking ? 'bg-accent text-accent-foreground' : ''}"
+          class="trail flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm outline-hidden select-none focus-visible:bg-accent focus-visible:text-accent-foreground [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-accent-foreground {picking ? 'bg-accent text-accent-foreground' : ''}"
           onclick={() => (picking = true)}
         >
           <span class="min-w-0 flex-1">Custom range...</span>

@@ -1,0 +1,24 @@
+- name: googlebot
+  user_agent_regex: Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google|Mediapartners-Google|APIs-Google|FeedFetcher-Google
+  remote_addresses_feed: google
+  action: ALLOW
+- name: bingbot
+  user_agent_regex: bingbot|BingPreview|msnbot|adidxbot
+  remote_addresses_feed: bing
+  action: ALLOW
+- name: applebot
+  user_agent_regex: Applebot
+  remote_addresses_feed: apple
+  action: ALLOW
+- name: duckduckbot
+  user_agent_regex: DuckDuckBot|DuckAssistBot
+  remote_addresses_feed: duckduckgo
+  action: ALLOW
+- name: yandexbot
+  user_agent_regex: YandexBot|YandexImages|YandexMobileBot|YandexRenderResourcesBot
+  expression: 'verifyFCrDNS(remoteAddress, "\\.yandex\\.(ru|net|com)$")'
+  action: ALLOW
+- name: baiduspider
+  user_agent_regex: Baiduspider
+  expression: 'verifyFCrDNS(remoteAddress, "\\.(baidu\\.com|baidu\\.jp)$")'
+  action: ALLOW

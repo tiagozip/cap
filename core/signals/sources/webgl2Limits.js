@@ -1,0 +1,44 @@
+const LIMITS = [
+  "MAX_TEXTURE_SIZE",
+  "MAX_CUBE_MAP_TEXTURE_SIZE",
+  "MAX_RENDERBUFFER_SIZE",
+  "MAX_VIEWPORT_DIMS",
+  "MAX_TEXTURE_IMAGE_UNITS",
+  "MAX_VERTEX_TEXTURE_IMAGE_UNITS",
+  "MAX_COMBINED_TEXTURE_IMAGE_UNITS",
+  "MAX_VERTEX_ATTRIBS",
+  "MAX_VERTEX_UNIFORM_VECTORS",
+  "MAX_FRAGMENT_UNIFORM_VECTORS",
+  "MAX_VARYING_VECTORS",
+  "ALIASED_LINE_WIDTH_RANGE",
+  "ALIASED_POINT_SIZE_RANGE",
+  "MAX_3D_TEXTURE_SIZE",
+  "MAX_ARRAY_TEXTURE_LAYERS",
+  "MAX_COLOR_ATTACHMENTS",
+  "MAX_DRAW_BUFFERS",
+  "MAX_SAMPLES",
+  "MAX_UNIFORM_BUFFER_BINDINGS",
+  "MAX_UNIFORM_BLOCK_SIZE",
+  "MAX_VERTEX_UNIFORM_BLOCKS",
+  "MAX_FRAGMENT_UNIFORM_BLOCKS",
+  "MAX_VERTEX_UNIFORM_COMPONENTS",
+  "MAX_FRAGMENT_UNIFORM_COMPONENTS",
+  "MAX_VERTEX_OUTPUT_COMPONENTS",
+  "MAX_FRAGMENT_INPUT_COMPONENTS",
+  "MAX_VARYING_COMPONENTS",
+  "MAX_TEXTURE_LOD_BIAS",
+  "MAX_ELEMENT_INDEX",
+  "UNIFORM_BUFFER_OFFSET_ALIGNMENT",
+  "MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS",
+];
+
+export default () => {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return null;
+  const values = LIMITS.flatMap((name) => {
+    const value = gl.getParameter(gl[name]);
+    return ArrayBuffer.isView(value) ? [...value] : [value];
+  }).map((value) => (Number.isFinite(value) ? value : null));
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return values;
+};

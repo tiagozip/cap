@@ -8,11 +8,18 @@ import {
 import { join } from "node:path";
 import maxmind from "maxmind";
 import { db } from "#db";
+import { parseIntel, setIntel } from "./ipintel.js";
+import { rateLimitBucket } from "./ratelimit.js";
 
 const DATA_DIR = process.env.DATA_DIR || join(import.meta.dir, "..", "data");
 const COUNTRY_PATH = join(DATA_DIR, "dbip-country.mmdb");
 const ASN_PATH = join(DATA_DIR, "dbip-asn.mmdb");
 const CITY_PATH = join(DATA_DIR, "dbip-city.mmdb");
+const INTEL_FILES = [
+  [join(DATA_DIR, "ip-intel.txt")],
+  [join(DATA_DIR, "tor-exits.txt"), "tor"],
+];
+const INTEL_INTERVAL = 10 * 60 * 1000;
 
 let countryReader = null;
 let asnReader = null;
@@ -20,6 +27,8 @@ let ipdbSettings = null;
 let downloadProgress = { active: false, file: "", downloaded: 0, total: 0 };
 let lastDownloadError = null;
 let reloadTimer = null;
+let intelStamp = "";
+let intelTimer = null;
 const RELOAD_INTERVAL = 2 * 60 * 60 * 1000;
 
 const ipinfoCache = new Map();
@@ -41,7 +50,24 @@ function checkDataDirWritable() {
 
 export const ipdbUnsupported = null;
 
+export async function loadIntel() {
+  try {
+    const files = INTEL_FILES.filter(([p]) => existsSync(p));
+    const stamp = files.map(([p]) => `${p}:${statSync(p).mtimeMs}`).join("|");
+    if (stamp === intelStamp) return;
+    intelStamp = stamp;
+    const texts = await Promise.all(files.map(([p]) => Bun.file(p).text()));
+    const n = setIntel(texts.flatMap((t, i) => parseIntel(t, files[i][1])));
+    if (n) console.log(`[ipdb] Loaded ${n} IP intelligence entries`);
+  } catch (e) {
+    console.warn("[ipdb] Failed to load IP intelligence:", e.message);
+  }
+}
+
 export async function loadIPDB() {
+  await loadIntel();
+  intelTimer ??= setInterval(loadIntel, INTEL_INTERVAL);
+  intelTimer.unref?.();
   try {
     const raw = await db.get("settings:ipdb");
     ipdbSettings = raw ? JSON.parse(raw) : null;
@@ -443,8 +469,9 @@ export async function lookup(ip) {
   return result;
 }
 
-async function ipinfoLookup(ip) {
+async function ipinfoLookup(address) {
   const result = { country: null, asn: null, org: null };
+  const ip = rateLimitBucket(address).replace("/64", "");
 
   const cached = ipinfoCache.get(ip);
   if (cached && Date.now() < cached.expires) return cached.data;

@@ -16,8 +16,36 @@ const BRAVE_SCREENS = new Set([
   "3840x2160",
 ]);
 
+const SIGNAL_AUTOMATION = new Set([
+  "headless_chrome",
+  "nightmarejs",
+  "phantomjs",
+  "selenium",
+  "webdriver",
+]);
+const SIGNAL_BAD_GLOBALS = new Set(["beef", "BeefJS", "beef_init", "CoinHive"]);
+const SIGNAL_ALWAYS_OK = new Set(["mathRandom", "automationMarkers"]);
+const SIGNAL_REQUIRED = [
+  "mathRandom",
+  "nodeProcess",
+  "automationMarkers",
+  "frameWebdriver",
+];
+const SIGNAL_INTEGRITY = [
+  "vendorGlobals",
+  "pluginPrototypes",
+  "mimeTypePrototypes",
+  "navigatorMethodNames",
+  "createElementOverride",
+  "instanceOverrides",
+  "eventIsTrusted",
+];
+
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-const isPlainObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const isPlainObject = (x) =>
+  !!x &&
+  typeof x === "object" &&
+  [Object.prototype, null].includes(Object.getPrototypeOf(x));
 
 const PROBE_FIELD_TYPES = {
   ua: "string",
@@ -728,6 +756,87 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
+  const sg = isPlainObject(S.sg) ? S.sg : null;
+  const entry = (name) =>
+    Object.hasOwn(sg ?? {}, name) && isPlainObject(sg[name]) ? sg[name] : null;
+  const sgv = (name) => (entry(name)?.s === 0 ? entry(name).v : undefined);
+  const rnd = sgv("mathRandom");
+  const automation = Array.isArray(sgv("automationMarkers"))
+    ? sgv("automationMarkers").filter((k) => typeof k === "string")
+    : [];
+  const bot = [
+    sgv("nodeProcess") === true && "node_process",
+    sgv("frameWebdriver") === true && "frame_webdriver",
+    Array.isArray(rnd) &&
+      rnd.length > 1 &&
+      new Set(rnd).size === 1 &&
+      "math_random",
+    ...automation
+      .filter((k) => SIGNAL_AUTOMATION.has(k))
+      .map((k) => `automation:${k}`),
+  ].filter(Boolean);
+  const absent = SIGNAL_REQUIRED.filter((name) => {
+    const e = entry(name);
+    if (!e || "e" in e) return true;
+    return SIGNAL_ALWAYS_OK.has(name) ? e.s !== 0 : e.s !== 0 && e.s !== -1;
+  });
+  add(
+    "signals_bot",
+    !!sg && bot.length === 0 && absent.length === 0,
+    sg
+      ? [...bot, absent.length > 0 && `missing: ${absent.join(", ")}`]
+          .filter(Boolean)
+          .join(", ") || "ok"
+      : "no signal result",
+  );
+
+  const globals = Array.isArray(sgv("attackGlobals"))
+    ? sgv("attackGlobals").filter((k) => SIGNAL_BAD_GLOBALS.has(k))
+    : [];
+  const hints = [
+    sgv("strippedBrowser") === true && "stripped_browser",
+    ...automation
+      .filter((k) => !SIGNAL_AUTOMATION.has(k))
+      .map((k) => `automation:${k}`),
+    ...globals.map((k) => `global:${k}`),
+  ].filter(Boolean);
+  add(
+    "signals_bot_hints",
+    hints.length === 0,
+    sg
+      ? hints.length
+        ? hints.slice(0, MAX_TAMPER_KEYS).join(", ")
+        : "ok"
+      : "not measured",
+    false,
+  );
+
+  const tamper = [
+    sgv("languagesWritable") === true && "languages_writable",
+    sgv("getterToStringTrap") === true && "getter_to_string",
+    typeof sgv("userAgent") === "string" &&
+      ua &&
+      sgv("userAgent") !== ua &&
+      "user_agent",
+    Array.isArray(sgv("navigatorMethodNames")) &&
+      sgv("navigatorMethodNames").length > 0 &&
+      "method_names",
+    sgv("pluginPrototypes") === false && "plugin_prototypes",
+    sgv("mimeTypePrototypes") === false && "mime_type_prototypes",
+    ...SIGNAL_INTEGRITY.filter((name) => entry(name) && "e" in entry(name)).map(
+      (name) => `${name}_threw`,
+    ),
+  ].filter(Boolean);
+  add(
+    "signals_tamper",
+    tamper.length === 0,
+    sg
+      ? tamper.length
+        ? tamper.slice(0, MAX_TAMPER_KEYS).join(", ")
+        : "ok"
+      : "not measured",
+    false,
+  );
   const failed = checks.filter((c) => c.gating && !c.passed);
   return {
     pass: failed.length === 0,

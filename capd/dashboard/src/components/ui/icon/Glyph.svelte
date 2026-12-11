@@ -24,11 +24,11 @@ $effect.pre(() => {
   <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class={[className, turn && "swapped"]} {...rest}>
     {#if turn}
       <g class="leave">
-        {#each [paths[prev] ?? []].flat() as d (d)}<path {d} />{/each}
+        {#each [paths[prev] ?? []].flat() as p (p.d ?? p)}<path d={p.d ?? p} fill={p.fill && "currentColor"} stroke={p.fill && "none"} />{/each}
       </g>
     {/if}
     <g class={turn ? "enter" : undefined}>
-      {#each [paths[name] ?? []].flat() as d (d)}<path {d} />{/each}
+      {#each [paths[name] ?? []].flat() as p (p.d ?? p)}<path d={p.d ?? p} fill={p.fill && "currentColor"} stroke={p.fill && "none"} />{/each}
     </g>
   </svg>
 {/key}

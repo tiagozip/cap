@@ -42,8 +42,36 @@ The integration in short:
 - [capd](https://trycap.dev/guide/capd.md): running it with Docker, choosing DuckDB, ClickHouse, `ANALYTICS=redis` or `ANALYTICS=off`, retention and IP anonymization, putting it behind a proxy, site keys, adaptive difficulty and endpoints
 - [Configuration](https://trycap.dev/guide/capd/options.md): environment variables, the `CAP_SETTINGS_FILE` settings file, client IPs behind a proxy, proxy sign-in, widget files, the IP database, health checks, the REST API and the MCP server
 - [Cloudflare Workers](https://trycap.dev/guide/capd/workers.md): deploying capd as one Worker with D1, and how it differs from the Docker image
-- [Update checks](https://trycap.dev/guide/capd/update-checks.md): what capd sends to `updates.trycap.dev`, how often, and how to turn it off with the dashboard or `CAP_UPDATE_CHECK=0`
+- [Update checks](https://trycap.dev/guide/capd/options.md#update-checks): what capd sends to `updates.trycap.dev`, how often, and how to turn it off with the dashboard or `CAP_UPDATE_CHECK=0`
+- [Webhooks](https://trycap.dev/guide/capd/webhooks.md): events capd can send to your server and how to verify them
 - [Migrating from v3 to v4](https://trycap.dev/guide/capd/migrate-v3-v4.md): resetting secrets, API keys and sessions, and adding the `cap-data` volume
+
+## Accounts (experimental beta)
+
+Account protection is off by default and turned on per project. It may change between releases.
+
+- [Accounts](https://trycap.dev/guide/capd/accounts.md): catching account takeovers and fake signups by sending the account to siteverify
+- [Siteverify fields](https://trycap.dev/guide/capd/account-siteverify.md): the `account` object and the verdict capd returns
+- [Reports](https://trycap.dev/guide/capd/account-events.md): telling capd how logins and signups ended
+- [Step-up](https://trycap.dev/guide/capd/account-stepup.md): email codes and other step-up checks
+- [Signals](https://trycap.dev/guide/capd/account-signals.md): every signal capd reads and how devices are recognized
+- [Rules](https://trycap.dev/guide/capd/account-rules.md): writing rules on account fields
+- [Syncing](https://trycap.dev/guide/capd/feeds-and-syncing.md): feeds and shared lists
+- [Settings](https://trycap.dev/guide/capd/account-settings.md): per-project account settings
+- [Recipes](https://trycap.dev/guide/capd/account-recipes.md): common setups
+- [API](https://trycap.dev/guide/capd/account-api.md): account endpoints
+
+## Gate
+
+- [Gate](https://trycap.dev/guide/gate.md): a verification page in front of a whole site, which bots it lets through, and how passes work
+- [Standalone](https://trycap.dev/guide/gate/reverse-proxy.md): running the gate as a reverse proxy with Docker
+- [Web servers](https://trycap.dev/guide/gate/web-servers.md): forward auth with nginx, Caddy, Traefik and others
+- [Cloudflare Workers](https://trycap.dev/guide/gate/cloudflare-workers.md): the gate as a Worker in front of your site
+- [JavaScript frameworks](https://trycap.dev/guide/gate/javascript.md): middleware for Express, Hono, Next.js, SvelteKit and more
+- [Other languages](https://trycap.dev/guide/gate/other-languages.md): clients for Go, Rust, Python, PHP, Ruby, Java, .NET and WordPress
+- [Options](https://trycap.dev/guide/gate/options.md): every environment variable
+- [Policies](https://trycap.dev/guide/gate/policies.md): rules, imports, signed bots and the default policy
+- [Maze](https://trycap.dev/guide/gate/maze.md): sending denied bots into generated pages
 
 ## Core library
 

@@ -23,6 +23,7 @@ if (!redisAvailable) {
   test.skip(`analytics integration skipped (no redis at ${REDIS_URL})`, () => {});
 } else {
   process.env.REDIS_URL = REDIS_URL;
+  process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.DUCKDB_PATH = join(
     tmpdir(),
     `cap-events-${process.pid}-${Date.now()}.duckdb`,
@@ -247,6 +248,100 @@ if (!redisAvailable) {
       expect(only.events.every((e) => e.city === "Lisbon")).toBe(true);
     });
 
+    test("account overview breaks down reasons, failures, IPs and verdicts", async () => {
+      const base = {
+        site_key: SITE_KEY,
+        type: "account",
+        country: "US",
+        asn: 64500,
+        asn_org: "Example Hosting",
+        ip: "203.0.113.77",
+      };
+      for (const [i, account] of ["a1", "a2", "a3"].entries()) {
+        events.recordEvent({
+          ...base,
+          account: `${account}`.padEnd(16, "0"),
+          action: "login:attempt",
+          outcome: i ? "challenge" : "pass",
+          reason: i ? "ip_many_accounts" : "",
+          flags: i
+            ? ["account:ip_many_accounts"]
+            : ["account_observe:challenge"],
+        });
+        events.recordEvent({
+          ...base,
+          account: `${account}`.padEnd(16, "0"),
+          action: "login:failed:bad_password",
+          outcome: "challenge",
+          reason: "bad_password",
+          flags: [],
+        });
+      }
+      await events.flush();
+      const o = await analytics.accountOverview(SITE_KEY, { range: "1h" });
+      expect(o.reasons[0]).toMatchObject({ v: "ip_many_accounts", n: 2 });
+      expect(o.failures[0]).toMatchObject({ v: "bad_password", n: 3 });
+      expect(o.ips[0]).toMatchObject({ v: "203.0.113.77", accounts: 3 });
+      expect(o.countries[0]).toMatchObject({ v: "US", failed: 3 });
+      expect(o.verdicts).toMatchObject({
+        allowed: 1,
+        challenged: 2,
+        observed: 1,
+      });
+      expect(o.recent.length).toBeGreaterThanOrEqual(5);
+      expect(o.recent[0].flags).toBeArray();
+    });
+
+    test("account events filter by event, step, method and factor", async () => {
+      const base = {
+        site_key: SITE_KEY,
+        type: "account",
+        account: "f1".padEnd(16, "0"),
+        ip: "203.0.113.88",
+        outcome: "pass",
+        reason: "",
+      };
+      const rows = [
+        ["email_change:attempt", ["method:password"]],
+        ["email_change:stepup", ["factor:email"]],
+        ["email_changes:attempt", []],
+        [
+          "login:succeeded",
+          ["method:passkey", "factor:passkey", "account:proof"],
+        ],
+        ["login:trusted", ["method:password", "factor:totp"]],
+      ];
+      for (const [action, flags] of rows)
+        events.recordEvent({ ...base, action, flags });
+      await events.flush();
+      const list = async (...f) =>
+        (
+          await analytics.listEvents(SITE_KEY, {
+            range: "1h",
+            filters: analytics.parseFilters([...f, "ip:203.0.113.88"]),
+          })
+        ).events
+          .map((e) => e.action)
+          .sort();
+      expect(await list("action:email_change")).toEqual([
+        "email_change:attempt",
+        "email_change:stepup",
+      ]);
+      expect(await list("action:email_change:stepup")).toEqual([
+        "email_change:stepup",
+      ]);
+      expect(await list("-action:email_change", "action:login")).toEqual([
+        "login:succeeded",
+        "login:trusted",
+      ]);
+      expect(await list("flag:method:passkey")).toEqual(["login:succeeded"]);
+      expect(await list("flag:factor:totp")).toEqual(["login:trusted"]);
+      expect(await list("flag:factor:totp", "flag:factor:passkey")).toEqual([
+        "login:succeeded",
+        "login:trusted",
+      ]);
+    });
+
     test("filters and text search narrow the list", async () => {
       await fullSolve({ ip: "192.0.2.44" });
       await events.flush();
@@ -268,6 +363,11 @@ if (!redisAvailable) {
       expect(searched.events.every((e) => e.ip.startsWith("192.0.2"))).toBe(
         true,
       );
+      expect(searched.events.length).toBeGreaterThan(0);
+      for (const q of ["%", "192_0", "192.0.%"]) {
+        const wild = await analytics.listEvents(SITE_KEY, { range: "1h", q });
+        expect(wild.events).toHaveLength(0);
+      }
       expect(analytics.parseFilters(["bogus:1", "ip:", "flag:bh_x"])).toEqual([
         { field: "flag", neg: false, value: "bh_x" },
       ]);
@@ -287,6 +387,43 @@ if (!redisAvailable) {
       });
       expect(second.events[0].id).not.toBe(first.events[1].id);
       expect(second.events[0].ts).toBeLessThanOrEqual(first.events[1].ts);
+    });
+  });
+
+  describe("account protection toggle", () => {
+    test("an off project does no account work at /challenge and /redeem", async () => {
+      const { noteNetworkOutcome } = await import(
+        "../src/account/reputation.js"
+      );
+      const flagsFor = async (ip) => {
+        await events.flush();
+        const rows = await analytics.listEvents(SITE_KEY, {
+          range: "1h",
+          filters: analytics.parseFilters([`ip:${ip}`, "type:challenge"]),
+        });
+        expect(rows.events.length).toBeGreaterThan(0);
+        return rows.events.flatMap((e) => e.flags ?? []);
+      };
+      for (const ip of ["203.0.113.61", "203.0.113.62"])
+        for (let i = 0; i < 40; i++)
+          await noteNetworkOutcome(SITE_KEY, { ip, asn: 0 }, true);
+
+      await setConfig({ account: { enabled: true, mode: "observe" } });
+      expect((await fullSolve({ ip: "203.0.113.61" })).status).toBe(200);
+      expect(
+        (await flagsFor("203.0.113.61")).some((f) => f.startsWith("observe_")),
+      ).toBe(true);
+
+      await setConfig({ account: { mode: "observe" } });
+      const off = await fullSolve({ ip: "203.0.113.62" });
+      expect(off.status).toBe(200);
+      const flags = await flagsFor("203.0.113.62");
+      expect(flags.some((f) => f.startsWith("observe_"))).toBe(false);
+      const record = JSON.parse(await db.get(`token:${off.body.token}`));
+      expect(record.fr).toBeUndefined();
+      expect(record.c.ua).toBeUndefined();
+      expect(record.c.ik).toBeUndefined();
+      await setConfig();
     });
   });
 
@@ -348,6 +485,40 @@ if (!redisAvailable) {
       ).json();
       expect(verify.riskFlags).toContain("rule:chrome-flag");
       expect(verify.rules).toEqual(["pt", "chrome-flag"]);
+    });
+
+    test("a puzzle fetched where a harder rule doesn't apply can't be redeemed where it does", async () => {
+      await saveRules(SITE_KEY, [
+        {
+          id: "chrome-harder",
+          name: "chrome",
+          enabled: true,
+          match: "all",
+          action: "harder",
+          factor: 4,
+          conditions: [{ field: "browser", op: "eq", value: "chrome" }],
+        },
+      ]);
+      const ch = await (
+        await call(`${SITE_KEY}/challenge`, {
+          ua: "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+        })
+      ).json();
+      expect(ch.challenge.c).toBe(2);
+      const moved = await call(`${SITE_KEY}/redeem`, {
+        body: {
+          token: ch.token,
+          solutions: solve(
+            ch.token,
+            ch.challenge.c,
+            ch.challenge.s,
+            ch.challenge.d,
+          ),
+        },
+      });
+      expect(moved.status).toBe(403);
+      expect((await moved.json()).reason).toBe("expired");
+      expect((await fullSolve()).status).toBe(200);
     });
 
     test("result rules block at redeem, allow rules skip signal blocks", async () => {
@@ -695,6 +866,53 @@ if (!redisAvailable) {
       delete process.env.WEBHOOK_ALLOW_PRIVATE;
     });
 
+    test("saved secrets stay with the host they were saved for", () => {
+      const triggers = ["all"];
+      const generic = webhooks.validateWebhook({
+        url: "https://example.com/hook",
+        triggers,
+        headers: [{ name: "X-Upstream-Key", value: "HEADERSECRET" }],
+      }).hook;
+      const samePath = webhooks.validateWebhook(
+        { url: "https://example.com/other", triggers },
+        generic,
+      );
+      expect(samePath.hook.headers).toEqual(generic.headers);
+      const moved = webhooks.validateWebhook(
+        { url: "https://attacker.example/x", triggers },
+        generic,
+      );
+      expect(moved.hook.headers).toEqual([]);
+      const blank = webhooks.validateWebhook(
+        {
+          url: "https://attacker.example/x",
+          triggers,
+          headers: [{ name: "X-Upstream-Key", value: "" }],
+        },
+        generic,
+      );
+      expect(blank.error).toBeDefined();
+      const ntfy = webhooks.validateWebhook({
+        service: "ntfy",
+        triggers,
+        config: { topic: "cap", token: "tk_SUPERSECRET" },
+      }).hook;
+      const kept = webhooks.validateWebhook(
+        { service: "ntfy", triggers, config: { topic: "other" } },
+        ntfy,
+      );
+      expect(kept.hook.config.token).toBe("tk_SUPERSECRET");
+      const stolen = webhooks.validateWebhook(
+        {
+          service: "ntfy",
+          triggers,
+          config: { server: "https://attacker.example" },
+        },
+        ntfy,
+      );
+      expect(stolen.hook.config.token).toBeUndefined();
+    });
+
     test("conditions and filters pick the right events", () => {
       const hook = (triggers, filters = {}) => {
         const r = webhooks.validateWebhook({
@@ -748,6 +966,270 @@ if (!redisAvailable) {
           filters: { score: 2 },
         }).field,
       ).toBe("score");
+      const acct = (e) => ({
+        type: "account",
+        outcome: "pass",
+        flags: [],
+        country: "PT",
+        ...e,
+      });
+      const failed = hook(["account_failed"], {
+        accountReasons: ["bad_password"],
+      });
+      expect(
+        webhooks.matches(failed, acct({ action: "login:failed:bad_password" })),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          failed,
+          acct({ action: "login:failed:unknown_account" }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.validateWebhook({
+          url: "https://example.com/hook",
+          triggers: ["account_failed"],
+          filters: { accountReasons: ["nope"] },
+        }).field,
+      ).toBe("accountReasons");
+      const asked = hook(["account_challenge"]);
+      expect(
+        webhooks.matches(
+          asked,
+          acct({ action: "login:attempt", outcome: "challenge" }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          asked,
+          acct({
+            action: "login:attempt",
+            flags: ["account_observe:challenge"],
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          asked,
+          acct({ action: "login:succeeded", outcome: "challenge" }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.matches(
+          hook(["account_attack"]),
+          acct({ action: "login:attempt", flags: ["account:site_stuffing"] }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(hook(["account_stepup"]), ev({ action: "x:stepup" })),
+      ).toBe(false);
+      const sensitive = hook(["account_sensitive"], {
+        sensitiveEvents: ["email_change", "mfa_change"],
+        sensitiveChallenged: true,
+      });
+      expect(sensitive.filters).toMatchObject({
+        sensitiveEvents: ["email_change", "mfa_change"],
+        sensitiveChallenged: true,
+      });
+      expect(
+        webhooks.matches(
+          sensitive,
+          acct({ action: "email_change:attempt", outcome: "challenge" }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          sensitive,
+          acct({ action: "email_change:attempt", outcome: "pass" }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.matches(
+          sensitive,
+          acct({ action: "password_change:attempt", outcome: "challenge" }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.matches(
+          hook(["account_sensitive"]),
+          acct({ action: "recovery:attempt" }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          hook(["account_sensitive"]),
+          acct({ action: "login:attempt", outcome: "challenge" }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.validateWebhook({
+          url: "https://example.com/hook",
+          triggers: ["account_sensitive"],
+          filters: { sensitiveEvents: ["login"] },
+        }).field,
+      ).toBe("sensitiveEvents");
+      expect(
+        hook(["account_failed"], { sensitiveChallenged: true }).filters
+          .sensitiveChallenged,
+      ).toBeUndefined();
+      const fraud = hook(["account_sms_fraud"]);
+      expect(
+        webhooks.matches(
+          fraud,
+          acct({
+            action: "login:stepup_refused",
+            outcome: "block",
+            flags: ["account:sms_toll_fraud", "factor:sms"],
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          fraud,
+          acct({
+            action: "otp_request:attempt",
+            outcome: "challenge",
+            flags: ["account:sms_toll_fraud", "method:sms_otp"],
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(fraud, acct({ action: "login:stepup_refused" })),
+      ).toBe(false);
+      const held = hook(["account_send_held"]);
+      expect(
+        webhooks.matches(
+          held,
+          acct({
+            action: "magic_link_request:attempt",
+            outcome: "challenge",
+            flags: ["account:account_many_sends"],
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          held,
+          acct({
+            action: "otp_request:attempt",
+            flags: ["account_observe:challenge"],
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(held, acct({ action: "magic_link_request:attempt" })),
+      ).toBe(false);
+      expect(
+        webhooks.matches(
+          held,
+          acct({ action: "login:attempt", outcome: "challenge" }),
+        ),
+      ).toBe(false);
+      const proof = hook(["account_proof"], { proofFactors: ["totp"] });
+      expect(
+        webhooks.matches(
+          proof,
+          acct({
+            action: "login:succeeded",
+            flags: ["factor:totp", "account:proof"],
+          }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          proof,
+          acct({
+            action: "login:succeeded",
+            flags: ["method:passkey", "factor:passkey", "account:proof"],
+          }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.matches(
+          hook(["account_proof"]),
+          acct({ action: "login:trusted", flags: ["factor:security_key"] }),
+        ),
+      ).toBe(true);
+      expect(
+        webhooks.matches(
+          hook(["account_proof"]),
+          acct({ action: "login:succeeded", flags: ["factor:totp"] }),
+        ),
+      ).toBe(false);
+      expect(
+        webhooks.validateWebhook({
+          url: "https://example.com/hook",
+          triggers: ["account_proof"],
+          filters: { proofFactors: ["recovery_codes"] },
+        }).field,
+      ).toBe("proofFactors");
+    });
+
+    test("SMS fraud and send-held alerts send once per cooldown without raw identifiers", async () => {
+      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      const received = [];
+      const server = Bun.serve({
+        port: 0,
+        async fetch(req) {
+          received.push(await req.json().catch(() => null));
+          return new Response("", { status: 200 });
+        },
+      });
+      const made = webhooks.validateWebhook({
+        url: `http://127.0.0.1:${server.port}/acct`,
+        triggers: ["account_sms_fraud", "account_send_held"],
+      });
+      expect(made.error).toBeUndefined();
+      await webhooks.saveWebhooks(SITE_KEY, [
+        { ...made.hook, id: "wh_acct", secret: "whsec_d", enabled: true },
+      ]);
+      await db.del(
+        `webhook:wh_acct:sms_fraud:${SITE_KEY}`,
+        `webhook:wh_acct:send_held:${SITE_KEY}`,
+      );
+      const base = {
+        site_key: SITE_KEY,
+        type: "account",
+        ip: "203.0.113.50",
+        country: "PT",
+        account: "0123456789abcdef",
+        rule: "",
+        token_id: "",
+      };
+      for (let i = 0; i < 3; i++)
+        events.recordEvent({
+          ...base,
+          action: "otp_request:stepup_refused",
+          outcome: "block",
+          reason: "sms_toll_fraud",
+          flags: ["account:sms_toll_fraud", "factor:sms"],
+        });
+      for (let i = 0; i < 3; i++)
+        events.recordEvent({
+          ...base,
+          action: "magic_link_request:attempt",
+          outcome: "challenge",
+          reason: "account_many_sends",
+          flags: ["account:account_many_sends", "method:magic_link"],
+        });
+      for (let i = 0; i < 100 && received.length < 2; i++) await Bun.sleep(20);
+      await Bun.sleep(200);
+      server.stop(true);
+      expect(received.map((r) => r.type).sort()).toEqual([
+        "cap.account_send_held",
+        "cap.account_sms_fraud",
+      ]);
+      const text = JSON.stringify(received);
+      expect(text).not.toContain("+351");
+      expect(text).not.toContain("@");
+      expect(received[0].event.account).toBe("0123456789abcdef");
+      await webhooks.saveWebhooks(SITE_KEY, []);
+      await db.del(
+        "webhook:wh_acct:log",
+        `webhook:wh_acct:sms_fraud:${SITE_KEY}`,
+        `webhook:wh_acct:send_held:${SITE_KEY}`,
+      );
+      delete process.env.WEBHOOK_ALLOW_PRIVATE;
     });
 
     test("services, digests, auto-pause, resend and update notices", async () => {
@@ -947,6 +1429,49 @@ if (!redisAvailable) {
       expect(paused.fails).toBe(20);
       expect((await webhooks.getWebhooks(SITE_KEY))[0].enabled).toBe(false);
 
+      const atRest = await db.get(`webhooks:${SITE_KEY}`);
+      expect(atRest).not.toContain("whsec_a");
+      expect(atRest).not.toContain("s3cret");
+      expect(JSON.parse(atRest)[0].sealed).toStartWith("v1:");
+      expect((await webhooks.getWebhooks(SITE_KEY))[0].secret).toBe("whsec_a");
+
+      const flaky = { ...mm.hook, id: "wh_mm", secret: "whsec_a" };
+      await webhooks.saveWebhooks(SITE_KEY, [{ ...flaky, enabled: true }]);
+      const event = {
+        type: "cap.event",
+        site_key: SITE_KEY,
+        event: { id: "e1", ts: Date.now(), type: "redeem", outcome: "block" },
+      };
+      for (let i = 0; i < 40; i++)
+        await webhooks.settle(flaky, event, false, 429);
+      for (let i = 0; i < 40; i++)
+        await webhooks.settle(flaky, event, false, 503);
+      expect((await webhooks.getWebhooks(SITE_KEY))[0].enabled).toBe(true);
+      await db.set("webhook:wh_mm:failing", String(Date.now() - 11 * 60_000));
+      await webhooks.settle(flaky, event, false, 0);
+      expect((await webhooks.getWebhooks(SITE_KEY))[0].enabled).toBe(false);
+
+      status = 200;
+      const slow = { ...flaky, id: "wh_full", enabled: true };
+      await webhooks.saveWebhooks(SITE_KEY, [slow]);
+      for (let i = 0; i < 1300; i++) webhooks.enqueue(slow, event);
+      webhooks.enqueue(slow, {
+        type: "cap.entity",
+        site_key: SITE_KEY,
+        trigger: "entity_blocked",
+        entities: [{ kind: "user", value: "kept" }],
+      });
+      let skipped = null;
+      for (let i = 0; i < 80 && !skipped; i++) {
+        await Bun.sleep(100);
+        skipped = (await webhooks.deliveryLog("wh_full")).find(
+          (d) => d.dropped,
+        );
+      }
+      expect(skipped.dropped).toBeGreaterThan(200);
+      expect(skipped.dropped).toBeLessThanOrEqual(300);
+      expect(skipped.error).toContain("because the queue was full");
+
       server.stop(true);
       await webhooks.saveWebhooks(SITE_KEY, []);
       for (const id of ["wh_mm", "wh_gen", "wh_up"])
@@ -1095,6 +1620,80 @@ if (!redisAvailable) {
         store.insert = insert;
         console.warn = warn;
       }
+    });
+
+    test("a store that answers but refuses writes isn't hammered", async () => {
+      await events.flush();
+      const store = events.getStore();
+      const insert = store.insert;
+      let calls = 0;
+      store.insert = async () => {
+        calls++;
+        throw new Error("throttled");
+      };
+      const before = (await events.storageStatus()).dropped;
+      const warn = console.warn;
+      console.warn = () => {};
+      try {
+        for (let i = 0; i < 400; i++)
+          events.recordEvent({
+            site_key: SITE_KEY,
+            type: "siteverify",
+            outcome: "pass",
+            reason: "ok",
+          });
+        for (let i = 0; i < 10; i++) await events.flush();
+        const status = await events.storageStatus();
+        expect(calls).toBe(6);
+        expect(status.buffered).toBe(400);
+        expect(status.dropped).toBe(before);
+      } finally {
+        store.insert = insert;
+        console.warn = warn;
+      }
+      await Bun.sleep(1_100);
+      await events.flush();
+      expect((await events.storageStatus()).buffered).toBe(0);
+    });
+
+    test("salvage stops after a bounded number of writes", async () => {
+      await events.flush();
+      const store = events.getStore();
+      const insert = store.insert;
+      let calls = 0;
+      store.insert = async (rows) => {
+        calls++;
+        if (rows.some((r) => r.reason === "poison")) throw new Error("bad row");
+        return insert.call(store, rows);
+      };
+      const before = (await events.storageStatus()).dropped;
+      const warn = console.warn;
+      console.warn = () => {};
+      try {
+        events.recordEvent({
+          site_key: SITE_KEY,
+          type: "siteverify",
+          outcome: "pass",
+          reason: "ok",
+        });
+        for (let i = 0; i < 300; i++)
+          events.recordEvent({
+            site_key: SITE_KEY,
+            type: "siteverify",
+            outcome: "fail",
+            reason: "poison",
+          });
+        for (let i = 0; i < 3; i++) await events.flush();
+        expect(calls).toBeLessThan(60);
+        const status = await events.storageStatus();
+        expect(status.buffered).toBeGreaterThan(200);
+        expect(status.dropped).toBeGreaterThan(before);
+      } finally {
+        store.insert = insert;
+        console.warn = warn;
+      }
+      await events.flush();
+      expect((await events.storageStatus()).buffered).toBe(0);
     });
 
     test("an unreachable store keeps the buffer", async () => {
@@ -1247,10 +1846,12 @@ if (!redisAvailable) {
         await ipdb.lookup(ip);
         expect(calls.filter((u) => u.includes(ip))).toHaveLength(1);
         for (let i = 0; i < 10_000; i++)
-          await ipdb.lookup(`2001:db8:ffff::${i.toString(16)}`);
+          await ipdb.lookup(`2001:db8:ffff:${i.toString(16)}::1`);
         calls.length = 0;
         await ipdb.lookup(ip);
-        await ipdb.lookup("2001:db8:ffff::270f");
+        await ipdb.lookup("2001:db8:ffff:270f::1");
+        await ipdb.lookup("2001:db8:ffff:270f::2");
+        await ipdb.lookup("2001:db8:ffff:270f:1:2:3:4");
         expect(calls.filter((u) => u.includes(ip))).toHaveLength(1);
         expect(calls.filter((u) => u.includes("270f"))).toHaveLength(0);
       } finally {

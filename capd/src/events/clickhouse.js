@@ -9,8 +9,12 @@ const dialect = {
   flagHas: (p) => `has(flags, ${p})`,
   flagged: "notEmpty(flags)",
   explodeSelect: "arrayJoin(flags)",
-  explode: (where) => `events ${where}`,
-  ilike: (col, p) => `${col} ILIKE ${p}`,
+  explode: (where, keep) =>
+    keep
+      ? `events ${where ? `${where} AND` : "WHERE"} arrayExists(x -> ${keep("x")}, flags)`
+      : `events ${where}`,
+  startsWith: (col, p) => `startsWith(${col}, ${p})`,
+  greatest: (xs) => `greatest(${xs.join(", ")})`,
   final: " FINAL",
 };
 
@@ -37,16 +41,23 @@ export function createClickhouseStore({
 
   const request = async (
     query,
-    { body, params, useDb = true, format } = {},
+    { body, params, useDb = true, format, settings, timeoutMs = 30_000 } = {},
   ) => {
     const qs = new URLSearchParams({
       ...(useDb && { database: db }),
       output_format_json_quote_64bit_integers: "0",
       date_time_input_format: "best_effort",
       ...(body !== undefined && { query }),
+      ...settings,
     });
     for (const [k, v] of Object.entries(params ?? {})) {
-      qs.set(`param_${k}`, String(v));
+      qs.set(
+        `param_${k}`,
+        String(v).replace(
+          /[\\\t\n\r]/g,
+          (c) => ({ "\t": "\\t", "\n": "\\n", "\r": "\\r" })[c] ?? "\\\\",
+        ),
+      );
     }
     const res = await fetch(`${base}/?${qs}`, {
       method: "POST",
@@ -57,7 +68,7 @@ export function createClickhouseStore({
           : format
             ? `${query} FORMAT ${format}`
             : query,
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     if (!res.ok) {
@@ -126,6 +137,11 @@ export function createClickhouseStore({
         city LowCardinality(String),
         lat Nullable(Float32),
         lon Nullable(Float32),
+        account String,
+        action LowCardinality(String),
+        risk_ato Nullable(UInt8),
+        risk_abuse Nullable(UInt8),
+        path String,
         INDEX ip_idx ip TYPE bloom_filter GRANULARITY 4,
         INDEX id_idx id TYPE bloom_filter GRANULARITY 4
       ) ENGINE = MergeTree
@@ -133,7 +149,7 @@ export function createClickhouseStore({
       ORDER BY (site_key, ts)
       ${ttl(retentionDays)}`);
       await request(
-        "ALTER TABLE events ADD COLUMN IF NOT EXISTS city LowCardinality(String), ADD COLUMN IF NOT EXISTS lat Nullable(Float32), ADD COLUMN IF NOT EXISTS lon Nullable(Float32)",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS city LowCardinality(String), ADD COLUMN IF NOT EXISTS lat Nullable(Float32), ADD COLUMN IF NOT EXISTS lon Nullable(Float32), ADD COLUMN IF NOT EXISTS account String, ADD COLUMN IF NOT EXISTS action LowCardinality(String), ADD COLUMN IF NOT EXISTS risk_ato Nullable(UInt8), ADD COLUMN IF NOT EXISTS risk_abuse Nullable(UInt8), ADD COLUMN IF NOT EXISTS path String",
       );
       await request(`CREATE TABLE IF NOT EXISTS rollup (
         site_key LowCardinality(String),
@@ -163,9 +179,46 @@ export function createClickhouseStore({
         body: rows.map((r) => JSON.stringify(r)).join("\n"),
       });
     },
-    async query(sql, params = {}) {
-      const text = await request(sql, { params, format: "JSON" });
-      return JSON.parse(text).data;
+    async query(sql, params = {}, { timeoutMs, maxMemory } = {}) {
+      if (!timeoutMs) {
+        const text = await request(sql, {
+          params,
+          format: "JSON",
+          settings: { readonly: "2" },
+        });
+        return JSON.parse(text).data;
+      }
+      const seconds = Math.ceil(timeoutMs / 1000);
+      try {
+        const text = await request(sql, {
+          params,
+          format: "JSON",
+          timeoutMs: timeoutMs + 2000,
+          settings: {
+            readonly: "2",
+            max_execution_time: String(seconds),
+            timeout_overflow_mode: "throw",
+            ...(maxMemory && { max_memory_usage: String(maxMemory) }),
+          },
+        });
+        return JSON.parse(text).data;
+      } catch (err) {
+        const why = /TIMEOUT_EXCEEDED|timed out|TimeoutError|aborted/i.test(
+          `${err.message} ${err.name}`,
+        )
+          ? `This query ran longer than ${seconds} seconds.`
+          : /MEMORY_LIMIT_EXCEEDED/.test(err.message)
+            ? "This query needs more memory than it is allowed."
+            : null;
+        if (!why) throw err;
+        throw Object.assign(
+          new Error(
+            `${why} Pick a shorter range, fewer groups or a narrower filter.`,
+            { cause: err },
+          ),
+          { status: 503 },
+        );
+      }
     },
     async deleteSite(siteKey) {
       const params = { sk: siteKey };
@@ -180,6 +233,18 @@ export function createClickhouseStore({
       return 0;
     },
     setRetention: syncRetention,
+    async deleteAccounts(siteKey) {
+      await request(
+        "DELETE FROM events WHERE site_key = {s:String} AND account != ''",
+        { params: { s: siteKey } },
+      );
+    },
+    async deleteAccount(siteKey, account) {
+      await request(
+        "DELETE FROM events WHERE site_key = {s:String} AND account = {a:String}",
+        { params: { s: siteKey, a: account } },
+      );
+    },
     async replaceIps(pairs, from, to) {
       await request(
         "ALTER TABLE events UPDATE ip = transform(ip, {a:Array(String)}, {b:Array(String)}, ip) WHERE ts >= {f:Int64} AND ts < {t:Int64} AND has({a:Array(String)}, ip)",

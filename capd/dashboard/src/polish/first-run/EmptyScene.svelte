@@ -1,6 +1,7 @@
 <script>
 import { onMount } from "svelte";
 import { Button, Icon } from "../../components/cap/index.js";
+import { Kbd } from "../../components/ui/kbd/index.js";
 import { app } from "../../lib/state.svelte.js";
 
 const LABELS = ["I'm a human", "Verifying...", "You're a human"];
@@ -302,15 +303,16 @@ onMount(() => {
     </div>
 
     <div class="flex flex-col items-center gap-6">
-      <div class="intro flex flex-col items-center gap-1.5 text-center">
+      <div class="flex flex-col items-center gap-1.5 text-center">
         <h2 class="text-lg font-semibold text-balance">Protect your first form</h2>
         <p class="max-w-xs text-sm text-pretty text-muted-foreground">Create a site key, add the widget to your form, then check each token on your server.</p>
       </div>
 
-      <div class="intro later flex flex-wrap justify-center gap-2">
+      <div class="flex flex-wrap justify-center gap-2">
         <Button variant="primary" onclick={() => (app.createKeyOpen = true)}>
           <Icon name="plus" size={14} />
           Create site key
+          <Kbd class="ms-1 border-transparent bg-background/15 text-current">C</Kbd>
         </Button>
         <Button href="https://trycap.dev/guide/capd/" target="_blank" rel="noopener">
           Read the guide
@@ -418,19 +420,6 @@ onMount(() => {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .scene,
-    .intro {
-      animation: rise 700ms var(--ease-out) both;
-    }
-
-    .intro {
-      animation-delay: 90ms;
-    }
-
-    .intro.later {
-      animation-delay: 160ms;
-    }
-
     .widget,
     .host,
     .field {
@@ -536,12 +525,6 @@ onMount(() => {
     }
   }
 
-  @keyframes rise {
-    from {
-      opacity: 0;
-      translate: 0 12px;
-    }
-  }
 
   @keyframes shake {
     10%,

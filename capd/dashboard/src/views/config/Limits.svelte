@@ -2,26 +2,18 @@
 import {
   Checkbox,
   Group,
-  Icon,
   Input,
   Row,
   Switch,
 } from "../../components/cap/index.js";
 import { app } from "../../lib/state.svelte.js";
-import { matchOrigin } from "../../polish/key-settings/origin-test.js";
 import { BROWSER_HEADERS } from "./form.js";
 import OriginList from "./OriginList.svelte";
-import { normalizeOrigin } from "./origins.js";
 
 let { form = $bindable(), errors = {}, originBad = $bindable({}) } = $props();
 const max = $derived(app.settings.ratelimit?.max ?? 30);
 const seconds = $derived((app.settings.ratelimit?.duration ?? 5000) / 1000);
 const rateError = $derived(errors.ratelimitMax ?? errors.ratelimitSeconds);
-const bare = (v) => v.replace(/^https:\/\//, "");
-let probe = $state("");
-const probed = $derived(
-  matchOrigin(form.origins.map(normalizeOrigin).filter(Boolean), probe),
-);
 </script>
 
 <Group id="cfgAccess" title="Access">
@@ -38,7 +30,6 @@ const probed = $derived(
           min="1"
           max="10000"
           class="max-w-20 tabular-nums"
-          placeholder={String(max)}
           aria-label="Requests"
           invalid={!!errors.ratelimitMax}
           aria-describedby={rateError ? "cfgRate-error" : undefined}
@@ -52,7 +43,6 @@ const probed = $derived(
           min="1"
           max="3600"
           class="max-w-20 tabular-nums"
-          placeholder={String(seconds)}
           aria-label="Seconds"
           invalid={!!errors.ratelimitSeconds}
           aria-describedby={rateError ? "cfgRate-error" : undefined}
@@ -65,7 +55,7 @@ const probed = $derived(
   </Row>
 
   <div>
-    <Row label="Only allow these websites" for="cfgCorsEnabled">
+    <Row label="Restrict allowed domains" for="cfgCorsEnabled" help="Only these sites can use this key.">
       <Switch id="cfgCorsEnabled" bind:checked={form.corsOn} />
     </Row>
     {#if form.corsOn}
@@ -77,42 +67,6 @@ const probed = $derived(
           describedby={errors.origins ? "cfgOrigin-error" : undefined}
         />
         {#if errors.origins}<p id="cfgOrigin-error" class="text-sm text-destructive">{errors.origins}</p>{/if}
-        <div class="mt-2 flex flex-col gap-1.5">
-          <Input
-            id="cfgOriginTest"
-            type="text"
-            inputmode="url"
-            size="sm"
-            icon="search"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="Test a page URL"
-            aria-label="Test a page URL"
-            aria-describedby={probed ? "cfgOriginTest-result" : undefined}
-            bind:value={probe}
-            onkeydown={(e) => {
-              if (e.key === "Enter") e.preventDefault();
-            }}
-          />
-          <p id="cfgOriginTest-result" class="grid min-h-5 text-sm" role="status">
-            {#key probed ? `${probed.ok}:${probed.match}:${probed.invalid}` : ""}
-              {#if probed}
-                <span class="col-start-1 row-start-1 flex min-w-0 items-center gap-1.5 {probed.ok ? '' : 'text-muted-foreground'}">
-                  <Icon name={probed.ok ? "check" : "ban"} size={14} class="shrink-0 {probed.ok ? 'text-success' : probed.invalid ? '' : 'text-destructive'}" />
-                  <span class="min-w-0 truncate">
-                    {#if probed.invalid}
-                      Enter a URL like shop.example.com/checkout
-                    {:else if probed.ok}
-                      Allowed by <span class="font-mono text-[0.8125rem]">{bare(probed.match)}</span>
-                    {:else}
-                      <span class="font-mono text-[0.8125rem]">{bare(probed.origin)}</span> can't use this key
-                    {/if}
-                  </span>
-                </span>
-              {/if}
-            {/key}
-          </p>
-        </div>
       </div>
     {/if}
   </div>

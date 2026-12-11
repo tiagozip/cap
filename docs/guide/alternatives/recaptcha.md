@@ -1,41 +1,41 @@
 ---
 title: Cap vs reCAPTCHA
-description: "Cap vs Google reCAPTCHA v2 and v3: a privacy-first, self-hosted, open-source alternative. No Google tracking or visual puzzles, just proof-of-work challenges."
+description: "How Cap compares with Google reCAPTCHA v2 and v3 on privacy, pricing, client size and what visitors see, and how to switch."
 ---
 
 # Cap vs reCAPTCHA
 
-reCAPTCHA is Google's CAPTCHA service, available in two main versions: v2 ("I'm not a robot") and v3 (invisible, score-based). Both require sending traffic data to Google.
+reCAPTCHA is Google's CAPTCHA service. It comes in two main versions: v2, which shows the "I'm not a robot" checkbox and falls back to image puzzles, and v3, which is invisible and gives each request a score. Both versions send data about your visitors to Google.
 
-## Quick verdict
+## Summary
 
-If your site doesn't already depend on Google for analytics or login, there is little reason to keep reCAPTCHA. Cap matches the protection level for the vast majority of use cases without sending users to Google, without per-request quotas, and without forcing visitors through traffic-light puzzles when Google's risk score doesn't like them.
+Cap protects forms without sending visitors to Google, without per-request quotas and without image puzzles. reCAPTCHA can still be the easier choice if your stack already depends on Google.
 
-## Where reCAPTCHA still makes sense
+## reCAPTCHA use cases
 
-- You're already deeply integrated with Google's identity stack and want one less vendor decision.
-- You specifically need Google's behavioral risk score (v3) and have the infrastructure to act on it.
-- Your team is unwilling to run any backend service, even a single Docker container.
+- You're already integrated with Google's identity products and want one vendor.
+- You need Google's behavioral risk score from v3 and have the code to act on it.
+- Your team doesn't want to run any backend service, not even one Docker container.
 
-## Where Cap is the better choice
+## Differences
 
-- **Privacy.** reCAPTCHA loads scripts from `google.com` and sends user signals to Google. Cap runs entirely on your infrastructure and adds nothing third-party to your page.
-- **No visual puzzles.** reCAPTCHA v2 routinely drops users into traffic-light, fire-hydrant, and crosswalk puzzles. These are increasingly easy for AI solvers and increasingly hard for humans, especially on mobile or for users on VPNs and privacy browsers.
-- **Bundle size.** reCAPTCHA's client weighs 500 KB+. Cap's widget is ~20 KB.
-- **No quotas.** reCAPTCHA Enterprise is metered per assessment. Cap has no per-request fee: it runs on a $5 VPS for most workloads.
-- **No "suspicious user" lockouts.** v3 will silently penalize users who use Tor, VPNs, or privacy-respecting browsers. With Cap you set the difficulty; the user always has a path through.
-- **Open source.** Apache 2.0. Audit, fork, deploy.
+- **Privacy.** reCAPTCHA loads scripts from `google.com` and sends signals about the visitor to Google. Cap runs on your own servers, and the widget sends visitor data only to your capd.
+- **No image puzzles.** reCAPTCHA v2 can send visitors to traffic-light, fire-hydrant and crosswalk puzzles. In a [2023 study by Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf), people took 15 to 26 seconds on these image challenges and got 81 percent of them right.
+- **Client size.** Cap's widget script is about 20 KB gzipped. In December 2026, reCAPTCHA's main script was about 360 KB gzipped.
+- **No quotas.** Google's free tier covers [10,000 assessments a month](https://docs.cloud.google.com/recaptcha/docs/billing-information) for each organization, and you pay beyond that. Cap has no per-request fee. capd runs in one Docker container next to Valkey, idles at about 30 MB of memory and fits on a $5 VPS.
+- **Difficulty you control.** reCAPTCHA v3 can give low scores to visitors on Tor, VPNs or privacy browsers, and you can't see or change how Google's model reached that score. With Cap you set the difficulty, and your [rules](../capd/index.md#adaptive-difficulty) decide which visitors get a harder proof of work.
+- **Open source.** Cap is licensed under Apache 2.0, so you can read, change and run all of it.
 
 ## Migration
 
-Cap's `/siteverify` endpoint is intentionally compatible with reCAPTCHA's API shape, so most server-side migrations are a single URL swap plus a new secret. Client-side, replace the `<script src="https://www.google.com/recaptcha/api.js">` and `<div class="g-recaptcha">` with Cap's widget; see the [quickstart](../index.md) for a full walk-through.
+Cap's `/siteverify` endpoint takes the same `secret` and `response` fields as reCAPTCHA's, so code that only reads `success` needs a new URL and secret. On the client, replace the `<script src="https://www.google.com/recaptcha/api.js">` tag and the `<div class="g-recaptcha">` element with Cap's widget.
 
-You can also run them side-by-side during the cut-over by mounting Cap on a different element and verifying both tokens server-side until you're confident.
+You can run both side by side while you switch. Mount Cap on a separate element and have your backend accept either token until you're confident. The steps and the differences in the response are in [Migrating from reCAPTCHA](./migrate-from-recaptcha.md).
 
 ## See also
 
-- [Live demo](../demo.md): try Cap in your browser
-- [How Cap detects bots](../effectiveness.md): the proof-of-work + instrumentation model
-- [All alternatives](../alternatives.md): full feature matrix
-- [Best CAPTCHA alternatives in 2026](../best-captcha-alternatives.md): every reCAPTCHA alternative, ranked
-- [CAPTCHA and conversion rate](../captcha-conversion-rate.md): what puzzle loops cost your signups
+- [Live demo](../demo.md)
+- [How Cap detects bots](../effectiveness.md)
+- [All alternatives](../alternatives.md)
+- [Best CAPTCHA alternatives in 2026](../best-captcha-alternatives.md)
+- [CAPTCHA and conversion rate](../captcha-conversion-rate.md)

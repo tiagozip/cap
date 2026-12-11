@@ -13,22 +13,27 @@ import {
   Tip,
 } from "../../components/cap/index.js";
 import { Kbd } from "../../components/ui/kbd/index.js";
+import { accountLabels, wantLabels } from "../../lib/account-labels.svelte.js";
 import { api } from "../../lib/api.js";
 import {
   agentName,
   catalog,
   EVENT_TYPES,
+  loadCatalog,
   reasonLabel,
   signalInfo,
 } from "../../lib/catalog.svelte.js";
 import { ago, compact, fullFmt, latency } from "../../lib/format.js";
 import { flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, openAccount } from "../../lib/state.svelte.js";
 import { undoable } from "../../lib/ui.svelte.js";
 import { scrollToTop } from "../../lib/utils.js";
 import History from "../../polish/event-detail/History.svelte";
+import { loadMetricFields } from "../accounts/metrics.js";
+import { accountsOn } from "../keyTabs.js";
 import AddToListModal, { prefetchLists } from "./AddToListModal.svelte";
 import {
+  accountTitle,
   eventSentence,
   failKind,
   filterValueLabel,
@@ -108,13 +113,13 @@ const DECISIONS = {
   fail: [
     "Failed",
     "text-muted-foreground",
-    "ban",
+    "x",
     "bg-muted text-muted-foreground",
   ],
   failBad: [
     "Failed",
     "text-destructive",
-    "ban",
+    "x",
     "bg-destructive/12 text-destructive",
   ],
   block: [
@@ -123,17 +128,42 @@ const DECISIONS = {
     "ban",
     "bg-destructive/12 text-destructive",
   ],
-  limit: ["Rate limited", "text-violet", "clock", "bg-violet/12 text-violet"],
+  limit: [
+    "Rate limited",
+    "text-violet",
+    "hourglass",
+    "bg-violet/12 text-violet",
+  ],
+  challenge: [
+    "Asked for a code",
+    "text-warning",
+    "shield",
+    "bg-warning/15 text-warning",
+  ],
 };
 const KINDS = {
   challenge: ["Challenge issued", "radar", "bg-info/12 text-info"],
   redeem: ["Challenge solved", "check", "bg-primary/12 text-primary"],
   siteverify: ["Token verified", "key", "bg-success/12 text-success"],
+  account: ["Account check", "shield", "bg-warning/12 text-warning"],
+  gate: ["Page request", "globe", "bg-muted text-muted-foreground"],
 };
-const ORDER = { challenge: 0, redeem: 1, siteverify: 2 };
+const GATE_DECISIONS = {
+  allow: DECISIONS.pass,
+  challenge: ["Challenged", "text-foreground", "radar", "bg-info/12 text-info"],
+  deny: [
+    "Denied",
+    "text-destructive",
+    "ban",
+    "bg-destructive/12 text-destructive",
+  ],
+  maze: ["Sent to maze", "text-warning", "ban", "bg-warning/15 text-warning"],
+};
+const ORDER = { challenge: 0, redeem: 1, siteverify: 2, account: 3 };
 const issued = (x) => x.type === "challenge" && x.outcome === "pass";
 const decisionOf = (x) =>
-  DECISIONS[
+  (x.type === "gate" && GATE_DECISIONS[x.action]) ||
+  (DECISIONS[
     issued(x)
       ? "issued"
       : isFlagged(x)
@@ -141,32 +171,50 @@ const decisionOf = (x) =>
         : x.outcome === "fail"
           ? failKind(x)
           : x.outcome
-  ] ?? [x.outcome, "text-foreground"];
+  ] ?? [x.outcome, "text-foreground"]);
+const STEPS = {
+  challenge: "Challenge request",
+  redeem: "Solve",
+  siteverify: "Token check",
+};
 const kindOf = (x) =>
-  x.outcome === "block"
-    ? ["Request blocked", "ban", "bg-destructive/12 text-destructive"]
-    : x.outcome === "limit"
-      ? ["Too many requests", "clock", "bg-violet/12 text-violet"]
-      : x.outcome === "fail" && x.type === "redeem"
-        ? ["Solve failed", "ban", "bg-muted text-muted-foreground"]
-        : x.outcome === "fail" && x.type === "siteverify"
-          ? ["Verify failed", "ban", "bg-muted text-muted-foreground"]
+  x.outcome === "block" && STEPS[x.type]
+    ? [STEPS[x.type], "ban", "bg-destructive/12 text-destructive"]
+    : x.outcome === "limit" && STEPS[x.type]
+      ? [STEPS[x.type], "hourglass", "bg-violet/12 text-violet"]
+      : x.outcome === "fail" && (x.type === "redeem" || x.type === "siteverify")
+        ? [STEPS[x.type], "x", "bg-muted text-muted-foreground"]
+        : x.type === "account"
+          ? [accountTitle(x), ...KINDS.account.slice(1)]
           : (KINDS[x.type] ?? [
               EVENT_TYPES[x.type] ?? x.type,
               "events",
               "bg-muted text-muted-foreground",
             ]);
 
+const stepMark = (x) =>
+  x.type !== "account"
+    ? x.outcome === "pass"
+      ? ["check", "bg-success/15 text-success"]
+      : ["x", "bg-destructive/15 text-destructive"]
+    : x.action?.includes(":failed") || x.outcome === "block"
+      ? ["x", "bg-destructive/15 text-destructive"]
+      : x.outcome === "challenge"
+        ? ["shield", "bg-warning/15 text-warning"]
+        : ["check", "bg-success/15 text-success"];
+
 const stepNote = (x) =>
-  x.type === "challenge"
-    ? (x.origin ?? "")
-    : x.type === "redeem" && x.outcome === "pass" && x.solve_ms
-      ? `in ${latency(x.solve_ms)}`
-      : x.type === "siteverify" && x.outcome === "pass"
-        ? verifyNote(x)
-        : x.reason
-          ? reasonLabel(x.reason)
-          : "";
+  x.type === "account" && x.action?.includes(":failed")
+    ? ""
+    : x.type === "challenge"
+      ? (x.origin ?? "")
+      : x.type === "redeem" && x.outcome === "pass" && x.solve_ms
+        ? `in ${latency(x.solve_ms)}`
+        : x.type === "siteverify" && x.outcome === "pass"
+          ? verifyNote(x)
+          : x.reason
+            ? reasonLabel(x.reason)
+            : "";
 const verifyNote = (x) => {
   const r = steps?.find((y) => y.type === "redeem" && y.outcome === "pass");
   const d = r && x.ts - r.ts;
@@ -196,6 +244,16 @@ const steps = $derived.by(() => {
     ? [c, ...solve.events]
     : solve.events;
 });
+const account = $derived(
+  accountsOn(siteKey)
+    ? (e?.account ?? steps?.find((x) => x.account)?.account ?? null)
+    : null,
+);
+
+$effect(() => {
+  if (account) wantLabels(app.key.siteKey, [account]);
+});
+
 const took = $derived(steps?.length > 1 ? steps.at(-1).ts - steps[0].ts : 0);
 const gap = $derived.by(() => {
   if (!steps) return null;
@@ -229,16 +287,24 @@ const ipGroups = $derived.by(() => {
 });
 const ipSolves = $derived(ipGroups.slice(0, 12));
 const DAY = 86_400_000;
+const rel = (t) => {
+  const m = Math.round(Math.abs(t - e.ts) / 60_000);
+  if (!m) return "Same minute";
+  const n = m >= 60 ? `${Math.round(m / 60)}h` : `${m}m`;
+  return `${n} ${t < e.ts ? "before" : "after"}`;
+};
+const shortFmt = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
 const span = $derived.by(() => {
   if (!e) return null;
   const from = Math.min(e.ts - DAY, ...ipGroups.map((g) => g.ts));
   const to = Math.max(Math.min(e.ts + DAY, Date.now()), e.ts + 1);
   const hours = Math.round((to - from) / 3_600_000);
-  const rel = (t) => {
-    const m = Math.round(Math.abs(t - e.ts) / 60_000);
-    const n = m >= 60 ? `${Math.round(m / 60)}h` : `${m}m`;
-    return `${n} ${t < e.ts ? "before" : "after"}`;
-  };
   return {
     from: rel(from),
     to: to >= Date.now() - 60_000 ? "Now" : rel(to),
@@ -277,6 +343,7 @@ const facts = (x) =>
   [
     ["Time", fullFmt.format(new Date(x.ts))],
     ["Website", x.origin],
+    ["Path", x.path],
     ["Reason", x.reason && reasonLabel(x.reason)],
     ["Solve time", x.solve_ms != null && `${(x.solve_ms / 1000).toFixed(2)}s`],
     ["Protocol", x.protocol && (PROTOCOLS[x.protocol] ?? x.protocol)],
@@ -298,12 +365,27 @@ const facts = (x) =>
     ["Token", x.token_id],
     ["Event ID", x.id],
   ].filter(([, v]) => v);
+const metricValues = $derived(
+  (e?.flags ?? [])
+    .filter((f) => f.startsWith("metric:"))
+    .map((f) => {
+      const [metric, value] = f.slice(7).split("=");
+      return { id: f, metric, value: Number(value) };
+    }),
+);
+let metricsFor = null;
+$effect(() => {
+  if (!metricValues.length || metricsFor === siteKey) return;
+  metricsFor = siteKey;
+  loadCatalog().then(() => loadMetricFields(siteKey));
+});
 const signals = $derived(
   (e?.flags ?? [])
     .filter(
       (f) =>
         !(e.rule && f.startsWith("rule:")) &&
-        !(e.agent && f.startsWith("agent:")),
+        !(e.agent && f.startsWith("agent:")) &&
+        !f.startsWith("metric:"),
     )
     .map((f) => {
       const w = catalog.risk.weights[f];
@@ -415,17 +497,15 @@ const shortcut = (ev) => {
     <dt class="text-xs text-muted-foreground">{label}</dt>
     <dd class="min-w-0 text-sm break-words tabular-nums">
       {#if filter}
-        <span class="flex items-start gap-2">
+        <span class="flex items-baseline gap-2">
           <span class="min-w-0 flex-1">{@render value()}</span>
           <button
             type="button"
-            class="ed-copy -my-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
-            aria-label="Show events with this {label.toLowerCase()}"
-            title="Show events with this {label.toLowerCase()}"
+            class="shrink-0 cursor-pointer rounded-sm text-xs text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground"
+            aria-label="Filter by this {label.toLowerCase()}"
+            title="Show only events with this {label.toLowerCase()}"
             onclick={() => onfilter(filter)}
-          >
-            <Icon name="search" size={13} />
-          </button>
+          >Filter</button>
         </span>
       {:else}
         {@render value()}
@@ -438,7 +518,7 @@ const shortcut = (ev) => {
   <h3 class="pb-1.5 text-sm font-semibold">{title}</h3>
 {/snippet}
 
-{#snippet mini(list)}
+{#snippet mini(list, around)}
   <ul class="-mx-2 flex flex-col">
     {#each list as g (g.id)}
       {@const x = g.main}
@@ -450,7 +530,7 @@ const shortcut = (ev) => {
       <li>
         <button
           type="button"
-          class="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+          class="trail flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
           onclick={() => onopen(x.id, g)}
         >
           <span class="min-w-0 flex-1 truncate">
@@ -458,7 +538,7 @@ const shortcut = (ev) => {
             {#if note}<span class="ms-1 text-muted-foreground">{note}</span>{/if}
           </span>
           {#if !quiet}<span class="shrink-0 text-xs font-medium {d[1]}">{d[0]}</span>{/if}
-          <span class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{ago(g.ts)}</span>
+          <span class="{around ? 'w-20' : 'w-14'} shrink-0 text-right text-xs text-muted-foreground tabular-nums">{around ? rel(g.ts) : ago(g.ts)}</span>
         </button>
       </li>
     {/each}
@@ -471,12 +551,12 @@ const shortcut = (ev) => {
   bind:open
   title={!solve && !timedOut && e && issued(e) ? kind[0] : decision ? decision[0] : "Event"}
   titleClass={!solve && !timedOut && e && issued(e) ? "" : decision ? decision[1] : ""}
-  description={e ? (solve || issued(e) ? fullFmt.format(new Date(e.ts)) : `${kind[0]}, ${fullFmt.format(new Date(e.ts))}`) : "Loading the event"}
+  description={e ? (solve || issued(e) ? shortFmt.format(new Date(e.ts)) : `${kind[0]}, ${shortFmt.format(new Date(e.ts))}`) : "Loading the event"}
 >
   {#snippet actions()}
     {#if onstep}
       {#each [[-1, "up", "Previous event", "K"], [1, "down", "Next event", "J"]] as [d, icon, label, key] (d)}
-        <Button variant="ghost" size="sm" icon aria-label={label} aria-keyshortcuts={key} onclick={() => onstep(d)}>
+        <Button variant="ghost" size="sm" icon aria-label={label} aria-keyshortcuts={key} title="{label}, {key}" onclick={() => onstep(d)}>
           <Icon name={icon} size={16} />
         </Button>
       {/each}
@@ -574,7 +654,7 @@ const shortcut = (ev) => {
                 </div>
                 <ol class="-mx-2 flex flex-col">
                   {#each steps as x, i (x.id)}
-                    {@const ok = x.outcome === "pass"}
+                    {@const mark = stepMark(x)}
                     {@const shown = openSteps.has(x.id)}
                     <li class="ed-step relative" style="--i: {i}">
                       {#if i < steps.length - 1}
@@ -584,7 +664,7 @@ const shortcut = (ev) => {
                       {/if}
                       <button
                         type="button"
-                        class="flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+                        class="trail flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
                         aria-expanded={shown}
                         aria-controls="step-{x.id}"
                         onclick={() => {
@@ -595,8 +675,8 @@ const shortcut = (ev) => {
                         }}
                       >
                         <span class="flex h-lh items-center">
-                          <span class="flex size-[18px] items-center justify-center rounded-full {ok ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive'}" aria-hidden="true">
-                            <Icon name={ok ? "check" : "x"} size={11} stroke={2.5} />
+                          <span class="flex size-[18px] items-center justify-center rounded-full {mark[1]}" aria-hidden="true">
+                            <Icon name={mark[0]} size={11} stroke={2.5} />
                           </span>
                         </span>
                         <span class="flex min-w-0 flex-1 flex-col">
@@ -640,6 +720,13 @@ const shortcut = (ev) => {
             <section class="-mx-5 flex flex-col border-t border-border px-5 py-4">
               {@render section("What happened")}
               <dl class="flex flex-col">
+                {#if account}
+                  {#snippet accountValue()}
+                    <span class="block truncate" title={account}>{accountLabels[account] ?? "Unknown user"}</span>
+                    <button type="button" class="cursor-pointer text-xs text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" onclick={() => openAccount(account)}>Open account</button>
+                  {/snippet}
+                  {@render row("Account", accountValue, `account:${account}`)}
+                {/if}
                 {#if e.reason && e.reason !== "rate_limited"}
                   {#snippet reason()}{reasonLabel(e.reason)}{/snippet}
                   {@render row("Reason", reason, `reason:${e.reason}`)}
@@ -655,13 +742,24 @@ const shortcut = (ev) => {
                   {/snippet}
                   {@render row("AI agent", agent, `agent:${e.agent}`)}
                 {/if}
-                {#if e.verdict}
+                {#if e.verdict && e.verdict !== "ok" && !e.reason}
                   {#snippet verdict()}{e.verdict === "ok" ? "OK" : `${e.verdict.charAt(0).toUpperCase()}${e.verdict.slice(1)}`}{/snippet}
                   {@render row("Verdict", verdict)}
                 {/if}
                 {#if e.rule}
                   {#snippet rule()}{e.rule}{/snippet}
                   {@render row("Rule", rule, `rule:${e.rule}`)}
+                {/if}
+                {#if metricValues.length}
+                  {#snippet metrics()}
+                    {#each metricValues as m (m.id)}
+                      <span class="flex items-baseline justify-between gap-3">
+                        <a href="#/keys/{siteKey}/metrics" class="min-w-0 truncate outline-none focus-visible:underline [@media(hover:hover)]:hover:underline" title={catalog.fields[`metric:${m.metric}`]?.label ?? m.metric}>{catalog.fields[`metric:${m.metric}`]?.label ?? m.metric}</a>
+                        <span class="shrink-0 font-medium tabular-nums">{m.value}</span>
+                      </span>
+                    {/each}
+                  {/snippet}
+                  {@render row(metricValues.length > 1 ? "Metrics" : "Metric", metrics)}
                 {/if}
                 {#if e.protocol}
                   {#snippet protocol()}{({ hashwx: "HashWX", "sha256-pow": "SHA-256" })[e.protocol] ?? e.protocol}{/snippet}
@@ -701,13 +799,10 @@ const shortcut = (ev) => {
                       <li class="ed-step" style="--i: {i}">
                         <button
                           type="button"
-                          class="flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+                          class="trail flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
                           title="Show events with this signal"
                           onclick={() => onfilter(`flag:${s.id}`)}
                         >
-                        <span class="flex h-lh shrink-0 items-center" aria-hidden="true">
-                          <span class="size-1.5 rounded-full {s.strength === 'strong' ? 'bg-warning' : 'bg-faint-foreground'}"></span>
-                        </span>
                         <span class="flex min-w-0 flex-1 flex-col">
                           <span class="text-pretty">{s.text}</span>
                           <span class="text-xs text-muted-foreground">{s.group ?? "Signal"}{s.strength === "strong" ? ", strong" : ""}</span>
@@ -717,7 +812,7 @@ const shortcut = (ev) => {
                             <span class="h-1 w-10 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                               <span class="ed-fill block h-full origin-left rounded-full {s.strength === 'strong' ? 'bg-warning' : 'bg-muted-foreground'}" style="width: {s.w}%; --i: {i}"></span>
                             </span>
-                            <span class="w-6 text-right text-xs text-muted-foreground tabular-nums"><span class="sr-only">weight </span>{s.w}</span>
+                            <span class="text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums">Weight {s.w}</span>
                           </span>
                         {/if}
                         </button>
@@ -751,7 +846,7 @@ const shortcut = (ev) => {
                             <img
                               src={flagUrl(e.country)}
                               alt=""
-                              class="size-4 rounded-full object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+                              class="size-4 rounded-full object-cover"
                               width="16"
                               height="16"
                               onerror={(ev) => (ev.currentTarget.style.visibility = "hidden")}
@@ -778,6 +873,10 @@ const shortcut = (ev) => {
                 {#if e.origin}
                   {#snippet origin()}{e.origin}{/snippet}
                   {@render row("Website", origin, `origin:${e.origin}`)}
+                {/if}
+                {#if e.path}
+                  {#snippet path()}<span class="break-all">{e.path}</span>{/snippet}
+                  {@render row("Path", path, `path:${e.path}`)}
                 {/if}
                 {#if e.lang}
                   {#snippet lang()}{filterValueLabel("lang", e.lang)}{/snippet}
@@ -810,6 +909,7 @@ const shortcut = (ev) => {
               <section class="-mx-5 flex flex-col border-t border-border px-5 py-4" aria-labelledby="ed-around">
                 <h3 id="ed-around" class="pb-1.5 text-sm font-semibold">Around this event</h3>
                 {#if v}
+                  <h4 class="pb-1 text-xs text-muted-foreground">This visitor, within a day of this event</h4>
                   <dl class="flex flex-wrap gap-x-5 gap-y-1 pb-3 text-xs" aria-label="This visitor within a day of this event">
                     {#each [["Solved", v.solved, "text-foreground"], ["Failed", v.failed, "text-destructive"], ["Blocked", v.blocked, "text-destructive"], ["Rate limited", v.limited, "text-violet"]] as [label, n, tone] (label)}
                       <div class="flex items-baseline gap-1.5">
@@ -820,6 +920,7 @@ const shortcut = (ev) => {
                   </dl>
                 {/if}
                 {#if ipGroups.length}
+                  <h4 class="pb-1 text-xs text-muted-foreground {v ? 'pt-1' : ''}">This IP over {span.label}</h4>
                   <div class="relative mt-1 h-10" role="group" aria-label="Events from this IP over {span.label}">
                     <span class="absolute inset-x-0 top-4 h-px bg-border" aria-hidden="true"></span>
                     <span class="absolute top-1.5 h-5 w-0.5 -translate-x-1/2 rounded-full bg-foreground" style="left: {span.at}%" aria-hidden="true"></span>
@@ -846,7 +947,7 @@ const shortcut = (ev) => {
                     <span class="absolute right-0 bottom-0 text-[11px] text-muted-foreground tabular-nums {span.at > 82 ? 'hidden' : ''}" aria-hidden="true">{span.to}</span>
                   </div>
                   <h4 class="pt-4 pb-1 text-xs text-muted-foreground">Other events from this IP</h4>
-                  {@render mini(ipSolves)}
+                  {@render mini(ipSolves, true)}
                 {/if}
               </section>
             {/if}
@@ -913,15 +1014,6 @@ const shortcut = (ev) => {
   @media (hover: hover) {
     .ed-dot:hover > span {
       scale: 1.5;
-    }
-    .ed-row :global(.ed-copy) {
-      opacity: 0;
-      transition: opacity 120ms ease-out;
-    }
-    .ed-row:hover :global(.ed-copy),
-    .ed-row :global(.ed-copy:focus-visible),
-    .ed-row :global(.ed-copy:has([data-copied])) {
-      opacity: 1;
     }
   }
 

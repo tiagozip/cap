@@ -1,0 +1,23 @@
+{
+  "name": "cap-account-login-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot server.ts",
+    "start": "bun server.ts",
+    "build": "bun build server.ts --target=bun --outdir=dist",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cap-widget": "file:../../widget/src",
+    "otpauth": "^9.4.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.0"
+  }
+}

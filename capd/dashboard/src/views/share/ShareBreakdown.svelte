@@ -52,7 +52,7 @@ const pct = (n) => {
 {/snippet}
 
 {#snippet row(r, i)}
-  <li class="relative flex h-8 items-center gap-2 rounded-md px-2 text-sm" onpointerenter={() => onhover?.(r.value)} onpointerleave={() => onhover?.(null)}>
+  <li class="relative flex h-8 items-center gap-2 rounded-md px-2 text-sm max-sm:h-auto max-sm:min-h-8 max-sm:py-1" onpointerenter={() => onhover?.(r.value)} onpointerleave={() => onhover?.(null)}>
     <span
       class="bar absolute inset-y-0 start-0 rounded-md bg-foreground/[0.06] transition-[width] duration-300 ease-(--ease-out) motion-reduce:transition-none"
       style:width="{Math.max(1.5, (r.n / peak) * 100)}%"
@@ -61,10 +61,10 @@ const pct = (n) => {
     ></span>
     <span class="relative flex min-w-0 flex-1 items-center gap-2">
       {#if tab.icon}{@render tab.icon(r)}{/if}
-      <span class="truncate" title={r.name}>{r.name}</span>
+      <span class="truncate max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]" title={r.name}>{r.name}</span>
     </span>
-    <span class="relative w-12 text-right text-xs text-muted-foreground tabular-nums">{pct(r.n)}</span>
-    <span class="relative w-14 text-right font-medium tabular-nums">{compact(r.n)}</span>
+    <span class="relative w-12 text-right text-xs max-sm:shrink-0 text-muted-foreground tabular-nums">{pct(r.n)}</span>
+    <span class="relative w-14 text-right font-medium max-sm:shrink-0 tabular-nums">{compact(r.n)}</span>
   </li>
 {/snippet}
 

@@ -37,20 +37,81 @@ Das Widget spricht aus den Browsern deiner Besucher mit diesem Server, also brau
 
 ## 2. Das Widget einbauen {#_2-add-the-widget}
 
-Lade das Skript und pinne dabei eine Version von der [Releases-Seite](https://github.com/tiagozip/cap/releases):
+Setz das Widget in dein Formular. In einem Framework installierst du es mit `npm i cap-widget`. Auf einer einfachen HTML-Seite lädst du das Skript vom CDN:
 
-```html
+::: code-group
+
+```html [HTML]
 <script src="https://cdn.jsdelivr.net/npm/cap-widget@<version>"></script>
-```
 
-Setz das Widget in dein Formular:
-
-```html
 <form action="/submit" method="POST">
   <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
   <button type="submit">Submit</button>
 </form>
 ```
+
+```jsx [React]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```vue [Vue]
+<script setup>
+import "cap-widget";
+</script>
+
+<template>
+  <form action="/submit" method="POST">
+    <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+    <button type="submit">Submit</button>
+  </form>
+</template>
+```
+
+```svelte [Svelte]
+<script>
+  import "cap-widget";
+</script>
+
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+```
+
+```jsx [Solid]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```astro [Astro]
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+
+<script>
+  import "cap-widget";
+</script>
+```
+
+:::
 
 Der Endpunkt ist `https://<your-instance>/<site-key>/`.
 
@@ -62,7 +123,7 @@ document.querySelector("cap-widget").addEventListener("solve", (e) => {
 });
 ```
 
-Auf der [Widget-Seite](./widget.md) findest du Snippets für React, Vue, Svelte und andere Frameworks.
+Auf der [Widget-Seite](./widget.md) findest du weitere Frameworks und Hinweise zu jedem davon.
 
 ## 3. Das Token verifizieren {#_3-verify-the-token}
 

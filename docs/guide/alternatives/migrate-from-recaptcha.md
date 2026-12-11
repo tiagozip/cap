@@ -1,63 +1,60 @@
 ---
 title: Migrating from reCAPTCHA to Cap
-description: "Google is moving reCAPTCHA into Google Cloud and auto-migrating Classic keys. Migrate to Cap instead: a faster, private, self-hosted, open-source CAPTCHA with a reCAPTCHA-compatible siteverify API and Turnstile-tier bot detection."
+description: "How to replace reCAPTCHA with Cap: swap the widget and the siteverify call, check what differs in the response and switch without downtime."
 ---
 
 # Migrating from reCAPTCHA to Cap
 
-Google is moving reCAPTCHA into Google Cloud and auto-migrating Classic keys onto billed projects. So you have to touch your integration regardless. The good news: this is the perfect excuse to leave Google's tracking-based CAPTCHA behind for something faster, private, and free.
+Google is moving reCAPTCHA into Google Cloud and migrating Classic keys onto Google Cloud projects, so you have to change your integration either way. This guide replaces reCAPTCHA with Cap, a self-hosted, open-source CAPTCHA whose `/siteverify` endpoint takes the same fields as reCAPTCHA's.
 
-Cap is a drop-in replacement for the part that matters, and an upgrade for almost everything else.
+## Reasons to switch
 
-## Why teams switch to Cap
+- **No third party.** Cap pairs proof of work with [instrumentation challenges](../instrumentation.md), which check that the solve ran in a real browser. YouTube and X use the same kind of browser check, and Cap runs both against your own server.
+- **Smaller and invisible.** Cap's widget script is about 20 KB gzipped. In December 2026, reCAPTCHA's main script was about 360 KB gzipped. At the default difficulty, a solve takes [about a second on a desktop and 1 to 2 seconds on recent phones](../hashwx.md#cost), and visitors don't see image puzzles.
+- **Used in production.** Cap solved about 1 billion challenges in Q1 2026, according to jsDelivr, and AdGuard and Bunny.net run it in production.
+- **No metering.** Cap needs no Google Cloud project, no billing account and no per-assessment fee. capd runs in one Docker container next to Valkey, idles at about 30 MB of memory and fits on a $5 VPS.
+- **Private by default.** reCAPTCHA loads scripts from `google.com` and sends signals about each visitor to Google. Cap's widget sends visitor data only to your capd.
+- **You set the difficulty.** reCAPTCHA v3 can give low scores to visitors on VPNs, Tor and privacy browsers, and you can't see why. With Cap you set the difficulty yourself.
+- **Open source.** Cap is licensed under Apache 2.0, so you can read, change and run all of it.
 
-- **Turnstile-tier detection, without the third party.** Cap pairs proof-of-work with instrumentation challenges, the same browser-verification technique YouTube and Twitter/X run at massive scale. It sits in the same detection tier as Cloudflare Turnstile while staying fully self-hosted.
-- **Proven at scale.** Around **1 billion challenges solved in Q1 2026 alone** (per JSDelivr), and trusted in production by teams like **AdGuard** and **Bunny.net**. This is not an experiment.
-- **A fraction of the weight, and invisible.** Cap's widget is roughly 21 KB gzipped versus reCAPTCHA's 200 to 600 KB client, often a 10x or more reduction. Default challenges solve in 2 to 3 seconds in the background, with no traffic-light puzzles and nothing for the user to click through.
-- **Genuinely free, no metering.** No Google Cloud project, no billing account, no per-assessment fee. One Docker container and a Valkey instance run most workloads on a $5 VPS.
-- **Private by default.** reCAPTCHA loads scripts from `google.com` and ships user signals to Google. Cap sends data nowhere. Nothing third-party touches your page.
-- **You hold the controls.** reCAPTCHA v3 silently penalizes users on VPNs, Tor, and privacy browsers with no recourse. With Cap you set the difficulty, and every real user always has a path through.
-- **Open source, forever.** Apache 2.0. Audit it, fork it, deploy it. No vendor can change the terms on you.
+There is a longer [comparison of Cap and reCAPTCHA](./recaptcha.md).
 
-For the full breakdown, see [Cap vs reCAPTCHA](./recaptcha.md).
+## reCAPTCHA changes
 
-## What's changing with reCAPTCHA
+Google's [migration overview](https://docs.cloud.google.com/recaptcha/docs/migration-overview) sets out these changes:
 
-If you need the context for why the migration emails are landing now:
+- You can't create new Classic keys anymore.
+- Classic keys that weren't migrated by hand were migrated automatically into Google Cloud projects in late 2025.
+- A migrated key's API access is tied to a Google Cloud project. The free tier covers [10,000 assessments a month](https://docs.cloud.google.com/recaptcha/docs/billing-information) for each organization, and you have to enable billing on the project to go past it.
+- With billing on, 10,001 to 100,000 assessments a month cost a flat $8, and each 1,000 after that costs $1.
 
-- New keys can no longer be created in the legacy reCAPTCHA admin console.
-- Existing reCAPTCHA Classic keys are being migrated automatically into Google Cloud projects, a process Google ran through late 2025 and into 2026.
-- Once migrated, a key's API access is tied to a Google Cloud project. Past the free tier of 10,000 assessments per month, you have to enable billing on that project.
+Keeping reCAPTCHA means keeping a Google Cloud project, a billing account and metered assessments. Cap needs none of these, and you choose when to switch.
 
-Keeping reCAPTCHA now means a Google Cloud project, a billing account on file, and metered assessments. Moving to Cap means none of that, on a timeline you control.
+## Migration steps
 
-## How the migration works
+The migration has three steps, and you can run both systems in parallel while you switch.
 
-Cap's `/siteverify` endpoint mirrors reCAPTCHA's request shape on purpose, so the server side is close to a drop-in. The widget swap is tag-for-tag. Three steps, and you can run both in parallel during the cut-over.
+### 1. Set up a Cap instance
 
-### 1. Stand up a Cap instance
-
-Follow the [quickstart](../index.md) to run capd with Docker. Create a site key in the dashboard and note both the **site key** and its **secret key**. Keep [instrumentation challenges](../instrumentation.md) on (the default) for the strongest bot protection.
+Follow the [quickstart](../index.md) to run capd with Docker. Create a site key in the dashboard and copy both the **Site key** and the **Secret key**. Instrumentation challenges are on by default. Leave them on.
 
 ### 2. Swap the client widget
 
-Replace the reCAPTCHA script and element with Cap's widget.
-
-Before:
+Replace the reCAPTCHA script and element with Cap's widget. This is the reCAPTCHA code you remove:
 
 ```html
 <script src="https://www.google.com/recaptcha/api.js" async defer></script>
 <div class="g-recaptcha" data-sitekey="<your-recaptcha-site-key>"></div>
 ```
 
-After:
+Cap's widget goes in the same place:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/cap-widget"></script>
+<script src="https://cdn.jsdelivr.net/npm/cap-widget@<version>"></script>
 <cap-widget data-cap-api-endpoint="https://<your-instance>/<site-key>/"></cap-widget>
 ```
 
-If your reCAPTCHA widget lived inside a `<form>`, the token handling carries over: reCAPTCHA auto-injected a `g-recaptcha-response` field, and Cap auto-injects a `cap-token` field on submit. Outside a form, listen for the `solve` event:
+Inside a `<form>`, the token handling carries over. reCAPTCHA added a `g-recaptcha-response` field to the form, and Cap adds a `cap-token` field when the visitor solves the widget. Outside a form, listen for the `solve` event:
 
 ```js
 document.querySelector("cap-widget").addEventListener("solve", (e) => {
@@ -67,9 +64,7 @@ document.querySelector("cap-widget").addEventListener("solve", (e) => {
 
 ### 3. Swap the server verification
 
-reCAPTCHA verification posts `secret` and `response` to a fixed Google URL. Cap takes the same two parameters, posted to your own instance:
-
-Before:
+reCAPTCHA verification posts `secret` and `response` to a fixed Google URL. This is the call you replace:
 
 ```js
 const { success } = await (
@@ -81,7 +76,7 @@ const { success } = await (
 ).json();
 ```
 
-After:
+Cap takes the same two fields, posted to your own instance:
 
 ```js
 const { success } = await (
@@ -93,33 +88,35 @@ const { success } = await (
 ).json();
 ```
 
-The token your server reads also changes name: pull `cap-token` from the submitted form (or the value you captured from the `solve` event) instead of `g-recaptcha-response`.
+Read the token from the `cap-token` form field, or from the `solve` event, instead of `g-recaptcha-response`.
 
-## What's compatible, and what isn't
+## Compatibility
 
-We'd rather you migrate with eyes open than hit a surprise in production. The compatibility is real, but not byte-for-byte:
+The request is compatible, but the response differs in a few fields:
 
 | | reCAPTCHA | Cap |
 | --- | --- | --- |
-| Request params | `secret`, `response`, optional `remoteip` | `secret`, `response` (`remoteip` is ignored) |
-| Endpoint | fixed `google.com` URL | your own `/<site-key>/siteverify` |
-| Success field | `success` (boolean) | `success` (boolean) |
-| Error reporting | `error-codes` (array) | `error` (string) |
-| Extra fields | `challenge_ts`, `hostname`, `score` (v3) | none |
+| Request fields | `secret`, `response`, optional `remoteip` | `secret`, `response`, optional `remoteip` |
+| Endpoint | Fixed `google.com` URL | Your own `/<site-key>/siteverify` |
+| Success field | `success`, a boolean | `success`, a boolean |
+| Error reporting | `error-codes`, an array | `error`, a string |
+| Extra fields | `challenge_ts`, `hostname`, and `score` on v3 | `riskFlags`, `behavior` and `rules` on keys with behavior scoring or rules |
 
-In practice:
+capd only reads `remoteip` when you also send [account data](../capd/account-siteverify.md).
 
-- Code that only checks `response.success` works after a URL and secret swap. That's the common case, and it's a one-line change.
-- Code that inspects `error-codes`, `challenge_ts`, `hostname`, or the v3 `score` needs updating. Cap is a verification system, not a behavioral risk score, so those fields don't exist.
-- If you use a backend SDK that hardcodes Google's verify URL, swap it for one that lets you set the endpoint, or call `/siteverify` directly. It's two parameters.
+In practice, this means:
 
-## Migrate with zero downtime
+- Code that only checks `success` works after you change the URL and the secret.
+- Code that reads `error-codes`, `challenge_ts`, `hostname` or the v3 `score` needs updating. Cap doesn't return a reCAPTCHA-style risk score.
+- If your backend SDK hardcodes Google's verify URL, switch to one that lets you set the endpoint, or call `/siteverify` directly with the two fields.
 
-You never have to flip a switch and pray. Mount Cap on a separate element and have your backend accept either a valid `cap-token` or a valid `g-recaptcha-response` during the transition. Watch Cap's verification rate in your logs, and once it looks healthy, delete the reCAPTCHA script, element, and server call. Most teams finish the cut-over in an afternoon.
+## Zero-downtime migration
+
+Mount Cap on a separate element and have your backend accept either a valid `cap-token` or a valid `g-recaptcha-response` while you switch. Watch how many Cap verifications succeed in your logs. When the numbers look right, remove the reCAPTCHA script, element and server call. Most teams finish the switch in an afternoon.
 
 ## See also
 
-- [Live demo](../demo.md): solve a Cap challenge yourself, then time it against reCAPTCHA
-- [Cap vs reCAPTCHA](./recaptcha.md): the full comparison
-- [How Cap detects bots](../effectiveness.md): the proof-of-work + instrumentation model
-- [Quickstart](../index.md): stand up Cap from scratch in five minutes
+- [Live demo](../demo.md)
+- [Cap vs reCAPTCHA](./recaptcha.md)
+- [How Cap detects bots](../effectiveness.md)
+- [Quickstart](../index.md)

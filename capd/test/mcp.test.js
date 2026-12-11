@@ -42,7 +42,11 @@ if (!redisAvailable) {
     .use(server)
     .use(policyRoutes)
     .use(exportRoutes)
-    .use(insightRoutes);
+    .use(insightRoutes)
+    .use((await import("../src/blocking-routes.js")).blockRoutes)
+    .use((await import("../src/feed-routes.js")).feedRoutes)
+    .use((await import("../src/cluster-routes.js")).clusterRoutes)
+    .use((await import("../src/connector-routes.js")).connectorRoutes);
 
   const call = async (method, path, { body, auth: authHeader, form } = {}) => {
     const headers = {};
@@ -83,6 +87,11 @@ if (!redisAvailable) {
   const keyB = (
     await call("POST", "/server/keys", { body: { name: "B" }, auth: admin })
   ).json.siteKey;
+  for (const sk of [keyA, keyB])
+    await call("PUT", `/server/keys/${sk}/config`, {
+      body: { account: { enabled: true } },
+      auth: admin,
+    });
   const apiKey = async (body) =>
     (
       await call("POST", "/server/settings/apikeys", {
@@ -158,24 +167,69 @@ if (!redisAvailable) {
       expect(new Set(names).size).toBe(names.length);
     });
 
-    test("api docs list every tool's endpoint", async () => {
+    test("api docs list every operation's endpoint", async () => {
       const r = await call("GET", "/server/api-docs", { auth: admin });
       expect(r.status).toBe(200);
       expect(r.text).toContain("# capd API");
       expect(r.text).toContain("### POST /keys/:siteKey/webhooks");
       expect(r.text).toContain("`triggers`");
+      expect(r.text).toContain("MCP operation: `create_webhook`");
+      expect(r.text).toContain(
+        "MCP operation: `delete_site_key`, needs `confirm: true`",
+      );
     });
 
-    test("read-only keys don't see write tools", async () => {
-      const all = (await rpc(full, "tools/list")).json.result.tools.map(
-        (t) => t.name,
+    test("the tool list stays small and points at the operations", async () => {
+      const tools = (await rpc(full, "tools/list")).json.result.tools;
+      expect(tools.length).toBeLessThanOrEqual(15);
+      const names = tools.map((t) => t.name);
+      expect(names).toContain("search_operations");
+      expect(names).toContain("run_operation");
+      expect(names).not.toContain("create_site_key");
+      for (const t of tools) expect(t.description.length).toBeGreaterThan(40);
+    });
+
+    test("read-only keys don't see write tools or write operations", async () => {
+      const ro = (await rpc(readonly, "tools/list")).json.result.tools;
+      const names = ro.map((t) => t.name);
+      expect(names).not.toContain("set_rules");
+      expect(names).toContain("search_events");
+      expect(
+        ro.find((t) => t.name === "run_operation").annotations.readOnlyHint,
+      ).toBe(true);
+      const all = await tool(full, "search_operations", { query: "site key" });
+      expect(all.data.operations.map((o) => o.name)).toContain(
+        "create_site_key",
       );
-      const ro = (await rpc(readonly, "tools/list")).json.result.tools.map(
-        (t) => t.name,
+      const found = await tool(readonly, "search_operations", {
+        query: "site key",
+      });
+      const roNames = found.data.operations.map((o) => o.name);
+      expect(roNames).not.toContain("create_site_key");
+      expect(roNames).toContain("get_secret_key");
+    });
+
+    test("search finds operations by keyword and area", async () => {
+      const r = await tool(full, "search_operations", {
+        query: "test webhook",
+      });
+      const [first] = r.data.operations;
+      expect(first.name).toBe("test_webhook");
+      expect(first.route).toBe("POST /keys/:siteKey/webhooks/:id/test");
+      expect(first.inputSchema.required).toEqual(["siteKey", "id"]);
+      const lists = await tool(full, "search_operations", { area: "lists" });
+      expect(lists.data.operations.every((o) => o.area === "Lists")).toBe(true);
+      expect(lists.data.operations.map((o) => o.name)).toContain(
+        "add_list_items",
       );
-      expect(all).toContain("create_site_key");
-      expect(ro).not.toContain("create_site_key");
-      expect(ro).toContain("search_events");
+      const areas = await tool(full, "search_operations");
+      const keys = areas.data.areas.find((a) => a.area === "Keys");
+      expect(keys.operations.find((o) => o.name === "delete_site_key")).toEqual(
+        expect.objectContaining({ write: true, destructive: true }),
+      );
+      expect(
+        keys.operations.find((o) => o.name === "list_site_keys").tool,
+      ).toBe("list_site_keys");
     });
 
     test("tools call the API with the caller's access", async () => {
@@ -190,25 +244,344 @@ if (!redisAvailable) {
       const other = await tool(scoped, "get_site_key", { siteKey: keyB });
       expect(other.isError).toBe(true);
 
-      const write = await tool(readonly, "create_site_key", { name: "x" });
+      const write = await tool(readonly, "run_operation", {
+        name: "create_site_key",
+        arguments: { name: "x" },
+      });
       expect(write.isError).toBe(true);
       expect(write.text).toContain("read-only");
+      const hidden = await tool(readonly, "set_rules", {
+        siteKey: keyA,
+        rules: [],
+      });
+      expect(hidden.isError).toBe(true);
+      expect(hidden.text).toContain("read-only");
     });
 
-    test("write tools change the server", async () => {
-      const r = await tool(full, "update_site_key", {
-        siteKey: keyA,
-        name: "Renamed",
+    test("operations change the server", async () => {
+      const r = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: { siteKey: keyA, name: "Renamed" },
       });
       expect(r.isError).toBe(false);
       const after = await tool(full, "get_site_key", { siteKey: keyA });
       expect(after.data.key.name).toBe("Renamed");
     });
 
+    test("enforce and proof settings need confirm", async () => {
+      const args = { siteKey: keyA, account: { mode: "enforce" } };
+      const held = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: args,
+      });
+      expect(held.isError).toBe(true);
+      expect(held.text).toContain("confirm: true");
+      const ok = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: { siteKey: keyA, account: { mode: "observe" } },
+      });
+      expect(ok.isError).toBe(false);
+      const confirmed = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: args,
+        confirm: true,
+      });
+      expect(confirmed.isError).toBe(false);
+    });
+
+    test("check thresholds need confirm, the risky score doesn't", async () => {
+      const held = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: { siteKey: keyA, account: { takeoverScore: 60 } },
+      });
+      expect(held.isError).toBe(true);
+      expect(held.text).toContain("confirm: true");
+      const risky = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: { siteKey: keyA, account: { riskyScore: 75 } },
+      });
+      expect(risky.isError).toBe(false);
+      const reset = await tool(full, "run_operation", {
+        name: "update_site_key",
+        arguments: { siteKey: keyA, account: { riskyScore: 70 } },
+      });
+      expect(reset.isError).toBe(false);
+    });
+
+    test("connectors can be set up without ever showing the key", async () => {
+      const set = await tool(full, "run_operation", {
+        name: "set_connector",
+        arguments: {
+          siteKey: keyA,
+          id: "abuseipdb",
+          enabled: true,
+          secret: "abuse-key-0123",
+          events: ["signup"],
+        },
+      });
+      expect(set.isError).toBe(false);
+      const list = await tool(full, "run_operation", {
+        name: "list_connectors",
+        arguments: { siteKey: keyA },
+      });
+      expect(list.text).not.toContain("abuse-key-0123");
+      const row = list.data.connectors.find((c) => c.id === "abuseipdb");
+      expect(row).toMatchObject({
+        enabled: true,
+        secret: "set",
+        events: ["signup"],
+      });
+      const bad = await tool(full, "run_operation", {
+        name: "set_connector",
+        arguments: { siteKey: keyA, id: "ipqs", enabled: true },
+      });
+      expect(bad.isError).toBe(true);
+      const gone = await tool(full, "run_operation", {
+        name: "remove_connector",
+        arguments: { siteKey: keyA, id: "abuseipdb" },
+        confirm: true,
+      });
+      expect(gone.isError).toBe(false);
+    });
+
+    test("minting an API key or reading a secret needs confirm", async () => {
+      for (const [name, args] of [
+        ["create_api_key", { name: "persist" }],
+        ["get_secret_key", { siteKey: keyA }],
+      ]) {
+        const held = await tool(full, "run_operation", {
+          name,
+          arguments: args,
+        });
+        expect(held.isError).toBe(true);
+        expect(held.text).toContain("confirm: true");
+      }
+    });
+
+    test("destructive operations need confirm", async () => {
+      const temp = (
+        await call("POST", "/server/keys", { body: { name: "T" }, auth: admin })
+      ).json.siteKey;
+      const refused = await tool(full, "run_operation", {
+        name: "delete_site_key",
+        arguments: { siteKey: temp },
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("confirm: true");
+      const rotate = await tool(full, "run_operation", {
+        name: "rotate_secret_key",
+        arguments: { siteKey: temp },
+      });
+      expect(rotate.text).toContain("confirm: true");
+      expect(
+        (await call("GET", `/server/keys/${temp}`, { auth: admin })).status,
+      ).toBe(200);
+      const done = await tool(full, "run_operation", {
+        name: "delete_site_key",
+        arguments: { siteKey: temp },
+        confirm: true,
+      });
+      expect(done.isError).toBe(false);
+      expect(
+        (await call("GET", `/server/keys/${temp}`, { auth: admin })).status,
+      ).toBe(404);
+    });
+
+    test("curated tools combine operations", async () => {
+      const rules = await tool(full, "get_rules", {
+        siteKey: keyA,
+        catalog: true,
+      });
+      expect(rules.isError).toBe(false);
+      expect(rules.data.rules).toBeDefined();
+      expect(rules.data.catalog).toBeDefined();
+      const plain = await tool(full, "get_rules", { siteKey: keyA });
+      expect(plain.data.catalog).toBeUndefined();
+      const preview = await tool(full, "set_rules", {
+        siteKey: keyA,
+        rules: [],
+        preview: true,
+      });
+      expect(preview.isError).toBe(false);
+      const both = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        ip: "203.0.113.7",
+        device: "abc",
+      });
+      expect(both.isError).toBe(true);
+      expect(both.text).toContain("exactly one");
+      const insights = await tool(full, "get_insights", {
+        siteKey: keyA,
+        view: "changes",
+      });
+      expect(insights.isError).toBe(false);
+    });
+
+    test("times come back as ISO dates and ISO from and to are accepted", async () => {
+      const events = await import("../src/events/index.js");
+      const ts = Date.UTC(2026, 10, 30, 12, 0, 0);
+      for (let i = 0; i < 12; i++)
+        events.recordEvent({
+          site_key: keyA,
+          type: "account",
+          account: "9".repeat(16),
+          action: "login:failed:bad_password",
+          outcome: "pass",
+          ip: "192.0.2.50",
+          ts: Date.now() - (i + 1) * 60_000,
+        });
+      await events.flush();
+      const profile = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        user: "9".repeat(16),
+      });
+      expect(profile.isError).toBe(false);
+      expect(profile.text).toMatch(/"last":"20\d\d-\d\d-\d\dT/);
+      expect(profile.text).not.toMatch(/"last":1\d{12}/);
+      expect(profile.text).not.toContain(`"site_key":"${keyA}"`);
+      expect(profile.data.events.events).toHaveLength(10);
+      const more = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        user: "9".repeat(16),
+        cursor: profile.data.events.next,
+      });
+      expect(more.data.events.events).toHaveLength(2);
+      const raw = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        user: "9".repeat(16),
+        full: true,
+      });
+      expect(raw.text).toMatch(/"last":1\d{12}/);
+      const windowed = await tool(full, "search_events", {
+        siteKey: keyA,
+        from: new Date(ts).toISOString(),
+      });
+      expect(windowed.isError).toBe(false);
+    });
+
+    test("a user lookup names the cluster the account is in", async () => {
+      const events = await import("../src/events/index.js");
+      const members = ["7", "8", "6"].map((d) => d.repeat(16));
+      for (const [i, account] of members.entries())
+        events.recordEvent({
+          site_key: keyA,
+          type: "account",
+          account,
+          action: "login:success:password",
+          outcome: "pass",
+          ip: `198.51.100.${i + 1}`,
+          fp: "abcdef0123456789",
+          ts: Date.now() - (i + 1) * 60_000,
+        });
+      await events.flush();
+      const r = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        user: members[0],
+        range: "7d",
+      });
+      expect(r.isError).toBe(false);
+      expect(r.data.cluster.accounts).toBe(3);
+      expect(r.data.cluster.links.device).toBe(1);
+      const alone = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        user: "5".repeat(16),
+        range: "7d",
+      });
+      expect(alone.data.cluster).toBeUndefined();
+      const id = r.data.cluster.id;
+      const seen = await tool(full, "get_insights", {
+        siteKey: keyA,
+        view: "accounts",
+        range: "7d",
+      });
+      expect(seen.isError).toBe(false);
+      expect(seen.data.clusters.top[0]).toMatchObject({ id, accounts: 3 });
+      const plan = await tool(full, "block", {
+        siteKey: keyA,
+        action: "challenge",
+        cluster: id,
+        range: "7d",
+        dryRun: true,
+      });
+      expect(plan.data).toMatchObject({ users: 3, devices: 1, ips: 0 });
+      const unconfirmed = await tool(full, "block", {
+        siteKey: keyA,
+        action: "challenge",
+        cluster: id,
+        range: "7d",
+      });
+      expect(unconfirmed.isError).toBe(true);
+      const done = await tool(full, "block", {
+        siteKey: keyA,
+        action: "challenge",
+        cluster: id,
+        range: "7d",
+        confirm: true,
+      });
+      expect(done.isError).toBe(false);
+      const after = await tool(full, "lookup_profile", {
+        siteKey: keyA,
+        device: "abcdef0123456789",
+        range: "7d",
+      });
+      expect(after.text).toContain("challenge");
+    });
+
+    test("block replaces the legacy IP tools", async () => {
+      const r = await tool(full, "block", {
+        siteKey: keyA,
+        action: "block",
+        targets: [{ kind: "ip", value: "203.0.113.9" }],
+        expires: 3600,
+        note: "From a test",
+      });
+      expect(r.isError).toBe(false);
+      const listed = await tool(full, "list_blocks", { siteKey: keyA });
+      expect(listed.data.rows.map((x) => x.value)).toContain("203.0.113.9");
+      await tool(full, "block", {
+        siteKey: keyA,
+        action: "block",
+        targets: [{ kind: "device", value: "58666df6f9fea757" }],
+        expires: 3600,
+      });
+      const devices = await tool(full, "list_blocks", { siteKey: keyA });
+      expect(
+        devices.data.rows.find((x) => x.value === "58666df6f9fea757")
+          ?.device_name,
+      ).toBe("puffy scarlet mole");
+      const mass = await tool(full, "block", {
+        siteKey: keyA,
+        action: "block",
+        entity: "ip",
+      });
+      expect(mass.isError).toBe(true);
+      expect(mass.text).toContain("dryRun");
+      await tool(full, "block", {
+        siteKey: keyA,
+        action: "unblock",
+        targets: [{ kind: "ip", value: "203.0.113.9" }],
+      });
+      const after = await tool(full, "list_blocks", { siteKey: keyA });
+      expect(after.data.rows.map((x) => x.value)).not.toContain("203.0.113.9");
+      const found = await tool(full, "search_operations", {
+        query: "block ip",
+      });
+      const names = found.data.operations.map((o) => o.name);
+      expect(names).not.toContain("block_ip");
+      expect(names).toContain("block_entities");
+      const legacy = await tool(full, "run_operation", { name: "block_ip" });
+      expect(legacy.isError).toBe(true);
+    });
+
     test("missing arguments and unknown tools are reported", async () => {
       const r = await tool(full, "get_site_key", {});
       expect(r.isError).toBe(true);
       expect(r.text).toContain("siteKey");
+      const op = await tool(full, "run_operation", { name: "get_site_key" });
+      expect(op.isError).toBe(true);
+      expect(op.text).toContain("siteKey");
+      const nope = await tool(full, "run_operation", { name: "nope" });
+      expect(nope.text).toContain("search_operations");
       const u = await rpc(full, "tools/call", { name: "nope" });
       expect(u.json.error.code).toBe(-32602);
     });
@@ -313,9 +686,10 @@ if (!redisAvailable) {
 
       const tools = (await rpc(tok.json.access_token, "tools/list")).json.result
         .tools;
-      expect(tools.map((t) => t.name)).toContain("create_webhook");
-      const created = await tool(tok.json.access_token, "create_list", {
-        name: "From an agent",
+      expect(tools.map((t) => t.name)).toContain("set_rules");
+      const created = await tool(tok.json.access_token, "run_operation", {
+        name: "create_list",
+        arguments: { name: "From an agent" },
       });
       expect(created.isError).toBe(false);
 
@@ -335,6 +709,9 @@ if (!redisAvailable) {
         },
       });
       expect(reused.status).toBe(400);
+      const { keepJson, readJson } = await import("../src/oauth-tokens.js");
+      await keepJson("oauth:grant:revoked", { id: "revoked" }, 60);
+      expect(await readJson("oauth:grant:revoked")).toBeNull();
 
       const grants = await call("GET", "/server/oauth/grants", { auth: admin });
       const grant = grants.json.find((g) => g.clientName === "Test agent");
@@ -354,7 +731,49 @@ if (!redisAvailable) {
         },
       );
       expect(agentLog.status).toBe(403);
-      await call("DELETE", `/server/oauth/grants/${grant.id}`, { auth: admin });
+      const minted = await call("POST", "/server/settings/apikeys", {
+        auth: `Bearer ${again.json.access_token}`,
+        body: { name: "From an agent" },
+      });
+      expect(minted.json.apiKey).toBeTruthy();
+      const mintedId = minted.json.apiKey.split("_")[0];
+      expect(await db.exists(`apikey:${mintedId}`)).toBeTruthy();
+      const child = await call("POST", "/server/settings/apikeys", {
+        auth: `Bot ${minted.json.apiKey}`,
+        body: { name: "From the agent's key" },
+      });
+      const childId = child.json.apiKey.split("_")[0];
+      expect(await db.hget(`apikey:${childId}`, "grant")).toBe(grant.id);
+      await db.del(`apikey:${childId}`);
+      await db.srem("apikeys", childId);
+      const listed = await call("GET", "/server/oauth/grants", { auth: admin });
+      expect(listed.json.find((g) => g.id === grant.id).apiKeys).toEqual([
+        { id: mintedId, name: "From an agent" },
+      ]);
+      const before = await call("GET", "/server/settings/apikeys", {
+        auth: admin,
+      });
+      expect(before.json.find((k) => k.id === mintedId).app).toEqual({
+        name: "Test agent",
+        connected: true,
+      });
+      const kept = await call("DELETE", `/server/oauth/grants/${grant.id}`, {
+        auth: admin,
+      });
+      expect(kept.json).toEqual({ success: true, apiKeys: 1 });
+      expect(await db.exists(`apikey:${mintedId}`)).toBeTruthy();
+      const after = await call("GET", "/server/settings/apikeys", {
+        auth: admin,
+      });
+      expect(after.json.find((k) => k.id === mintedId).app).toEqual({
+        name: "Test agent",
+        connected: false,
+      });
+      await call("DELETE", `/server/oauth/grants/${grant.id}?apiKeys=delete`, {
+        auth: admin,
+      });
+      expect(await db.exists(`apikey:${mintedId}`)).toBeFalsy();
+      expect(await db.sismember("apikeys", mintedId)).toBeFalsy();
       const gone = await call("GET", `/server/oauth/grants/${grant.id}/log`, {
         auth: admin,
       });
@@ -382,7 +801,7 @@ if (!redisAvailable) {
         await rpc(tok.json.access_token, "tools/list")
       ).json.result.tools.map((t) => t.name);
       expect(names).toContain("search_events");
-      expect(names).not.toContain("delete_site_key");
+      expect(names).not.toContain("set_rules");
 
       const { id: id2 } = await authorize();
       const no = await call("POST", `/server/oauth/requests/${id2}`, {
@@ -434,6 +853,62 @@ if (!redisAvailable) {
       );
       expect(go.status).toBe(400);
       expect(go.headers.get("location")).toBeNull();
+      const wrongType = await call(
+        "GET",
+        `/oauth/authorize?${new URLSearchParams({ response_type: "token", client_id: clientId, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: "S256" })}`,
+      );
+      expect(wrongType.status).toBe(400);
+      expect(wrongType.headers.get("location")).toBeNull();
+    });
+
+    test("a refresh token used again long after it was spent ends the app's access", async () => {
+      const { id, clientId } = await authorize();
+      const ok = await call("POST", `/server/oauth/requests/${id}`, {
+        auth: admin,
+        body: { allow: true, access: "read" },
+      });
+      const tok = await call("POST", "/oauth/token", {
+        form: {
+          grant_type: "authorization_code",
+          code: new URL(ok.json.redirect).searchParams.get("code"),
+          client_id: clientId,
+          code_verifier: verifier,
+        },
+      });
+      const refresh = (token) =>
+        call("POST", "/oauth/token", {
+          form: {
+            grant_type: "refresh_token",
+            refresh_token: token,
+            client_id: clientId,
+          },
+        });
+      const next = await refresh(tok.json.refresh_token);
+      expect(next.json.access_token).toStartWith("capo_");
+      expect((await refresh(tok.json.refresh_token)).status).toBe(400);
+      expect((await rpc(next.json.access_token, "tools/list")).status).toBe(
+        200,
+      );
+      const { sha, readJson, writeJson } = await import(
+        "../src/oauth-tokens.js"
+      );
+      const spentKey = `oauth:spent:${sha(tok.json.refresh_token)}`;
+      const spent = await readJson(spentKey);
+      await writeJson(spentKey, { ...spent, at: Date.now() - 120_000 }, 60);
+      expect((await refresh(tok.json.refresh_token)).status).toBe(400);
+      expect((await rpc(next.json.access_token, "tools/list")).status).toBe(
+        401,
+      );
+    });
+
+    test("app registration stops after too many in an hour", async () => {
+      const counter = `oauth:registered:${Math.floor(Date.now() / 3_600_000)}`;
+      await db.set(counter, "2000");
+      const reg = await call("POST", "/oauth/register", {
+        body: { client_name: "One too many", redirect_uris: [redirectUri] },
+      });
+      await db.del(counter);
+      expect(reg.status).toBe(429);
     });
   });
 }

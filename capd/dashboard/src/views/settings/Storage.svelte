@@ -222,7 +222,7 @@ const save = async () => {
         </Row>
 
         {#if form.ipMode === "full"}
-          <Row label="Anonymize IP addresses after" for="anonymize" help="Older events keep only the shortened address, so country and network still work.">
+          <Row label="Anonymize IP addresses after" for="anonymize" help="Older events keep only the shortened address.">
             <Select
               id="anonymize"
               options={[
@@ -238,7 +238,7 @@ const save = async () => {
         {/if}
       {/if}
 
-      <Row label="Record every challenge shown" for="log-challenges" help="When off, only solves, blocks and rate limits are kept. About a third fewer events.">
+      <Row label="Record every challenge shown" for="log-challenges" help="When off, only solves, blocks and rate limits are kept.">
         <Switch id="log-challenges" bind:checked={form.logChallenges} />
       </Row>
 

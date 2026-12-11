@@ -372,7 +372,7 @@ describe("behavior policy through validateChallenge", () => {
     expect(ch.behavior).toBeUndefined();
     expect(result.success).toBe(true);
     expect(result.behavior).toBeUndefined();
-    expect(result.riskFlags).toEqual([]);
+    expect(result.riskFlags).toEqual(["probe_incomplete"]);
   });
 
   test("replay callback marks a reused trace", async () => {

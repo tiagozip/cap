@@ -40,4 +40,5 @@ export * from "./textarea/index.js";
 export * from "./toast/index.js";
 export * from "./toggle/index.js";
 export * from "./toggle-group/index.js";
+export * from "./toolbar/index.js";
 export * from "./tooltip/index.js";

@@ -59,6 +59,6 @@ When migrating, remove the old provider completely: scripts, packages, verificat
 4. Verifying the same token twice fails the second time.
 5. If ${origin} is unreachable, protected requests are rejected.
 
-If a check fails, look up the error code at https://trycap.dev/guide/error-codes and the troubleshooting table in https://trycap.dev/prompt.md. If ${origin} doesn't allow the site's origin, ask me to add it under the key's Settings, Access, Only allow these websites. If you're sure the bug is in Cap, ask me to open an issue at https://github.com/tiagozip/cap/issues.
+If a check fails, look up the error code at https://trycap.dev/guide/error-codes and the troubleshooting table in https://trycap.dev/prompt.md. If ${origin} doesn't allow the site's origin, ask me to add it under the key's Settings, Access, Restrict allowed domains. If you're sure the bug is in Cap, ask me to open an issue at https://github.com/tiagozip/cap/issues.
 
 When you're done, list the files you changed, the environment variables I need to set in each environment, and anything you couldn't test.`;

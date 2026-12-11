@@ -96,7 +96,7 @@ const KEY_FIRST = new Set([
 
 const KEY_ALL = new Set(["del", "unlink", "exists", "mget"]);
 
-const MULTI_KEY_CMDS = new Set(["DEL", "UNLINK", "MGET", "EXISTS"]);
+const MULTI_KEY_CMDS = new Set(["DEL", "UNLINK", "MGET", "EXISTS", "PFCOUNT"]);
 
 function rawSend(cmd, args = []) {
   return withReconnect(() => client.send(cmd, args));
@@ -110,8 +110,25 @@ function prefixedSend(cmd, args = []) {
       Array.isArray(res) ? res.map(stripPrefix) : res,
     );
   }
+  if (upper === "SCAN") {
+    const i = args.findIndex((a) => String(a).toUpperCase() === "MATCH");
+    const next = i < 0 ? args : args.with(i + 1, addPrefix(args[i + 1]));
+    return rawSend(cmd, next).then(([cursor, keys]) => [
+      cursor,
+      keys.map(stripPrefix),
+    ]);
+  }
   if (MULTI_KEY_CMDS.has(upper)) {
     return rawSend(cmd, args.map(addPrefix));
+  }
+  if (upper === "EVAL" || upper === "EVALSHA") {
+    const count = Number(args[1]) || 0;
+    return rawSend(cmd, [
+      args[0],
+      args[1],
+      ...args.slice(2, 2 + count).map(addPrefix),
+      ...args.slice(2 + count),
+    ]);
   }
   return rawSend(cmd, [addPrefix(args[0]), ...args.slice(1)]);
 }
@@ -152,8 +169,10 @@ export async function hgetall(key) {
 export { db };
 
 export async function incrWithTtl(key, seconds) {
-  const count = await db.incr(key);
-  if (count === 1) await db.expire(key, seconds);
+  const [count] = await Promise.all([
+    db.incr(key),
+    db.send("EXPIRE", [key, String(seconds), "NX"]),
+  ]);
   return count;
 }
 

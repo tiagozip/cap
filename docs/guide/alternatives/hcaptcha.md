@@ -1,45 +1,45 @@
 ---
 title: Cap vs hCaptcha
-description: "Cap vs hCaptcha: a self-hosted, puzzle-free, open-source CAPTCHA alternative. No image grids, no data sold to advertisers, free at scale via proof-of-work."
+description: "How Cap compares with hCaptcha on image puzzles, pricing, client size and privacy, and how to switch your verification code."
 ---
 
 # Cap vs hCaptcha
 
-hCaptcha is the privacy-positioned, puzzle-based competitor to reCAPTCHA. The free tier shows image puzzles aggressively; the paid Pro tier ($99/mo annual, $139/mo monthly, 100k evaluations) unlocks a mostly-passive mode and analytics. It's the most aggressive of the major CAPTCHAs about visible puzzles on the free plan.
+hCaptcha is a puzzle-based CAPTCHA that many sites adopted to move away from Google. Its free tier shows image puzzles. The paid Pro tier costs $99 a month billed annually or $139 billed monthly, includes 100,000 evaluations, and adds a mostly passive mode and analytics.
 
-## Quick verdict
+## Summary
 
-If you're using hCaptcha primarily because you wanted to leave Google, Cap is the simpler step. You don't trade Google for a different third party; you stop having a third party at all. And you stop charging your users a "puzzle tax" on every form submission.
+If you moved to hCaptcha to leave Google, Cap removes the third party altogether, and your visitors don't see image puzzles.
 
-## Where hCaptcha makes sense
+## hCaptcha use cases
 
-- You specifically need hCaptcha Enterprise's threat-intel feed and risk-scoring at scale, and you have the budget for it.
-- You're already deeply integrated and the migration cost outweighs the benefits.
-- Your compliance program specifically requires a visible-puzzle human-verification step for regulated actions.
+- You need hCaptcha Enterprise's threat-intelligence feed and risk scoring, and you have the budget for it.
+- You're already integrated, and the migration would cost more than the differences below are worth to you.
+- Your compliance program requires a visible puzzle for regulated actions.
 
-## Where Cap is the better choice
+## Differences
 
-- **No image puzzles.** hCaptcha's drop-off rate on puzzles ranges from **5% to 15%** depending on difficulty. That's real conversion you're losing on signups, checkouts, and contact forms. Cap never shows a puzzle. (Hcaptcha Pro's passive mode reduces this, but it's a paid plan.)
-- **Bundle size.** hCaptcha's client is 600 KB+. Cap is ~20 KB, about 30× smaller.
-- **No quota or overage.** hCaptcha Pro starts at $99/mo for 100k evaluations and bills $0.99 per 1k after that. Cap is free at any scale, runs on a $5 VPS, no per-request fee.
-- **Self-hosted.** No third-party dependency. Cap doesn't load anything from `hcaptcha.com`.
-- **No fingerprinting.** hCaptcha relies on browser fingerprints and behavioral signals; that hurts users on privacy browsers. Cap's proof-of-work works the same regardless of browser.
-- **Open source.** Apache 2.0. Audit it, run it on air-gapped infra, fork it.
+- **No image puzzles.** In a [2023 study by Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf), people took 18 to 32 seconds on hCaptcha challenges and answered 71 to 81 percent of them correctly. Drop-off on hCaptcha challenges can reach 5 to 15 percent, depending on difficulty. Cap never shows a puzzle. hCaptcha Pro's passive mode shows fewer puzzles, but it's a paid plan.
+- **Client size.** Cap's widget script is about 20 KB gzipped. In December 2026, hCaptcha's `api.js` was about 210 KB gzipped.
+- **No quota or overage.** hCaptcha Pro includes 100,000 evaluations a month and bills $0.99 per 1,000 after that. Cap has no per-request fee and fits on a $5 VPS.
+- **Self-hosted.** Cap runs on your servers and loads nothing from `hcaptcha.com`.
+- **Privacy browsers pass.** hCaptcha scores visitors with browser fingerprints and behavioral signals, which privacy browsers hide or change. Cap's browser checks look for automation and tampering, and privacy browsers such as Brave and LibreWolf pass them.
+- **Open source.** Cap is licensed under Apache 2.0, and you can run it on networks with no internet access.
 
-## Where they're similar
+## Similarities
 
-Both run an instrumentation/behavioral layer in addition to the visible challenge. Both have invisible modes available. Both work with the standard form-submission pattern.
+Both add a check of the browser environment on top of the visible challenge, both have invisible modes, and both work with an ordinary form submission.
 
 ## Migration
 
-Cap's `/siteverify` is API-shape compatible with hCaptcha's. Most backend changes are a URL swap. On the client, replace `<div class="h-captcha">` and `https://js.hcaptcha.com/1/api.js` with Cap's `<cap-widget>`; see the [quickstart](../index.md).
+Cap's `/siteverify` takes the same `secret` and `response` fields as hCaptcha's. Code that reads only `success` needs a new URL and secret, but the error fields differ, so update any code that reads them. On the client, replace `<div class="h-captcha">` and `https://js.hcaptcha.com/1/api.js` with Cap's `<cap-widget>`, as shown in the [quickstart](../index.md).
 
-If you want to migrate gradually, run Cap on new forms first, keep hCaptcha on legacy ones, and watch the conversion delta.
+To migrate gradually, put Cap on new forms first, keep hCaptcha on the old ones, and compare how many visitors complete each.
 
 ## See also
 
-- [Live demo](../demo.md): try Cap in your browser
-- [How Cap detects bots](../effectiveness.md): proof-of-work + instrumentation
-- [All alternatives](../alternatives.md): full feature matrix
-- [CAPTCHA and conversion rate](../captcha-conversion-rate.md): the full math behind the puzzle tax
-- [Best CAPTCHA alternatives in 2026](../best-captcha-alternatives.md): puzzle-free options ranked
+- [Live demo](../demo.md)
+- [How Cap detects bots](../effectiveness.md)
+- [All alternatives](../alternatives.md)
+- [CAPTCHA and conversion rate](../captcha-conversion-rate.md)
+- [Best CAPTCHA alternatives in 2026](../best-captcha-alternatives.md)

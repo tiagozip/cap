@@ -62,7 +62,7 @@ const sections = $derived(
           <li>
             <button
               type="button"
-              class="relative flex h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
+              class="trail relative flex h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
               title="Show only events where {FILTER_LABELS[s.field] ?? s.field} is {label}. Shift-click to hide them instead."
               onclick={(e) => onpick(`${e.shiftKey || e.altKey ? "-" : ""}${s.field}:${r.value}`)}
             >
@@ -71,7 +71,7 @@ const sections = $derived(
                 {#if blocked}<span class="h-full bg-destructive/15" style:width="{blocked}%"></span>{/if}
               </span>
               {#if s.field === "city" && flagUrl(r.label)}
-                <img src={flagUrl(r.label)} alt="" class="relative h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" width="18" height="14" />
+                <img src={flagUrl(r.label)} alt="" class="relative h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover" width="18" height="14" />
               {/if}
               {#if s.field === "asn_org" && r.label}
                 <span class="relative flex size-4 shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>

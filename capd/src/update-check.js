@@ -25,7 +25,8 @@ const LABELS = {
   weekly: "once a week",
   monthly: "once a month",
 };
-export const UPDATE_CHECK_DOCS = "https://trycap.dev/guide/capd/update-checks";
+export const UPDATE_CHECK_DOCS =
+  "https://trycap.dev/guide/capd/options#update-checks";
 
 const falsy = (v) => /^(0|false|off|no)$/i.test(String(v ?? "").trim());
 
@@ -140,7 +141,9 @@ export async function usageReport() {
         sha256: any((c) => c.protocol === "sha256"),
         rules: rules.some((r) => r.some((x) => x.id !== "blocklist")),
         webhooks: hooks.some((h) => h.length > 0),
-        sharedLists: lists.some((l) => !l.id.startsWith("blk_")),
+        sharedLists: lists.some(
+          (l) => !l.id.startsWith("blk_") && !l.id.startsWith("chl_"),
+        ),
         proxySignIn: proxy.mode !== "off",
         ipDatabase: ipdb.mode !== "" && ipdb.mode !== "cloudflare",
         widgetFiles: assets.enabled === true,

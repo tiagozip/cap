@@ -1,10 +1,14 @@
 ---
-description: "Invisible mode for Cap: call new Cap() and solve() to run the open-source CAPTCHA from your own JavaScript, with proof-of-work and no visible widget."
+description: "Run a Cap solve from your own JavaScript with new Cap() and solve(), without showing a widget on the page."
 ---
 
-# Invisible
+# Invisible mode
 
-Invisible mode solves a challenge from your own code, with nothing shown on the page. It suits actions that have no form, like a like button or a background request.
+Invisible mode solves a challenge from your own code without showing anything on the page. Use it for actions that have no form, such as a like button, a search box or a background request.
+
+## Usage
+
+[Install the widget package](./widget.md#install), then create a `Cap` instance with your endpoint and call `solve()`:
 
 ```js
 import Cap from "cap-widget";
@@ -13,28 +17,13 @@ const cap = new Cap({ apiEndpoint: "https://cap.example.com/<site-key>/" });
 const { token } = await cap.solve();
 ```
 
-With the CDN script, `Cap` is a global and needs no import.
+With the CDN script, `Cap` is a global and needs no import. Send the token along with your request, and have your server [verify it](./index.md#_3-verify-the-token) the same way it would a form submission.
 
-## API
+An invisible widget does all of its work when you call `solve()`, so the call takes as long as the whole solve. If you know the visitor will need a token soon, call `solve()` early and keep the promise. Calling it again during a solve returns the same result, and calling it while the instance holds a token resolves to that token.
 
-### `new Cap(config, element?)`
+## Errors
 
-`config.apiEndpoint` is required unless you set [`CAP_CUSTOM_FETCH`](./widget.md#options). Any other key is set as an attribute on the widget, so the [widget attributes](./widget.md#attributes) work here too:
-
-```js
-const cap = new Cap({
-  apiEndpoint: "https://cap.example.com/<site-key>/",
-  "data-cap-worker-count": "4",
-});
-```
-
-Without `element`, Cap creates a hidden `<cap-widget>` with haptics off. A hidden widget doesn't fetch or solve anything ahead of time, so all the work happens when you call `solve()`. Pass an existing widget to drive that one.
-
-### `cap.solve()`
-
-Fetches and solves a challenge. Resolves to `{ success, token }`.
-
-A failure fires an `error` event and rejects the promise with an `Error` whose `code` is one of the [error codes](./error-codes.md), such as `instr_csp_blocked` for a [blocked frame](./widget.md#content-security-policy):
+A failed solve fires an `error` event and rejects the promise with an `Error` whose `code` is one of the [error codes](./error-codes.md). For example, a page whose policy blocks the instrumentation frame fails with [`instr_csp_blocked`](./widget.md#content-security-policy):
 
 ```js
 try {
@@ -44,26 +33,46 @@ try {
 }
 ```
 
-A call made while a solve is already running resolves to `undefined`.
+## Behavior scoring {#keys-with-behavior-scoring}
 
-### `cap.token`
+Invisible solves have no click on a widget, so [behavior scoring](./instrumentation.md#behavior-scoring) gives them the verdict `no_interaction`. On a key that blocks on behavior and [requires a click or key press](./instrumentation.md#require-a-click-or-key-press), they fail with `behavior_no_interaction`.
 
-The token from the last solve, or `null`.
+## API
 
-### `cap.reset()`
+### `new Cap(config, element?)`
 
-Clears the token.
+`config` takes your endpoint and any [widget attribute](./widget.md#attributes):
 
-### `cap.addEventListener(type, listener)`
+| Key | What it does |
+| --- | --- |
+| `apiEndpoint` | Your server's endpoint. Required unless you set [`CAP_CUSTOM_FETCH`](./widget.md#options), even when you pass an `element`. Without either, the constructor throws. |
+| Any `data-cap-*` attribute | Set on the widget as an attribute. |
 
-Listens for the widget's [events](./widget.md#events):
+For example, this limits the solve to 4 workers:
+
+```js
+const cap = new Cap({
+  apiEndpoint: "https://cap.example.com/<site-key>/",
+  "data-cap-worker-count": "4",
+});
+```
+
+Without `element`, Cap creates a hidden `<cap-widget>`, adds it to the page and turns its haptics off. Pass an existing `<cap-widget>` as `element` to drive that one instead.
+
+### Methods and properties
+
+| Member | What it does |
+| --- | --- |
+| `cap.solve()` | Fetches and solves a challenge. Resolves to `{ success, token }`. |
+| `cap.token` | The token from the last solve, or `null`. |
+| `cap.reset()` | Clears the token. |
+| `cap.widget` | The `<cap-widget>` element behind the instance. |
+| `cap.addEventListener(type, listener)` | Listens for the widget's [events](./widget.md#events). |
+
+To show your own progress indicator, listen for the `progress` event:
 
 ```js
 cap.addEventListener("progress", (e) => {
   console.log(`${e.detail.progress}%`);
 });
 ```
-
-## Keys with behavior scoring
-
-Invisible solves have no click on a widget. On keys that [score behavior](./instrumentation.md#behavior-scoring), their verdict is `no_interaction`, so they fail on keys that block and require an interaction. In the core library, set `requireInteraction: false` in the `behavior` policy for those routes.

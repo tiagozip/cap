@@ -26,6 +26,8 @@ export const latency = (ms) => {
   return `${Math.floor(secs / 60)}m${rest ? ` ${rest}s` : ""}`;
 };
 
+export const solveTime = (ms) => (ms > 0 ? latency(ms) : "None");
+
 export const timeFmt = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",

@@ -16,10 +16,12 @@ import { catalog } from "../../lib/catalog.svelte.js";
 import { compact } from "../../lib/format.js";
 import { app } from "../../lib/state.svelte.js";
 import RuleImpact from "../../polish/protection/RuleImpact.svelte";
+import { accountsOn } from "../keyTabs.js";
 import ListEditor from "../lists/ListEditor.svelte";
 import {
   ACTION_HELP,
   ACTION_LABELS,
+  ACTION_ORDER,
   NO_VALUE_OPS,
   OP_LABELS,
   ruleSentence,
@@ -30,6 +32,7 @@ let {
   rule,
   editing,
   ahead = [],
+  behind = [],
   lists: initialLists,
   onsave,
   onclose,
@@ -94,7 +97,8 @@ const filled = (c) =>
   NO_VALUE_OPS.includes(c.op) ||
   c.field === "agent" ||
   (`${c.value ?? ""}`.trim() !== "" &&
-    (c.field !== "header" || !!c.header?.trim()));
+    (!["header", "keyed"].includes(catalog.fields[c.field]?.type) ||
+      !!c.header?.trim()));
 
 const suggestion = $derived.by(() => {
   if (!draft.conditions.every(filled)) return "";
@@ -102,11 +106,21 @@ const suggestion = $derived.by(() => {
   return text.length <= 80 ? text : "";
 });
 
-const STAGES = [
-  ["request", "About the request"],
-  ["result", "About the solve"],
-];
+const STAGES = $derived(
+  [
+    ["request", "About the request"],
+    ["result", "About the solve"],
+    ["account", "About the account"],
+    ["metric", "Metrics"],
+  ].filter(
+    ([stage]) =>
+      stage !== "account" || accountRule || accountsOn(app.key.siteKey),
+  ),
+);
 const typeOf = (c) => catalog.fields[c.field]?.type ?? "string";
+const accountRule = $derived(
+  draft.conditions.some((c) => catalog.fields[c.field]?.stage === "account"),
+);
 
 const DIMS = {
   country: "country",
@@ -139,7 +153,9 @@ const datalistFor = (c) =>
           ? "ruleVerdictOptions"
           : c.field === "agent_confidence"
             ? "ruleConfOptions"
-            : undefined;
+            : c.field === "account_event"
+              ? "ruleAccountEvents"
+              : undefined;
 
 const placeholderFor = (c) =>
   c.op === "in" || c.op === "not_in"
@@ -152,14 +168,18 @@ const placeholderFor = (c) =>
         ? "Any agent"
         : c.field === "country"
           ? "Two-letter code, like US"
-          : "Value";
+          : c.field === "email_domain"
+            ? "example.com"
+            : c.field === "account_event"
+              ? "login or signup"
+              : "Value";
 
 function setField(c, field) {
   c.field = field;
   const type = catalog.fields[field].type;
   c.op = catalog.ops[type][0];
   c.value = type === "list" ? (lists[0]?.id ?? "") : "";
-  if (type !== "header") delete c.header;
+  if (type !== "header" && type !== "keyed") delete c.header;
 }
 
 function addCondition() {
@@ -221,7 +241,7 @@ async function save() {
               <span>{i === 0 ? "where" : draft.match === "any" ? "or" : "and"}</span>
             {/key}
           </span>
-          <div class="flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-muted p-1 shadow-[inset_0_0_0_1px_var(--border)]">
+          <div class="flex min-w-0 flex-wrap items-center gap-1 rounded-lg border border-border bg-muted p-1">
             <Select
               id="condField{i}"
               size="sm"
@@ -232,14 +252,14 @@ async function save() {
             >
               {#each STAGES as [stage, label] (stage)}
                 <optgroup {label}>
-                  {#each Object.entries(catalog.fields).filter(([, f]) => f.stage === stage) as [id, f] (id)}
+                  {#each Object.entries(catalog.fields).filter(([, f]) => (f.type === "metric" ? "metric" : f.stage) === stage) as [id, f] (id)}
                     <option value={id}>{f.label}</option>
                   {/each}
                 </optgroup>
               {/each}
             </Select>
-            {#if type === "header"}
-              <div class="w-32"><Input id="condHeader{i}" size="sm" mono aria-label="Header name" placeholder="header-name" bind:value={c.header} /></div>
+            {#if type === "header" || type === "keyed"}
+              <div class={type === "keyed" ? "w-40" : "w-32"}><Input id="condHeader{i}" size="sm" mono aria-label={type === "keyed" ? "Connector value" : c.field === "account_property" ? "Property name" : "Header name"} placeholder={type === "keyed" ? "ipqs.fraud_score" : c.field === "account_property" ? "plan" : "header-name"} bind:value={c.header} /></div>
             {/if}
             <Select
               id="condOp{i}"
@@ -258,7 +278,7 @@ async function save() {
                     class="max-w-full min-w-0 shrink"
                     aria-label="List"
                     bind:value={c.value}
-                    options={[...lists.map((l) => [l.id, `${l.name} (${l.count})`]), ["__new", "New list…"]]}
+                    options={[...lists.map((l) => [l.id, `${l.name} (${l.count.toLocaleString()})`]), ["__new", "New list…"]]}
                     onfocus={() => (lastList = c.value)}
                     onchange={() => {
                       if (c.value !== "__new") return;
@@ -273,7 +293,7 @@ async function save() {
                     New list
                   </Button>
                 {/if}
-              {:else if type === "number"}
+              {:else if type === "number" || type === "metric" || (type === "keyed" && ["gt", "gte", "lt", "lte"].includes(c.op))}
                 <div class="min-w-20 flex-1">
                   <Input
                     id="condValue{i}"
@@ -287,7 +307,7 @@ async function save() {
                   />
                 </div>
               {:else}
-                <div class="min-w-28 flex-1">
+                <div class="min-w-40 flex-1">
                   <Input
                     id="condValue{i}"
                     size="sm"
@@ -331,7 +351,10 @@ async function save() {
         size="sm"
         bind:value={draft.action}
         danger={["block"]}
-        options={catalog.actions.map((a) => [a, ACTION_LABELS[a]])}
+        options={catalog.actions
+          .filter((a) => (a === "challenge" ? accountRule : !accountRule || a !== "harder"))
+          .toSorted((a, b) => ACTION_ORDER.indexOf(a) - ACTION_ORDER.indexOf(b))
+          .map((a) => [a, ACTION_LABELS[a]])}
       />
       {#if draft.action === "harder"}
         <span class="flex items-center gap-1.5">
@@ -346,7 +369,7 @@ async function save() {
     {/key}
   </div>
 
-  <RuleImpact rule={draft} {ahead} siteKey={app.key.siteKey} ready={draft.conditions.every(filled)} />
+  <RuleImpact rule={draft} {ahead} {behind} siteKey={app.key.siteKey} ready={draft.conditions.every(filled)} />
 
   <Field label="Name" for="ruleName" error={nameError}>
     <Input
@@ -391,6 +414,12 @@ async function save() {
       <option value={v}></option>
     {/each}
   </datalist>
+  <datalist id="ruleAccountEvents">
+    <option value="login"></option>
+    <option value="signup"></option>
+    <option value="password_reset"></option>
+    <option value="custom"></option>
+  </datalist>
   <datalist id="ruleConfOptions">
     <option value="high"></option>
     <option value="medium"></option>
@@ -399,7 +428,7 @@ async function save() {
 
   {#snippet footer()}
     <Button onclick={onclose}>Cancel</Button>
-    <Button variant="primary" disabled={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={save}>{editing ? "Save rule" : "Add rule"}</Button>
+    <Button variant="primary" loading={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={save}>{editing ? "Save rule" : "Add rule"}</Button>
   {/snippet}
 </Dialog>
 

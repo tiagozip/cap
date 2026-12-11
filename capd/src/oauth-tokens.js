@@ -21,13 +21,16 @@ export const readJson = async (key) => {
 export const writeJson = (key, value, ttl) =>
   db.send("SET", [key, JSON.stringify(value), "EX", String(ttl)]);
 
+export const keepJson = (key, value, ttl) =>
+  db.send("SET", [key, JSON.stringify(value), "XX", "EX", String(ttl)]);
+
 export async function verifyAccessToken(token) {
   const access = await readJson(`oauth:at:${sha(token)}`);
   if (!access) return null;
   const grant = await readJson(`oauth:grant:${access.grant}`);
   if (!grant) return null;
   if (Date.now() - (grant.lastUsed ?? 0) > 3_600_000)
-    await writeJson(
+    await keepJson(
       `oauth:grant:${grant.id}`,
       { ...grant, lastUsed: Date.now() },
       GRANT_TTL,
@@ -35,6 +38,7 @@ export async function verifyAccessToken(token) {
   return {
     grant: grant.id,
     siteKeys: grant.siteKeys ?? null,
+    projects: grant.projects ?? null,
     readonly: grant.access === "read",
     oauth: true,
   };

@@ -1,10 +1,12 @@
 import { setHashwxModule } from "capjs-core";
 import hashwxModule from "capjs-core/hashwx.wasm";
 import { CloudflareAdapter } from "elysia/adapter/cloudflare-worker";
+import { sweepClusters } from "../account/clusters.js";
 import { createApp, loadSettingsCaches, startup } from "../app.js";
 import { refreshAssets } from "../assets.js";
 import { getClientIp } from "../events/context.js";
 import { pruneEvents } from "../events/index.js";
+import { runDueFeeds } from "../policy/feeds.js";
 import { rateLimitBucket } from "../ratelimit.js";
 import { sendUpdateCheck } from "../update-check.js";
 import { sweep } from "./db.js";
@@ -13,22 +15,50 @@ import { liveUnavailable } from "./live.js";
 setHashwxModule(hashwxModule);
 
 const SETTINGS_TTL_MS = 10_000;
+const SETTINGS_STALE_MS = 60_000;
+const BOOT_TIMEOUT_MS = 30_000;
+const WORKER_SUBREQUEST_BUCKET = rateLimitBucket("2a06:98c0:3600::103");
 const app = createApp(
   { adapter: CloudflareAdapter },
   { docs: false },
 ).compile();
 let started = false;
+let booting = null;
+let bootingAt = 0;
 let settingsAt = 0;
+
+const boot = (ctx) => {
+  if (started) return null;
+  if (booting && Date.now() - bootingAt < BOOT_TIMEOUT_MS) return booting;
+  bootingAt = Date.now();
+  const attempt = startup().then(
+    () => {
+      started = true;
+      settingsAt = Date.now();
+    },
+    (e) => {
+      if (booting === attempt) booting = null;
+      throw e;
+    },
+  );
+  booting = attempt;
+  ctx.waitUntil(attempt.catch(() => {}));
+  return attempt;
+};
 
 export default {
   async fetch(request, env, ctx) {
     const live = liveUnavailable(request);
     if (live) return live;
-    if (!started) {
-      await startup();
-      started = true;
-      settingsAt = Date.now();
-    } else if (Date.now() - settingsAt > SETTINGS_TTL_MS) {
+    await boot(ctx);
+    const age = Date.now() - settingsAt;
+    if (age > SETTINGS_STALE_MS) {
+      await loadSettingsCaches()
+        .then(() => {
+          settingsAt = Date.now();
+        })
+        .catch(() => {});
+    } else if (age > SETTINGS_TTL_MS) {
       settingsAt = Date.now();
       ctx.waitUntil(loadSettingsCaches().catch(() => {}));
     }
@@ -37,8 +67,13 @@ export default {
       ? env.SITEVERIFY_LIMIT
       : env.EDGE_LIMIT;
     if (ip && limiter) {
+      const bucket = rateLimitBucket(ip);
+      const worker =
+        bucket === WORKER_SUBREQUEST_BUCKET
+          ? request.headers.get("cf-worker")
+          : null;
       const { success } = await limiter.limit({
-        key: rateLimitBucket(ip),
+        key: worker ? `${bucket}|${worker}` : bucket,
       });
       if (!success)
         return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
@@ -49,13 +84,14 @@ export default {
     ctx.waitUntil(
       Promise.allSettled([
         sweep(),
-        (started
-          ? Promise.resolve()
-          : startup().then(() => {
-              started = true;
-            })
-        ).then(() =>
-          Promise.all([pruneEvents(), refreshAssets(), sendUpdateCheck()]),
+        Promise.resolve(boot(ctx)).then(() =>
+          Promise.all([
+            pruneEvents(),
+            refreshAssets(),
+            sendUpdateCheck(),
+            runDueFeeds(),
+            sweepClusters(),
+          ]),
         ),
       ]),
     );

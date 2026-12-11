@@ -1,23 +1,28 @@
 import { env } from "cloudflare:workers";
+import { ExploreError } from "../events/queries.js";
 import { COLUMN_NAMES, COLUMNS } from "../events/schema.js";
 
 const dialect = {
   name: "d1",
   param: (name) => `?${Number(name.slice(1)) + 1}`,
-  bucket: (size) => `(ts / ${size}) * ${size}`,
+  bucket: (size) =>
+    `(ts / CAST(${size} AS INTEGER)) * CAST(${size} AS INTEGER)`,
   bin: (col, scale, cap) =>
     `CAST(min(${col}, ${cap}) * ${scale} + 0.001 AS INTEGER)`,
   flagHas: (p) =>
     `EXISTS (SELECT 1 FROM json_each(events.flags) WHERE value = ${p})`,
   flagged: "flags <> '[]'",
   explodeSelect: "fj.value",
-  explode: (where) => `events, json_each(events.flags) AS fj ${where}`,
-  ilike: (col, p) => `${col} LIKE ${p}`,
+  explode: (where) =>
+    `(SELECT * FROM events ${where}) AS events, json_each(events.flags) AS fj`,
+  startsWith: (col, p) => `instr(${col}, ${p}) = 1`,
+  greatest: (xs) => (xs.length > 1 ? `max(${xs.join(", ")})` : xs[0]),
   final: "",
 };
 
 const insertEvent = `INSERT OR IGNORE INTO events (${COLUMN_NAMES.join(", ")}) VALUES (${COLUMN_NAMES.map(() => "?").join(", ")})`;
 const CHUNK = 50;
+const MAX_PARAMS = 100;
 
 const run = async (statements) => {
   for (let i = 0; i < statements.length; i += CHUNK)
@@ -53,14 +58,38 @@ const store = {
       ),
     );
   },
-  async query(sql, params = {}) {
+  async query(sql, params = {}, { timeoutMs } = {}) {
     const values = Object.keys(params)
       .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
       .map((k) => params[k]);
-    const { results } = await env.DB.prepare(sql)
+    if (values.length > MAX_PARAMS)
+      throw new ExploreError(
+        `This query needs ${values.length} values and D1 takes at most ${MAX_PARAMS}. Use fewer filter values or a smaller page.`,
+      );
+    const running = env.DB.prepare(sql)
       .bind(...values)
       .all();
-    return results;
+    if (!timeoutMs) return (await running).results;
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            Object.assign(
+              new Error(
+                `This query ran longer than ${timeoutMs / 1000} seconds. Pick a shorter range, fewer groups or a narrower filter.`,
+              ),
+              { status: 503 },
+            ),
+          ),
+        timeoutMs,
+      );
+    });
+    try {
+      return (await Promise.race([running, late])).results;
+    } finally {
+      clearTimeout(timer);
+    }
   },
   async deleteSite(siteKey) {
     await env.DB.batch([
@@ -75,6 +104,22 @@ const store = {
     return res.meta.changes ?? 0;
   },
   async setRetention() {},
+  async deleteAccounts(siteKey) {
+    const res = await env.DB.prepare(
+      "DELETE FROM events WHERE site_key = ? AND coalesce(account, '') <> ''",
+    )
+      .bind(siteKey)
+      .run();
+    return res.meta.changes ?? 0;
+  },
+  async deleteAccount(siteKey, account) {
+    const res = await env.DB.prepare(
+      "DELETE FROM events WHERE site_key = ? AND account = ?",
+    )
+      .bind(siteKey, account)
+      .run();
+    return res.meta.changes ?? 0;
+  },
   async replaceIps(pairs, from, to) {
     await run(
       pairs.map(([a, b]) =>

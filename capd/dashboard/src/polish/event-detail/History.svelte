@@ -39,7 +39,11 @@ const headline = (x, sum) => {
     return [`${pct(bad, sum)}% stopped`, "text-destructive"];
   if ((x.flagged ?? 0) / sum >= 0.25)
     return [`${pct(x.flagged, sum)}% flagged`, "text-warning"];
-  return [`${pct(x.solved ?? 0, sum)}% solved`, "text-muted-foreground"];
+  const flagged = x.flagged ? `, ${pct(x.flagged, sum)}% flagged` : "";
+  return [
+    `${pct(x.solved ?? 0, sum)}% solved${flagged}`,
+    "text-muted-foreground",
+  ];
 };
 
 const days = (ms) => Math.max(1, Math.round(ms / 86_400_000));
@@ -110,7 +114,7 @@ const rows = $derived.by(() => {
               <div class="flex w-44 flex-col gap-1 py-0.5 text-xs">
                 {#each segs.filter((s) => s[3]) as [k, name, tone, n] (k)}
                   <div class="flex items-center gap-2">
-                    <span class="size-1.5 rounded-full {tone}" aria-hidden="true"></span>
+                    <span class="size-2 shrink-0 rounded-[2px] {tone}" aria-hidden="true"></span>
                     <span class="flex-1">{name}</span>
                     <span class="tabular-nums opacity-70">{compact(n)}</span>
                   </div>

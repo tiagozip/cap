@@ -1,10 +1,11 @@
 <script>
 import { tick } from "svelte";
-import { REASONS } from "../../../../src/policy/reasons.js";
+import { FACTOR_LABELS, REASONS } from "../../../../src/policy/reasons.js";
 import { formatMessage } from "../../../../src/policy/webhook-services.js";
 import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Button,
+  Checkbox,
   CodeBlock,
   CopyText,
   Dialog,
@@ -33,10 +34,11 @@ import {
 } from "../../components/ui/index.js";
 import { agentIconId } from "../../lib/agents.js";
 import { api } from "../../lib/api.js";
-import { catalog } from "../../lib/catalog.svelte.js";
+import { catalog, SENSITIVE_EVENT_NAMES } from "../../lib/catalog.svelte.js";
 import { ago } from "../../lib/format.js";
 import { countryNames, flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { highlight } from "../../lib/highlight.js";
+import { app, projectOf } from "../../lib/state.svelte.js";
 import { confirm, toast, undoable } from "../../lib/ui.svelte.js";
 import ConditionPicker from "../../polish/lists-hooks/ConditionPicker.svelte";
 import DeliveryLog from "../../polish/lists-hooks/DeliveryLog.svelte";
@@ -44,8 +46,8 @@ import HealthStrip from "../../polish/lists-hooks/HealthStrip.svelte";
 import MessagePreview from "../../polish/lists-hooks/MessagePreview.svelte";
 import MultiPick from "../../polish/lists-hooks/MultiPick.svelte";
 import ServiceIcon from "../../polish/lists-hooks/ServiceIcon.svelte";
-import { highlight } from "../integration/highlight.js";
 import { ACTION_LABELS, TRIGGER_LABELS } from "./rules.js";
+import { VERIFY } from "./verify.js";
 
 let {
   siteKey = null,
@@ -89,6 +91,18 @@ const MIN_LABELS = {
   100: "When at least 100 events matched",
   500: "When at least 500 events matched",
 };
+const projectKeys = $derived(instance ? [] : (projectOf(siteKey)?.keys ?? []));
+const keyOptions = $derived(
+  projectKeys.map((k) => ({ value: k.siteKey, label: k.name || k.siteKey })),
+);
+const keyNames = $derived(
+  Object.fromEntries(projectKeys.map((k) => [k.siteKey, k.name || k.siteKey])),
+);
+const KEY_SCOPES = [
+  ["all", "All keys"],
+  ["some", "Only these keys"],
+];
+
 const WHERE = [
   ["any", "Anywhere"],
   ["only", "Only from these countries"],
@@ -100,6 +114,10 @@ const noFilters = () => ({
   flags: [],
   agents: [],
   reasons: [],
+  accountReasons: [],
+  sensitiveEvents: [],
+  sensitiveChallenged: false,
+  proofFactors: [],
   countries: [],
   score: 0.75,
 });
@@ -140,13 +158,44 @@ const SCOPES = {
   flagged: { key: "flags", any: "Any risk flag", noun: ["flag", "flags"] },
   agent: { key: "agents", any: "Any AI agent", noun: ["agent", "agents"] },
   reason: { key: "reasons", any: "Any reason", noun: ["reason", "reasons"] },
+  account_failed: {
+    key: "accountReasons",
+    any: "Any failure",
+    noun: ["failure reason", "failure reasons"],
+  },
+  account_sensitive: {
+    key: "sensitiveEvents",
+    any: "Any sensitive change",
+    noun: ["change", "changes"],
+  },
+  account_proof: {
+    key: "proofFactors",
+    any: "Any factor",
+    noun: ["factor", "factors"],
+  },
 };
+const accountReasonOptions = [
+  "bad_password",
+  "unknown_account",
+  "locked",
+  "mfa_failed",
+  "other",
+].map((value) => ({ value, label: REASONS[value] ?? "Other" }));
+const sensitiveOptions = Object.entries(SENSITIVE_EVENT_NAMES).map(
+  ([value, label]) => ({ value, label }),
+);
+const proofOptions = Object.entries(FACTOR_LABELS)
+  .filter(([value]) => value !== "recovery_codes")
+  .map(([value, label]) => ({ value, label }));
 const scopeOptions = (t) =>
   ({
     rule: ruleOptions,
     flagged: flagOptions,
     agent: agentOptions,
     reason: reasonOptions,
+    account_failed: accountReasonOptions,
+    account_sensitive: sensitiveOptions,
+    account_proof: proofOptions,
   })[t];
 
 function loadRules() {
@@ -230,24 +279,6 @@ $effect(() => {
   );
 });
 
-const VERIFY = `import { createHmac, timingSafeEqual } from "node:crypto";
-
-export function verify(header, rawBody, secret) {
-  const { t, v1 = "" } = Object.fromEntries(
-    header.split(",").map((part) => part.split("=")),
-  );
-  const age = Math.abs(Date.now() / 1000 - Number(t));
-  if (age > 300) return false;
-  const mac = createHmac("sha256", secret)
-    .update(\`\${t}.\${rawBody}\`)
-    .digest("hex");
-  return (
-    v1.length === mac.length &&
-    timingSafeEqual(Buffer.from(v1), Buffer.from(mac))
-  );
-}
-`;
-
 const title = (h) => h.name || h.label || h.url;
 
 const defaults = (service) =>
@@ -268,6 +299,8 @@ function startAdd(preset = {}) {
     headers: [],
     min: 0,
     where: "any",
+    keyScope: "all",
+    keys: [],
     error: "",
     field: "",
     busy: false,
@@ -297,6 +330,8 @@ const startEdit = (h) => {
         : "only"
       : "any",
     filters: { ...noFilters(), ...h.filters },
+    keyScope: h.keys?.length ? "some" : "all",
+    keys: [...(h.keys ?? [])],
     original: h.service ?? "generic",
     error: "",
     field: "",
@@ -380,6 +415,84 @@ function sampleEvent(t, i = 0) {
     os: "Linux",
     flags: [],
   };
+  const account = {
+    ...base,
+    type: "account",
+    account: ["0ac2e576a0439c38", "e1f512839a69bcc9", "3b7b10e343e35a0f"][
+      i % 3
+    ],
+    account_label: ["Tomás Santos", "Maria Costa", ""][i % 3] || undefined,
+  };
+  if (t === "account_failed") {
+    const r =
+      f.accountReasons[i % (f.accountReasons.length || 1)] ?? "bad_password";
+    return {
+      ...account,
+      outcome: "challenge",
+      action: `login:failed:${r}`,
+      reason: r,
+    };
+  }
+  if (t === "account_challenge")
+    return {
+      ...account,
+      outcome: "challenge",
+      action: "login:attempt",
+      reason: "account_many_failures",
+      flags: ["account:account_many_failures"],
+    };
+  if (t === "account_stepup")
+    return { ...account, outcome: "pass", action: "login:stepup", reason: "" };
+  if (t === "account_attack")
+    return {
+      ...account,
+      outcome: "challenge",
+      action: "login:attempt",
+      reason: "site_stuffing",
+      flags: ["account:site_stuffing", "account:ip_many_accounts"],
+    };
+  if (t === "account_sensitive") {
+    const name =
+      f.sensitiveEvents[i % (f.sensitiveEvents.length || 1)] ?? "email_change";
+    return {
+      ...account,
+      outcome: "challenge",
+      action: `${name}:attempt`,
+      reason: "sensitive_unproven",
+      flags: ["account:sensitive_unproven"],
+    };
+  }
+  if (t === "account_sms_fraud")
+    return {
+      ...account,
+      outcome: "block",
+      action: "otp_request:stepup_refused",
+      reason: "sms_toll_fraud",
+      flags: ["account:sms_toll_fraud", "factor:sms"],
+    };
+  if (t === "account_send_held")
+    return {
+      ...account,
+      outcome: "challenge",
+      action: "magic_link_request:attempt",
+      reason: "account_many_sends",
+      flags: ["account:account_many_sends", "method:magic_link"],
+    };
+  if (t === "account_proof") {
+    const factor =
+      f.proofFactors[i % (f.proofFactors.length || 1)] ?? "passkey";
+    return {
+      ...account,
+      outcome: "pass",
+      action: "login:succeeded",
+      reason: "",
+      flags: [
+        `method:${factor === "passkey" ? "passkey" : "password"}`,
+        `factor:${factor}`,
+        "account:proof",
+      ],
+    };
+  }
   if (t === "challenge")
     return { ...base, type: "challenge", outcome: "pass", reason: "" };
   if (t === "solve")
@@ -464,6 +577,13 @@ const INSTANCE_SAMPLES = {
     actor: { type: "dashboard", name: "Dashboard" },
     keyName: "Shop",
   },
+  list_items: {
+    action: "created",
+    summary: 'Added 2 entries to the list "Blocked devices"',
+    list: { id: "l_blocked", name: "Blocked devices" },
+    items: ["visitor:9c1f0e4b7a2d3e58", "ip:203.0.113.80"],
+    count: 2,
+  },
   settings: {
     summary: "Changed the rate limits",
     actor: { type: "dashboard", name: "Dashboard" },
@@ -505,6 +625,19 @@ function samplePayload(t, n = 0) {
         },
       ],
     };
+  if (t === "config_changed")
+    return {
+      type: "cap.config_changed",
+      at: Date.now(),
+      summary: "Dashboard blocked 12 users from Explore",
+      change: {
+        kind: "blocks",
+        summary: "blocked 12 users from Explore",
+        count: 12,
+        actor: { type: "dashboard", name: "Dashboard" },
+        ...(!instance && { siteKey, keyName: app.key?.name }),
+      },
+    };
   if (t === "digest") {
     const kinds = adding.triggers.length ? adding.triggers : ["block"];
     const events = Array.from({ length: 6 }, (_, i) =>
@@ -520,7 +653,16 @@ function samplePayload(t, n = 0) {
       events,
     };
   }
-  return { type: "cap.event", site_key: siteKey, event: sampleEvent(t, n) };
+  return {
+    type:
+      {
+        account_attack: "cap.account_attack",
+        account_sms_fraud: "cap.account_sms_fraud",
+        account_send_held: "cap.account_send_held",
+      }[t] ?? "cap.event",
+    site_key: siteKey,
+    event: sampleEvent(t, n),
+  };
 }
 
 const previewItems = $derived(
@@ -552,6 +694,17 @@ async function add() {
     }
   }
   if (!adding.triggers.length) return;
+  if (
+    !instance &&
+    projectKeys.length > 1 &&
+    adding.keyScope === "some" &&
+    !adding.keys.length
+  ) {
+    adding.error = "Pick at least one key";
+    adding.field = "keys";
+    document.getElementById("hook-keys")?.focus();
+    return;
+  }
   adding.busy = true;
   const body = {
     service: adding.service,
@@ -559,6 +712,9 @@ async function add() {
     triggers: adding.triggers,
     digest: digesting ? Number(adding.digest) : 0,
     min: digesting ? Number(adding.min) : 0,
+    ...(!instance && {
+      keys: adding.keyScope === "some" ? adding.keys : [],
+    }),
     filters: {
       ...adding.filters,
       countries: adding.where === "any" ? [] : adding.filters.countries,
@@ -729,7 +885,7 @@ function remove(h) {
 {/snippet}
 
 {#snippet countryLead(o)}
-  <img src={flagUrl(o.value)} alt="" class="h-3 w-4 shrink-0 rounded-[2px] object-cover outline-1 -outline-offset-1 outline-foreground/8" loading="lazy" />
+  <img src={flagUrl(o.value)} alt="" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" loading="lazy" />
 {/snippet}
 
 {#snippet conditionSettings(t)}
@@ -746,6 +902,12 @@ function remove(h) {
         lead={t === "agent" ? scopeLead : undefined}
         onchange={() => (samples = [t])}
       />
+      {#if t === "account_sensitive"}
+        <label class="mt-2.5 flex cursor-pointer items-center gap-2.5 text-sm">
+          <Checkbox label="Only send changes Cap asked to confirm" bind:checked={adding.filters.sensitiveChallenged} onchange={() => (samples = [t])} />
+          <span>Only send changes Cap asked to confirm</span>
+        </label>
+      {/if}
     </div>
   {:else if t === "score"}
     <label class="flex items-center gap-3 ps-7">
@@ -764,11 +926,17 @@ function remove(h) {
   {/if}
 {/snippet}
 
-<Group id={groupId} title="Webhooks" description={instance ? "Sign-ins, changes, updates and security advisories for this whole server. Each site key has its own webhooks for its events." : undefined} flush>
+{#snippet whenTags(h)}
+  {#each h.triggers as t (t)}<Tag>{TRIGGER_LABELS[t] ?? t}</Tag>{/each}
+  {#if h.digest}<Tag>{DIGEST_LABELS[h.digest]}</Tag>{/if}
+  {#if h.keys?.length && projectKeys.length > 1}<Tag>{h.keys.map((k) => keyNames[k] ?? k).join(", ")}</Tag>{/if}
+{/snippet}
+
+<Group id={groupId} title="Webhooks" description={instance ? "Events for this whole server. Each project has its own webhooks." : undefined} flush>
   {#snippet action()}{@render addButton()}{/snippet}
 
 {#if !hooks.length}
-  <Empty title="No webhooks yet">{instance ? "Hear about sign-ins, changes, updates and security advisories in Discord, Slack, Telegram, ntfy or your own server." : "Send blocks, AI agents, rule matches and more to Discord, Slack, Telegram, ntfy or your own server."}</Empty>
+  <Empty art="webhooks" title="No webhooks yet">{instance ? "Get sign-ins, changes and security advisories in Discord, Slack, Telegram, ntfy or your own server." : "Send blocks, rule matches and AI agents to Discord, Slack, Telegram, ntfy or your own server."}</Empty>
 {:else}
   <Table flush>
     <TableHeader>
@@ -793,7 +961,7 @@ function remove(h) {
               <span class="flex min-w-0 flex-col gap-0.5">
                 <span class="truncate font-medium">{h.name || (generic ? h.label : svc.name)}</span>
                 {#if h.name || !generic}
-                  <span class="truncate text-xs text-muted-foreground {generic ? 'font-mono' : ''}" title={h.label}>{h.name ? h.label : h.label === svc.name ? svc.blurb : h.label}</span>
+                  <span class="truncate text-xs text-muted-foreground {generic ? 'font-mono' : ''}" title={h.label}>{h.label === svc.name && !h.name ? svc.blurb : svc.id === "telegram" ? `Chat ${h.label}` : h.label}</span>
                 {/if}
                 {#if h.paused && !h.enabled}
                   <span class="text-xs text-destructive">Paused after {h.paused.fails} failed deliveries in a row</span>
@@ -801,15 +969,14 @@ function remove(h) {
                   <span class="flex items-center gap-2 text-xs sm:hidden {d.ok ? 'text-muted-foreground' : 'text-destructive'}">{d.ok ? "Delivered" : "Failed"} {ago(d.at)}<HealthStrip {rows} max={20} /></span>
                 {/if}
                 <span class="mt-1 flex flex-wrap gap-1 md:hidden">
-                  {#each h.triggers as t (t)}<Tag>{TRIGGER_LABELS[t] ?? t}</Tag>{/each}
+                  {@render whenTags(h)}
                 </span>
               </span>
             </span>
           </TableCell>
           <TableCell class="py-2.5! max-md:hidden">
             <span class="flex flex-wrap gap-1">
-              {#each h.triggers as t (t)}<Tag>{TRIGGER_LABELS[t] ?? t}</Tag>{/each}
-              {#if h.digest}<Tag>{DIGEST_LABELS[h.digest]}</Tag>{/if}
+              {@render whenTags(h)}
             </span>
           </TableCell>
           <TableCell class="whitespace-nowrap max-sm:hidden">
@@ -821,7 +988,7 @@ function remove(h) {
             {:else if d}
               <button
                 type="button"
-                class="flex cursor-pointer flex-col items-start rounded-sm text-left {tested === h.id ? 'wh-enter' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:[&>span:first-child]:underline"
+                class="flex cursor-pointer flex-col items-start rounded-sm text-left {tested === h.id ? 'wh-enter' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ring [&>span:first-child]:underline [&>span:first-child]:decoration-dotted [&>span:first-child]:underline-offset-[3px] [@media(hover:hover)]:hover:[&>span:first-child]:decoration-solid"
                 onclick={() => showLog(h)}
               >
                 <span class="font-medium {d.ok ? 'text-success' : 'text-destructive'}">{d.ok ? `Delivered, ${d.status}` : d.status ? `Failed, HTTP ${d.status}` : "Failed, no answer"}</span>
@@ -925,7 +1092,7 @@ function remove(h) {
           />
         </Field>
         <fieldset class="flex flex-col gap-2">
-          <legend class="pb-2 text-sm font-medium">Headers <span class="font-normal text-muted-foreground">(optional)</span></legend>
+          <legend class="pb-2 text-sm font-medium">Extra headers</legend>
           {#each adding.headers as h, i (i)}
             <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2">
               <Input aria-label="Header name" placeholder="Authorization" autocomplete="off" spellcheck="false" mono bind:value={h.name} />
@@ -985,6 +1152,23 @@ function remove(h) {
         {/if}
       </fieldset>
 
+      {#if !instance && projectKeys.length > 1}
+        <Field label="Keys" for="hookKeyScope" help={adding.keyScope === "some" ? "Account and blocking events still go out for every key." : ""}>
+          <div class="flex flex-col gap-2">
+            <Select id="hookKeyScope" bind:value={adding.keyScope} options={KEY_SCOPES} />
+            {#if adding.keyScope === "some"}
+              <MultiPick
+                id="hook-keys"
+                bind:value={adding.keys}
+                options={keyOptions}
+                any="Pick keys"
+                noun={["key", "keys"]}
+              />
+            {/if}
+          </div>
+        </Field>
+      {/if}
+
       {#if !instance}
         <Field label="From" for="hookWhere">
           <div class="flex flex-col gap-2">
@@ -1002,7 +1186,7 @@ function remove(h) {
           </div>
         </Field>
 
-        <Field label="How often" for="hookDigest" help={Number(adding.digest) ? "Cap groups matching events and sends one message with the counts, top reasons and countries." : ""}>
+        <Field label="How often" for="hookDigest" help={Number(adding.digest) ? "One message with the counts, top reasons and countries." : ""}>
           <Select id="hookDigest" bind:value={adding.digest} options={(catalog.webhookDigests.length ? catalog.webhookDigests : [0]).map((v) => [v, DIGEST_LABELS[v] ?? `${v}s`])} onchange={() => (samples = null)} />
         </Field>
 

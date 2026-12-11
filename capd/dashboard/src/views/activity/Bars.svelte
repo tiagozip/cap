@@ -17,7 +17,11 @@ let {
 } = $props();
 
 const PARTS = [
-  ["pass", "Passed", "color-mix(in oklab, var(--foreground) 22%, transparent)"],
+  [
+    "pass",
+    "Allowed",
+    "color-mix(in oklab, var(--foreground) 22%, transparent)",
+  ],
   ["flagged", "Flagged", "var(--warning)"],
   ["blocked", "Blocked", "var(--destructive)"],
 ];
@@ -184,7 +188,7 @@ const pick = (e) => {
             {#each PARTS as [k, name, c] (k)}
               {@const all = b.pass + b.flagged + b.blocked}
               <li class="grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 {hidden.includes(k) ? 'text-faint-foreground' : ''}">
-                <span class="size-2 shrink-0 rounded-full" style:background={c}></span>
+                <span class="size-2 shrink-0 rounded-[2px]" style:background={c}></span>
                 {name}
                 <span class="text-right text-faint-foreground tabular-nums">{all ? (b[k] && b[k] < all / 100 ? "<1%" : `${Math.round((b[k] / all) * 100)}%`) : ""}</span>
                 <span class="min-w-10 text-right tabular-nums">{b[k].toLocaleString()}</span>
@@ -214,7 +218,7 @@ const pick = (e) => {
       disabled={!off && shown.length === 1}
       onclick={() => toggle(k)}
     >
-      <span class="dot size-2 rounded-full" class:off style:--c={c}></span>{name}
+      <span class="swatch size-2 rounded-[2px]" class:off style:--c={c} aria-hidden="true"></span>{name}
     </button>
   {/each}
 </div>
@@ -222,13 +226,13 @@ const pick = (e) => {
 
 
 <style>
-  .dot {
+  .swatch {
     border: 1.5px solid var(--c);
     background: var(--c);
     transition: background-color 160ms ease-out;
   }
 
-  .dot.off {
+  .swatch.off {
     background: transparent;
   }
 

@@ -56,6 +56,7 @@ const startServer = async ({ prefix = PREFIX, env = {} } = {}) => {
       ADMIN_KEY: "security-test-admin-key-0123456789abcdef",
       DUCKDB_PATH: eventsDb,
       HIDE_RATELIMIT_IP_WARNING: "true",
+      WEBHOOK_ALLOW_PRIVATE: "",
       ...env,
     },
     stdout: "pipe",
@@ -113,6 +114,11 @@ describe("private address checks", async () => {
       "::ffff:a9fe:a9fe",
       "::127.0.0.1",
       "64:ff9b::a9fe:a9fe",
+      "64:ff9b:1::a00:1",
+      "2002:7f00:1::1",
+      "2002:a9fe:a9fe::",
+      "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "100::1",
       "not-an-ip",
     ])
       expect(isPrivateAddress(ip)).toBe(true);
@@ -127,9 +133,19 @@ describe("private address checks", async () => {
       "192.169.0.1",
       "2606:4700:4700::1111",
       "::ffff:1.1.1.1",
+      "2002:101:101::1",
+      "2001:4860:4860::8888",
       "fec0::1",
     ])
       expect(isPrivateAddress(ip)).toBe(false);
+  });
+
+  test("an aborted request stops before the lookup", async () => {
+    const { pinnedFetch } = await import("../src/policy/webhooks.js");
+    const gone = AbortSignal.abort();
+    await expect(
+      pinnedFetch("https://example.com/", { signal: gone }),
+    ).rejects.toThrow();
   });
 
   test("hostnames that are local without DNS", () => {
@@ -784,7 +800,38 @@ describe("running server", () => {
     expect(statuses).toEqual([200, 200, 200]);
   });
 
-  test("failed logins from many clients don't throttle the admin", async () => {
+  test("failed logins from many clients slow down clients that never signed in", async () => {
+    const client = new RedisClient(REDIS_URL);
+    const window = Math.floor(Date.now() / 600_000);
+    const total = `${PREFIX}srv:auth:failures:all:${window}`;
+    const known = await client.send("KEYS", [`${PREFIX}srv:auth:known:*`]);
+    if (known.length) await client.send("DEL", known);
+    await client.send("SET", [total, "5000"]);
+    const statuses = [];
+    for (let i = 0; i < 3; i++)
+      statuses.push(
+        (
+          await fetch(`${server.base}/auth/login`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ admin_key: "wrong" }),
+          })
+        ).status,
+      );
+    expect(statuses).toEqual([401, 429, 429]);
+    await client.send("DEL", [total]);
+    client.close();
+    const ok = await fetch(`${server.base}/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        admin_key: "security-test-admin-key-0123456789abcdef",
+      }),
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  test("failed logins from many clients don't throttle an admin who signed in before", async () => {
     const client = new RedisClient(REDIS_URL);
     const window = Math.floor(Date.now() / 600_000);
     await client.send("SET", [
@@ -811,6 +858,59 @@ describe("running server", () => {
 
 describe("secret box", async () => {
   const { openSecret, sealSecret } = await import("../src/secret-box.js");
+
+  test("sealed fields leave the rest readable and fail shut", async () => {
+    const { openFields, sealFields } = await import("../src/secret-box.js");
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "secret-box-admin-key-0123456789";
+    const hook = {
+      id: "wh_1",
+      url: "https://example.com/hook",
+      enabled: true,
+      secret: "whsec_x",
+      headers: [{ name: "X-Token", value: "t0ken" }],
+    };
+    const stored = sealFields("sk", hook, ["secret", "headers", "config"]);
+    expect(stored).toMatchObject({ id: "wh_1", url: hook.url, enabled: true });
+    expect(JSON.stringify(stored)).not.toContain("whsec_x");
+    expect(JSON.stringify(stored)).not.toContain("t0ken");
+    expect(openFields("sk", stored)).toEqual(hook);
+    expect(openFields("sk", hook)).toEqual(hook);
+    const lost = openFields("other", stored);
+    expect(lost).toEqual({
+      id: "wh_1",
+      url: hook.url,
+      enabled: false,
+      enabledBefore: true,
+      sealed: stored.sealed,
+      unreadable: true,
+    });
+    expect(
+      sealFields("other", { ...lost, secret: "minted" }, [
+        "secret",
+        "headers",
+        "config",
+      ]),
+    ).toEqual(stored);
+    process.env.ADMIN_KEY = before;
+  });
+
+  test("the previous admin key still opens secrets until they are sealed again", async () => {
+    const { resealSecret } = await import("../src/secret-box.js");
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "old-admin-key-0123456789";
+    const sealed = sealSecret("sk", "whsec_x");
+    process.env.ADMIN_KEY = "new-admin-key-0123456789";
+    expect(openSecret("sk", sealed)).toBe(null);
+    process.env.ADMIN_KEY_PREVIOUS = "wrong-one, old-admin-key-0123456789";
+    expect(openSecret("sk", sealed)).toBe("whsec_x");
+    const fresh = resealSecret("sk", sealed);
+    expect(resealSecret("sk", fresh)).toBe(null);
+    delete process.env.ADMIN_KEY_PREVIOUS;
+    expect(openSecret("sk", fresh)).toBe("whsec_x");
+    expect(openSecret("sk", sealed)).toBe(null);
+    process.env.ADMIN_KEY = before;
+  });
 
   test("round trips and binds to the site key and admin key", () => {
     const before = process.env.ADMIN_KEY;

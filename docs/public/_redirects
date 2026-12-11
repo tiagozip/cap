@@ -21,3 +21,7 @@
 /de/guide/standalone/* /de/guide/capd/:splat 301
 /fr/guide/standalone/* /fr/guide/capd/:splat 301
 /th/guide/standalone/* /th/guide/capd/:splat 301
+/guide/capd/ban-sync      /guide/capd/feeds-and-syncing      301
+/guide/capd/ban-sync.html /guide/capd/feeds-and-syncing.html 301
+/guide/capd/update-checks       /guide/capd/options.html#update-checks 301
+/guide/capd/update-checks.html  /guide/capd/options.html#update-checks 301

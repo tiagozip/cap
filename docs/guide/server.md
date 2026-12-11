@@ -12,27 +12,15 @@ head:
 `@cap.js/server` is superseded by [`capjs-core`](./capjs-core.md). New projects should use `capjs-core`, which keeps no state of its own, runs on Cloudflare Workers and Lambda, and is what [capd](./capd/index.md) is built on. `@cap.js/server` only issues SHA-256 challenges, without HashWX or instrumentation. See [migrating from `@cap.js/server`](./capjs-core.md#how-it-differs-from-cap-js-server).
 :::
 
-`@cap.js/server` is Cap's server-side library for creating and validating challenges. Install it using your preferred package manager:
+`@cap.js/server` is Cap's older server-side library for creating and validating challenges. Install it from npm:
 
-::: code-group
-
-```bash [bun]
-bun add @cap.js/server
-```
-
-```bash [npm]
+```bash
 npm i @cap.js/server
 ```
 
-```bash [pnpm]
-pnpm i @cap.js/server
-```
+## Setup
 
-:::
-
-## Getting started
-
-You'll need a database to store challenges and tokens. Here's an example using Bun's SQL module and a Postgres DB:
+The library needs a database for challenges and tokens. This setup stores both in Postgres through Bun's SQL module:
 
 ```js
 import Cap from "@cap.js/server";
@@ -139,7 +127,7 @@ const cap = new Cap({
 export default cap;
 ```
 
-Now, you can connect this to your backend to expose the routes needed for the widget:
+Then expose the two routes the widget calls:
 
 ::: code-group
 
@@ -207,98 +195,33 @@ fastify.listen({ port: 3000 });
 
 :::
 
-In this example, the Cap API is at `/cap/`. Set that as the widget's `data-cap-api-endpoint`, as described in the [widget docs](./widget.md).
+With these routes, set the widget's [`data-cap-api-endpoint`](./widget.md#usage) to `/cap/`.
 
-When someone completes the CAPTCHA and sends the token back to your backend, you can validate the token and proceed with your logic.
+When a form arrives with a token, validate it before you act on the submission:
 
 ```js
 const { success } = await cap.validateToken("...");
 
 if (!success) throw new Error("invalid cap token");
-
-// ...your logic
 ```
 
-## Methods and arguments
+## API reference
 
-#### `new Cap({ ... })`
+| Method | Arguments | Returns |
+| --- | --- | --- |
+| `new Cap(options)` | See the next table | A `Cap` instance. You can read or change its options on `cap.config`. |
+| `await cap.createChallenge(options?)` | `challengeCount` 50, `challengeSize` 32, `challengeDifficulty` 4, `expiresMs` 600000 | `{ challenge, token, expires }` |
+| `await cap.redeemChallenge({ token, solutions })` | The widget's redeem body | `{ success, token, expires }`, or `{ success: false, message }` |
+| `await cap.validateToken(token, options?)` | `keepToken`, `false` by default | `{ success }` |
+| `await cap.cleanup()` | None | Deletes all expired challenges and tokens. |
 
-**Arguments**
+The constructor takes these options:
 
-```json
-{
-  "disableAutoCleanup": false,
-
-  "storage": {
-    "challenges": {
-      "store": "async (token, challengeData) => {}",
-      "read": "async (token) => {}",
-      "delete": "async (token) => {}",
-      "deleteExpired": "async () => {}"
-    },
-    "tokens": {
-      "store": "async (tokenKey, expires) => {}",
-      "get": "async (tokenKey) => {}",
-      "delete": "async (tokenKey) => {}",
-      "deleteExpired": "async () => {}"
-    }
-  },
-
-  "state": {
-    "challengesList": {},
-    "tokensList": {}
-  }
-
-  // deprecated:
-
-  // used for json keyval storage
-  // "tokens_store_path": ".data/tokensList.json",
-
-  // disables all filesystem operations, usually used alongside editing the state
-  // "noFSState": false,
-}
-```
-
-You can always access or set the options of the `Cap` class by accessing or modifying the `cap.config` object.
-
-#### `await cap.createChallenge({ ... })`
-
-**Arguments**
-
-```json
-{
-  "challengeCount": 50,
-  "challengeSize": 32,
-  "challengeDifficulty": 4,
-  "expiresMs": 600000
-}
-```
-
-**Response:** `{ challenge, token, expires }`
-
-#### `cap.redeemChallenge({ ... })`
-
-```json
-{
-  token,
-  solutions
-}
-```
-
-**Response:** `{ success, token, expires }` on success, `{ success: false, message }` on failure
-
-#### `await cap.validateToken("...", { ... })`
-
-**Arguments:**
-
-```json
-{
-  "keepToken": false
-}
-```
-
-**Response:** `{ success }`
-
-#### `await cap.cleanup()`
-
-Cleans up all expired challenges and tokens. This is usually done for you by default.
+| Option | Description |
+| --- | --- |
+| `storage.challenges` | `store(token, challengeData)`, `read(token)`, `delete(token)` and `deleteExpired()` |
+| `storage.tokens` | `store(tokenKey, expires)`, `get(tokenKey)`, `delete(tokenKey)` and `deleteExpired()` |
+| `state` | In-memory `challengesList` and `tokensList` |
+| `disableAutoCleanup` | Turns off automatic cleanup. By default the library cleans up when the process exits, and at most once every 5 minutes during `createChallenge`, `redeemChallenge` and `validateToken`. |
+| `tokens_store_path` | Deprecated. The JSON file for tokens without a `storage` config, `.data/tokensList.json` by default. |
+| `noFSState` | Deprecated. `true` turns off all filesystem operations, and was usually set together with `state`. |

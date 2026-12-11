@@ -1,100 +1,98 @@
 ---
 title: Cap vs SilentShield
-description: "Cap vs SilentShield: open-source, self-hosted proof-of-work CAPTCHA versus a hosted behavioral bot-detection service. Compare privacy, pricing and control."
+description: "How Cap, an open-source self-hosted proof-of-work CAPTCHA, compares with SilentShield's hosted behavioral bot detection on privacy, pricing and control."
 faq:
   - q: Is Cap better than SilentShield?
-    a: "For teams that want an open-source, self-hosted CAPTCHA with no per-request fees and full control over difficulty and data, Cap is the stronger choice. SilentShield fits teams that want a managed, invisible, behavioral-analysis service and are comfortable with a request quota and a third-party dependency."
+    a: "It depends on what you need. Cap suits teams that want to host their own CAPTCHA, read its code and pay no per-request fees. SilentShield suits WordPress sites that want an invisible plugin with nothing to host and whose traffic fits its quota."
   - q: Is Cap open source?
-    a: "Yes. Cap is fully open source under the Apache 2.0 license, including the widget, the server, and capd, the Docker deployment."
+    a: "Yes. The widget, the server library and capd are all licensed under Apache 2.0."
   - q: Is SilentShield open source?
-    a: "No. SilentShield is a closed-source hosted service. Its detection logic runs on SilentShield's servers and cannot be audited or self-hosted."
+    a: "No. SilentShield's detection runs on Forge12's servers, and you can't read or host it."
   - q: Which is better for self-hosting?
-    a: "Cap. It ships as a small Docker deployment you run on your own infrastructure with no third-party round-trip. SilentShield does not offer a self-hosted option."
+    a: "Cap, because SilentShield has no self-hosted version. capd runs in one Docker container next to Valkey."
   - q: Which is better for privacy-focused teams?
-    a: "Cap keeps everything on your servers: no cookies, no behavioral profiling, no data sent to any vendor. SilentShield is GDPR-oriented with EU servers, but its model depends on analyzing user interaction patterns on a third-party service."
+    a: "With Cap, visitor data stays on your servers. SilentShield processes data in the EU, but it still receives each visitor's interaction signals."
 ---
 
 # Cap vs SilentShield
 
-**Short answer:** Cap is the better choice if you want an open-source (Apache 2.0), self-hosted CAPTCHA with no request quotas: it is free at any volume and imposes a computational cost that bots cannot act around. SilentShield is a closed-source hosted service with behavioral bot detection, free up to 500 requests per month and paid from €9/month for 5,000; it fits WordPress sites that want a managed, invisible plugin.
+SilentShield is a hosted, invisible bot-protection service built by Forge12, a German company. It classifies visitors by how they behave: a machine-learning model looks at mouse movement, keyboard input, scrolling and timing, so most people never see a challenge. Most sites use it through its WordPress plugin for Contact Form 7, WPForms and Elementor.
 
-SilentShield is a hosted, invisible bot-protection service built by Forge12, a German company. It detects bots through behavioral analysis: an AI model evaluates mouse movement, keyboard input, scroll behavior, and interaction timing, so most users never see a challenge. It's popular in the WordPress ecosystem through its Contact Form 7 / WPForms / Elementor plugin.
+Cap is a free, open-source, self-hosted CAPTCHA that uses proof of work and [instrumentation challenges](../instrumentation.md) instead of puzzles. Every solve costs the bot CPU time, however well it imitates a person.
 
-Cap is a free, open-source, self-hosted CAPTCHA alternative that replaces visual puzzles with proof-of-work and [instrumentation challenges](../instrumentation.md). The two take fundamentally different approaches: SilentShield guesses whether you're human from how you behave, Cap makes automation expensive regardless of how well a bot imitates a human.
+## Summary
 
-## Quick verdict
-
-Cap is the better choice for teams that want an open-source, self-hosted CAPTCHA with no request quotas, deterministic difficulty, and full control over their users' data. SilentShield can suit WordPress sites that want a managed, zero-config, invisible product and whose traffic fits inside a paid tier. The core trade: SilentShield's verdicts are made by a closed model on someone else's servers; Cap's challenges run on yours, and you set the rules.
+Cap suits teams that want an open-source CAPTCHA on their own servers, with no request quota and a difficulty they set. SilentShield suits WordPress sites that want an invisible plugin with nothing to host, and whose traffic fits in a paid tier. SilentShield's model decides who passes on Forge12's servers, while Cap's challenges run on yours under your rules.
 
 ## Comparison
 
 | | Cap | SilentShield |
 | :-- | :-- | :-- |
 | Open source | ✅ Apache 2.0, client and server | ❌ Closed-source service |
-| Self-hosted | ✅ Docker (one container plus Valkey) | ❌ Hosted only (EU servers) |
-| Free to use | ✅ At any volume | 🟨 Free up to 500 requests/month |
-| Per-request fees | ✅ None | ❌ Tiered: €9/mo for 5,000, €29/mo for 25,000 requests |
-| Primary mechanism | Proof-of-work + instrumentation | Behavioral analysis (mouse, keyboard, scroll, timing) |
-| Difficulty you control | ✅ You set it per site key, and your rules raise it for suspicious traffic | ❌ Model decides |
-| Auditable detection logic | ✅ Read the code | ❌ Proprietary |
-| Data leaves your infrastructure | ✅ Never | ❌ Interaction signals processed by SilentShield |
-| Works without behavioral profiling | ✅ | ❌ Behavioral signals are the product |
-| Widget customization | ✅ CSS variables for colors, size, shape | n/a (invisible by default) |
-| reCAPTCHA-compatible siteverify | ✅ | ❌ |
-| WordPress plugin | Community integrations | ✅ First-party (CF7, WPForms, Elementor, WooCommerce) |
+| Self-hosted | ✅ Docker, one container plus Valkey | ❌ Hosted only, on EU servers |
+| Free to use | ✅ At any volume | 🟨 Up to 500 requests a month |
+| Per-request fees | ✅ None | ❌ €9 a month for 5,000 requests, €29 a month for 25,000 |
+| Main mechanism | Proof of work and instrumentation | Behavioral analysis of mouse, keyboard, scroll and timing |
+| Difficulty you control | ✅ Set per site key, raised by your rules | ❌ The model decides |
+| Detection code you can read | ✅ | ❌ |
+| Visitor data sent to a vendor | ✅ No | ❌ Interaction signals go to SilentShield |
+| Works without behavioral profiling | ✅ | ❌ |
+| Widget customization | ✅ CSS variables for colors, size and shape | Not applicable, invisible by default |
+| reCAPTCHA-compatible `/siteverify` | ✅ | ❌ |
+| WordPress plugin | Community integrations | ✅ First-party, for CF7, WPForms, Elementor and WooCommerce |
 
-## Where SilentShield makes sense
+## SilentShield use cases
 
-- You run a WordPress site and want a plug-and-play plugin with nothing to host.
-- You want fully invisible protection and accept that a third-party model makes the pass/block decision.
-- Your form volume fits comfortably inside a paid tier and the quota model doesn't bother you.
-- EU-hosted processing (servers in Germany) satisfies your compliance requirements.
+- You run a WordPress site and want a plugin with nothing to host.
+- You want fully invisible protection and accept that a third-party model decides who passes.
+- Your form volume fits in a paid tier.
+- Processing in Germany meets your compliance requirements.
 
-## Where Cap is the better choice
+## Differences
 
-- **Open source, end to end.** Cap is Apache 2.0: widget, server, dashboard. You can audit exactly what runs in your users' browsers and on your servers. SilentShield's detection is a black box by design.
-- **Self-hosted, no quotas.** Cap runs on your own infrastructure (a $5 VPS covers most sites) with no per-request fees and no monthly cap. SilentShield's free tier is 500 requests/month, which busier forms can exceed quickly.
-- **The verdict is yours.** Behavioral systems produce a score, and when the model misfires there's no knob for you to turn. With Cap you set the difficulty per site key and [raise it with rules](../capd/index.md#adaptive-difficulty) for traffic you don't trust. You decide how expensive a challenge is, and every user has a guaranteed path through.
-- **Cost-based, not guess-based.** Behavioral analysis is a classification problem, and bots that replay recorded human input or use browser automation with humanized cursors attack the classifier directly. Cap's proof-of-work imposes a real computational cost that holds even against a bot that behaves perfectly, and [instrumentation challenges](../instrumentation.md) add a second, independent layer.
-- **No third-party in the request path.** With Cap, nothing about your visitors (not their interaction patterns, not their IPs) is sent to a vendor. SilentShield is GDPR-oriented and EU-hosted, but the model still requires shipping interaction signals to their servers.
-- **Drop-in migration path.** Cap's `/siteverify` endpoint is compatible with reCAPTCHA's API shape, so it slots into existing verification code with a URL swap.
+- **Open source throughout.** The widget, server and dashboard are licensed under Apache 2.0, so you can read exactly what runs in your visitors' browsers and on your servers. SilentShield's detection is proprietary.
+- **Self-hosted, no quotas.** Cap runs on your own infrastructure with no per-request fees and no monthly cap. capd idles at about 30 MB of memory and fits on a $5 VPS. SilentShield's free tier stops at 500 requests a month.
+- **You set the difficulty.** A behavioral system produces a score, and when the model gets a visitor wrong there's no setting for you to change. With Cap you set the difficulty per site key and [raise it with rules](../capd/index.md#adaptive-difficulty) for traffic you don't trust.
+- **A cost instead of a guess.** Bots that replay recorded human input, or drive a browser with humanized cursor movement, attack a behavioral classifier directly. Cap's proof of work costs CPU time even for a bot that behaves like a person, and [instrumentation challenges](../instrumentation.md) check the browser separately.
+- **No vendor in the request path.** Cap doesn't send your visitors' interaction patterns or IP addresses to a bot-detection vendor.
+- **Compatible verification.** Cap's `/siteverify` takes the same `secret` and `response` fields as reCAPTCHA's, so existing verification code needs a new URL and secret.
 
-## Where they're similar
+## Similarities
 
-- Both avoid image puzzles entirely: no traffic lights, no crosswalks, no distorted text.
-- Both are designed with GDPR in mind and set no tracking cookies.
-- Both ship a small client (SilentShield states under 10 KB, Cap's widget is ~20 KB).
-- Both aim for a near-invisible experience for legitimate users.
+- Neither shows image puzzles or distorted text.
+- Both are designed with GDPR in mind.
+- Both have small clients. Forge12 states that SilentShield's is under 10 KB, and Cap's widget script is about 20 KB gzipped.
+- Both stay out of the way for most legitimate visitors.
 
 ## Privacy and data control
 
-SilentShield markets a stronger privacy posture than reCAPTCHA's: EU servers, EU-only processing, and pseudonymised data, per Forge12's own descriptions. But its architecture still requires observing and processing how each visitor moves, types, and scrolls, on infrastructure you don't control. Cap sidesteps the question: there is no behavioral profile because the mechanism doesn't need one, and there is no vendor because you are the host. For a full breakdown of the regulations Cap is built around, see [Compliance](../compliance.md).
+Forge12 describes SilentShield as processing data only on EU servers and pseudonymizing it, which is a stronger position than reCAPTCHA's. SilentShield still has to observe how each visitor moves, types and scrolls, and it processes that data on infrastructure you don't control. Cap doesn't build a behavioral profile and sends nothing to a vendor, because you host it. The regulations Cap is designed around are covered under [compliance](../compliance.md).
 
 ## FAQ
 
 ### Is Cap better than SilentShield?
 
-For teams that want an open-source, self-hosted CAPTCHA with no per-request fees and full control over difficulty and data, Cap is the stronger choice. SilentShield fits teams that want a managed, invisible, behavioral-analysis service and are comfortable with a request quota and a third-party dependency.
+It depends on what you need. Cap suits teams that want to host their own CAPTCHA, read its code and pay no per-request fees. SilentShield suits WordPress sites that want an invisible plugin with nothing to host and whose traffic fits its quota.
 
 ### Is Cap open source?
 
-Yes. Cap is fully open source under the Apache 2.0 license, including the widget, the server, and capd, the Docker deployment.
+Yes. The widget, the server library and capd are all licensed under Apache 2.0.
 
 ### Is SilentShield open source?
 
-No. SilentShield is a closed-source hosted service. Its detection logic runs on SilentShield's servers and cannot be audited or self-hosted.
+No. SilentShield's detection runs on Forge12's servers, and you can't read or host it.
 
 ### Which is better for self-hosting?
 
-Cap. It ships as a small Docker deployment you run on your own infrastructure with no third-party round-trip. SilentShield does not offer a self-hosted option.
+Cap, because SilentShield has no self-hosted version. capd runs in one Docker container next to Valkey.
 
 ### Which is better for privacy-focused teams?
 
-Cap keeps everything on your servers: no cookies, no behavioral profiling, no data sent to any vendor. SilentShield is GDPR-oriented with EU servers, but its model depends on analyzing user interaction patterns on a third-party service.
+With Cap, visitor data stays on your servers. SilentShield processes data in the EU, but it still receives each visitor's interaction signals.
 
 ## See also
 
-- [Live demo](../demo.md): try Cap in your browser
-- [How Cap detects bots](../effectiveness.md): proof-of-work + instrumentation
-- [All alternatives](../alternatives.md): full feature matrix
-- [Best CAPTCHA alternatives in 2026](../best-captcha-alternatives.md): the wider field compared
+- [Live demo](../demo.md)
+- [How Cap detects bots](../effectiveness.md)
+- [All alternatives](../alternatives.md)
+- [Best CAPTCHA alternatives in 2026](../best-captcha-alternatives.md)

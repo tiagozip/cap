@@ -22,7 +22,7 @@ Cap 是一个免费、开源、自托管的 CAPTCHA（人机验证）替代方�
 
 有一项标准 Cap 是刻意不满足的：它不提供托管服务。如果你完全不想运行任何基础设施，那么 Cloudflare Turnstile 或 FriendlyCaptcha 会更适合你。
 
-::: tip 提示
+::: tip
 
 根据内部测试，Cap 的质询放弃率低于同类方案，对隐私浏览器的兼容性也更好。
 

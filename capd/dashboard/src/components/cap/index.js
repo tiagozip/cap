@@ -24,6 +24,7 @@ export { default as MenuSeparator } from "./MenuSeparator.svelte";
 export { default as PageHeader } from "./PageHeader.svelte";
 export { default as RangePicker } from "./RangePicker.svelte";
 export { default as Row } from "./Row.svelte";
+export { default as ScoreRing } from "./ScoreRing.svelte";
 export { default as SectionNav } from "./SectionNav.svelte";
 export { default as Segmented } from "./Segmented.svelte";
 export { default as Select } from "./Select.svelte";

@@ -16,7 +16,7 @@ import {
   createReceipt,
 } from "../components/ui/index.js";
 import { api } from "../lib/api.js";
-import { app, loadKeys, navigate } from "../lib/state.svelte.js";
+import { app, loadKeys, navigate, projectOf } from "../lib/state.svelte.js";
 import OriginList from "./config/OriginList.svelte";
 import { normalizeOrigin } from "./config/origins.js";
 import { PRESETS } from "./config/presets.js";
@@ -32,6 +32,18 @@ let nameInvalid = $state(false);
 let submitting = $state(false);
 let created = $state(null);
 let setUpButton = $state(null);
+const newProject = app.createProject;
+const project = newProject
+  ? null
+  : (app.createKeyProject ??
+    (app.route.view === "project"
+      ? app.route.id
+      : projectOf(app.key?.siteKey)?.id) ??
+    null);
+app.createKeyProject = null;
+app.createProject = false;
+let projectName = $state("");
+let projectInvalid = $state(false);
 
 const LAND = 520;
 const envCopy = createReceipt(2000);
@@ -72,6 +84,28 @@ const setUp = () => {
 async function submit() {
   error = "";
   nameInvalid = false;
+  projectInvalid = false;
+  const title = projectName.trim();
+  if (newProject && !title) {
+    error = "Give the project a name.";
+    projectInvalid = true;
+    document.getElementById("newProjectName")?.focus();
+    return;
+  }
+  if (newProject) {
+    submitting = true;
+    const made = await api("POST", "/projects", { name: title });
+    if (!made?.project?.id) {
+      submitting = false;
+      error = made?.error || "Couldn't create the project. Try again.";
+      return;
+    }
+    await loadKeys();
+    submitting = false;
+    app.createKeyOpen = false;
+    navigate({ view: "project", id: made.project.id });
+    return;
+  }
   const finalName = name.trim() || suggested;
   if (!finalName) {
     error = "Give this key a name so you can find it later.";
@@ -97,12 +131,14 @@ async function submit() {
     name: finalName,
     ...preset.config,
     ...(list.length && { corsOrigins: list }),
+    ...(project && { project }),
   });
-  submitting = false;
   if (!res?.siteKey || !res?.secretKey) {
+    submitting = false;
     error = res?.error || "Couldn't create the key. Try again.";
     return;
   }
+  submitting = false;
   const hosts = list.map((o) => {
     try {
       return new URL(o).host;
@@ -128,14 +164,16 @@ async function submit() {
   await tick();
   setUpButton?.focus();
   await loadKeys();
+  if (app.route.view === "project")
+    navigate({ view: "key", siteKey: res.siteKey, tab: "activity" });
 }
 </script>
 
 {#snippet trace()}<Splash land={LAND} origin={created?.at} />{/snippet}
 
 <Dialog
-  title={created ? "Your site key is ready" : "Create site key"}
-  description={created ? "Your server uses the secret key to check tokens." : "Each key has its own settings and analytics."}
+  title={created ? "Your site key is ready" : newProject ? "Create project" : "Create site key"}
+  description={created ? "Your server uses the secret key to check tokens." : newProject ? "Keys in a project share accounts." : "Each key has its own settings and analytics."}
   bare={!!created}
   guard={!!created}
   overlay={created ? trace : undefined}
@@ -172,6 +210,26 @@ async function submit() {
         submit();
       }}
     >
+      {#if newProject}
+        <Field label="Project name" for="newProjectName">
+          <Input
+            id="newProjectName"
+            type="text"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="My shop"
+            invalid={projectInvalid}
+            aria-describedby="newKeyError"
+            bind:value={projectName}
+            oninput={() => {
+              projectInvalid = false;
+              error = "";
+            }}
+          />
+        </Field>
+      {/if}
+
+      {#if !newProject}
       <Field label="Name" for="newKeyName">
         <Input
           id="newKeyName"
@@ -206,11 +264,11 @@ async function submit() {
 
       <div class="flex flex-col gap-3 border-t border-border pt-4">
         <div class="flex items-center justify-between gap-4">
-          <div class="flex flex-col gap-0.5">
-            <label for="newKeyCorsEnabled" class="text-sm font-medium">Only allow my websites</label>
-            <p class="text-xs text-pretty text-muted-foreground">Other sites can't load puzzles with this key.</p>
-          </div>
-          <Switch id="newKeyCorsEnabled" bind:checked={corsOn} />
+          <label for="newKeyCorsEnabled" class="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 py-1">
+            <span class="text-sm font-medium">Only allow my websites</span>
+            <span class="text-xs text-pretty text-muted-foreground">Other sites can't load puzzles with this key.</span>
+          </label>
+          <span class="grid min-h-11 min-w-11 place-items-center"><Switch id="newKeyCorsEnabled" bind:checked={corsOn} /></span>
         </div>
         {#if corsOn}
           <div>
@@ -218,6 +276,8 @@ async function submit() {
           </div>
         {/if}
       </div>
+
+      {/if}
 
       {#if error}
         <p id="newKeyError" class="text-sm text-destructive" role="alert">{error}</p>
@@ -234,8 +294,8 @@ async function submit() {
       <Button class="ck-in" style="--d: {LAND + 290}ms" variant="primary" bind:ref={setUpButton} onclick={setUp}>Set up the widget</Button>
     {:else}
       <Button variant="ghost" onclick={close}>Cancel</Button>
-      <Button variant="primary" type="submit" form="createKeyForm" disabled={submitting}>
-        {submitting ? "Creating site key" : "Create site key"}
+      <Button variant="primary" type="submit" form="createKeyForm" loading={submitting}>
+        {newProject ? (submitting ? "Creating project" : "Create project") : submitting ? "Creating site key" : "Create site key"}
       </Button>
     {/if}
   {/snippet}

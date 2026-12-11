@@ -1,0 +1,32 @@
+[Unit]
+Description=Cap Gate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+CacheDirectory=cap-gate
+LoadCredential=secret:/etc/cap-gate/secret
+Environment=HOME=/var/cache/cap-gate
+Environment=BUN_INSTALL_CACHE_DIR=/var/cache/cap-gate
+Environment=BIND=127.0.0.1:8923
+Environment=TARGET=http://127.0.0.1:3000
+Environment=CAP_GATE_SECRET_FILE=%d/secret
+EnvironmentFile=-/etc/cap-gate/env
+ExecStart=/usr/bin/env bunx @cap.js/gate
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

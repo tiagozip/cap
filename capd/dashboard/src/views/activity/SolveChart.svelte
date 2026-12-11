@@ -109,12 +109,18 @@ const stats = $derived.by(() => {
 />
 
 {#if stats}
-  <div class="mt-4 border-t border-border pt-4">
-    <p class="max-w-md text-sm text-pretty text-muted-foreground">
-      Half of all solves finish in <span class="font-medium text-foreground tabular-nums">{latency(stats.median)}</span>.
-      The fastest tenth take under <span class="font-medium text-foreground tabular-nums">{latency(stats.p10)}</span>, and
-      <span class="font-medium tabular-nums {stats.fastBad > stats.allBad * 1.5 ? 'text-warning' : 'text-foreground'}">{stats.fastBad}%</span>
-      of those were flagged or blocked, against {stats.allBad}% overall.
-    </p>
-  </div>
+  <dl class="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4 text-sm">
+    <div class="flex min-w-0 flex-col gap-0.5">
+      <dt class="truncate text-xs text-muted-foreground">Fastest 10%</dt>
+      <dd class="font-medium tabular-nums">{latency(stats.p10)}</dd>
+    </div>
+    <div class="flex min-w-0 flex-col gap-0.5" title="Share of the fastest 10% that were flagged or blocked">
+      <dt class="truncate text-xs text-muted-foreground">Of those flagged</dt>
+      <dd class="font-medium tabular-nums {stats.fastBad > stats.allBad * 1.5 ? 'text-warning' : ''}">{stats.fastBad}%</dd>
+    </div>
+    <div class="flex min-w-0 flex-col gap-0.5" title="Share of all solves that were flagged or blocked">
+      <dt class="truncate text-xs text-muted-foreground">Flagged overall</dt>
+      <dd class="font-medium tabular-nums">{stats.allBad}%</dd>
+    </div>
+  </dl>
 {/if}

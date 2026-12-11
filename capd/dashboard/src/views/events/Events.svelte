@@ -76,11 +76,14 @@ const DECISIONS = {
   failBad: ["Failed", "font-medium text-destructive"],
   block: ["Blocked", "font-medium text-destructive"],
   limit: ["Rate limited", "font-medium text-violet"],
+  challenge: ["Challenged", "text-foreground"],
+  maze: ["Sent to maze", "font-medium text-warning"],
 };
 const KINDS = {
   challenge: ["Challenge issued", "radar", "bg-info/12 text-info"],
   redeem: ["Challenge solved", "check", "bg-primary/12 text-primary"],
   siteverify: ["Token verified", "key", "bg-success/12 text-success"],
+  gate: ["Page request", "globe", "bg-muted text-muted-foreground"],
 };
 const clock = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
@@ -105,6 +108,8 @@ const sliceTime = new Intl.DateTimeFormat(undefined, {
 });
 const dayOf = (ts) => new Date(ts).toDateString();
 const decisionNote = (e) => {
+  if (e.type === "gate")
+    return e.reason === "trapped" ? "Trapped crawler" : (e.rule ?? "");
   if (e.rule) return "Matched a rule";
   if (e.agent) return agentName(e.agent);
   if (e.reason && e.reason !== "rate_limited") return reasonLabel(e.reason);
@@ -115,12 +120,16 @@ const decisionNote = (e) => {
   return "";
 };
 const issued = (x) => x.type === "challenge" && x.outcome === "pass";
+const STEP_NAMES = {
+  challenge: "Challenge request",
+  redeem: "Solve",
+  siteverify: "Token check",
+  gate: "Page request",
+};
 const failedKind = (x) =>
-  x.outcome === "fail" && x.type === "redeem"
-    ? ["Solve failed", "ban", "bg-muted text-muted-foreground"]
-    : x.outcome === "fail" && x.type === "siteverify"
-      ? ["Verify failed", "ban", "bg-muted text-muted-foreground"]
-      : null;
+  x.outcome === "fail" && (x.type === "redeem" || x.type === "siteverify")
+    ? [STEP_NAMES[x.type], "x", "bg-muted text-muted-foreground"]
+    : null;
 const childNote = (e) =>
   e.type === "challenge"
     ? (e.origin ?? "")
@@ -130,6 +139,7 @@ const childNote = (e) =>
         ? reasonLabel(e.reason)
         : "";
 const kindNote = (e) => {
+  if (e.type === "gate") return `${e.origin ?? ""}${e.path ?? ""}`;
   if (e.type === "redeem" && e.outcome === "pass" && e.solve_ms)
     return `Solved in ${latency(e.solve_ms)}`;
   if (e.outcome === "fail") return e.origin ? `on ${e.origin}` : "";
@@ -939,10 +949,10 @@ const rowClick = (id) => (node) => {
 
 {#snippet line(e, g, child, open)}
   {@const selected = drawerOpen && drawerId === e.id}
-  {@const d0 = g?.timedOut ? "timeout" : (g ? g.events.every(issued) : issued(e)) ? "issued" : g ? g.decision : isFlagged(e) ? "flagged" : e.outcome}
+  {@const d0 = e.type === "gate" ? (e.action === "maze" ? "maze" : e.outcome) : g?.timedOut ? "timeout" : (g ? g.events.every(issued) : issued(e)) ? "issued" : g ? g.decision : isFlagged(e) ? "flagged" : e.outcome}
   {@const d = d0 === "fail" ? failKind((g?.events ?? [e]).find((x) => x.outcome === "fail") ?? e) : d0}
   {@const decision = DECISIONS[d] ?? [d, "text-foreground"]}
-  {@const kind = g?.timedOut ? ["Challenge expired", "clock", "bg-muted text-faint-foreground"] : e.outcome === "block" ? ["Request blocked", "ban", "bg-destructive/12 text-destructive"] : e.outcome === "limit" ? ["Too many requests", "clock", "bg-violet/12 text-violet"] : failedKind(e) ?? (KINDS[e.type] ?? [e.type, "events", "bg-muted text-muted-foreground"])}
+  {@const kind = g?.timedOut ? ["Challenge expired", "clock", "bg-muted text-faint-foreground"] : e.outcome === "block" ? [STEP_NAMES[e.type] ?? "Request", "ban", "bg-destructive/12 text-destructive"] : e.outcome === "limit" ? [STEP_NAMES[e.type] ?? "Request", "hourglass", "bg-violet/12 text-violet"] : failedKind(e) ?? (KINDS[e.type] ?? [e.type, "events", "bg-muted text-muted-foreground"])}
   {@const score = e.score == null ? null : Math.round(e.score * 100)}
   {@const note = g?.timedOut ? "Expired after 15 minutes" : decisionNote(e)}
   {@const who = g ? g.client : e}
@@ -1013,7 +1023,7 @@ const rowClick = (id) => (node) => {
         <span class="flex min-w-0 flex-col">
           <button
             type="button"
-            class="cursor-pointer self-start rounded-sm font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline"
+            class="ev-filter cursor-pointer self-start rounded-sm font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title="Show only events from {who.ip}"
             onclick={() => addFilter(`ip:${who.ip}`)}
           >{who.ip}</button>
@@ -1041,14 +1051,14 @@ const rowClick = (id) => (node) => {
           <span class="flex min-w-0 flex-col">
             <button
               type="button"
-              class="cursor-pointer self-start rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline"
+              class="ev-filter cursor-pointer self-start rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Show only events from {countryName(who.country)}"
               onclick={() => addFilter(`country:${who.country}`)}
             >{countryName(who.country)}</button>
             {#if who.asn_org}
               <button
                 type="button"
-                class="ev-sub max-w-48 cursor-pointer self-start truncate rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline"
+                class="ev-sub ev-filter max-w-48 cursor-pointer self-start truncate rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 title="Show only events from {who.asn_org}"
                 onclick={() => addFilter(`asn_org:${who.asn_org}`)}
               >{who.asn_org}</button>
@@ -1447,6 +1457,20 @@ const rowClick = (id) => (node) => {
 
   :global(#evTable tr.ev-row) {
     scroll-margin-block: 11rem 1rem;
+  }
+
+  .ev-filter {
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-underline-offset: 3px;
+  }
+
+  @media (hover: hover) {
+    .ev-filter:hover {
+      text-decoration-style: solid;
+      text-decoration-color: color-mix(in oklab, currentColor 60%, transparent);
+    }
   }
 
   @media (width >= 40rem) {

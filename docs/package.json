@@ -13,6 +13,7 @@
     "vitepress-plugin-mermaid": "^2.0.17"
   },
   "devDependencies": {
+    "@tabler/icons": "^3.57.0",
     "vue": "^3.5.39"
   },
   "overrides": {

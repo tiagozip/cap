@@ -1,0 +1,113 @@
+<script>
+import { cubicOut } from "svelte/easing";
+import { MediaQuery } from "svelte/reactivity";
+import { fly } from "svelte/transition";
+import {
+  Button,
+  Icon,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+} from "../../components/cap/index.js";
+
+let {
+  label,
+  busy = false,
+  onblock,
+  onchallenge,
+  onallow,
+  onunblock,
+  unblockText = "Unblock",
+  onadd,
+  onexport,
+  onclear,
+  more,
+  lead,
+} = $props();
+
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sm = new MediaQuery("min-width: 640px");
+const md = new MediaQuery("min-width: 768px");
+
+let spacer = $state(null);
+let box = $state({ left: 0, width: 0 });
+
+$effect(() => {
+  const host = spacer?.parentElement;
+  if (!host) return;
+  const measure = () => {
+    const r = host.getBoundingClientRect();
+    box = { left: r.left, width: r.width };
+  };
+  measure();
+  const ro = new ResizeObserver(measure);
+  ro.observe(host);
+  addEventListener("resize", measure);
+  return () => {
+    ro.disconnect();
+    removeEventListener("resize", measure);
+  };
+});
+</script>
+
+<svelte:window
+  onkeydown={(e) => {
+    if (
+      e.key !== "Escape" ||
+      e.defaultPrevented ||
+      e.target.closest?.("input, textarea, select, [contenteditable]") ||
+      document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")
+    )
+      return;
+    onclear();
+  }}
+/>
+
+<div bind:this={spacer} class="h-20 shrink-0" aria-hidden="true"></div>
+
+<div
+  class="pointer-events-none fixed bottom-4 z-40 flex justify-center px-3"
+  style:left="{box.left}px"
+  style:width="{box.width}px"
+>
+<div
+  class="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl bg-popover p-1.5 ps-3.5 text-[13px] text-popover-foreground shadow-overlay will-change-transform max-sm:w-full"
+  role="region"
+  aria-label="Selected rows"
+  in:fly={{ y: 16, duration: still ? 0 : 240, easing: cubicOut }}
+  out:fly={{ y: 8, duration: still ? 0 : 140, easing: cubicOut }}
+>
+  <span class="me-2 min-w-0 truncate font-medium tabular-nums" role="status">{label}</span>
+  {@render lead?.()}
+  <Button size="sm" variant="ghost" class="ms-auto ps-2" disabled={busy} onclick={onblock} title="Block (B)" aria-keyshortcuts="b"><Icon name="ban" size={14} />Block</Button>
+  {#if sm.current}
+    <Button size="sm" variant="ghost" disabled={busy} onclick={onchallenge}>Ask for a code</Button>
+    {#if onallow}<Button size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onallow} title="Mark safe (S)" aria-keyshortcuts="s"><Icon name="check" size={14} />Mark safe</Button>{/if}
+  {/if}
+  {#if md.current}
+    {#if onunblock}<Button size="sm" variant="ghost" disabled={busy} onclick={onunblock}>{unblockText}</Button>{/if}
+    <Button size="sm" variant="ghost" disabled={busy} onclick={onadd}>Add to list</Button>
+    <Button size="sm" variant="ghost" disabled={busy} onclick={onexport}>Export</Button>
+  {/if}
+  {#if more || !md.current}
+    <Menu side="top">
+      {#snippet trigger(props)}
+        <Button size="sm" variant="ghost" icon aria-label="More actions for the selection" disabled={busy} {...props}><Icon name="more" size={16} /></Button>
+      {/snippet}
+      {#if !sm.current}
+        <MenuItem icon="shield" onselect={onchallenge}>Ask for a code</MenuItem>
+        {#if onallow}<MenuItem icon="check" onselect={onallow}>Mark safe</MenuItem>{/if}
+      {/if}
+      {#if !md.current}
+        {#if onunblock}<MenuItem icon="refresh" onselect={onunblock}>{unblockText}</MenuItem>{/if}
+        <MenuItem icon="list" onselect={onadd}>Add to list</MenuItem>
+        <MenuItem icon="download" onselect={onexport}>Export</MenuItem>
+        {#if more}<MenuSeparator />{/if}
+      {/if}
+      {@render more?.()}
+    </Menu>
+  {/if}
+  <span class="mx-0.5 h-5 w-px bg-border" aria-hidden="true"></span>
+  <Button size="sm" variant="ghost" icon aria-label="Clear selection" title="Clear selection" onclick={onclear}><Icon name="x" size={15} /></Button>
+</div>
+</div>

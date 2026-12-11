@@ -115,8 +115,8 @@ function revoke(share) {
       <p class="py-4 text-sm text-destructive" role="alert">{loadError}</p>
     {/snippet}
     {#snippet emptyMessage()}
-      <Empty>
-        No share links yet. Create one to show this key's stats to someone without an account.
+      <Empty art="link" title="No share links yet">
+        Show this key's stats to someone without an account.
       </Empty>
     {/snippet}
     {#snippet children(rows)}
@@ -147,8 +147,8 @@ function revoke(share) {
               </TableCell>
               <TableCell>
                 <Button
-                  variant="ghost"
                   size="sm"
+                  class="text-destructive"
                   aria-label="Revoke {share.name || 'untitled link'}"
                   onclick={() => revoke(share)}
                 >
@@ -193,8 +193,8 @@ function revoke(share) {
   </form>
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
-    <Button type="submit" form="shareForm" variant="primary" disabled={submitting}>
-      {submitting ? "Creating" : "Create link"}
+    <Button type="submit" form="shareForm" variant="primary" loading={submitting}>
+      Create link
     </Button>
   {/snippet}
 </Dialog>

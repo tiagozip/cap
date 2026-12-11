@@ -1,5 +1,5 @@
 ---
-description: "Try Cap live: a working demo of the open-source, self-hosted CAPTCHA widget solving proof-of-work challenges in your browser, with no visual puzzles to click."
+description: "A live Cap widget solving a proof-of-work challenge in your browser."
 ---
 
 # Demo

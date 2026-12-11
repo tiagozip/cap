@@ -49,6 +49,8 @@ let pick = $state("__new");
 let newName = $state("");
 let nameError = $state("");
 let pickError = $state("");
+let saving = $state(false);
+let saveError = $state("");
 let checked = $state(
   untrack(() => candidates.map((_, i) => checkAll || i === 0)),
 );
@@ -79,6 +81,8 @@ const kindLabel = (k) =>
   k === "asn" ? "Network" : k === "visitor" ? "Visitor" : "IP";
 
 async function add() {
+  if (saving) return;
+  saveError = "";
   if (pick === "__new" && !newName.trim()) {
     nameError = "Give the new list a name.";
     nameInput?.focus();
@@ -91,26 +95,32 @@ async function add() {
   }
   const name =
     pick === "__new" ? newName.trim() : lists.find((l) => l.id === pick)?.name;
-  onclose();
+  saving = true;
   let id = pick;
   if (id === "__new") {
     const created = await api("POST", "/lists", { name });
     if (!created?.id) {
-      toast(created?.error || "Couldn't create the list", "error");
+      saveError = created?.error || "Couldn't create the list";
+      saving = false;
       return;
     }
     id = created.id;
+    lists = [...lists, { id, name, count: 0 }];
+    listLimit = lists.length;
+    pick = id;
     cache = null;
   }
   writeLast(id);
   const r = await api("POST", `/lists/${id}/items`, {
     items: items.map(({ kind, value }) => ({ kind, value, ttl: Number(ttl) })),
   });
+  saving = false;
   if (!r?.success) {
-    toast(r?.error || "Couldn't add to the list", "error");
+    saveError = r?.error || "Couldn't add to the list";
     return;
   }
   cache = null;
+  onclose();
   toast(
     r.added
       ? `Added ${r.added} ${r.added === 1 ? "entry" : "entries"} to ${name}`
@@ -119,8 +129,8 @@ async function add() {
 }
 </script>
 
-<Dialog title="Add to a list" {onclose}>
-  <fieldset class="flex flex-col">
+<Dialog title="Add to a list" onclose={() => { if (!saving) onclose(); }}>
+  <fieldset class="flex flex-col" disabled={saving}>
     <legend class="mb-1.5 text-sm font-medium">List</legend>
     <div class="-mx-2 flex max-h-56 flex-col overflow-y-auto" role="radiogroup">
       {#if lists === null}
@@ -132,7 +142,7 @@ async function add() {
         {/each}
       {:else}
         {#each [...lists.map((l) => [l.id, l.name, l.count]), ["__new", "New list", null]] as [lid, name, count] (lid)}
-          <label class="flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-[background-color] duration-100 [@media(hover:hover)]:hover:bg-muted">
+          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-[background-color] duration-100 [@media(hover:hover)]:hover:bg-muted">
             <input
               type="radio"
               name="addListPick"
@@ -144,7 +154,7 @@ async function add() {
               }}
             />
             <span class="min-w-0 flex-1 truncate {lid === '__new' ? 'text-muted-foreground peer-checked:text-foreground' : ''}">{name}</span>
-            {#if count != null}<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{compact(count)}<span class="sr-only"> entries</span></span>{/if}
+            {#if count != null}<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{compact(count)}<span class="sr-only">{" "}entries</span></span>{/if}
           </label>
         {/each}
       {/if}
@@ -169,12 +179,12 @@ async function add() {
       />
     </Field>
   {/if}
-  <fieldset class="flex flex-col">
+  <fieldset class="flex flex-col" disabled={saving}>
     <legend class="mb-1.5 text-sm font-medium">Add{#if !mixed && candidates[0]}<span class="ms-1 font-normal">{noun(candidates[0].kind)}{candidates.length > 1 ? "s" : ""}</span>{/if}{#if candidates.length > 3}<span class="ms-1.5 font-normal text-muted-foreground tabular-nums">{picked} of {candidates.length}</span>{/if}</legend>
     <div class="-mx-2 flex max-h-56 flex-col overflow-y-auto {candidates.length > 6 ? '[mask-image:linear-gradient(to_bottom,black_85%,transparent)] pb-6' : ''}">
       {#each candidates as c, i (i)}
         {@const on = already(c)}
-        <div class="flex h-9 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 transition-[background-color] duration-100 {on ? '' : '[@media(hover:hover)]:hover:bg-muted'}">
+        <div class="trail flex h-9 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 transition-[background-color] duration-100 {on ? '' : '[@media(hover:hover)]:hover:bg-muted'}">
           <Checkbox id="addCand{i}" disabled={on} bind:checked={() => checked[i] && !on, (v) => (checked[i] = v)} onchange={() => (pickError = "")} />
           <label for="addCand{i}" class="flex h-full min-w-0 flex-1 items-center gap-2 text-sm {on ? 'opacity-60' : 'cursor-pointer'}">
             {#if mixed}<span class="w-16 shrink-0 text-muted-foreground">{kindLabel(c.kind)}</span>{/if}
@@ -190,8 +200,9 @@ async function add() {
   <Field label="Remove after" for="addListTtl">
     <Select id="addListTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
   </Field>
+  {#if saveError}<p class="text-sm text-destructive" role="alert">{saveError}</p>{/if}
   {#snippet footer()}
-    <Button variant="ghost" onclick={onclose}>Cancel</Button>
-    <Button variant="primary" disabled={lists === null} onclick={add}>{picked > 1 ? `Add ${picked} ${mixed ? "entries" : `${noun(candidates[0].kind)}s`}` : "Add to list"}</Button>
+    <Button variant="ghost" disabled={saving} onclick={onclose}>Cancel</Button>
+    <Button variant="primary" disabled={lists === null} loading={saving} onclick={add}>{picked > 1 ? `Add ${picked} ${mixed ? "entries" : `${noun(candidates[0].kind)}s`}` : "Add to list"}</Button>
   {/snippet}
 </Dialog>

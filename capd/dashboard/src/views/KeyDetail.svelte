@@ -2,22 +2,50 @@
 import { onMount } from "svelte";
 import { Button, Empty } from "../components/cap/index.js";
 import { app } from "../lib/state.svelte.js";
-import Activity from "./activity/Activity.svelte";
-import { keyTab } from "./keyTabs.js";
+import BlockHost from "./accounts/BlockHost.svelte";
+import { loadCustomSignals } from "./accounts/custom-signals.js";
+import {
+  accountsOn,
+  DETAIL_VIEWS,
+  DIRECTORY_KINDS,
+  keyTab,
+  MOVED,
+} from "./keyTabs.js";
 
 const VIEWS = {
+  activity: () => import("./activity/Activity.svelte"),
   events: () => import("./events/Events.svelte"),
+  gate: () => import("./gate/Gate.svelte"),
+  explore: () => import("./explore/Explore.svelte"),
+  accounts: () => import("./accounts/Accounts.svelte"),
+  users: () => import("./accounts/UserProfile.svelte"),
+  devices: () => import("./accounts/DeviceProfile.svelte"),
+  directory: () => import("./accounts/Directory.svelte"),
+  review: () => import("./accounts/Review.svelte"),
+  signals: () => import("./accounts/Signals.svelte"),
+  ip: () => import("./accounts/IpProfile.svelte"),
+  clusters: () => import("./accounts/Clusters.svelte"),
+  cluster: () => import("./accounts/ClusterDetail.svelte"),
+  signal: () => import("./accounts/SignalDetail.svelte"),
+  lists: () => import("./accounts/ListsIndex.svelte"),
+  list: () => import("./accounts/ListDetail.svelte"),
   protection: () => import("./protection/Protection.svelte"),
   configuration: () => import("./config/Configuration.svelte"),
+  project: () => import("./config/Configuration.svelte"),
+  audit: () => import("./audit/Audit.svelte"),
 };
 
-const tab = $derived(keyTab(app.route.tab));
+const page = $derived(keyTab(app.route.tab));
+const kind = $derived(app.route.id ? undefined : DIRECTORY_KINDS[page]);
+const tab = $derived(
+  kind ? "directory" : app.route.id ? (DETAIL_VIEWS[page] ?? page) : page,
+);
 const stale = $derived(
   app.loadingKey &&
     app.route.view === "key" &&
     app.route.siteKey !== app.key?.siteKey,
 );
-const views = $state({ activity: Activity });
+const views = $state({});
 
 const failed = $state({});
 
@@ -32,8 +60,24 @@ const load = (id) => {
     });
 };
 
+$effect.pre(() => {
+  const to = MOVED[app.route.tab];
+  if (!to || app.route.id) return;
+  history.replaceState(
+    null,
+    "",
+    `#/keys/${app.route.siteKey}/${to.tab}?show=${to.hash}`,
+  );
+  app.route = { ...app.route, tab: to.tab };
+});
+
 $effect(() => {
   if (!views[tab]) load(tab);
+});
+
+$effect(() => {
+  const sk = app.key?.siteKey;
+  if (sk && accountsOn(sk)) loadCustomSignals(sk);
 });
 
 onMount(() => {
@@ -44,16 +88,16 @@ onMount(() => {
 });
 </script>
 
-{#key `${app.key.siteKey}/${tab}`}
+{#key `${app.key.siteKey}/${page}/${app.route.id ?? ""}`}
   {#if views[tab]}
     {@const View = views[tab]}
     <div class="kd-view flex flex-1 flex-col" class:stale aria-busy={stale || undefined}>
-      <View />
+      <View {kind} />
     </div>
   {:else if failed[tab]}
     <div class="flex flex-1 items-center justify-center p-6">
-      <Empty title="Couldn't load this page">
-        Check your connection, or reload if capd was just updated.
+      <Empty art="offline" title="Couldn't load this page">
+        Check your connection, then try again.
         {#snippet action()}
           <Button onclick={() => load(tab)}>Try again</Button>
         {/snippet}
@@ -61,6 +105,8 @@ onMount(() => {
     </div>
   {/if}
 {/key}
+
+<BlockHost />
 
 <style>
   .kd-view.stale {

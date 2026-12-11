@@ -1,4 +1,8 @@
 import {
+  FACTOR_LABELS,
+  METHOD_LABELS,
+} from "../../../../src/policy/reasons.js";
+import {
   agentName,
   EVENT_TYPES,
   OUTCOMES,
@@ -36,7 +40,14 @@ export const FILTER_LABELS = {
   token_id: "Token",
   protocol: "Protocol",
   agent_confidence: "Agent confidence",
+  account: "Account",
+  action: "Action",
+  path: "Path",
+  method: "Sign-in method",
+  factor: "Factor",
 };
+
+export const FLAG_FIELDS = new Set(["method", "factor"]);
 
 export const filterValueLabel = (field, value) => {
   if (field === "country") return countryName(value.toUpperCase());
@@ -44,7 +55,13 @@ export const filterValueLabel = (field, value) => {
   if (field === "type") return EVENT_TYPES[value] ?? value;
   if (field === "reason") return reasonLabel(value);
   if (field === "agent") return agentName(value);
-  if (field === "flag") return signalInfo(value).text;
+  if (field === "flag")
+    return /^(method|factor):/.test(value)
+      ? reasonLabel(value)
+      : signalInfo(value).text;
+  if (field === "method") return METHOD_LABELS[value] ?? value;
+  if (field === "factor") return FACTOR_LABELS[value] ?? value;
+  if (field === "action") return actionLabel(value);
   if (field === "asn") return `AS${value}`;
   if (field === "lang") {
     try {
@@ -63,7 +80,12 @@ export const splitFilter = (f) => {
   const neg = f.startsWith("-");
   const body = neg ? f.slice(1) : f;
   const i = body.indexOf(":");
-  return { neg, field: body.slice(0, i), value: body.slice(i + 1) };
+  const field = body.slice(0, i);
+  const value = body.slice(i + 1);
+  const j = value.indexOf(":");
+  if (field === "flag" && FLAG_FIELDS.has(value.slice(0, j)))
+    return { neg, field: value.slice(0, j), value: value.slice(j + 1) };
+  return { neg, field, value };
 };
 
 const HARMLESS = new Set([
@@ -84,7 +106,79 @@ export const isFlagged = (e) =>
 const lowerFirst = (s) =>
   /^[A-Z][a-z]/.test(s) ? `${s[0].toLowerCase()}${s.slice(1)}` : s;
 
+export const ACCOUNT_EVENTS = {
+  login: "Login",
+  signup: "Signup",
+  password_reset: "Password reset",
+  custom: "Account action",
+  magic_link_request: "Magic link request",
+  otp_request: "Code request",
+  password_change: "Password change",
+  email_change: "Email change",
+  phone_change: "Phone change",
+  mfa_change: "Two-factor change",
+  recovery: "Account recovery",
+  oauth_link: "Linked sign-in",
+};
+
+const SEND_EVENTS = new Set(["magic_link_request", "otp_request"]);
+
+const STEP_NAMES = {
+  attempt: "checks",
+  succeeded: "succeeded",
+  failed: "failed",
+  stepup: "codes entered",
+  stepup_refused: "SMS codes refused",
+  trusted: "second factor confirmed",
+};
+
+const GATE_ACTIONS = {
+  allow: "Gate allowed",
+  challenge: "Gate challenged",
+  deny: "Gate denied",
+  maze: "Sent to maze",
+};
+
+function actionLabel(value) {
+  if (GATE_ACTIONS[value]) return GATE_ACTIONS[value];
+  const [event, step, reason] = value.split(":");
+  const name = ACCOUNT_EVENTS[event] ?? event;
+  if (!step) return name;
+  if (step === "failed" && reason && reason !== "other")
+    return `${name} failed: ${lowerFirst(reasonLabel(reason))}`;
+  return `${name} ${STEP_NAMES[step] ?? step}`;
+}
+
+export function accountTitle(e) {
+  const [event, step, reason] = (e.action ?? "").split(":");
+  const name = ACCOUNT_EVENTS[event] ?? "Account action";
+  const code = e.flags?.includes("factor:sms") ? "SMS code" : "Email code";
+  if (step === "stepup")
+    return e.outcome === "pass" ? `${code} passed` : `${code} failed`;
+  if (step === "stepup_refused") return "SMS code refused: possible toll fraud";
+  if (step === "trusted") return `${name}, second factor confirmed`;
+  if (step === "failed")
+    return reason && reason !== "other"
+      ? `${name} failed: ${lowerFirst(reasonLabel(reason))}`
+      : `${name} failed`;
+  const ask = event === "signup" ? "email confirmation" : "code";
+  const would = e.flags?.some((f) => f.startsWith("account_observe:"));
+  if (step === "succeeded")
+    return e.outcome === "challenge"
+      ? `${name} succeeded, ${ask} suggested`
+      : `${name} succeeded`;
+  if (e.outcome === "challenge")
+    return SEND_EVENTS.has(event)
+      ? `${name} held`
+      : `${name}, ${ask} suggested`;
+  if (would && SEND_EVENTS.has(event)) return `${name}, would hold`;
+  if (would)
+    return `${name}, would suggest ${event === "signup" ? "an" : "a"} ${ask}`;
+  return `${name} checked`;
+}
+
 export function eventSentence(e) {
+  if (e.type === "account") return accountTitle(e);
   if (e.outcome === "pass") {
     const base =
       e.type === "challenge"
@@ -112,8 +206,8 @@ export const TTL_OPTIONS = [
 ];
 
 export const CHALLENGE_TTL = 15 * 60_000;
-const ORDER = { challenge: 0, redeem: 1, siteverify: 2 };
-const WORST = ["block", "limit", "fail", "flagged", "pass"];
+const ORDER = { challenge: 0, redeem: 1, siteverify: 2, account: 3 };
+const WORST = ["block", "limit", "fail", "challenge", "flagged", "pass"];
 const isIssued = (x) => x.type === "challenge" && x.outcome === "pass";
 
 export function groupSolves(
@@ -163,6 +257,10 @@ export function groupSolves(
     const redeem = events.find((e) => e.type === "redeem");
     const verify = events.find((e) => e.type === "siteverify");
     const main = redeem ?? events.at(-1);
+    const accounts = events.filter((e) => e.type === "account");
+    const account =
+      accounts.findLast((e) => !e.action?.endsWith(":attempt")) ??
+      accounts.at(-1);
     const state = (e) => (isFlagged(e) ? "flagged" : e.outcome);
     return {
       ...g,
@@ -172,15 +270,16 @@ export function groupSolves(
       client: events.find((e) => e.type !== "siteverify") ?? main,
       decision:
         WORST.find((w) => events.some((e) => state(e) === w)) ?? main.outcome,
-      title:
-        redeem?.outcome === "pass"
+      title: account
+        ? accountTitle(account)
+        : redeem?.outcome === "pass"
           ? verify
             ? verify.outcome === "pass"
               ? "Solved and verified"
               : "Solved, verify failed"
             : "Solved"
           : redeem
-            ? "Solve failed"
+            ? "Solve attempt"
             : "Token verified",
     };
   });

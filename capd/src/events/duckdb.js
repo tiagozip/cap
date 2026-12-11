@@ -11,10 +11,11 @@ const dialect = {
     `CAST(floor(least(${col}, ${cap}) * ${scale} + 0.001) AS BIGINT)`,
   flagHas: (p) => `list_contains(flags, ${p})`,
   flagged: "len(flags) > 0",
-  explodeSelect: "fj.v",
-  explode: (where) =>
-    `(SELECT * FROM events ${where}) AS events, unnest(events.flags) AS fj(v)`,
-  ilike: (col, p) => `${col} ILIKE ${p}`,
+  explodeSelect: "events.fv",
+  explode: (where, keep) =>
+    `(SELECT *, unnest(${keep ? `list_filter(flags, lambda x: ${keep("x")})` : "flags"}) AS fv FROM events ${where}) AS events`,
+  startsWith: (col, p) => `starts_with(${col}, ${p})`,
+  greatest: (xs) => `greatest(${xs.join(", ")})`,
   final: "",
 };
 
@@ -46,6 +47,7 @@ export async function createDuckdbStore({
     threads: String(threads),
     autoinstall_known_extensions: "false",
     autoload_known_extensions: "false",
+    enable_external_access: "false",
   });
   const writer = await instance.connect();
   let writes = Promise.resolve();
@@ -58,6 +60,15 @@ export async function createDuckdbStore({
     const conn = await instance.connect();
     try {
       return await fn(conn);
+    } catch (err) {
+      if (!/out of memory/i.test(err?.message)) throw err;
+      throw Object.assign(
+        new Error(
+          "This query needs more memory than Cap has. Pick a shorter range.",
+          { cause: err },
+        ),
+        { status: 503 },
+      );
     } finally {
       conn.closeSync();
     }
@@ -66,10 +77,16 @@ export async function createDuckdbStore({
   await writer.run(
     `CREATE TABLE IF NOT EXISTS events (${COLUMNS.map(([n, k]) => `${n} ${TYPES[k]}`).join(", ")})`,
   );
-  for (const [n, k] of COLUMNS.slice(COLUMNS.findIndex(([n]) => n === "city")))
+  const existing = await writer.runAndReadAll(
+    "SELECT column_name FROM information_schema.columns WHERE table_name = 'events'",
+  );
+  const have = new Set(existing.getRowsJS().map(([n]) => n));
+  const missing = COLUMNS.filter(([n]) => !have.has(n));
+  for (const [n, k] of missing)
     await writer.run(
       `ALTER TABLE events ADD COLUMN IF NOT EXISTS ${n} ${TYPES[k].replace(" NOT NULL", "")}`,
     );
+  if (missing.length) await writer.run("CHECKPOINT");
   await writer.run(`CREATE TABLE IF NOT EXISTS rollup (
     site_key VARCHAR NOT NULL,
     hour BIGINT NOT NULL,
@@ -124,12 +141,40 @@ export async function createDuckdbStore({
     async insertRollups(rows) {
       if (rows.length) await serial(() => upsertRollups(rows));
     },
-    async query(sql, params = {}) {
+    async query(sql, params = {}, { timeoutMs } = {}) {
       const bound = {};
       for (const [k, v] of Object.entries(params)) {
         bound[k] = Number.isInteger(v) ? BigInt(v) : v;
       }
-      const result = await read((conn) => conn.runAndReadAll(sql, bound));
+      let running = null;
+      let late = false;
+      let again = null;
+      const timer =
+        timeoutMs &&
+        setTimeout(() => {
+          late = true;
+          running?.interrupt();
+          again = setInterval(() => running?.interrupt(), 100);
+        }, timeoutMs);
+      const result = await read((conn) => {
+        if (late) throw new Error("timed out before connecting");
+        running = conn;
+        return conn.runAndReadAll(sql, bound);
+      })
+        .catch((err) => {
+          if (!late) throw err;
+          throw Object.assign(
+            new Error(
+              `This query ran longer than ${timeoutMs / 1000} seconds. Pick a shorter range, fewer groups or a narrower filter.`,
+              { cause: err },
+            ),
+            { status: 503 },
+          );
+        })
+        .finally(() => {
+          clearTimeout(timer);
+          clearInterval(again);
+        });
       return result.getRowObjectsJS().map((row) => {
         const out = {};
         for (const k in row) out[k] = toJs(row[k]);
@@ -169,6 +214,24 @@ export async function createDuckdbStore({
         const result = await writer.run(
           `UPDATE events SET ip = m.b FROM (VALUES ${values.join(", ")}) AS m(a, b) WHERE events.ip = m.a AND ts >= $f AND ts < $t`,
           params,
+        );
+        return Number(result.rowsChanged);
+      });
+    },
+    deleteAccounts(siteKey) {
+      return serial(async () => {
+        const result = await writer.run(
+          "DELETE FROM events WHERE site_key = $s AND coalesce(account, '') <> ''",
+          { s: siteKey },
+        );
+        return Number(result.rowsChanged);
+      });
+    },
+    deleteAccount(siteKey, account) {
+      return serial(async () => {
+        const result = await writer.run(
+          "DELETE FROM events WHERE site_key = $s AND account = $a",
+          { s: siteKey, a: account },
         );
         return Number(result.rowsChanged);
       });

@@ -243,7 +243,7 @@ const SIGNATURE_AGENT_SUFFIXES = [
 ];
 
 const signatureAgentFor = (host) =>
-  SIGNATURE_AGENTS[host] ??
+  (Object.hasOwn(SIGNATURE_AGENTS, host) ? SIGNATURE_AGENTS[host] : null) ??
   SIGNATURE_AGENT_SUFFIXES.find(([re]) => re.test(host))?.[1] ??
   null;
 
@@ -261,7 +261,7 @@ export function parseSignatureAgent(value) {
   if (!value || typeof value !== "string") return [];
   const out = [];
   const re = /(?:([a-z*][a-z0-9_.*-]*)=)?"(https:\/\/[^"]+)"/gi;
-  for (const m of value.matchAll(re))
+  for (const m of value.slice(0, 2048).matchAll(re))
     out.push({ label: m[1] ?? null, url: m[2] });
   return out;
 }

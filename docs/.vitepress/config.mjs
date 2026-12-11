@@ -1,10 +1,12 @@
 import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import llmstxt from "vitepress-plugin-llms";
 import { withMermaid } from "vitepress-plugin-mermaid";
-import { homeV2Strings } from "./theme/components/homeV2.strings.js";
+
+const stringsUrl = new URL("./theme/components/homeV2.strings.js", import.meta.url).href;
+const { homeV2Strings } = await import(stringsUrl);
 
 const LOCALE_INFO = {
   root: { lang: "en-US", label: "English", hreflang: "en", prefix: "" },
@@ -34,6 +36,17 @@ const GITHUB_STARS = await (async () => {
 const GITHUB_STARS_LABEL = GITHUB_STARS >= 1000 ? `${(GITHUB_STARS / 1000).toFixed(1)}k` : `${GITHUB_STARS}`;
 
 const DOCS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const WIDGET_VERSION = await (async () => {
+  try {
+    const res = await fetch("https://registry.npmjs.org/cap-widget/latest", {
+      signal: AbortSignal.timeout(5000),
+    });
+    const { version } = res.ok ? await res.json() : {};
+    if (typeof version === "string") return version;
+  } catch {}
+  return JSON.parse(readFileSync(join(DOCS_DIR, "../widget/src/package.json"), "utf8")).version;
+})();
 const gitDatesCache = new Map();
 const gitDates = (relativePath) => {
   if (gitDatesCache.has(relativePath)) return gitDatesCache.get(relativePath);
@@ -174,6 +187,9 @@ const UI = {
     next: "Next page",
     lastUpdated: "Last updated",
     returnToTop: "Return to top",
+    libraries: "Libraries",
+    accounts: "Accounts",
+    install: "Install",
     sidebarMenu: "Menu",
     darkMode: "Appearance",
     langMenu: "Change language",
@@ -216,6 +232,9 @@ const UI = {
     next: "下一页",
     lastUpdated: "最后更新于",
     returnToTop: "返回顶部",
+    libraries: "库",
+    accounts: "账户",
+    install: "安装",
     sidebarMenu: "菜单",
     darkMode: "外观",
     langMenu: "切换语言",
@@ -262,6 +281,9 @@ const UI = {
     next: "Nächste Seite",
     lastUpdated: "Zuletzt aktualisiert",
     returnToTop: "Nach oben",
+    libraries: "Bibliotheken",
+    accounts: "Konten",
+    install: "Installation",
     sidebarMenu: "Menü",
     darkMode: "Erscheinungsbild",
     langMenu: "Sprache wechseln",
@@ -308,6 +330,9 @@ const UI = {
     next: "Page suivante",
     lastUpdated: "Dernière mise à jour",
     returnToTop: "Retour en haut",
+    libraries: "Bibliothèques",
+    accounts: "Comptes",
+    install: "Installation",
     sidebarMenu: "Menu",
     darkMode: "Apparence",
     langMenu: "Changer de langue",
@@ -354,6 +379,9 @@ const UI = {
     next: "หน้าถัดไป",
     lastUpdated: "อัปเดตล่าสุด",
     returnToTop: "กลับขึ้นด้านบน",
+    libraries: "ไลบรารี",
+    accounts: "บัญชี",
+    install: "การติดตั้ง",
     sidebarMenu: "เมนู",
     darkMode: "ธีม",
     langMenu: "เปลี่ยนภาษา",
@@ -412,25 +440,16 @@ const compareSidebar = (loc) => {
   ];
 };
 
+const DOCS_ROOT = fileURLToPath(new URL("..", import.meta.url));
+
 const mainSidebar = (loc) => {
   const t = UI[loc];
   const p = LOCALE_INFO[loc].prefix;
-  return [
+  const items = [
     { text: t.quickstart, link: `${p}/guide/index.md` },
     {
-      text: t.server,
-      collapsed: false,
-      items: [
-        { text: "capd", link: `${p}/guide/capd/index.md` },
-        { text: t.options, link: `${p}/guide/capd/options.md` },
-        { text: "Workers", link: `${p}/guide/capd/workers.md` },
-        { text: "Webhooks", link: `${p}/guide/capd/webhooks.md` },
-        { text: t.core, link: `${p}/guide/capjs-core.md` },
-      ],
-    },
-    {
       text: t.widget,
-      collapsed: false,
+      collapsed: true,
       items: [
         { text: t.usage, link: `${p}/guide/widget.md` },
         { text: t.invisible, link: `${p}/guide/invisible.md` },
@@ -438,8 +457,63 @@ const mainSidebar = (loc) => {
       ],
     },
     {
+      text: t.server,
+      collapsed: true,
+      items: [
+        { text: t.overview, link: `${p}/guide/capd/index.md` },
+        { text: t.options, link: `${p}/guide/capd/options.md` },
+        { text: "Cloudflare Workers", link: `${p}/guide/capd/workers.md` },
+        { text: "Webhooks", link: `${p}/guide/capd/webhooks.md` },
+      ],
+    },
+    {
+      text: t.accounts,
+      collapsed: true,
+      items: [
+        { text: t.overview, link: `${p}/guide/capd/accounts.md` },
+        { text: "Siteverify fields", link: `${p}/guide/capd/account-siteverify.md` },
+        { text: "Reports", link: `${p}/guide/capd/account-events.md` },
+        { text: "Step-up", link: `${p}/guide/capd/account-stepup.md` },
+        { text: "Signals", link: `${p}/guide/capd/account-signals.md` },
+        { text: "Rules", link: `${p}/guide/capd/account-rules.md` },
+        { text: "Syncing", link: `${p}/guide/capd/feeds-and-syncing.md` },
+        { text: "Settings", link: `${p}/guide/capd/account-settings.md` },
+        { text: "Recipes", link: `${p}/guide/capd/account-recipes.md` },
+        { text: "API", link: `${p}/guide/capd/account-api.md` },
+      ],
+    },
+    {
+      text: "Gate",
+      collapsed: true,
+      items: [
+        { text: t.overview, link: `${p}/guide/gate/index.md` },
+        {
+          text: t.install,
+          collapsed: true,
+          items: [
+            { text: "Standalone", link: `${p}/guide/gate/reverse-proxy.md` },
+            { text: "Web servers", link: `${p}/guide/gate/web-servers.md` },
+            { text: "Cloudflare Workers", link: `${p}/guide/gate/cloudflare-workers.md` },
+            { text: "JavaScript frameworks", link: `${p}/guide/gate/javascript.md` },
+            { text: "Other languages", link: `${p}/guide/gate/other-languages.md` },
+          ],
+        },
+        { text: t.options, link: `${p}/guide/gate/options.md` },
+        { text: "Policies", link: `${p}/guide/gate/policies.md` },
+        { text: "Maze", link: `${p}/guide/gate/maze.md` },
+      ],
+    },
+    {
+      text: t.libraries,
+      collapsed: true,
+      items: [
+        { text: t.core, link: `${p}/guide/capjs-core.md` },
+        { text: t.community, link: `${p}/guide/community.md` },
+      ],
+    },
+    {
       text: t.howItWorks,
-      collapsed: false,
+      collapsed: true,
       items: [
         { text: t.overview, link: `${p}/guide/workings.md` },
         { text: t.hashwx, link: `${p}/guide/hashwx.md` },
@@ -452,7 +526,6 @@ const mainSidebar = (loc) => {
       collapsed: true,
       items: [
         { text: t.featureComparison, link: `${p}/guide/alternatives.md` },
-        { text: t.community, link: `${p}/guide/community.md` },
         { text: t.benchmark, link: `${p}/guide/benchmark.md` },
         { text: t.compliance, link: `${p}/guide/compliance.md` },
         { text: t.demo, link: `${p}/guide/demo.md` },
@@ -460,6 +533,14 @@ const mainSidebar = (loc) => {
       ],
     },
   ];
+  const localize = (item) => ({
+    ...item,
+    ...(p &&
+      item.link?.startsWith(`${p}/`) &&
+      !existsSync(join(DOCS_ROOT, item.link)) && { link: item.link.slice(p.length) }),
+    ...(item.items && { items: item.items.map(localize) }),
+  });
+  return items.map(localize);
 };
 
 const sidebarFor = (loc) => {
@@ -590,26 +671,26 @@ const SEARCH_LOCALES = Object.fromEntries(
 
 const SITE_META = {
   zh: {
-    title: "Cap – 开源、可自托管的 reCAPTCHA 替代方案",
-    titleTemplate: ":title – Cap 人机验证",
+    title: "Cap | 开源、可自托管的 reCAPTCHA 替代方案",
+    titleTemplate: ":title | Cap 人机验证",
     description:
       "Cap 是一个轻量、现代的开源 CAPTCHA 替代方案，基于工作量证明、时间锁与 instrumentation 质询",
   },
   de: {
-    title: "Cap – Quelloffene, selbst gehostete Alternative zu reCAPTCHA",
-    titleTemplate: ":title – Cap CAPTCHA",
+    title: "Cap | Quelloffene, selbst gehostete Alternative zu reCAPTCHA",
+    titleTemplate: ":title | Cap CAPTCHA",
     description:
       "Cap ist eine leichtgewichtige, moderne und quelloffene CAPTCHA-Alternative mit Proof-of-Work-, Time-Lock- und Instrumentation-Challenges",
   },
   fr: {
-    title: "Cap – Alternative open source et auto-hébergée à reCAPTCHA",
-    titleTemplate: ":title – Cap CAPTCHA",
+    title: "Cap | Alternative open source et auto-hébergée à reCAPTCHA",
+    titleTemplate: ":title | Cap CAPTCHA",
     description:
       "Cap est une alternative aux CAPTCHA, légère, moderne et open source, fondée sur la preuve de travail, les verrous temporels et l'instrumentation",
   },
   th: {
-    title: "Cap – ทางเลือกแทน reCAPTCHA แบบโอเพนซอร์สที่โฮสต์เองได้",
-    titleTemplate: ":title – Cap CAPTCHA",
+    title: "Cap | ทางเลือกแทน reCAPTCHA แบบโอเพนซอร์สที่โฮสต์เองได้",
+    titleTemplate: ":title | Cap CAPTCHA",
     description:
       "Cap คือทางเลือกแทน CAPTCHA ที่เบา ทันสมัย และโอเพนซอร์ส ใช้ challenge แบบ proof-of-work, time-lock และ instrumentation",
   },
@@ -657,8 +738,8 @@ const localeConfig = (loc) => {
 // https://vitepress.dev/reference/site-config
 export default withMermaid({
   lang: "en-US",
-  title: "Cap – Open-source, self-hosted CAPTCHA alternative to reCAPTCHA",
-  titleTemplate: ':title – Cap CAPTCHA',
+  title: "Cap | Open-source, self-hosted CAPTCHA alternative to reCAPTCHA",
+  titleTemplate: ':title | Cap CAPTCHA',
   description:
     "Cap is a lightweight, modern open-source CAPTCHA alternative using proof-of-work, time-lock and instrumentation challenges",
   lastUpdated: true,
@@ -691,6 +772,8 @@ export default withMermaid({
           "guide/demo.md",
           "guide/benchmark.md",
           "guide/troubleshooting/**",
+          "internal/**",
+          "tabs-test.md",
         ],
         sidebar: [
           {
@@ -705,8 +788,26 @@ export default withMermaid({
               "guide/capd/options",
               "guide/capd/workers",
               "guide/capd/webhooks",
-              "guide/capd/update-checks",
               "guide/capd/migrate-v3-v4",
+              "guide/capd/accounts",
+              "guide/capd/account-siteverify",
+              "guide/capd/account-events",
+              "guide/capd/account-stepup",
+              "guide/capd/account-signals",
+              "guide/capd/account-rules",
+              "guide/capd/feeds-and-syncing",
+              "guide/capd/account-settings",
+              "guide/capd/account-recipes",
+              "guide/capd/account-api",
+              "guide/gate/index",
+              "guide/gate/reverse-proxy",
+              "guide/gate/web-servers",
+              "guide/gate/cloudflare-workers",
+              "guide/gate/javascript",
+              "guide/gate/other-languages",
+              "guide/gate/options",
+              "guide/gate/policies",
+              "guide/gate/maze",
               "guide/capjs-core",
               "guide/instrumentation",
               "guide/hashwx",
@@ -737,11 +838,22 @@ export default withMermaid({
       ],
     },
   },
-  srcExclude: ["public/**"],
+  srcExclude: ["public/**", "internal/**", "tabs-test.md"],
+  buildEnd({ outDir }) {
+    const walk = (dir) =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(join(dir, e.name)) : /\.(md|txt)$/.test(e.name) ? [join(dir, e.name)] : [],
+      );
+    for (const file of walk(outDir)) {
+      const text = readFileSync(file, "utf8");
+      if (text.includes("cap-widget@<version>"))
+        writeFileSync(file, text.replaceAll("cap-widget@<version>", `cap-widget@${WIDGET_VERSION}`));
+    }
+  },
   transformPageData(pageData) {
     if (!pageData.description || !pageData.description.trim()) {
       const t = pageData.title || pageData.frontmatter.title || "Cap";
-      pageData.description = `${t} – Cap, the open-source self-hosted CAPTCHA. Apache 2.0, no Google, no telemetry.`;
+      pageData.description = `${t} | Cap, the open-source self-hosted CAPTCHA. Apache 2.0, no Google, no telemetry.`;
     }
     pageData.frontmatter.head ??= [];
     pageData.frontmatter.head.push([
@@ -983,7 +1095,7 @@ export default withMermaid({
         detailedView: true,
         locales: SEARCH_LOCALES,
         _render(src, env, md) {
-          const html = md.render(src, env);
+          const html = md.render(src, Object.assign(env, { search: true }));
           if (env.frontmatter?.search === false) return "";
           const path = env.relativePath.replace(/^(zh|de|fr|th)\//, "");
           if (/^guide\/(best-captcha-alternatives|captcha-conversion-rate|open-source-captcha|mobile-form-bot-protection)\.md$/.test(path)) return "";
@@ -1015,6 +1127,97 @@ export default withMermaid({
   },
   markdown: {
     theme: "catppuccin-mocha",
+    config(md) {
+      for (const kind of ["tip", "info", "warning", "danger"]) {
+        const open = md.renderer.rules[`container_${kind}_open`];
+        if (!open) continue;
+        md.renderer.rules[`container_${kind}_open`] = (...args) =>
+          open(...args).replace(`<p class="custom-block-title">${kind.toUpperCase()}</p>`, "");
+      }
+      const groups = new Map();
+      for (const loc of ["root", ...LOCALES])
+        for (const group of mainSidebar(loc))
+          for (const item of (group.items ?? []).slice(1).flatMap((i) => [i, ...(i.items ?? [])]))
+            if (item.link) groups.set(item.link.replace(/^\//, "").replace(/\.md$/, ""), group.text);
+      const icons = new Map();
+      const iconSvg = (name) => {
+        if (!icons.has(name))
+          icons.set(
+            name,
+            readFileSync(new URL(`../node_modules/@tabler/icons/icons/outline/${name}.svg`, import.meta.url), "utf8")
+              .replace(/<!--[\s\S]*?-->/g, "")
+              .replace(
+                /<svg[^>]*>/,
+                '<svg class="heading-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">',
+              )
+              .replace(/\s*\n\s*/g, ""),
+          );
+        return icons.get(name);
+      };
+      const headingOpen = md.renderer.rules.heading_open ?? ((tokens, i, options, env, self) => self.renderToken(tokens, i, options));
+      md.renderer.rules.heading_open = (tokens, i, options, env, self) => {
+        const token = tokens[i];
+        const icon = token.attrGet("icon");
+        if (icon) token.attrs = token.attrs.filter(([key]) => key !== "icon");
+        const html = headingOpen(tokens, i, options, env, self);
+        if (env.search) return html;
+        if (icon) return `${html}${iconSvg(icon)}`;
+        if (token.tag !== "h1") return html;
+        const group = groups.get(env.relativePath?.replace(/\.md$/, ""));
+        return group ? `${html}<span class="h1-crumb">${md.utils.escapeHtml(group)}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></span>` : html;
+      };
+      const takeClass = (token, name) => {
+        const classes = (token.attrGet("class") ?? "").split(" ").filter(Boolean);
+        if (!classes.includes(name)) return false;
+        const rest = classes.filter((c) => c !== name).join(" ");
+        if (rest) token.attrSet("class", rest);
+        else token.attrs = token.attrs.filter(([key]) => key !== "class");
+        return true;
+      };
+      const html = (state, content) => Object.assign(new state.Token("html_block", "", 0), { content });
+      md.core.ruler.push("ref_entries", (state) => {
+        const { tokens } = state;
+        const inserts = [];
+        tokens.forEach((open, i) => {
+          if (open.type !== "heading_open" || !takeClass(open, "ref")) return;
+          const depth = Number(open.tag.slice(1));
+          let end = i + 3;
+          while (end < tokens.length && !(tokens[end].type === "heading_open" && Number(tokens[end].tag.slice(1)) <= depth)) end++;
+          inserts.push([i, 0, '<details class="ref"><summary>'], [i + 3, 1, '</summary><div class="ref-body">\n'], [end, 2, "</div></details>\n"]);
+        });
+        inserts.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+        for (const [at, , content] of inserts) tokens.splice(at, 0, html(state, content));
+      });
+      const chevron = '<svg class="platform-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
+      md.core.ruler.push("platform_cards", (state) => {
+        const { tokens } = state;
+        for (let i = tokens.length - 1; i >= 0; i--) {
+          const open = tokens[i];
+          if (open.type !== "bullet_list_open" || !takeClass(open, "platforms")) continue;
+          let end = i + 1;
+          while (!(tokens[end].type === "bullet_list_close" && tokens[end].level === open.level)) end++;
+          const cards = tokens
+            .slice(i, end)
+            .filter((token) => token.type === "inline")
+            .map(({ children }) => {
+              const start = children.findIndex((child) => child.type === "link_open");
+              const close = children.findIndex((child) => child.type === "link_close");
+              const link = children[start];
+              const icon = link.attrGet("icon");
+              link.attrs = link.attrs.filter(([key]) => key !== "icon");
+              const anchor = md.renderer.renderInline([link], state.md.options, state.env).replace(/^<a /, '<a class="platform" ');
+              const title = md.renderer.renderInline(children.slice(start + 1, close), state.md.options, state.env);
+              const note = md.renderer.renderInline(children.slice(close + 1), state.md.options, state.env).trim();
+              const glyph = icon ? iconSvg(icon).replace('class="heading-icon"', 'class="platform-icon"') : "";
+              return `${anchor}${glyph}<span class="platform-text"><span class="platform-title">${title}</span><span class="platform-note">${note}</span></span>${chevron}</a>`;
+            });
+          tokens.splice(i, end - i + 1, html(state, `<div class="platforms">${cards.join("")}</div>\n`));
+        }
+      });
+      md.core.ruler.before("normalize", "widget_version", (state) => {
+        state.src = state.src.replaceAll("cap-widget@<version>", `cap-widget@${WIDGET_VERSION}`);
+      });
+    },
     image: {
       lazyLoading: true,
     },
