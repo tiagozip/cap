@@ -6,7 +6,7 @@
   "workers_dev": false,
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/30 * * * *"] },
-  "kv_namespaces": [{ "binding": "FEED", "id": "" }],
+  "kv_namespaces": [{ "binding": "FEED", "id": "af18c089e6ae4bdab6f60072896033ab" }],
   "ratelimits": [
     {
       "name": "LIMIT",

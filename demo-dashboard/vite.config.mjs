@@ -26,6 +26,7 @@ const mockApi = here("./src/mock/api.js");
 const mockDir = here("./src/mock/");
 const outDir = here("../docs/public/demo");
 const serverModule = "\0cap-demo-server";
+const dbStub = "\0cap-demo-db";
 
 const constant = (file, name, scope = {}) => {
   const source = readFileSync(here(`../capd/src/${file}`), "utf8");
@@ -50,6 +51,7 @@ const demoApi = {
   enforce: "pre",
   async resolveId(source, importer, options) {
     if (source === "virtual:cap-demo-server") return serverModule;
+    if (source === "#db") return dbStub;
     if (!importer || importer.startsWith(mockDir) || !source.endsWith("api.js"))
       return null;
     const resolved = await this.resolve(source, importer, {
@@ -59,6 +61,7 @@ const demoApi = {
     return resolved?.id === realApi ? mockApi : null;
   },
   load(id) {
+    if (id === dbStub) return "export const db = { hget: async () => null };";
     if (id !== serverModule) return null;
     const values = {
       RULE_FIELDS: constant("policy/rules.js", "RULE_FIELDS"),
