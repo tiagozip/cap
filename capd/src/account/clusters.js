@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { db } from "#db";
 import { defer, every, later, runtime } from "#platform";
+import { reportError } from "../error-reports.js";
 import { resolveRange } from "../events/analytics.js";
 import { getStore } from "../events/index.js";
 import { profileQueries } from "../events/profile-queries.js";
@@ -584,6 +585,7 @@ export async function sweepClusters() {
         ran++;
       } catch (e) {
         console.error(`[cap] couldn't compute clusters for ${sk}:`, e);
+        reportError(e, "clusters");
       }
     }
     await db.set(SWEEP_AT, String(Date.now()));

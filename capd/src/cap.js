@@ -12,6 +12,7 @@ import { networkPressure } from "./account/reputation.js";
 import { accountsSupported } from "./account/routes.js";
 import { projectConfig, scopeOf } from "./account/scope.js";
 import { siteStats } from "./account/store.js";
+import { reportError } from "./error-reports.js";
 import { requestContext } from "./events/context.js";
 import { contextFields, recordEvent } from "./events/index.js";
 import { ipKinds } from "./ipintel.js";
@@ -239,6 +240,7 @@ export const capServer = new Elysia({
         decision = await evaluateRules(rules, ctx, "challenge");
       } catch (e) {
         console.error("[cap] rule evaluation failed:", e);
+        reportError(e, "rules");
       }
       if (decision.action === "block") {
         return block(`rule:${decision.rule.id}`, {
@@ -411,6 +413,7 @@ export const capServer = new Elysia({
         result = await coreGenerateChallenge(jwtSecret, challengeOpts);
       } catch (err) {
         console.error("[cap] generateChallenge failed:", err);
+        reportError(err, "challenge");
         set.status = 500;
         return { error: "Failed to generate challenge" };
       } finally {
@@ -719,6 +722,7 @@ export const capServer = new Elysia({
         ruleOwed = (await evaluateRules(rules, ctx, "challenge")).factor;
       } catch (e) {
         console.error("[cap] rule evaluation failed:", e);
+        reportError(e, "rules");
       }
       if (
         !claims?.x?.hc &&

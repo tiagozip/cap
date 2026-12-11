@@ -4,6 +4,7 @@ import { db } from "#db";
 import { accountConfig, slowVerdict } from "./account/policy.js";
 import { assessSiteverify } from "./account/routes.js";
 import { projectConfig } from "./account/scope.js";
+import { reportError } from "./error-reports.js";
 import { recordEvent } from "./events/index.js";
 import { OLD_SECRET_ERROR } from "./hash-migration.js";
 import valkeyRateLimit from "./ratelimit.js";
@@ -155,6 +156,7 @@ export const siteverifyServer = new Elysia({
           );
       } catch (e) {
         console.error("[cap] account assessment failed:", e);
+        reportError(e, "account assessment");
         account = { verdict: fallback, error: "assessment_failed" };
       }
     }

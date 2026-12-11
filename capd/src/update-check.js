@@ -6,6 +6,11 @@ import { getStatus as ipdbStatus } from "#ipdb";
 import { every, later, runtime } from "#platform";
 import pkg from "../package.json";
 import { assetStatus } from "./assets.js";
+import {
+  errorReportsEnvDisabled,
+  forgetErrorSettings,
+  sendErrorReports,
+} from "./error-reports.js";
 import { solvesByKey } from "./events/analytics.js";
 import { listLists } from "./policy/lists.js";
 import { getRules } from "./policy/rules.js";
@@ -81,6 +86,7 @@ async function load() {
   return {
     enabled: saved.enabled !== false,
     sidebar: saved.sidebar !== false,
+    errorReports: saved.errorReports !== false,
     id: saved.id,
     lastSent: saved.lastSent ?? 0,
     sentVersion: saved.sentVersion ?? null,
@@ -155,11 +161,13 @@ export async function usageReport() {
 }
 
 export async function updateCheckStatus() {
-  const { enabled, sidebar, lastSent, interval } = await load();
+  const { enabled, sidebar, errorReports, lastSent, interval } = await load();
   return {
     enabled: enabled && !envDisabled(),
     sidebar,
     lockedByEnv: envDisabled(),
+    errorReports: errorReports && !errorReportsEnvDisabled(),
+    errorReportsLockedByEnv: errorReportsEnvDisabled(),
     interval,
     lastSent: lastSent || null,
     nextCheck: lastSent ? lastSent + INTERVALS[interval] * DAY : null,
@@ -167,13 +175,29 @@ export async function updateCheckStatus() {
   };
 }
 
-export async function setUpdateCheck({ enabled, interval, sidebar }) {
+export async function setUpdateCheck({
+  enabled,
+  interval,
+  sidebar,
+  errorReports,
+}) {
   await save({
     ...(enabled !== undefined && { enabled }),
     ...(sidebar !== undefined && { sidebar }),
+    ...(errorReports !== undefined && { errorReports }),
     ...(INTERVALS[interval] && { interval }),
   });
+  forgetErrorSettings();
   if (enabled === false) await db.send("DEL", [NOTICES]).catch(() => {});
+  if (enabled === false || errorReports === false)
+    await db.send("DEL", ["errors:pending", "errors:count"]).catch(() => {});
+}
+
+export async function sendPendingErrors() {
+  if (envDisabled()) return false;
+  const { enabled, id } = await load();
+  if (!enabled) return false;
+  return (await sendErrorReports(id)) > 0;
 }
 
 const newer = (a, b) => {
@@ -300,6 +324,11 @@ export function startUpdateCheck() {
     })
     .catch(() => {});
   if (runtime !== "bun") return;
-  later(() => sendUpdateCheck().catch(() => {}), 60_000);
-  every(() => sendUpdateCheck().catch(() => {}), 3_600_000);
+  const tick = () =>
+    sendUpdateCheck()
+      .catch(() => {})
+      .then(() => sendPendingErrors())
+      .catch(() => {});
+  later(tick, 60_000);
+  every(tick, 3_600_000);
 }

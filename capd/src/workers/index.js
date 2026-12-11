@@ -8,7 +8,7 @@ import { getClientIp } from "../events/context.js";
 import { pruneEvents } from "../events/index.js";
 import { runDueFeeds } from "../policy/feeds.js";
 import { rateLimitBucket } from "../ratelimit.js";
-import { sendUpdateCheck } from "../update-check.js";
+import { sendPendingErrors, sendUpdateCheck } from "../update-check.js";
 import { sweep } from "./db.js";
 import { liveUnavailable } from "./live.js";
 
@@ -88,7 +88,7 @@ export default {
           Promise.all([
             pruneEvents(),
             refreshAssets(),
-            sendUpdateCheck(),
+            sendUpdateCheck().then(() => sendPendingErrors()),
             runDueFeeds(),
             sweepClusters(),
           ]),

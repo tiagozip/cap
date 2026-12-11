@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 import { db } from "#db";
 import { lookup } from "#ipdb";
 import { runtime } from "#platform";
+import { reportError } from "../error-reports.js";
 import { recordEvent } from "../events/index.js";
 import { OLD_SECRET_ERROR } from "../hash-migration.js";
 import { isPrivateAddress, unmapIpv4 } from "../policy/address.js";
@@ -390,6 +391,7 @@ async function measure(sk, action, identity, ctx) {
     );
   } catch (e) {
     console.error("[cap] account metrics failed:", e);
+    reportError(e, "account metrics");
     return {};
   }
 }
@@ -464,6 +466,7 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
     risk_abuse: base.abuse,
   }).catch((e) => {
     console.error("[cap] custom signal evaluation failed:", e);
+    reportError(e, "custom signals");
     return { names: [], weights: {} };
   });
   named.push(...custom.names);
@@ -556,6 +559,7 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
     }
   } catch (e) {
     console.error("[cap] account rule evaluation failed:", e);
+    reportError(e, "account rules");
   }
   return {
     config,
@@ -870,6 +874,7 @@ export async function assessSiteverify(
       ]);
   } catch (e) {
     console.error("[cap] couldn't record the account attempt:", e);
+    reportError(e, "account attempt");
   }
   accountEvent(siteKey, ctx, identity, {
     action: `${input.action}:attempt`,

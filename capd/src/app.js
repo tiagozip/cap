@@ -18,6 +18,7 @@ import { capServer } from "./cap.js";
 import { clusterRoutes } from "./cluster-routes.js";
 import { connectorRoutes } from "./connector-routes.js";
 import { customSignalRoutes } from "./custom-signal-routes.js";
+import { reportError } from "./error-reports.js";
 import { initEvents } from "./events/index.js";
 import { feedRoutes } from "./feed-routes.js";
 import { gateEventsServer } from "./gate-events.js";
@@ -251,6 +252,7 @@ export function createApp(options = {}, { docs = true } = {}) {
       }
 
       const errorId = uuidv7().split("-").pop();
+      reportError(error, "request");
 
       console.error(
         `[${error.code || "ERR"} ${errorId}]`,
