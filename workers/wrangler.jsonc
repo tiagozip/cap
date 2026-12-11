@@ -4,6 +4,7 @@
   "main": "../capd/src/workers/index.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  "preview_urls": false,
   "alias": {
     "esbuild": "../capd/src/workers/unavailable.js",
     "javascript-obfuscator": "../capd/src/workers/unavailable.js"

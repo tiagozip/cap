@@ -18,6 +18,31 @@ const tabs = $derived(
     label: item.count == null ? item.label : counted,
   })),
 );
+
+let strip = $state();
+let fadeStart = $state(false);
+let fadeEnd = $state(false);
+
+const measure = () => {
+  if (!strip) return;
+  const left = Math.abs(strip.scrollLeft);
+  fadeStart = left > 1;
+  fadeEnd = strip.scrollWidth - strip.clientWidth - left > 1;
+};
+
+$effect(() => {
+  if (!strip) return;
+  const watch = new ResizeObserver(measure);
+  watch.observe(strip);
+  measure();
+  return () => watch.disconnect();
+});
+
+const mask = $derived(
+  fadeStart || fadeEnd
+    ? `linear-gradient(to right, ${fadeStart ? "transparent, #000 1.5rem" : "#000"}, ${fadeEnd ? "#000 calc(100% - 1.5rem), transparent" : "#000"})`
+    : null,
+);
 </script>
 
 {#snippet counted(tab)}
@@ -28,7 +53,7 @@ const tabs = $derived(
 {/snippet}
 
 <div class="flex items-center border-b border-border {className}">
-  <div role="group" aria-label={label} class="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+  <div bind:this={strip} role="group" aria-label={label} class="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style:mask-image={mask} onscroll={measure}>
     <SlidingTabs
       {tabs}
       indicator="underline"

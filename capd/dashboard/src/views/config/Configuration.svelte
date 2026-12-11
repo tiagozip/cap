@@ -1,7 +1,8 @@
 <script>
-import { onDestroy } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import {
   Button,
+  Dialog,
   Group,
   Icon,
   Input,
@@ -12,23 +13,39 @@ import {
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
-import { app, loadKeys } from "../../lib/state.svelte.js";
+import { ago } from "../../lib/format.js";
+import { app, loadKeys, navigate } from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
-import { scrollToTop } from "../../lib/utils.js";
 import { describe } from "../../polish/key-settings/changes.js";
 import { drafts } from "../../polish/key-settings/drafts.js";
 import SaveBar from "../../polish/key-settings/SaveBar.svelte";
+import PeopleTabs from "../accounts/PeopleTabs.svelte";
 import Integration from "../integration/Integration.svelte";
+import { accountsOn, PROJECT_SETTINGS_TABS } from "../keyTabs.js";
 import Webhooks from "../rules/Webhooks.svelte";
+import Accounts from "./Accounts.svelte";
 import Advanced from "./Advanced.svelte";
+import Connectors from "./Connectors.svelte";
 import DangerZone from "./DangerZone.svelte";
-import { changesOf, formFrom, payloadOf } from "./form.js";
+import DeleteProject from "./DeleteProject.svelte";
+import {
+  ACCOUNT_LIMITS,
+  CODE_LIMIT_FIELDS,
+  changesOf,
+  formFrom,
+  payloadOf,
+} from "./form.js";
 import Limits from "./Limits.svelte";
 import { normalizeOrigin } from "./origins.js";
+import Project from "./Project.svelte";
 import ShareLinks from "./ShareLinks.svelte";
+import Sync from "./Sync.svelte";
 import WidgetDemo from "./WidgetDemo.svelte";
 
 const siteKey = app.key.siteKey;
+const gateSeen = $derived(
+  app.keys.find((k) => k.siteKey === siteKey)?.gateSeen,
+);
 let form = $state(drafts.get(siteKey) ?? formFrom(app.key));
 drafts.delete(siteKey);
 let errors = $state({});
@@ -37,6 +54,7 @@ let saving = $state("");
 let hooks = $state(null);
 let demoOpen = $state(false);
 let bar = $state();
+let turningOff = $state(false);
 
 let copyFrom = $state("");
 const others = $derived(
@@ -95,6 +113,30 @@ $effect(() => {
   errors = {};
 });
 
+const ACCESS_FIELDS = [
+  "ratelimitMax",
+  "ratelimitDuration",
+  "corsOrigins",
+  "blockNonBrowserUA",
+  "requiredHeaders",
+];
+const PUZZLE_FIELDS = [
+  "protocol",
+  "sha256Fallback",
+  "difficulty",
+  "hashwxDifficulty",
+  "challengeCount",
+  "obfuscationLevel",
+];
+const ERROR_SECTIONS = {
+  name: "general",
+  difficulty: "puzzle",
+  challengeCount: "puzzle",
+  ratelimitMax: "access",
+  ratelimitSeconds: "access",
+  origins: "access",
+};
+
 const inRange = (v, min, max) =>
   v !== null && Number.isFinite(v) && v >= min && v <= max;
 
@@ -123,6 +165,13 @@ function validate() {
   }
   if (form.corsOn && badOrigin < 0 && !p.corsOrigins)
     next.origins = "Add a website, or turn this off.";
+  for (const [k, [, min, max]] of Object.entries(ACCOUNT_LIMITS))
+    if (
+      form.accountEnabled &&
+      (!inRange(p.account[k], min, max) || !Number.isInteger(p.account[k]))
+    )
+      next[`account.${k}`] =
+        `Enter a whole number from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
   errors = next;
   const first = Object.keys(next)[0];
   if (!first) return true;
@@ -134,7 +183,15 @@ function validate() {
     ratelimitSeconds: "cfgRatelimitSeconds",
     origins: `cfgOrigin-${Math.max(badOrigin, 0)}`,
   };
-  document.getElementById(ids[first])?.focus();
+  show(
+    ERROR_SECTIONS[first] ??
+      (CODE_LIMIT_FIELDS.includes(first.slice(8)) ? "limits" : "thresholds"),
+  );
+  tick().then(() =>
+    document
+      .getElementById(ids[first] ?? `cfgAccount-${first.slice(8)}`)
+      ?.focus(),
+  );
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
     bar?.animate(
       { translate: ["0", "-4px", "3px", "-2px", "1px", "0"] },
@@ -145,54 +202,194 @@ function validate() {
 
 async function save() {
   if (saving || !validate()) return;
-  const body = { ...changes };
-  if (!Object.keys(body).length) {
+  if (!Object.keys(changes).length) {
     form = formFrom(app.key);
     return;
   }
+  if (
+    changes.account?.enabled === false &&
+    app.key.config.account?.enabled === true
+  ) {
+    turningOff = true;
+    return;
+  }
+  await persist(false);
+}
+
+async function persist(wipe) {
+  const body = { ...changes };
   saving = "Saving";
   const res = await api("PUT", `/keys/${app.key.siteKey}/config`, body);
+  if (res?.success && wipe) {
+    const gone = await api("DELETE", `/keys/${app.key.siteKey}/accounts/data`);
+    if (!gone?.success)
+      toast(gone?.error || "Couldn't delete account data", "error");
+  }
   saving = "";
+  turningOff = false;
   if (!res?.success) {
     toast(res?.error || "Couldn't save your changes", "error");
     return;
   }
   const { name, ...config } = body;
   Object.assign(app.key.config, config);
-  if (name !== undefined) {
-    app.key.name = name;
-    loadKeys();
-  }
+  if (name !== undefined) app.key.name = name;
+  if (name !== undefined || config.account?.enabled !== undefined) loadKeys();
   form = formFrom(app.key);
   toast("Settings saved");
 }
+const projectPage = $derived(app.route.tab === "project");
+
+const accountRest = (f) =>
+  JSON.stringify(
+    Object.entries(payloadOf(f).account).filter(
+      ([k]) => !(k in ACCOUNT_LIMITS),
+    ),
+  );
+const limitDirty = (k) =>
+  `${form.accountLimits[k]}` !== `${baseline.accountLimits[k]}`;
+const limitsDirty = $derived(CODE_LIMIT_FIELDS.some(limitDirty));
+const thresholdsDirty = $derived(
+  Object.keys(ACCOUNT_LIMITS)
+    .filter((k) => !CODE_LIMIT_FIELDS.includes(k))
+    .some(limitDirty),
+);
+
+const accountsSaved = $derived(
+  app.key.config.account?.enabled === true || accountsOn(app.key.siteKey),
+);
+
+const sections = $derived(
+  projectPage
+    ? [
+        { id: "project", label: "Project" },
+        {
+          id: "accounts",
+          label: "Accounts",
+          dot: accountRest(form) !== accountRest(baseline),
+        },
+        ...(form.accountEnabled
+          ? [
+              { id: "limits", label: "Code limits", dot: limitsDirty },
+              {
+                id: "thresholds",
+                label: "Check thresholds",
+                dot: thresholdsDirty,
+              },
+            ]
+          : []),
+        ...(accountsSaved ? [{ id: "connectors", label: "Connectors" }] : []),
+        { id: "webhooks", label: "Webhooks" },
+        { id: "sync", label: "Feeds and syncing" },
+        { id: "danger", label: "Danger zone" },
+      ]
+    : [
+        { id: "install", label: "Install" },
+        { id: "general", label: "General", dot: "name" in changes },
+        {
+          id: "access",
+          label: "Access",
+          dot: ACCESS_FIELDS.some((k) => k in changes),
+        },
+        {
+          id: "puzzle",
+          label: "Puzzle",
+          dot: PUZZLE_FIELDS.some((k) => k in changes),
+        },
+        { id: "share-links", label: "Share links" },
+        { id: "danger", label: "Danger zone" },
+      ],
+);
+
+const sectionHref = (id) => `#/keys/${siteKey}/${app.route.tab}?section=${id}`;
+
+const sectionInHash = () =>
+  new URLSearchParams(location.hash.split("?")[1]).get("section") ?? "";
+let section = $state(sectionInHash());
+$effect.pre(() => {
+  if (!sections.some((s) => s.id === section)) section = sections[0].id;
+});
+
+let jumping = 0;
+function show(id, smooth = true) {
+  section = id;
+  const hash = sectionHref(id);
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+  const el = document.getElementById(`sec-${id}`);
+  if (!el) return;
+  jumping = Date.now();
+  el.scrollIntoView({
+    behavior: smooth ? "smooth" : "instant",
+    block: "start",
+  });
+}
+
+$effect(() => {
+  const first = untrack(sectionInHash);
+  if (!first) return;
+  const start = Date.now();
+  requestAnimationFrame(() => show(first, false));
+  const body = document.getElementById("configBody");
+  if (!body) return;
+  const ro = new ResizeObserver(() => {
+    if (Date.now() - start < 1500 && section === first) show(first, false);
+  });
+  ro.observe(body);
+  const stop = setTimeout(() => ro.disconnect(), 1500);
+  return () => {
+    clearTimeout(stop);
+    ro.disconnect();
+  };
+});
+
+$effect(() => {
+  const ids = sections.map((x) => x.id);
+  const els = ids
+    .map((id) => document.getElementById(`sec-${id}`))
+    .filter(Boolean);
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (Date.now() - jumping < 800) return;
+      const top = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (top) section = top.target.id.slice(4);
+    },
+    { rootMargin: "-64px 0px -60% 0px" },
+  );
+  for (const el of els) io.observe(el);
+  return () => io.disconnect();
+});
 </script>
 
-<PageHeader title="Settings" />
+<PageHeader title={projectPage ? "Project settings" : "Settings"} />
+{#if projectPage}<PeopleTabs tabs={PROJECT_SETTINGS_TABS} label="Project settings" />{/if}
 
-<div class="flex items-start gap-10 px-4 pt-5 pb-12 md:px-5">
+<Dialog
+  bind:open={turningOff}
+  title="Turn off account protection?"
+  description="Cap stops checking logins and signups, and the Accounts pages leave the sidebar. You can keep what Cap has collected or delete it for good."
+>
+  {#snippet footer()}
+    <Button disabled={!!saving} onclick={() => (turningOff = false)}>Cancel</Button>
+    <Button disabled={!!saving} onclick={() => persist(false)}>Keep data</Button>
+    <Button variant="danger" aria-busy={!!saving} disabled={!!saving} onclick={() => persist(true)}>Delete data</Button>
+  {/snippet}
+</Dialog>
+
+<div id="configBody" class="flex items-start gap-10 px-4 pt-5 pb-12 max-lg:flex-col max-lg:gap-5 md:px-5">
 <SectionNav
   label="Settings sections"
-  items={[
-    { id: "cfgSetup", label: "Install" },
-    { id: "cfgGeneral", label: "General", dot: "name" in changes },
-    {
-      id: "cfgAccess",
-      label: "Access",
-      dot: ["ratelimitMax", "ratelimitDuration", "corsOrigins", "blockNonBrowserUA", "requiredHeaders"].some((k) => k in changes),
-    },
-    {
-      id: "cfgPuzzle",
-      label: "Puzzle",
-      dot: ["protocol", "sha256Fallback", "difficulty", "challengeCount", "obfuscationLevel"].some((k) => k in changes),
-    },
-    { id: "webhooks", label: "Webhooks" },
-    { id: "cfgShares", label: "Share links" },
-    { id: "cfgDanger", label: "Danger zone" },
-  ]}
+  items={sections}
+  bind:current={section}
+  href={sectionHref}
+  onselect={show}
 />
-<div class="flex max-w-3xl min-w-0 flex-1 flex-col gap-6">
-  <Integration onreset={() => scrollToTop(document.getElementById("cfgDanger"), true)} />
+<div class="flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-6">
+  {#if !projectPage}
+  <div id="sec-install" class="scroll-mt-20">
+    <Integration onreset={() => show("danger")} />
+  </div>
 
   <form
     class="flex flex-col gap-6"
@@ -202,6 +399,7 @@ async function save() {
       save();
     }}
   >
+    <div id="sec-general" class="scroll-mt-20">
     <Group id="cfgGeneral" title="General">
       <Row label="Key name" for="cfgName">
         <div class="flex w-full flex-col gap-1.5 md:max-w-sm">
@@ -239,26 +437,85 @@ async function save() {
           Open demo
         </Button>
       </Row>
+      <Row
+        label="Cap Gate"
+        help={gateSeen
+          ? `Connected. Last report ${ago(gateSeen)}.`
+          : "Run Cap Gate with this key's endpoint and secret to see what it blocks here."}
+      >
+        {#if gateSeen}
+          <Button onclick={() => navigate({ view: "key", siteKey, tab: "gate" })}>Open Gate stats</Button>
+        {:else}
+          <Button href="https://trycap.dev/guide/gate/#capd-integration" target="_blank" rel="noopener">
+            Read the setup guide
+            <Icon name="external" size={13} />
+          </Button>
+        {/if}
+      </Row>
     </Group>
+    </div>
 
-    <Limits bind:form bind:originBad {errors} />
+    <div id="sec-access" class="scroll-mt-20">
+      <Limits bind:form bind:originBad {errors} />
+    </div>
 
-    <Advanced bind:form {errors} {baseline} />
+    <div id="sec-puzzle" class="scroll-mt-20">
+      <Advanced bind:form {errors} {baseline} />
+    </div>
   </form>
 
-  {#if hooks}
-    <Webhooks siteKey={app.key.siteKey} bind:hooks onchange={loadHooks} />
+  <div id="sec-share-links" class="scroll-mt-20">
+    <ShareLinks />
+  </div>
+
+  <div id="sec-danger" class="scroll-mt-20">
+    <DangerZone />
+  </div>
+  {:else}
+  <div id="sec-project" class="scroll-mt-20">
+    <Project />
+  </div>
+
+  <form
+    class="flex flex-col gap-6"
+    novalidate
+    onsubmit={(e) => {
+      e.preventDefault();
+      save();
+    }}
+  >
+    <Accounts bind:form {errors} />
+  </form>
+
+  {#if accountsSaved}
+    <div id="sec-connectors" class="scroll-mt-20">
+      <Connectors />
+    </div>
   {/if}
 
-  <ShareLinks />
+  {#if hooks}
+    <div id="sec-webhooks" class="scroll-mt-20">
+      <Webhooks siteKey={app.key.siteKey} bind:hooks onchange={loadHooks} />
+    </div>
+    <div id="sec-sync" class="scroll-mt-20">
+      <Sync {hooks} />
+    </div>
+  {/if}
 
-  <DangerZone />
+  <div id="sec-danger" class="scroll-mt-20">
+    <DeleteProject />
+  </div>
+  {/if}
 </div>
 </div>
 
 <WidgetDemo bind:open={demoOpen} {dirty} onsave={save} />
 
 <svelte:window
+  onhashchange={() => {
+    const next = sectionInHash();
+    if (next && next !== section) show(next);
+  }}
   onkeydown={(e) => {
     if (e.key !== "s" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
     if (!dirty || document.querySelector("[role=dialog]")) return;

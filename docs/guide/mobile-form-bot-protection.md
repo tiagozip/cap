@@ -1,91 +1,91 @@
 ---
 title: "CAPTCHA for Mobile Forms Without the Puzzles"
-description: "How to stop bots on mobile forms without image puzzles: what a mobile-friendly CAPTCHA needs and how Cap's one-tap proof-of-work fits. Try the live demo."
+description: "How to stop bots on mobile forms without image puzzles: what mobile bot protection needs and how Cap's one-tap proof of work works on phones."
 faq:
   - q: What is the best CAPTCHA for mobile forms?
-    a: "One that can never show a puzzle and never misclassifies. Cap's checkbox-plus-proof-of-work model is deterministic, ~20 KB, and touch-first."
+    a: "One that never shows an image puzzle and doesn't depend on fingerprint signals that phones and in-app browsers lack. Cap is a single tap on a checkbox, followed by a proof of work that takes 1 to 2 seconds on recent phones."
   - q: How do I stop spam on mobile forms?
-    a: "Impose cost instead of asking questions. Proof-of-work makes each submission computationally expensive for bots at scale while staying a single tap for humans."
+    a: "Make each submission cost the sender something. A proof of work is one tap for a person, but a bot sending thousands of submissions has to pay for every one of them in CPU time."
   - q: Is invisible CAPTCHA better on mobile?
-    a: "Only if its error rate holds up, and mobile is exactly where fingerprint and behavioral signals are weakest. Deterministic mechanisms don't have that failure mode."
+    a: "Only if it rarely gets people wrong. Fingerprint and behavioral signals are weaker on phones, which gives invisible systems that rely on them less to go on."
   - q: Does Cap work on mobile?
-    a: "Yes: mobile Safari, Chrome, Firefox, and in-app webviews. Difficulty is tunable so solve time stays short on slower devices."
+    a: "Yes. It works in mobile Safari, Chrome and Firefox and in in-app browsers. You can lower the difficulty if your visitors use slower phones."
   - q: What CAPTCHA has the least user friction?
-    a: "Puzzle-free options: Cap, Turnstile, FriendlyCaptcha, ALTCHA, SilentShield. Cap is the open-source, self-hosted one where low friction comes from the mechanism's design rather than from a classifier's verdict."
+    a: "The ones without visual puzzles: Cap, Turnstile, FriendlyCaptcha, ALTCHA and SilentShield. Cap is the open-source, self-hosted one, and it doesn't depend on a classifier to let people through."
 ---
 
-# CAPTCHA for Mobile Forms: Bot Protection Without the Puzzles
+# CAPTCHA for mobile forms: bot protection without the puzzles
 
-**Short answer:** the best bot protection for mobile forms avoids image puzzles entirely, ships a small bundle, works in webviews and privacy browsers, and never punishes users for weak fingerprint signals. Cap is a free, open-source, self-hosted CAPTCHA alternative built around exactly this: a one-tap checkbox backed by proof-of-work and [instrumentation challenges](./instrumentation.md) instead of puzzles or profiling.
+Bot protection for mobile forms should never show image puzzles, should load a small script, and should work in in-app browsers and privacy browsers without penalizing visitors for missing fingerprint signals. Cap is a free, open-source, self-hosted CAPTCHA that protects forms with a one-tap checkbox, a proof of work and [instrumentation challenges](./instrumentation.md).
 
-## Why is CAPTCHA worse on mobile?
+## CAPTCHA problems on mobile
 
-Mobile is where CAPTCHAs do the most conversion damage:
+Several things that are minor on a desktop get worse on a phone:
 
-- **Image grids don't fit.** "Select all traffic lights" on a 6-inch screen means squinting, zooming, and mis-taps. Retry loops that are annoying on desktop are rage-inducing on mobile.
-- **Keyboards and autofill get interrupted.** A challenge that appears mid-form dismisses the keyboard, breaks autofill flows, and loses the user's place.
-- **Weaker signals for "invisible" systems.** Fingerprint and behavioral systems lean on mouse movement and stable network identity. Mobile has no mouse, heavy carrier-grade NAT (thousands of users behind one IP), and aggressive tracking prevention in Safari. Less signal means more wrong guesses, and wrong guesses become puzzles or blocks.
-- **Webviews.** A huge share of mobile traffic comes from in-app browsers (Instagram, TikTok, Gmail), which look "suspicious" to fingerprint-based systems.
-- **Bandwidth and battery.** A 500 KB+ CAPTCHA script on a mid-range phone over cellular is a real cost before the user has typed anything.
+- **Image grids don't fit.** "Select all traffic lights" on a 6-inch screen means zooming and mis-taps, and a retry loop takes longer to get through.
+- **Keyboards and autofill get interrupted.** A challenge that appears in the middle of a form closes the keyboard, breaks autofill and loses the visitor's place.
+- **Invisible systems have less to go on.** Fingerprint and behavioral systems rely on mouse movement and a stable network identity. Phones have no mouse, carriers put many users behind one IP address with carrier-grade NAT, and Safari limits tracking. With less signal it's harder for them to tell people from bots, and a wrong guess becomes a puzzle or a block.
+- **In-app browsers.** In-app browsers like Instagram's and Gmail's can look suspicious to fingerprint-based systems.
+- **Download size.** In December 2026, reCAPTCHA's main script was about 360 KB gzipped, which a phone on a cellular connection downloads before the visitor has typed anything.
 
-## What mobile-friendly bot protection needs
+## Mobile requirements
 
-1. **No visual puzzles**, under any fallback condition. If the system *can* serve a grid, mobile users will eventually get one.
-2. **Deterministic pass for humans.** No risk scores that degrade on NAT'd carrier IPs or webviews.
-3. **Small bundle.** The protection shouldn't cost more than the form.
-4. **Touch-first UX.** One tap at most, clear progress feedback, no keyboard interruption.
-5. **Tunable cost.** Solve time should be a knob you control, so low-end devices aren't stuck waiting.
+1. **No visual puzzles**, in any fallback.
+2. **A pass for real visitors** that doesn't depend on a risk score, which drops for carrier IP addresses and in-app browsers.
+3. **A small script**, so protecting the form doesn't slow it down.
+4. **Touch-friendly design.** At most one tap, clear progress and no interruption of the keyboard.
+5. **A difficulty you control**, so visitors on slower phones don't wait long.
 
-## How Cap works on mobile forms
+## Cap on mobile forms
 
-- **One tap, then progress.** The user taps a checkbox; a progress percentage fills while the proof-of-work runs in the browser. No images, no typing, no keyboard dismissal. In [floating](./floating.md) or [invisible](./invisible.md) mode there's nothing visible at all until submit.
-- **~20 KB widget.** A single web component, no framework dependency, cheap over cellular. See the [benchmark](./benchmark.md).
-- **No fingerprint penalty.** Cap doesn't care that the visitor is behind carrier NAT, inside an Instagram webview, or on iOS Safari with tracking prevention. The proof-of-work is the same computation for everyone.
-- **Difficulty is yours to tune.** Set it per site key in [capd](./capd/options.md): lighter for consumer checkout traffic on mid-range Androids, heavier for abuse-prone signup endpoints.
-- **Instrumentation still applies.** [Instrumentation challenges](./instrumentation.md) verify a real browser environment, catching headless automation that PoW alone wouldn't, without profiling the human.
+- **One tap, then progress.** The visitor taps a checkbox, and a progress percentage fills while the proof of work runs in the browser. There are no images and no typing, and the keyboard stays open. In [floating](./floating.md) or [invisible](./invisible.md) mode nothing is visible until the form is submitted.
+- **A small widget.** The widget is one web component with no framework dependency, and its script is about 20 KB gzipped. The [benchmark](./benchmark.md) measures solving on your own device.
+- **No privacy penalty.** Cap doesn't treat carrier NAT, an Instagram in-app browser or Safari's tracking prevention as suspicious. The proof of work is the same computation for everyone.
+- **A difficulty you set.** You set it per site key in [capd](./capd/options.md), for example lower on checkout and higher on signup.
+- **Instrumentation.** [Instrumentation challenges](./instrumentation.md) check for a real browser and catch headless automation that the proof of work alone wouldn't, without profiling the visitor.
 
-One honest tradeoff: proof-of-work costs CPU time, and low-end phones solve slower than desktops. Cap mitigates this with configurable difficulty and visible progress feedback, and the work happens once per form, not per pageview.
+Proof of work costs CPU time, and low-end phones solve it more slowly than desktops. At the default difficulty, a solve takes [about a second on a desktop and 1 to 2 seconds on recent phones](./hashwx.md#cost). You can lower the difficulty for slower devices, the widget shows progress while it works, and the visitor solves once per form rather than once per page.
 
-## How the field compares on mobile
+## Mobile comparison
 
-- **reCAPTCHA v2 / hCaptcha:** image grids are the worst-case mobile experience, and both fall back to them. reCAPTCHA's client also weighs 500 KB+. [Cap vs reCAPTCHA →](./alternatives/recaptcha.md) · [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
-- **reCAPTCHA v3:** invisible, but score-based, and mobile's weak signals (NAT, webviews) drag scores down with no recourse.
-- **Turnstile:** invisible and light, but fingerprint-driven; privacy features in mobile Safari and webviews are known sources of errors, and you can't override its verdict. [Cap vs Turnstile →](./alternatives/turnstile.md)
-- **FriendlyCaptcha:** PoW like Cap, so mechanically fine on mobile, but hosted, quota-priced, and PoW-only. [Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)
-- **SilentShield:** behavioral analysis leans on mouse, keyboard, and scroll patterns, signals that are thinner and differently-shaped on touch devices; classification quality on mobile is inherently harder to verify, and it's a closed, quota-priced service. [Cap vs SilentShield →](./alternatives/silentshield.md)
+- **reCAPTCHA v2 and hCaptcha** fall back to image grids, which are hardest to use on a phone. More detail is in [Cap vs reCAPTCHA](./alternatives/recaptcha.md) and [Cap vs hCaptcha](./alternatives/hcaptcha.md).
+- **reCAPTCHA v3** is invisible but score-based, and the weaker signals on phones, such as shared carrier IP addresses and in-app browsers, can lower scores without you seeing why.
+- **Turnstile** is invisible and light, but it relies on fingerprinting, so privacy features in mobile Safari and in-app browsers can cause errors, and you can't override its verdict. More detail is in [Cap vs Turnstile](./alternatives/turnstile.md).
+- **FriendlyCaptcha** uses proof of work like Cap, so it behaves similarly on phones, but it is hosted, priced by request quota and has no second check. More detail is in [Cap vs FriendlyCaptcha](./alternatives/friendlycaptcha.md).
+- **SilentShield** analyzes mouse, keyboard and scroll patterns, and on touch devices those signals are fewer and different. It is also a closed, quota-priced service. More detail is in [Cap vs SilentShield](./alternatives/silentshield.md).
 
 ## Implementation notes
 
-- Put the widget inside your `<form>` and Cap injects the `cap-token` field automatically; no JavaScript needed. [Quickstart →](./index.md)
-- For SPAs and app webviews, use the `solve` event or [invisible mode](./invisible.md) to keep full control of the flow.
-- Test on a real mid-range Android over cellular, not just a flagship on Wi-Fi, and tune difficulty until solve time feels instant for your audience.
-- Protecting a native app's API rather than a web form? [capd](./capd/index.md), Cap's server, verifies tokens from any client that can run the challenge in a webview.
+- Put the widget inside your `<form>`, and Cap adds the `cap-token` field to the form without any JavaScript, as in the [quickstart](./index.md).
+- In single-page apps and in-app browsers, use the `solve` event or [invisible mode](./invisible.md) to control the flow yourself.
+- Test on a real mid-range Android phone over a cellular connection, not only on a flagship phone on Wi-Fi, and set the difficulty from what you measure there.
+- To protect a native app's API rather than a web form, run the challenge in a webview. [capd](./capd/index.md) verifies the token the same way as for a web form.
 
 ## FAQ
 
 ### What is the best CAPTCHA for mobile forms?
 
-One that can never show a puzzle and never misclassifies. Cap's checkbox-plus-proof-of-work model is deterministic, ~20 KB, and touch-first.
+One that never shows an image puzzle and doesn't depend on fingerprint signals that phones and in-app browsers lack. Cap is a single tap on a checkbox, followed by a proof of work that takes 1 to 2 seconds on recent phones.
 
 ### How do I stop spam on mobile forms?
 
-Impose cost instead of asking questions. Proof-of-work makes each submission computationally expensive for bots at scale while staying a single tap for humans.
+Make each submission cost the sender something. A proof of work is one tap for a person, but a bot sending thousands of submissions has to pay for every one of them in CPU time.
 
 ### Is invisible CAPTCHA better on mobile?
 
-Only if its error rate holds up, and mobile is exactly where fingerprint and behavioral signals are weakest. Deterministic mechanisms don't have that failure mode.
+Only if it rarely gets people wrong. Fingerprint and behavioral signals are weaker on phones, which gives invisible systems that rely on them less to go on.
 
 ### Does Cap work on mobile?
 
-Yes: mobile Safari, Chrome, Firefox, and in-app webviews. Difficulty is tunable so solve time stays short on slower devices.
+Yes. It works in mobile Safari, Chrome and Firefox and in in-app browsers. You can lower the difficulty if your visitors use slower phones.
 
 ### What CAPTCHA has the least user friction?
 
-Puzzle-free options: Cap, Turnstile, FriendlyCaptcha, ALTCHA, SilentShield. Cap is the open-source, self-hosted one where low friction comes from the mechanism's design rather than from a classifier's verdict.
+The ones without visual puzzles: Cap, Turnstile, FriendlyCaptcha, ALTCHA and SilentShield. Cap is the open-source, self-hosted one, and it doesn't depend on a classifier to let people through.
 
 ## See also
 
-- [CAPTCHA and conversion rate](./captcha-conversion-rate.md): the desktop-and-mobile funnel math
-- [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md): the full field
-- [Live demo](./demo.md): try it on your phone
-- [Effectiveness](./effectiveness.md): why cost beats classification
+- [CAPTCHA and conversion rate](./captcha-conversion-rate.md)
+- [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md)
+- [Live demo](./demo.md)
+- [Effectiveness](./effectiveness.md)

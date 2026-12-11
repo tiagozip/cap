@@ -29,7 +29,7 @@ bun add cap-widget
 
 :::
 
-使用 CDN 时，请固定[发布页面](https://github.com/tiagozip/cap/releases)中的某个版本。jsDelivr 在中国部分地区被屏蔽，如果你的访客来自这些地区，请通过 npm 安装或[自行托管验证组件](#自行托管验证组件)。
+CDN 代码片段固定了最新版本。[发布页面](https://github.com/tiagozip/cap/releases)列出了之后每个版本的变化。jsDelivr 在中国部分地区被屏蔽，如果你的访客来自这些地区，请通过 npm 安装或[自行托管验证组件](#自行托管验证组件)。
 
 ## 使用
 

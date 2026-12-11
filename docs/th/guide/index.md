@@ -37,20 +37,81 @@ docker compose up -d
 
 ## 2. เพิ่มวิดเจ็ต {#_2-add-the-widget}
 
-โหลดสคริปต์ โดยตรึงเวอร์ชันจาก[หน้ารีลีส](https://github.com/tiagozip/cap/releases):
+วางวิดเจ็ตไว้ในฟอร์มของคุณ ถ้าใช้เฟรมเวิร์ก ให้ติดตั้งด้วย `npm i cap-widget` ถ้าเป็นหน้า HTML ธรรมดา ให้โหลดสคริปต์จาก CDN:
 
-```html
+::: code-group
+
+```html [HTML]
 <script src="https://cdn.jsdelivr.net/npm/cap-widget@<version>"></script>
-```
 
-วางวิดเจ็ตไว้ในฟอร์มของคุณ:
-
-```html
 <form action="/submit" method="POST">
   <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
   <button type="submit">Submit</button>
 </form>
 ```
+
+```jsx [React]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```vue [Vue]
+<script setup>
+import "cap-widget";
+</script>
+
+<template>
+  <form action="/submit" method="POST">
+    <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+    <button type="submit">Submit</button>
+  </form>
+</template>
+```
+
+```svelte [Svelte]
+<script>
+  import "cap-widget";
+</script>
+
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+```
+
+```jsx [Solid]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```astro [Astro]
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+
+<script>
+  import "cap-widget";
+</script>
+```
+
+:::
 
 endpoint คือ `https://<your-instance>/<site-key>/`
 
@@ -62,7 +123,7 @@ document.querySelector("cap-widget").addEventListener("solve", (e) => {
 });
 ```
 
-[หน้าวิดเจ็ต](./widget.md)มีตัวอย่างโค้ดสำหรับ React, Vue, Svelte และเฟรมเวิร์กอื่น ๆ
+[หน้าวิดเจ็ต](./widget.md)มีเฟรมเวิร์กอื่น ๆ และหมายเหตุของแต่ละตัว
 
 ## 3. ตรวจสอบ token {#_3-verify-the-token}
 

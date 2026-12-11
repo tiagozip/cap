@@ -1,0 +1,70 @@
+- name: signed-search
+  signed_agents: search
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-assistants
+  signed_agents: assistants
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-previews
+  signed_agents: previews
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-seo
+  signed_agents: seo
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-monitoring
+  signed_agents: monitoring
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-security
+  signed_agents: security
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-research
+  signed_agents: research
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-commerce
+  signed_agents: commerce
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-ai-crawlers
+  signed_agents: ai-crawlers
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW
+- name: signed-other
+  signed_agents: other
+  rate_limit:
+    requests: 20
+    total: 300
+    per: 1m
+  action: ALLOW

@@ -5,7 +5,7 @@ import { SidebarMenuButton } from "../../components/ui/index.js";
 let { name, hint = false, ...rest } = $props();
 </script>
 
-<SidebarMenuButton {...rest} class="sb-switcher h-10 cursor-pointer gap-2.5 rounded-lg bg-sidebar-accent/60 px-2.5 text-[14px] ring-1 ring-border hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent [&_svg]:transition-[color] [&_svg]:duration-150 data-[state=open]:[&_svg]:text-foreground">
+<SidebarMenuButton {...rest} class="sb-switcher h-10 cursor-pointer gap-2.5 rounded-lg bg-sidebar-accent/60 px-2.5 text-[14px] ring-1 ring-border focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent [@media(hover:hover)]:hover:bg-sidebar-accent [&_svg]:transition-[color] [&_svg]:duration-150 data-[state=open]:[&_svg]:text-foreground">
   <Icon name="key" size={18} class="shrink-0 text-muted-foreground" />
   <span class="min-w-0 flex-1 truncate font-medium" title={name}>{name}</span>
   <span class="ks-end" class:hint>

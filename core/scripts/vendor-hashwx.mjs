@@ -6,14 +6,18 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const wasmPath = join(root, "vendor", "hashwx.wasm");
 const outPath = join(root, "src", "hashwx-wasm.js");
-const commit = readFileSync(join(root, "vendor", "hashwx-COMMIT.txt"), "utf8").trim();
+const commit = readFileSync(
+  join(root, "vendor", "hashwx-COMMIT.txt"),
+  "utf8",
+).trim();
 
 const wasm = readFileSync(wasmPath);
 const digest = createHash("sha256").update(wasm).digest("hex");
 const b64 = wasm.toString("base64");
 
 const chunks = [];
-for (let i = 0; i < b64.length; i += 96) chunks.push(`  "${b64.slice(i, i + 96)}"`);
+for (let i = 0; i < b64.length; i += 96)
+  chunks.push(`  "${b64.slice(i, i + 96)}"`);
 
 writeFileSync(
   outPath,

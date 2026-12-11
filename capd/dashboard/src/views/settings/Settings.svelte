@@ -1,19 +1,21 @@
 <script>
-import { onMount, untrack } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import {
   Button,
   Group,
   Icon,
   PageHeader,
+  SectionNav,
   Skeleton,
 } from "../../components/cap/index.js";
 import { api, signOut } from "../../lib/api.js";
 import { samples } from "../../lib/samples.js";
-import { scrollToTop } from "../../lib/utils.js";
+import { app } from "../../lib/state.svelte.js";
 import { unsaved } from "../../polish/instance-settings/dirty.svelte.js";
 import SettingsSearch from "../../polish/instance-settings/SettingsSearch.svelte";
 import Transfer from "../../polish/instance-settings/Transfer.svelte";
 import Appearance from "./Appearance.svelte";
+import History from "./History.svelte";
 import Location from "./Location.svelte";
 import Protection from "./Protection.svelte";
 import ProxySignIn from "./ProxySignIn.svelte";
@@ -112,6 +114,18 @@ const SECTIONS = [
     items: [["Sign-in sessions", "log out sign out browsers devices"]],
   },
   {
+    id: "history",
+    title: "History",
+    view: History,
+    bare: true,
+    items: [
+      [
+        "History",
+        "audit log changes who changed activity revisions api keys mcp",
+      ],
+    ],
+  },
+  {
     id: "appearance",
     title: "Appearance",
     view: Appearance,
@@ -134,26 +148,77 @@ const SECTIONS = [
 ];
 
 let about = $state(null);
-let current = $state(untrack(() => section) ?? "security");
-let lock = null;
+let current = $state(
+  SECTIONS.some((s) => s.id === untrack(() => section))
+    ? untrack(() => section)
+    : "security",
+);
 let flash = $state(null);
 let generation = $state(0);
 let flashTimer = null;
-const index = $derived(SECTIONS.findIndex((s) => s.id === current));
 
-const hold = (id) => {
-  clearTimeout(lock);
-  lock = setTimeout(() => {
-    lock = null;
-  }, 1200);
+let jumping = 0;
+const show = (id, smooth = true) => {
   current = id;
-  history.replaceState(null, "", `#/settings/${id}`);
+  if (location.hash !== `#/settings/${id}`)
+    history.replaceState(null, "", `#/settings/${id}`);
+  const el = document.getElementById(`settings-${id}`);
+  if (!el) return;
+  jumping = Date.now();
+  el.scrollIntoView({
+    behavior:
+      smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "smooth"
+        : "instant",
+    block: "start",
+  });
 };
 
-const smooth = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+$effect(() => {
+  if (!section || !SECTIONS.some((s) => s.id === section)) return;
+  const id = section;
+  const start = Date.now();
+  requestAnimationFrame(() => show(id, false));
+  const body = document.getElementById("settingsBody");
+  if (!body) return;
+  const ro = new ResizeObserver(() => {
+    if (Date.now() - start < 1500 && current === id) show(id, false);
+  });
+  ro.observe(body);
+  const stop = setTimeout(() => ro.disconnect(), 1500);
+  return () => {
+    clearTimeout(stop);
+    ro.disconnect();
+  };
+});
 
-const jump = (id, label) => {
-  hold(id);
+$effect(() => {
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (Date.now() - jumping < 800) return;
+      const top = entries
+        .filter((e) => e.isIntersecting)
+        .sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
+      if (!top) return;
+      current = top.target.id.slice(9);
+      if (location.hash !== `#/settings/${current}`)
+        history.replaceState(null, "", `#/settings/${current}`);
+    },
+    { rootMargin: "-64px 0px -60% 0px" },
+  );
+  for (const x of SECTIONS) {
+    const el = document.getElementById(`settings-${x.id}`);
+    if (el) io.observe(el);
+  }
+  return () => io.disconnect();
+});
+
+const jump = async (id, label) => {
+  current = id;
+  if (location.hash !== `#/settings/${id}`)
+    history.replaceState(null, "", `#/settings/${id}`);
+  jumping = Date.now();
+  await tick();
   const box = document.getElementById(`settings-${id}`);
   const hit =
     box &&
@@ -166,12 +231,14 @@ const jump = (id, label) => {
     row = row.parentElement;
   row ||= hit;
   if (!row || !box.contains(row)) {
-    scrollToTop(box, true);
+    show(id);
     return;
   }
   row.scrollIntoView({
     block: "center",
-    behavior: smooth() ? "smooth" : "auto",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
   });
   if (matchMedia("(pointer: fine)").matches)
     row
@@ -198,58 +265,7 @@ api("GET", "/about").then((r) => {
   if (r?.ver) about = r;
 });
 
-onMount(() => {
-  const root = document.getElementById("main");
-  const target = section && document.getElementById(`settings-${section}`);
-  const pin = new ResizeObserver(() => scrollToTop(target));
-  const unpin = () => pin.disconnect();
-  if (target) {
-    pin.observe(document.getElementById("settingsBody"));
-    setTimeout(() => pin.disconnect(), 1500);
-    root.addEventListener("wheel", unpin, { once: true });
-  }
-  const seen = new Map();
-  const spy = () => {
-    if (lock) return;
-    if (
-      root.scrollTop > 0 &&
-      root.scrollTop + root.clientHeight >= root.scrollHeight - 4
-    ) {
-      current = SECTIONS.at(-1).id;
-      return;
-    }
-    const first = SECTIONS.find((s) => seen.get(`settings-${s.id}`));
-    if (first) current = first.id;
-  };
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) seen.set(e.target.id, e.isIntersecting);
-      spy();
-    },
-    { root, rootMargin: "-96px 0px -55% 0px" },
-  );
-  const release = () => {
-    clearTimeout(lock);
-    lock = null;
-  };
-  root.addEventListener("scroll", spy, { passive: true });
-  root.addEventListener("scrollend", release);
-  root.addEventListener("wheel", release, { passive: true });
-  for (const s of SECTIONS) {
-    const el = document.getElementById(`settings-${s.id}`);
-    if (el) io.observe(el);
-  }
-  return () => {
-    root.removeEventListener("scroll", spy);
-    root.removeEventListener("scrollend", release);
-    root.removeEventListener("wheel", release);
-    root.removeEventListener("wheel", unpin);
-    clearTimeout(lock);
-    clearTimeout(flashTimer);
-    io.disconnect();
-    pin.disconnect();
-  };
-});
+onDestroy(() => clearTimeout(flashTimer));
 </script>
 
 {#snippet signOutAction()}
@@ -271,43 +287,22 @@ onMount(() => {
       ></span>
     {/key}
   {/if}
-  <nav class="w-44 shrink-0 max-lg:w-full lg:sticky lg:top-16" aria-label="Settings sections">
-    <SettingsSearch sections={SECTIONS} onpick={jump}>
-      <ul class="relative flex flex-col gap-0.5 max-lg:hidden">
-        <span
-          aria-hidden="true"
-          class="nav-mark pointer-events-none absolute inset-x-0 top-0 h-8 rounded-md bg-nav-active"
-          style="transform: translateY({index * 34}px)"
-        ></span>
-        {#each SECTIONS as s (s.id)}
-          <li>
-            <a
-              href="#/settings/{s.id}"
-              aria-current={current === s.id ? "true" : undefined}
-              class="relative flex h-8 items-center rounded-md px-2 text-sm outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring {current === s.id
-                ? 'text-foreground'
-                : 'text-muted-foreground [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground'}"
-              onclick={(e) => {
-                e.preventDefault();
-                hold(s.id);
-                scrollToTop(document.getElementById(`settings-${s.id}`), true);
-              }}
-            >
-              {s.title}
-              {#if unsaved.has(s.id)}
-                <span class="unsaved ms-auto size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
-                <span class="sr-only">, unsaved changes</span>
-              {/if}
-            </a>
-          </li>
-        {/each}
-      </ul>
-    </SettingsSearch>
-  </nav>
+  <SectionNav
+    label="Settings sections"
+    items={SECTIONS.map((s) => ({ id: s.id, label: s.title, dot: unsaved.has(s.id) }))}
+    bind:current={() => current, show}
+    href={(id) => `#/settings/${id}`}
+  >
+    {#snippet wrap(links)}
+      <SettingsSearch sections={SECTIONS} onpick={jump}>
+        {@render links()}
+      </SettingsSearch>
+    {/snippet}
+  </SectionNav>
 
-  <div class="flex max-w-3xl min-w-0 flex-1 flex-col gap-6 max-lg:w-full">
+  <div class="flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-6">
     {#each SECTIONS as s (s.id)}
-      <div id="settings-{s.id}" class="scroll-mt-16">
+      <div id="settings-{s.id}" class="scroll-mt-20">
         {#if s.bare}
           <s.view />
         {:else}
@@ -338,21 +333,8 @@ onMount(() => {
 
 <style>
   @media (prefers-reduced-motion: no-preference) {
-    .nav-mark {
-      transition: transform var(--tabs-duration) var(--tabs-ease);
-      will-change: transform;
-    }
-    .unsaved {
-      animation: unsaved-in 240ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
     .flash {
       animation: flash 1.6s cubic-bezier(0.23, 1, 0.32, 1) both;
-    }
-  }
-  @keyframes unsaved-in {
-    from {
-      opacity: 0;
-      transform: scale(0.25);
     }
   }
   @keyframes flash {

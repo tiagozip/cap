@@ -10,6 +10,8 @@ const FLUSH_MS = 1000;
 const FLUSH_AT = 1000;
 const BUFFER_MAX = 100_000;
 const SPLIT_AFTER = 3;
+const SALVAGE_BASE = 8;
+const BACKOFF_MAX_MS = 60_000;
 const DAY = 86_400_000;
 const ANONYMIZE_WINDOWS = 30;
 const ANONYMIZE_CHUNK = 500;
@@ -28,6 +30,7 @@ let buffer = [];
 let dropped = 0;
 let flushing = null;
 let failures = 0;
+let pausedUntil = 0;
 let lastError = null;
 const listeners = new Set();
 const flushListeners = new Set();
@@ -163,7 +166,8 @@ export const pruneEvents = () =>
   ]).catch((e) => console.warn("[cap] event prune:", e.message));
 
 export async function flush() {
-  if (flushing || !buffer.length || !store) return flushing;
+  if (flushing || !buffer.length || !store || Date.now() < pausedUntil)
+    return flushing;
   const batch = buffer;
   buffer = [];
   flushing = (async () => {
@@ -176,24 +180,59 @@ export async function flush() {
       lastError = e.message;
       console.error("[cap] event insert failed:", e.message);
       failures++;
+      const requeue = (rows) => {
+        if (buffer.length + rows.length <= BUFFER_MAX)
+          buffer = rows.concat(buffer);
+        else dropped += rows.length;
+      };
       const reachable =
         failures >= SPLIT_AFTER &&
         (await store.ping().then(
           () => true,
           () => false,
         ));
-      if (!reachable) {
-        if (buffer.length + batch.length <= BUFFER_MAX)
-          buffer = batch.concat(buffer);
-        else dropped += batch.length;
-        return;
+      if (!reachable) return requeue(batch);
+      const probes =
+        batch.length > 1
+          ? [
+              batch[0],
+              batch[batch.length - 1],
+              ...(batch.length > 2
+                ? [batch[1 + Math.floor(Math.random() * (batch.length - 2))]]
+                : []),
+            ]
+          : [];
+      const proven = [];
+      for (const row of probes) {
+        try {
+          await store.insert([row]);
+          proven.push(row);
+          break;
+        } catch {}
+      }
+      if (probes.length && !proven.length) {
+        pausedUntil =
+          Date.now() +
+          Math.min(BACKOFF_MAX_MS, 1000 * 2 ** (failures - SPLIT_AFTER));
+        console.warn(
+          `[cap] The ${store.kind} event store answers but refuses writes, so Cap is holding ${batch.length} events and trying again later.`,
+        );
+        return requeue(batch);
       }
       failures = 0;
+      let attempts =
+        SALVAGE_BASE + 4 * Math.ceil(Math.log2(Math.max(2, batch.length)));
+      const held = [];
       const salvage = async (rows) => {
         const mid = Math.ceil(rows.length / 2);
         const kept = [];
         for (const part of [rows.slice(0, mid), rows.slice(mid)]) {
           if (!part.length) continue;
+          if (attempts <= 0) {
+            held.push(...part);
+            continue;
+          }
+          attempts--;
           try {
             await store.insert(part);
             kept.push(...part);
@@ -210,7 +249,10 @@ export async function flush() {
         }
         return kept;
       };
-      saved = await salvage(batch);
+      saved = proven.concat(
+        await salvage(batch.filter((row) => !proven.includes(row))),
+      );
+      if (held.length) requeue(held);
     }
     const keys = [...new Set(saved.map((e) => e.site_key))];
     for (const fn of flushListeners) {

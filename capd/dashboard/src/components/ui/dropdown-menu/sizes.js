@@ -24,6 +24,6 @@ export const menuSizes = {
 };
 
 export const itemBase =
-  "flex cursor-default items-center outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0";
+  "trail flex cursor-default items-center outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0";
 
 export const sizeKey = Symbol("dropdown-menu-size");

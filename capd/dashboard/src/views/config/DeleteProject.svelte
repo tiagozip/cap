@@ -1,0 +1,89 @@
+<script>
+import {
+  Button,
+  Dialog,
+  Group,
+  Input,
+  Row,
+  Spinner,
+} from "../../components/cap/index.js";
+import { api } from "../../lib/api.js";
+import { app, loadKeys, navigate, projectOf } from "../../lib/state.svelte.js";
+import { toast } from "../../lib/ui.svelte.js";
+
+const project = $derived(
+  projectOf(app.key.siteKey) ?? {
+    id: app.key.siteKey,
+    name: app.key.name,
+    keys: [{ siteKey: app.key.siteKey, name: app.key.name }],
+  },
+);
+
+let open = $state(false);
+let typed = $state("");
+let busy = $state(false);
+let accounts = $state(null);
+
+const matches = $derived(typed.trim() === project.name.trim());
+const plural = (n, one, many) =>
+  `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const description = $derived(
+  `This deletes ${plural(project.keys.length, "key", "keys")}${accounts === null ? "" : ` and ${plural(accounts, "account", "accounts")}`} with their stats, rules, lists and webhooks. Sites using these keys stop working. You can't undo this.`,
+);
+
+function start() {
+  typed = "";
+  accounts = null;
+  open = true;
+  api("GET", `/projects/${project.id}`).then((res) => {
+    if (res?.success) accounts = res.accounts;
+  });
+}
+
+async function remove() {
+  if (!matches || busy) return;
+  busy = true;
+  const res = await api("DELETE", `/projects/${project.id}`);
+  busy = false;
+  if (!res?.success) {
+    toast(res?.error || "Couldn't delete the project", "error");
+    return;
+  }
+  open = false;
+  toast("Project deleted");
+  await loadKeys();
+  const next = app.projects[0]?.keys[0]?.siteKey;
+  if (next) {
+    navigate({ view: "key", siteKey: next, tab: "activity" });
+    return;
+  }
+  navigate({ view: "home" });
+  app.key = null;
+}
+</script>
+
+<Group id="cfgProjectDanger" title="Danger zone">
+  <Row label="Delete project" help="Removes its keys, accounts, rules and stats for good.">
+    <Button size="sm" class="self-start text-destructive md:self-auto" onclick={start}>Delete project</Button>
+  </Row>
+</Group>
+
+<Dialog bind:open title="Delete {project.name}?" {description}>
+  <form
+    class="flex flex-col gap-1.5"
+    onsubmit={(e) => {
+      e.preventDefault();
+      remove();
+    }}
+  >
+    <label for="cfgDeleteProjectName" class="text-sm">Type <span class="font-medium select-all">{project.name}</span> to confirm</label>
+    <Input id="cfgDeleteProjectName" autocomplete="off" spellcheck="false" bind:value={typed} />
+  </form>
+  {#snippet footer()}
+    <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
+    <Button variant="danger" disabled={!matches} aria-busy={busy} onclick={remove}>
+      {#if busy}<Spinner class="size-3.5" label="Deleting" />{/if}
+      Delete project
+    </Button>
+  {/snippet}
+</Dialog>

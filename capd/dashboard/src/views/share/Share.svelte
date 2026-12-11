@@ -10,7 +10,7 @@ import Icon from "../../components/Icon.svelte";
 import Card from "../../components/ui/card/Card.svelte";
 import CardContent from "../../components/ui/card/CardContent.svelte";
 import { url } from "../../lib/api.js";
-import { compact, latency, trend } from "../../lib/format.js";
+import { compact, solveTime, trend } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { samples } from "../../lib/samples.js";
 import OsIcon from "../activity/OsIcon.svelte";
@@ -484,7 +484,7 @@ onMount(() => {
         {#if list}
           {#each list as r, i (r.value)}
             <li class="flex items-center gap-1.5">
-              <span class="size-2 rounded-full" style:background={MIX[i % MIX.length]} aria-hidden="true"></span>
+              <span class="size-2 shrink-0 rounded-[2px]" style:background={MIX[i % MIX.length]} aria-hidden="true"></span>
               {r.name}
               <span class="font-medium tabular-nums">{compact(r.n)}</span>
               <span class="text-muted-foreground tabular-nums">{rate(r.n, sum)}%</span>
@@ -530,7 +530,7 @@ onMount(() => {
     class="tile flex min-w-0 flex-col items-start gap-0.5 rounded-lg px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 {id ? 'cursor-pointer' : ''} {on ? 'bg-background' : ''}"
   >
     <span class="flex items-center gap-1.5 text-sm {on ? 'text-foreground' : 'text-muted-foreground'}">
-      {#if color}<span class="size-2 rounded-full" style:background={color}></span>{/if}
+      {#if color}<span class="size-2 shrink-0 rounded-[2px]" style:background={color} aria-hidden="true"></span>{/if}
       {label}
     </span>
     <Skeleton loading={!stats}>
@@ -539,7 +539,7 @@ onMount(() => {
           <Odometer class="text-2xl font-semibold" value={pair?.[0] ?? 0} {format} />
           {#if of}
             <span class="text-sm text-muted-foreground tabular-nums">
-              <Odometer value={rate(pair?.[0], of)} format={(v) => `${v}%`} /><span class="sr-only"> of challenges</span>
+              <Odometer value={rate(pair?.[0], of)} format={(v) => `${v}%`} /><span class="sr-only">{" "}of challenges</span>
             </span>
           {/if}
         </span>
@@ -570,10 +570,11 @@ onMount(() => {
     <div class="hidden flex-1 md:pointer-events-none md:block"></div>
     {#if !error}
       <svg class="hidden h-11 w-7 shrink-0 md:block" viewBox="0 0 28 44" aria-hidden="true"><path fill="var(--sidebar)" d="M28 0H0C6.5 0 9.4 3 10.4 8.4L14 35.6C15 41 18 44 24 44H28Z" /><clipPath id="share-ear-r"><rect y="1.25" width="28" height="44" /></clipPath><path fill="none" stroke="var(--border)" clip-path="url(#share-ear-r)" d="M0 .5C6.2.5 8.9 3 9.9 8.5L13.5 35.5C14.5 40.8 17.7 43.5 24 43.5H28" /></svg>
-      <div class="relative flex shrink-0 items-center gap-1.5 md:rounded-tr-lg md:bg-sidebar md:pt-[3px] md:pe-[3px] md:pb-1 md:ps-1">
+      <div class="relative flex shrink-0 items-center gap-2 md:rounded-tr-lg md:bg-sidebar md:pt-[3px] md:pe-[3px] md:pb-1 md:ps-1 md:[&>button]:rounded-[calc(var(--radius)-3px)]">
         <RangePicker value={range} ranges={RANGES} onchange={setRange} />
-        <Button icon aria-label="Download CSV" title="Download CSV" disabled={!series.length} onclick={download}>
-          <svg viewBox="0 0 256 256" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z" /></svg>
+        <Button class="ps-2.5" aria-label="Download CSV" title="Download the chart as CSV" disabled={!series.length} onclick={download}>
+          <Icon name="download" size={15} />
+          CSV
         </Button>
         <Button icon aria-label="Refresh" title="Refresh" disabled={!share} onclick={() => load(true)}>
           <Icon name="refresh" size={15} class={loading && share ? "motion-safe:animate-spin" : ""} />
@@ -603,7 +604,7 @@ onMount(() => {
     {#if error}
       <div class="flex flex-1 items-center justify-center py-16" role="alert">
         {#if retryable}
-          <Empty title="Couldn't load these stats">
+          <Empty art="offline" title="Couldn't load these stats">
             {error}
             {#snippet action()}
               <Button disabled={loading} onclick={() => load(true)}>
@@ -613,7 +614,7 @@ onMount(() => {
             {/snippet}
           </Empty>
         {:else}
-          <Empty title="This link doesn't work">{error} Ask the person who shared it for a new link.</Empty>
+          <Empty art="link" title="This link doesn't work">{error} Ask the person who shared it for a new link.</Empty>
         {/if}
       </div>
     {:else}
@@ -623,7 +624,7 @@ onMount(() => {
           {@render tile("Challenges", "var(--chart-1)", stats?.challenges, compact, null, null, "challenges")}
           {@render tile("Passed", "var(--success)", stats?.solved, compact, null, stats?.challenges[0], "solved")}
           {@render tile("Failed", "var(--faint-foreground)", stats?.failed, compact, "bad", stats?.challenges[0], "failed")}
-          {@render tile("Avg. solve time", null, stats?.avg, latency, "slow")}
+          {@render tile("Solve time", null, stats?.avg, solveTime, "slow")}
         </div>
 
         <CardContent class="gap-2 pt-5 pb-4 transition-opacity duration-200 {loading && share ? 'opacity-60' : ''}">

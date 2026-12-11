@@ -4,13 +4,11 @@ import {
   Dialog,
   Empty,
   Field,
-  Group,
   Icon,
   Input,
   Select,
   Skeleton,
   Table,
-  Tag,
   Textarea,
 } from "../../components/cap/index.js";
 import {
@@ -28,6 +26,7 @@ import { app } from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
 import { parseTargets } from "../../polish/key-settings/target.js";
 
+let { count = $bindable(null) } = $props();
 const sk = app.key.siteKey;
 const TYPES = {
   ip: "IP address",
@@ -55,6 +54,15 @@ async function load() {
   loadError = "";
   items = data;
 }
+
+export function add() {
+  addError = "";
+  adding = true;
+}
+
+$effect(() => {
+  count = items?.length ?? null;
+});
 
 load();
 
@@ -117,36 +125,19 @@ async function submit() {
 }
 </script>
 
-<Group
-  id="cfgBlocked"
-  title="Blocked networks"
-  flush={!!items?.length}
->
-  {#snippet action()}
-    <Button
-      size="sm"
-      onclick={() => {
-        addError = "";
-        adding = true;
-      }}
-    >
-      <Icon name="plus" size={14} />
-      Block a network
-    </Button>
-  {/snippet}
   <Skeleton data={items} sample={samples.blocked} error={loadError} empty={items?.length === 0} label="Loading blocked networks">
     {#snippet errorMessage()}
-      <p class="py-4 text-sm text-destructive" role="alert">{loadError}</p>
+      <p class="px-5 py-4 text-sm text-destructive" role="alert">{loadError}</p>
     {/snippet}
     {#snippet emptyMessage()}
-      <Empty>Nobody is blocked yet.</Empty>
+      <Empty art="blocks" title="Nobody is blocked" />
     {/snippet}
     {#snippet children(rows)}
       <Table flush>
         <TableHeader>
           <TableRow>
             <TableHead>Blocked</TableHead>
-            <TableHead>Type</TableHead>
+            <TableHead class="max-sm:hidden">Type</TableHead>
             <TableHead>Expires</TableHead>
             <TableHead class="w-0"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -160,8 +151,9 @@ async function submit() {
                 {:else}
                   <span class="font-mono text-sm">{item.ip}</span>
                 {/if}
+                <span class="block text-xs font-normal text-muted-foreground sm:hidden">{TYPES[item.type] ?? item.type}</span>
               </TableCell>
-              <TableCell><Tag>{TYPES[item.type] ?? item.type}</Tag></TableCell>
+              <TableCell class="text-muted-foreground max-sm:hidden">{TYPES[item.type] ?? item.type}</TableCell>
               <TableCell class="whitespace-nowrap text-muted-foreground tabular-nums">
                 {#if item.permanent}
                   Never
@@ -171,7 +163,6 @@ async function submit() {
               </TableCell>
               <TableCell>
                 <Button
-                  variant="ghost"
                   size="sm"
                   aria-label="Unblock {item.type === 'country' ? countryName(item.ip) : item.ip}"
                   onclick={() => remove(item)}
@@ -185,7 +176,6 @@ async function submit() {
     </Table>
     {/snippet}
   </Skeleton>
-</Group>
 
 <Dialog bind:open={adding} title="Block a network" description="IP addresses, ranges, ASNs, network names or countries. Add several on separate lines.">
   <form
@@ -204,7 +194,7 @@ async function submit() {
         autocomplete="off"
         spellcheck="false"
         mono
-        placeholder={"203.0.113.7\n10.0.0.0/8\nAS15169\nGermany"}
+        placeholder="For example 203.0.113.7, AS15169 or Germany"
         bind:value
         invalid={!!addError}
         aria-describedby={addError ? "blockRuleValue-error" : "blockRulePreview"}
@@ -220,12 +210,12 @@ async function submit() {
     {#if targets.length}
       <ul id="blockRulePreview" class="-mt-1 flex flex-col gap-1.5 text-sm" aria-label="Will block">
         {#each targets as t (`${t.type}:${t.value}`)}
-          <li class="grid min-w-0 grid-cols-[7.25rem_minmax(0,1fr)_auto] items-center gap-2.5 [&>[data-slot=badge]]:justify-self-start">
+          <li class="grid min-w-0 grid-cols-[7.25rem_minmax(0,1fr)_auto] items-center gap-2.5">
             {#if t.type === "bad"}
-              <Tag tone="danger">Not recognised</Tag>
+              <span class="text-destructive">Not recognised</span>
               <span class="min-w-0 truncate font-mono text-destructive">{t.text}</span>
             {:else}
-              <Tag>{TYPES[t.type]}</Tag>
+              <span class="text-muted-foreground">{TYPES[t.type]}</span>
               {#if t.type === "country" || t.detail === "By name"}
                 <span class="min-w-0 truncate">{t.type === "country" ? `${countryFlagEmoji(t.value)} ${countryName(t.value)}` : t.value}</span>
               {:else}
@@ -254,8 +244,8 @@ async function submit() {
   </form>
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (adding = false)}>Cancel</Button>
-    <Button type="submit" form="blockRuleForm" variant="danger" disabled={submitting} aria-busy={submitting}>
-      {submitting ? "Blocking" : targets.length - bad.length > 1 ? `Block ${targets.length - bad.length}` : "Block"}
+    <Button type="submit" form="blockRuleForm" variant="danger" loading={submitting}>
+      {targets.length - bad.length > 1 ? `Block ${targets.length - bad.length}` : "Block"}
     </Button>
   {/snippet}
 </Dialog>

@@ -1,6 +1,7 @@
 <script setup>
 import { useData } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import CopyCheck from "./CopyCheck.vue";
 import { evaluateInstr, instrumentationFor, signalNames } from "../demoCheck.js";
 import { domSignatures } from "../troubleshootDomSignatures.js";
 import { troubleshootStrings } from "./troubleshoot.strings.js";
@@ -729,13 +730,7 @@ onBeforeUnmount(() => {
           <p class="ts-instruction">{{ kind === "checking" ? t.checkingBody : instruction }}</p>
           <button v-if="kind !== 'checking' && action" type="button" class="ts-primary" @click="runAction">
             <span class="ts-swap" aria-hidden="true">
-              <template v-if="action === 'copy'">
-                <svg viewBox="0 0 24 24" :class="{ out: copied }">
-                  <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1" />
-                  <path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
-                </svg>
-                <svg viewBox="0 0 24 24" :class="{ out: !copied }"><path d="m5.5 12.5 4 4 9-9" /></svg>
-              </template>
+              <CopyCheck v-if="action === 'copy'" :copied="copied" :size="20" :stroke-width="1.8" />
               <svg v-else viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9" /><path d="M19.5 4v5h-5" /></svg>
             </span>
             <span>{{ action === "copy" ? (copied ? t.copied : t.copy) : t.tryAgain }}</span>
@@ -811,10 +806,7 @@ onBeforeUnmount(() => {
               <span v-if="report.id" class="ts-ref">
                 {{ t.reportId.replace("{id}", report.id) }}
                 <button type="button" class="ts-copy-id" :aria-label="idCopied ? t.copied : t.copyId" @click="copyId">
-                  <span class="ts-swap small" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" :class="{ out: idCopied }"><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" /></svg>
-                    <svg viewBox="0 0 24 24" :class="{ out: !idCopied }"><path d="m5.5 12.5 4 4 9-9" /></svg>
-                  </span>
+                  <CopyCheck :copied="idCopied" :size="14" :stroke-width="1.8" />
                 </button>
               </span>
               <a class="ts-owners" :href="ownersLink">{{ t.owners }}</a>
@@ -1048,11 +1040,12 @@ onBeforeUnmount(() => {
 
 .ts-swap {
   display: grid;
+  place-items: center;
   width: 20px;
   height: 20px;
 }
 
-.ts-swap svg {
+.ts-swap svg:not(.copy-check) {
   grid-area: 1 / 1;
   width: 20px;
   height: 20px;
@@ -1313,16 +1306,6 @@ onBeforeUnmount(() => {
 
 .ts-copy-id:active {
   scale: 0.95;
-}
-
-.ts-swap.small,
-.ts-swap.small svg {
-  width: 16px;
-  height: 16px;
-}
-
-.ts-swap.small svg {
-  stroke-width: 1.75;
 }
 
 .ts-device-line {

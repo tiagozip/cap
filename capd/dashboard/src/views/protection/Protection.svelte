@@ -40,7 +40,9 @@ import { loadSample } from "../../polish/protection/impact.js";
 import { policyDiff } from "../../polish/protection/policy.js";
 import BlockRules from "../config/BlockRules.svelte";
 import { PRESETS, presetOf } from "../config/presets.js";
+import { accountsOn } from "../keyTabs.js";
 import Rules from "../rules/Rules.svelte";
+import EmailChecks from "./EmailChecks.svelte";
 
 const key = app.key;
 
@@ -292,6 +294,16 @@ async function save() {
   form = fromConfig({ ...(key.config ?? {}), ...patch });
   toast("Protection settings saved");
 }
+const agentDefault = (id) =>
+  form.signedAgents && catalog.signedAgents.includes(id)
+    ? "Allow"
+    : form.agents === "off"
+      ? "Flag"
+      : "Block";
+let rulesView = $state(null);
+let blockView = $state(null);
+let ruleCount = $state(null);
+let blockCount = $state(null);
 </script>
 
 {#snippet sectionHead(label, count)}
@@ -322,7 +334,7 @@ async function save() {
   {#if n}
     <button
       type="button"
-      class="cursor-pointer rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline"
+      class="cursor-pointer rounded-sm tabular-nums underline decoration-muted-foreground/50 decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-solid"
       onclick={() => openEvents([filter])}
     >
       {compact(n)}
@@ -362,7 +374,7 @@ async function save() {
           <span class="flex items-center justify-between gap-2 text-sm font-medium">
             <span class="flex items-center gap-2.5">
               {p.name}
-              <span aria-hidden="true" class="flex gap-0.5">
+              <span class="flex gap-0.5" title="Strength {i + 1} of 3">
                 {#each [0, 1, 2] as j}
                   <span
                     class="h-1 w-2.5 rounded-[1px] {j > i ? 'bg-muted-foreground/15' : 'bg-muted-foreground/70 group-data-checked/preset:bg-primary'}"></span>
@@ -411,6 +423,27 @@ async function save() {
           {#if row.blockNote && form[row.id] === "block"}
             <p class="text-sm text-pretty text-warning md:text-right">{row.blockNote}</p>
           {/if}
+          {#if row.id === "behavior" && form.behavior !== "off"}
+            <div class="flex w-full flex-col gap-3 rounded-lg border border-border p-3 md:max-w-md">
+              <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+                <span class="min-w-0">{form.behavior === "block" ? "Block" : "Flag"} when Cap is this sure</span>
+                <div class="flex w-full items-center gap-3 sm:w-44">
+                  <Slider bind:value={form.threshold} min={0.4} max={1} step={0.05} size="sm" thumbLabel="{form.behavior === 'block' ? 'Block' : 'Flag'} when Cap is this sure" />
+                  <output class="w-9 shrink-0 text-right tabular-nums">{Math.round(form.threshold * 100)}%</output>
+                </div>
+              </div>
+              <label class="flex cursor-pointer items-center justify-between gap-4 text-sm" title="Catches more bots, and some people using voice control">
+                Count weak signals
+                <Switch bind:checked={form.strict} label="Count weak signals" />
+              </label>
+              {#if form.behavior === "block"}
+                <label class="flex cursor-pointer items-center justify-between gap-4 text-sm" title="Leave off for invisible widgets">
+                  Require a click or key press
+                  <Switch bind:checked={form.requireInteraction} label="Require a click or key press" />
+                </label>
+              {/if}
+            </div>
+          {/if}
           {#if row.id === "agents"}
             <label class="flex cursor-pointer items-start gap-2.5 text-sm text-muted-foreground">
               <span class="flex h-[1lh] items-center"><Checkbox bind:checked={form.signedAgents} label="Let in agents that sign their requests" /></span>
@@ -420,31 +453,47 @@ async function save() {
         {/snippet}
       </Row>
     {/each}
-    {#if form.behavior !== "off"}
-      <Row label="{form.behavior === 'block' ? 'Block' : 'Flag'} when Cap is this sure" help="Lower catches more bots, and more people by mistake.">
-        <div class="flex w-full max-w-72 items-center gap-3">
-          <Slider bind:value={form.threshold} min={0.4} max={1} step={0.05} size="sm" thumbLabel="{form.behavior === 'block' ? 'Block' : 'Flag'} when Cap is this sure" />
-          <output class="w-20 shrink-0 text-right text-sm tabular-nums">{Math.round(form.threshold * 100)}%</output>
-        </div>
-      </Row>
-      <Row label="Count weak signals" for="protStrict" help="Catches more bots, and some people using voice control.">
-        <Switch id="protStrict" bind:checked={form.strict} />
-      </Row>
-      {#if form.behavior === "block"}
-        <Row
-          label="Require a click or key press"
-          for="protRequire"
-          help="Leave off for invisible widgets."
-        >
-          <Switch id="protRequire" bind:checked={form.requireInteraction} />
-        </Row>
-      {/if}
-    {/if}
   </Group>
 
-  <Rules />
+  <Card variant="layered" class="cap-card">
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
+      <span class="flex min-w-0 items-center gap-1.5 text-sm">
+        <span class="font-semibold">Rules</span>{#if ruleCount}<span class="text-muted-foreground tabular-nums">{ruleCount}</span>{/if}
+      </span>
+      <span class="flex flex-wrap items-center gap-2">
+        <Button size="sm" class="ps-2" onclick={() => rulesView?.openHistory()}><Icon name="clock" size={14} />History</Button>
+        {#if ruleCount}<Button size="sm" onclick={() => rulesView?.pickTemplate()}>Start from a template</Button>{/if}
+        <Button variant="primary" size="sm" class="ps-2" onclick={() => rulesView?.newRule()}><Icon name="plus" size={14} />New rule</Button>
+      </span>
+    </div>
+    <CardContent class="px-0"><Rules bind:this={rulesView} bind:count={ruleCount} /></CardContent>
+  </Card>
 
-  <BlockRules />
+  <Card variant="layered" class="cap-card">
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
+      <span class="flex min-w-0 items-center gap-1.5 text-sm">
+        <span class="font-semibold">Blocked networks</span>{#if blockCount}<span class="text-muted-foreground tabular-nums">{blockCount}</span>{/if}
+      </span>
+      <span class="flex flex-wrap items-center gap-2">
+        <Button size="sm" class="ps-2" onclick={() => blockView?.add()}><Icon name="plus" size={14} />Block a network</Button>
+      </span>
+    </div>
+    <CardContent class="px-0"><BlockRules bind:this={blockView} bind:count={blockCount} /></CardContent>
+  </Card>
+
+  {#if accountsOn(app.key.siteKey)}
+    <Card variant="layered" class="cap-card">
+      <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
+        <span class="flex min-w-0 items-center gap-1.5 text-sm">
+          <span class="font-semibold">Email checks</span>
+        </span>
+        <span class="flex flex-wrap items-center gap-2">
+
+        </span>
+      </div>
+      <CardContent class="px-0"><EmailChecks /></CardContent>
+    </Card>
+  {/if}
 
   <Card variant="layered" class="cap-card">
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
@@ -505,7 +554,7 @@ async function save() {
                   {@render changedDot((form.signals[s.id] ?? "report") !== (saved.signals[s.id] ?? "report"))}
                   <Select
                     size="sm"
-                    class="w-24 sm:w-28"
+                    class="w-32 sm:w-36"
                     aria-label="What to do with: {s.text}"
                     options={[
                       ["off", "Allow"],
@@ -550,10 +599,10 @@ async function save() {
                   {@render changedDot((form.agentActions[id] ?? "default") !== (saved.agentActions[id] ?? "default"))}
                   <Select
                     size="sm"
-                    class="w-24 sm:w-28"
+                    class="w-32 sm:w-36"
                     aria-label="What to do with {name}"
                     options={[
-                      ["default", "Default"],
+                      ["default", `Default, ${agentDefault(id)}`],
                       ["allow", "Allow"],
                       ["report", "Flag"],
                       ["block", "Block"],
@@ -590,12 +639,7 @@ async function save() {
         {/if}
       </span>
       <Button variant="ghost" size="sm" onclick={() => (form = fromConfig({ ...(key.config ?? {}) }))}>Discard</Button>
-      <Button variant="primary" size="sm" disabled={saving} aria-busy={saving} onclick={save}>
-        <span class="grid justify-items-center">
-          <span class="col-start-1 row-start-1 {saving ? 'invisible' : ''}">Save changes</span>
-          <span class="col-start-1 row-start-1 {saving ? '' : 'invisible'}">Saving</span>
-        </span>
-      </Button>
+      <Button variant="primary" size="sm" loading={saving} onclick={save}>Save changes</Button>
     </div>
   {/if}
 </div>

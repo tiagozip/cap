@@ -34,9 +34,16 @@
   const since = (t) => `${Math.round(performance.now() - t)}ms`;
   const _err = (code, message) => Object.assign(new Error(message), { code });
 
+  const pageString = (name) =>
+    typeof window[name] === "string" ? window[name] : "";
+  const customFetch = () =>
+    typeof window.CAP_CUSTOM_FETCH === "function"
+      ? window.CAP_CUSTOM_FETCH
+      : null;
+
   const capFetch = (u, conf = {}) => {
-    if (window?.CAP_CUSTOM_FETCH) {
-      return window.CAP_CUSTOM_FETCH(u, conf);
+    if (customFetch()) {
+      return customFetch()(u, conf);
     }
 
     return fetch(u, conf);
@@ -157,16 +164,15 @@
         wrapped.set(compressed, 2);
         return await _decompress("deflate", wrapped, true);
       } catch {}
-    }
-    if (!_pakoPromise) {
+    } else if (!_pakoPromise) {
       _pakoPromise = new Promise((resolve, reject) => {
         const url =
-          window.CAP_PAKO_URL ||
+          pageString("CAP_PAKO_URL") ||
           "https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako_inflate.min.js";
         log.debug(T("instr"), "DecompressionStream unavailable, loading pako from", url);
         const script = document.createElement("script");
         script.src = url;
-        const pakoNonce = window.CAP_SCRIPT_NONCE || window.CAP_CSS_NONCE;
+        const pakoNonce = pageString("CAP_SCRIPT_NONCE") || pageString("CAP_CSS_NONCE");
         if (pakoNonce) script.setAttribute("nonce", pakoNonce);
         script.onload = () => {
           if (window.pako?.inflateRaw) resolve(window.pako);
@@ -179,6 +185,7 @@
         document.head.appendChild(script);
       });
     }
+    if (!_pakoPromise) throw new Error("instrumentation could not be inflated");
     const pako = await _pakoPromise;
     return pako.inflateRaw(compressed);
   }
@@ -272,7 +279,7 @@
       iframe.setAttribute("tabindex", "-1");
       iframe.style.cssText =
         "position:absolute;width:1px;height:1px;top:-9999px;left:-9999px;border:none;opacity:0;pointer-events:none;";
-      const scriptNonce = window.CAP_SCRIPT_NONCE || window.CAP_CSS_NONCE;
+      const scriptNonce = pageString("CAP_SCRIPT_NONCE") || pageString("CAP_CSS_NONCE");
       const nonceAttr = scriptNonce
         ? ` nonce="${String(scriptNonce).replace(/"/g, "&quot;")}"`
         : "";
@@ -320,7 +327,7 @@
     if (wasmModulePromise) return wasmModulePromise;
 
     const wasmUrl =
-      window.CAP_CUSTOM_WASM_URL ||
+      pageString("CAP_CUSTOM_WASM_URL") ||
       `https://cdn.jsdelivr.net/npm/@cap.js/wasm@${WASM_VERSION}/browser/cap_wasm_bg.wasm`;
 
     const t0 = performance.now();
@@ -366,7 +373,7 @@
     if (hashwxModulePromise) return hashwxModulePromise;
 
     const wasmUrl =
-      window.CAP_CUSTOM_HASHWX_URL ||
+      pageString("CAP_CUSTOM_HASHWX_URL") ||
       `https://cdn.jsdelivr.net/npm/@cap.js/wasm@${WASM_VERSION}/browser/hashwx.wasm`;
 
     const t0 = performance.now();
@@ -570,6 +577,7 @@
   class CapWidget extends HTMLElement {
     static formAssociated = true;
     #resetTimer = null;
+    #tokenExpires = 0;
     #workersCount = navigator.hardwareConcurrency || 8;
     token = null;
     #shadow;
@@ -580,7 +588,9 @@
     #lastServerFailure = null;
     #solveStartedAt = 0;
     #host;
+    #field;
     #solving = false;
+    #inflight = null;
     #eventHandlers;
     #internals;
 
@@ -617,6 +627,7 @@
         fetchP: null,
         refreshTimer: null,
         redeemError: null,
+        expired: false,
 
         notify() {
           for (const fn of this._listeners) fn();
@@ -640,8 +651,18 @@
 
     #retireSpeculativeState() {
       this.#detachInteractionListeners();
-      this.#dropChallenge(this.#speculative);
+      const retired = this.#speculative;
+      this.#dropChallenge(retired);
       this.#speculative = this.#makeSpeculativeState();
+      if (
+        !this.isConnected ||
+        !retired ||
+        retired.state === "done" ||
+        retired.state === "error"
+      )
+        return;
+      retired.state = "error";
+      retired.notify();
     }
 
     #dropChallenge(spec) {
@@ -652,7 +673,7 @@
 
     #endpoint() {
       let apiEndpoint = this.getAttribute("data-cap-api-endpoint");
-      if (!apiEndpoint && window?.CAP_CUSTOM_FETCH) apiEndpoint = "/";
+      if (!apiEndpoint && customFetch()) apiEndpoint = "/";
       if (!apiEndpoint) return null;
       return apiEndpoint.endsWith("/") ? apiEndpoint : `${apiEndpoint}/`;
     }
@@ -843,7 +864,7 @@
         let challenges = challenge;
         if (!Array.isArray(challenges)) {
           let i = 0;
-          challenges = Array.from({ length: challenge.c }, () => {
+          challenges = Array.from({ length: Math.min(challenge.c >>> 0, 10_000) }, () => {
             i++;
             return [
               prng(`${token}${i}`, challenge.s),
@@ -1002,8 +1023,10 @@
         }
 
         if (this.#speculative !== spec) return;
-        if (!resp.success)
+        if (!resp.success) {
+          spec.expired = resp.reason === "expired";
           throw new Error(resp.error || "Invalid solution");
+        }
 
         spec.token = resp.token;
         spec.tokenExpires = new Date(resp.expires).getTime();
@@ -1023,8 +1046,7 @@
     }
 
     #setToken(value) {
-      const input = this.querySelector(`input[name='${this.#fieldName}']`);
-      if (input) input.value = value;
+      if (this.#field) this.#field.value = value;
     }
 
     getI18nText(key, defaultValue) {
@@ -1044,6 +1066,7 @@
       this.dispatchEvent("solve", { token: this.#speculative.token });
       this.token = this.#speculative.token;
 
+      this.#tokenExpires = this.#speculative.tokenExpires;
       const expiresIn = this.#speculative.tokenExpires - Date.now();
       if (this.#resetTimer) clearTimeout(this.#resetTimer);
       this.#resetTimer = setTimeout(() => this.reset(), expiresIn);
@@ -1183,7 +1206,10 @@
       const workers = this.getAttribute("data-cap-worker-count");
       const parsedWorkers = workers ? parseInt(workers, 10) : null;
       this.setWorkersCount(parsedWorkers || navigator.hardwareConcurrency || 8);
-      this.#host.innerHTML = `<input type="hidden" name="${this.#fieldName}">`;
+      this.#field = document.createElement("input");
+      this.#field.type = "hidden";
+      this.#field.name = this.#fieldName;
+      this.#host.replaceChildren(this.#field);
 
       log.debug(T(), `widget ready (workers=${this.#workersCount}, haptics=${this.#hasHaptics})`);
       this.#attachInteractionListeners();
@@ -1213,10 +1239,27 @@
       setTimeout(() => this.#div?.classList.remove("invalid"), 1500);
     };
 
-    async solve() {
-      if (this.#solving) {
-        return;
-      }
+    solve() {
+      if (this.token && this.#tokenExpires - Date.now() > 5000)
+        return Promise.resolve({ success: true, token: this.token });
+      if (this.token) this.reset();
+      if (this.#inflight) return this.#inflight;
+      const pending = this.#solve(false)
+        .then(
+          (result) =>
+            result ??
+            Promise.reject(_err("solve_failed", "Cap couldn't get a token")),
+        )
+        .finally(() => {
+          if (this.#inflight === pending) this.#inflight = null;
+        });
+      this.#inflight = pending;
+      return pending;
+    }
+
+    async #solve(retried) {
+      if (this.#solving) return;
+      let retry = false;
 
       this.#enforceCredits();
       const _solveT0 = performance.now();
@@ -1245,7 +1288,7 @@
 
         try {
           let apiEndpoint = this.getAttribute("data-cap-api-endpoint");
-          if (!apiEndpoint && window?.CAP_CUSTOM_FETCH) {
+          if (!apiEndpoint && customFetch()) {
             apiEndpoint = "/";
           } else if (!apiEndpoint) {
             throw _err(
@@ -1268,7 +1311,12 @@
           }
 
           if (this.#speculative.redeemError) {
-            throw _err("invalid_solution", this.#speculative.redeemError);
+            throw _err(
+              this.#speculative.expired && !retried
+                ? "expired"
+                : "invalid_solution",
+              this.#speculative.redeemError,
+            );
           }
 
           if (this.#speculative.state === "done") {
@@ -1318,11 +1366,10 @@
               this.dispatchEvent("progress", { progress: visual });
             }, 150);
 
-            await new Promise((resolve) =>
-              this.#speculative.onSettled(resolve),
-            );
+            const awaited = this.#speculative;
+            await new Promise((resolve) => awaited.onSettled(resolve));
             clearInterval(progressInterval);
-            if (signal?.aborted || !this.#speculative) return;
+            if (signal?.aborted || this.#speculative !== awaited) return;
 
             if (
               this.#speculative.state === "idle" &&
@@ -1350,7 +1397,12 @@
             }
 
             if (this.#speculative.redeemError) {
-              throw _err("invalid_solution", this.#speculative.redeemError);
+              throw _err(
+                this.#speculative.expired && !retried
+                  ? "expired"
+                  : "invalid_solution",
+                this.#speculative.redeemError,
+              );
             }
 
             solutions = this.#speculative.results;
@@ -1380,7 +1432,7 @@
               let challenges = challenge;
               if (!Array.isArray(challenges)) {
                 let i = 0;
-                challenges = Array.from({ length: challenge.c }, () => {
+                challenges = Array.from({ length: Math.min(challenge.c >>> 0, 10_000) }, () => {
                   i++;
                   return [
                     prng(`${token}${i}`, challenge.s),
@@ -1512,7 +1564,12 @@
               instrError: resp.instr_error === true,
               blockedBy: resp.blockedBy ?? resp.flags ?? null,
             };
-            throw _err("invalid_solution", resp.error || "Invalid solution");
+            throw _err(
+              resp.reason === "expired" && !retried
+                ? "expired"
+                : "invalid_solution",
+              resp.error || "Invalid solution",
+            );
           }
 
           this.#setToken(resp.token);
@@ -1523,7 +1580,8 @@
           this.#retireSpeculativeState();
 
           if (this.#resetTimer) clearTimeout(this.#resetTimer);
-          const expiresIn = new Date(resp.expires).getTime() - Date.now();
+          this.#tokenExpires = new Date(resp.expires).getTime();
+          const expiresIn = this.#tokenExpires - Date.now();
           if (expiresIn > 0 && expiresIn < 24 * 60 * 60 * 1000) {
             this.#resetTimer = setTimeout(() => this.reset(), expiresIn);
           } else {
@@ -1545,21 +1603,27 @@
         } catch (err) {
           if (signal?.aborted || !this.#speculative) return;
           if (err === reported) throw err;
-          this.#trigger.setAttribute(
-            "aria-label",
-            this.getI18nText(
-              "error-aria-label",
-              "An error occurred, please try again",
-            ),
-          );
-          this.error(err.message, err.code || "solve_failed");
-          this.#resetSpeculativeState();
-          throw err;
+          if (err?.code !== "expired") {
+            this.#trigger.setAttribute(
+              "aria-label",
+              this.getI18nText(
+                "error-aria-label",
+                "An error occurred, please try again",
+              ),
+            );
+            this.error(err.message, err.code || "solve_failed");
+            this.#resetSpeculativeState();
+            throw err;
+          }
+          log.debug(T("solve"), "challenge expired, solving a fresh one");
+          this.#retireSpeculativeState();
+          retry = true;
         }
       } finally {
         usedResp?._instr?.stop();
         this.#solving = false;
       }
+      if (retry) return this.#solve(true);
     }
 
     async solveChallengesV2(challenges, signal, resp) {
@@ -1898,11 +1962,12 @@
       );
       this.#trigger.setAttribute("aria-live", "polite");
       this.#trigger.setAttribute("disabled", "true");
-      this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></svg></div><p part="label" class="label-wrapper"><span class="label active">${this.getI18nText(
+      this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></svg></div><p part="label" class="label-wrapper"><span class="label active"></span></p>`;
+      this.#trigger.querySelector(".label").textContent = this.getI18nText(
         "initial-state",
         "Verify you're human",
-      )}</span></p>`;
-      this.#div.appendChild(this.#trigger);
+      );
+      this.#div.replaceChildren(this.#trigger);
 
       this.#troubleshootLink = document.createElement("a");
       this.#troubleshootLink.className = "cap-troubleshoot-link";
@@ -1917,6 +1982,7 @@
       this.#credits.setAttribute("aria-label", "Secured by Cap");
       this.#credits.setAttribute("href", "https://trycap.dev");
       this.#credits.setAttribute("target", "_blank");
+      this.#credits.setAttribute("rel", "noopener");
       this.#credits.setAttribute(
         "title",
         "Secured by Cap: The self-hosted CAPTCHA for the modern web.",
@@ -1924,9 +1990,10 @@
       this.#credits.textContent = "Cap";
       this.#div.appendChild(this.#credits);
 
-      this.#shadow.innerHTML = `<style${window.CAP_CSS_NONCE ? ` nonce=${window.CAP_CSS_NONCE}` : ""}>%%capCSS%%</style>`;
-
-      this.#shadow.appendChild(this.#div);
+      const style = document.createElement("style");
+      if (pageString("CAP_CSS_NONCE")) style.nonce = pageString("CAP_CSS_NONCE");
+      style.textContent = `%%capCSS%%`;
+      this.#shadow.replaceChildren(style, this.#div);
 
       this.#enforceCredits();
       setTimeout(() => this.#enforceCredits(), 100);
@@ -1946,11 +2013,11 @@
               utm_content: window.CAP_DISABLE_WIDGET_REF
                 ? ""
                 : location.hostname,
-              ref: window.CAP_DISABLE_WIDGET_REF ? "" : location.href || "",
-              sub: window.CAP_DISABLE_WIDGET_REF ? "" : document.referrer || "",
+              ref: window.CAP_DISABLE_WIDGET_REF ? "" : location.origin || "",
             },
           ).toString()}`,
           "_blank",
+          "noopener",
         );
       });
 
@@ -2157,7 +2224,7 @@
         framed: window.top !== window,
         customFetch: typeof window.CAP_CUSTOM_FETCH === "function",
         isolate: !!window.CAP_ISOLATE,
-        nonce: !!window.CAP_SCRIPT_NONCE,
+        nonce: !!pageString("CAP_SCRIPT_NONCE"),
         pageLang: document.documentElement.lang || null,
         ua: nav.userAgent,
         languages: nav.languages,
@@ -2214,6 +2281,10 @@
 
     handleReset(event) {
       this.updateUI("", this.getI18nText("initial-state", "I'm a human"));
+      this.#trigger?.setAttribute(
+        "aria-label",
+        this.getI18nText("verify-aria-label", "Click to verify you're a human"),
+      );
       this.executeAttributeCode("onreset", event);
       this.#updateValidity();
     }
@@ -2257,6 +2328,7 @@
       }
       if (this.#speculative) this.#resetSpeculativeState();
       this.token = null;
+      this.#tokenExpires = 0;
       this.dispatchEvent("reset");
       this.#setToken("");
     }
@@ -2283,6 +2355,8 @@
       }
 
       this.reset();
+      this.#inflight = null;
+      this.#solving = false;
       this.cleanup();
     }
 
@@ -2318,7 +2392,7 @@
         widget.setAttribute(a, b);
       });
 
-      if (!config.apiEndpoint && !window?.CAP_CUSTOM_FETCH) {
+      if (!config.apiEndpoint && !customFetch()) {
         widget.remove();
         throw new Error(
           "Missing API endpoint. Either custom fetch or an API endpoint must be provided.",

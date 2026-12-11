@@ -6,20 +6,42 @@ import { liveServer, startLive } from "#live";
 import { uuidv7 } from "#platform";
 import { publicStatic, servePage } from "#static";
 import pkg from "../package.json";
+import { startClusterSweep } from "./account/clusters.js";
+import { privacyRoutes } from "./account/privacy-routes.js";
+import { accountServer } from "./account/routes.js";
 import { assetsServer, startAssets } from "./assets.js";
+import { auditHook } from "./audit.js";
+import { auditRoutes } from "./audit-routes.js";
 import { auth } from "./auth.js";
+import { blockRoutes, syncRoutes } from "./blocking-routes.js";
 import { capServer } from "./cap.js";
+import { clusterRoutes } from "./cluster-routes.js";
+import { connectorRoutes } from "./connector-routes.js";
+import { customSignalRoutes } from "./custom-signal-routes.js";
 import { initEvents } from "./events/index.js";
+import { feedRoutes } from "./feed-routes.js";
+import { gateEventsServer } from "./gate-events.js";
 import { migrateOldHashes } from "./hash-migration.js";
 import { healthServer } from "./health.js";
-import { exportRoutes, insightRoutes } from "./insight-routes.js";
+import {
+  backtestRoutes,
+  exportRoutes,
+  insightRoutes,
+} from "./insight-routes.js";
 import { instanceEvents } from "./instance-events.js";
 import { mcpServer } from "./mcp.js";
+import { metricRoutes } from "./metric-routes.js";
 import { oauthServer } from "./oauth.js";
+import { startFeeds } from "./policy/feeds.js";
+import { startDisposableRefresh } from "./policy/lists.js";
 import { migrateLegacyBlocks } from "./policy/rules.js";
 import { startWebhooks } from "./policy/webhooks.js";
 import { policyRoutes } from "./policy-routes.js";
+import { projectRoutes } from "./project-routes.js";
+import { queryRoutes } from "./query-routes.js";
 import valkeyRateLimit from "./ratelimit.js";
+import { endSessionsOnKeyChange, resealStored } from "./reseal.js";
+import { reviewRoutes } from "./review-routes.js";
 import { server } from "./server.js";
 import {
   checkCorsOrigin,
@@ -46,6 +68,12 @@ export async function startup() {
   await migrateOldHashes().catch((e) =>
     console.warn("[cap] hash migration:", e.message),
   );
+  await resealStored().catch((e) =>
+    console.warn("[cap] re-encrypting stored secrets:", e.message),
+  );
+  await endSessionsOnKeyChange().catch((e) =>
+    console.warn("[cap] checking for an ADMIN_KEY change:", e.message),
+  );
   startWebhooks();
   await startLive();
   startAssets();
@@ -53,6 +81,9 @@ export async function startup() {
   await applySettingsFile();
   loadIPDB().catch((e) => console.warn("[cap] IP DB load:", e.message));
   startUpdateCheck();
+  startFeeds();
+  startClusterSweep();
+  startDisposableRefresh();
 }
 
 export async function loadSettingsCaches() {
@@ -106,6 +137,7 @@ export function createApp(options = {}, { docs = true } = {}) {
   if (docs)
     app.use(
       swagger({
+        scalarVersion: "1.86.2",
         scalarConfig: {
           customCss: `.section-header-wrapper .section-header.tight { margin-top: 10px; }`,
         },
@@ -131,6 +163,11 @@ export function createApp(options = {}, { docs = true } = {}) {
             {
               name: "Challenges",
               description: "Creating and managing challenges and tokens",
+            },
+            {
+              name: "Accounts",
+              description:
+                "Reporting login and signup outcomes and checking one-time codes. Requires the site key's secret",
             },
             {
               name: "Assets",
@@ -197,10 +234,19 @@ export function createApp(options = {}, { docs = true } = {}) {
             }
           : err;
 
+      if (error?.status === 503)
+        return { success: false, error: error.message };
+
       if (["VALIDATION", "NOT_FOUND"].includes(code)) {
         return {
           success: false,
           error: error.code || code || "Request rejected",
+          ...(code === "VALIDATION" && {
+            detail: error.all?.slice(0, 5).map((e) => ({
+              path: e.path || "/",
+              message: e.summary ?? e.message,
+            })),
+          }),
         };
       }
 
@@ -228,10 +274,13 @@ export function createApp(options = {}, { docs = true } = {}) {
     .onRequest(async ({ request, set }) => {
       const target = corsTarget(new URL(request.url).pathname);
       if (!target) return;
-      set.headers.vary = "Origin";
       const from = request.headers.get("origin");
-      if (from && (target.any || (await checkCorsOrigin(target.siteKey, from))))
-        set.headers["access-control-allow-origin"] = target.any ? "*" : from;
+      if (target.any) set.headers["access-control-allow-origin"] = "*";
+      else {
+        set.headers.vary = "Origin";
+        if (from && (await checkCorsOrigin(target.siteKey, from)))
+          set.headers["access-control-allow-origin"] = from;
+      }
       if (request.method !== "OPTIONS") return;
       set.headers["access-control-allow-methods"] = "GET, POST";
       const asked = request.headers.get("access-control-request-headers");
@@ -256,16 +305,32 @@ export function createApp(options = {}, { docs = true } = {}) {
       });
     })
     .use(instanceEvents)
+    .use(auditHook)
     .use(auth)
     .use(oauthServer)
     .use(mcpServer(() => app))
     .use(liveServer)
     .use(server)
+    .use(projectRoutes)
+    .use(auditRoutes)
     .use(policyRoutes)
+    .use(privacyRoutes)
     .use(exportRoutes)
     .use(insightRoutes)
+    .use(backtestRoutes)
+    .use(metricRoutes)
+    .use(blockRoutes)
+    .use(clusterRoutes)
+    .use(reviewRoutes)
+    .use(queryRoutes)
+    .use(customSignalRoutes)
+    .use(connectorRoutes)
+    .use(feedRoutes)
     .use(shareServer)
     .use(assetsServer)
     .use(capServer)
-    .use(siteverifyServer);
+    .use(siteverifyServer)
+    .use(gateEventsServer)
+    .use(syncRoutes)
+    .use(accountServer);
 }

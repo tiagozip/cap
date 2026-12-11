@@ -148,6 +148,18 @@
   padding-inline-end: 1.25rem;
 }
 
+@media (width < 40rem) {
+  .cap-card .cap-flush [data-slot="table-head"]:first-child,
+  .cap-card .cap-flush [data-slot="table-cell"]:first-child {
+    padding-inline-start: 1rem;
+  }
+
+  .cap-card .cap-flush [data-slot="table-head"]:last-child,
+  .cap-card .cap-flush [data-slot="table-cell"]:last-child {
+    padding-inline-end: 1rem;
+  }
+}
+
 [data-slot="table-head"],
 [data-slot="table-cell"] {
   border-inline-end-width: 0;

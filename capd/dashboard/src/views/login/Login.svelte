@@ -150,11 +150,11 @@ const submit = async (e) => {
       {:else if proxyOnly}
         <div class="flex flex-col gap-4 px-5 pt-5 pb-5">
           <span class="grid size-10 place-items-center rounded-[10px] bg-sidebar text-muted-foreground ring-1 ring-border">
-            <svg class="size-5" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z" /></svg>
+            <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /><path d="M9 12l2 2l4 -4" /></svg>
           </span>
           <div class="flex flex-col gap-1.5">
             <h1 class="text-base font-semibold text-balance">Sign in through your proxy</h1>
-            <p class="text-sm leading-relaxed text-pretty text-muted-foreground">This server only lets people in through its sign-in proxy. Open the dashboard from your proxy's address and you'll be signed in on your own.</p>
+            <p class="text-sm leading-relaxed text-pretty text-muted-foreground">This server only lets people in through its sign-in proxy. Open the dashboard from your proxy's address.</p>
           </div>
         </div>
       {:else}

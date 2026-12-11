@@ -35,7 +35,13 @@ if (!redisAvailable) {
     .use(capServer)
     .use(siteverifyServer);
   const created = [];
-  const call = async (path, body, authorization, method = "POST") =>
+  const call = async (
+    path,
+    body,
+    authorization,
+    method = "POST",
+    headers = {},
+  ) =>
     (
       await app.handle(
         new Request(`http://localhost${path}`, {
@@ -44,6 +50,7 @@ if (!redisAvailable) {
             "content-type": "application/json",
             "user-agent": "Mozilla/5.0 Chrome/120",
             ...(authorization && { authorization }),
+            ...headers,
           },
           ...(body && { body: JSON.stringify(body) }),
         }),
@@ -61,11 +68,11 @@ if (!redisAvailable) {
         return meta;
       },
     });
-    const solve = (ia) => {
+    const solve = (ia, p = null) => {
       const d = serializeBound({
         v: 1,
         el: 0,
-        p: null,
+        p,
         vp: null,
         hp: {},
         ag: [],
@@ -163,7 +170,10 @@ if (!redisAvailable) {
         secret: key.secretKey,
         response: redeemed.token,
       }),
-    ).toEqual({ success: true, riskFlags: ["interaction_synthetic_clicks"] });
+    ).toEqual({
+      success: true,
+      riskFlags: expect.arrayContaining(["interaction_synthetic_clicks"]),
+    });
     expect(
       (
         await call("/siteverify", {
@@ -239,6 +249,148 @@ if (!redisAvailable) {
       });
       if (count) expect(result.reason).toBe("automated_interaction_detected");
       else expect(result.success).toBe(true);
+    }
+  });
+
+  test("a browser that randomizes its canvas gets no pawprint marker", async () => {
+    const key = await call(
+      "/server/keys",
+      { name: "randomized-pawprint-test", instrumentation: true },
+      authorization,
+    );
+    created.push(key);
+    const stored = JSON.parse(await db.hget(`key:${key.siteKey}`, "config"));
+    await db.send("HSET", [
+      `key:${key.siteKey}`,
+      "config",
+      JSON.stringify({ ...stored, account: { enabled: true } }),
+    ]);
+    const jwtSecret = await db.hget(`key:${key.siteKey}`, "jwtSecret");
+    const ok = (v) => ({ s: 0, v });
+    const sg = Object.fromEntries(
+      [
+        "platform",
+        "hardwareConcurrency",
+        "timezone",
+        "languages",
+        "touchSupport",
+        "intlLocale",
+        "mathResults",
+        "fontList",
+        "vendor",
+        "vendorGlobals",
+        "monochromeDepth",
+        "nanSignByte",
+        "oscpu",
+        "deviceMemory",
+        "pdfViewerEnabled",
+        "cssTrigonometry",
+        "radioFontFamily",
+      ].map((name) => [name, ok(name === "hardwareConcurrency" ? 8 : name)]),
+    );
+    sg.webglRenderer = ok("ANGLE (Apple, Apple M1)");
+    sg.webgl2Limits = ok([16384]);
+    const probe = (cv) => ({
+      mainNav: { platform: "MacIntel" },
+      workerNav: { hc: 8 },
+      maxTouchPoints: 0,
+      cv,
+      sg,
+    });
+    const marker = async (cv) => {
+      const { challenge, solve } = await issueBound(jwtSecret, key.siteKey, {});
+      const redeemed = await call(`/${key.siteKey}/redeem`, {
+        token: challenge.token,
+        solutions: [{ instr: solve([0, 0], probe(cv)) }],
+      });
+      expect(redeemed.success).toBe(true);
+      const record = JSON.parse(await db.get(`token:${redeemed.token}`));
+      return record.fr ?? null;
+    };
+    expect(await marker([1, 3])).toBeString();
+    expect(await marker([0, 200])).toBeNull();
+  });
+
+  test("a Windows touch laptop keeps its pawprint across networks, an iPad doesn't", async () => {
+    const { getHeaders, setHeaders } = await import("../src/settings-cache.js");
+    const saved = getHeaders();
+    setHeaders({ ipHeader: "", countryHeader: "", asnHeader: "x-test-asn" });
+    try {
+      const key = await call(
+        "/server/keys",
+        { name: "touch-pawprint-test", instrumentation: true },
+        authorization,
+      );
+      created.push(key);
+      const stored = JSON.parse(await db.hget(`key:${key.siteKey}`, "config"));
+      await db.send("HSET", [
+        `key:${key.siteKey}`,
+        "config",
+        JSON.stringify({ ...stored, account: { enabled: true } }),
+      ]);
+      const jwtSecret = await db.hget(`key:${key.siteKey}`, "jwtSecret");
+      const ok = (v) => ({ s: 0, v });
+      const sg = Object.fromEntries(
+        [
+          "platform",
+          "hardwareConcurrency",
+          "languages",
+          "touchSupport",
+          "intlLocale",
+          "mathResults",
+          "fontList",
+          "vendor",
+          "vendorGlobals",
+          "monochromeDepth",
+          "nanSignByte",
+          "oscpu",
+          "deviceMemory",
+          "pdfViewerEnabled",
+          "cssTrigonometry",
+          "radioFontFamily",
+        ].map((name) => [name, ok(name === "hardwareConcurrency" ? 8 : name)]),
+      );
+      sg.webglRenderer = ok("ANGLE (Intel, Intel(R) Iris(R) Xe)");
+      sg.webgl2Limits = ok([16384]);
+      const marker = async (ua, asn) => {
+        const { challenge, solve } = await issueBound(
+          jwtSecret,
+          key.siteKey,
+          {},
+        );
+        const redeemed = await call(
+          `/${key.siteKey}/redeem`,
+          {
+            token: challenge.token,
+            solutions: [
+              {
+                instr: solve([0, 0], {
+                  mainNav: { platform: "Win32" },
+                  workerNav: { hc: 8 },
+                  maxTouchPoints: 10,
+                  cv: [1, 3],
+                  sg,
+                }),
+              },
+            ],
+          },
+          undefined,
+          "POST",
+          { "user-agent": ua, "x-test-asn": asn },
+        );
+        expect(redeemed.success).toBe(true);
+        return JSON.parse(await db.get(`token:${redeemed.token}`)).fr;
+      };
+      const windows =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+      const ipad =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+      expect(await marker(windows, "3352")).toBe(
+        await marker(windows, "12430"),
+      );
+      expect(await marker(ipad, "3352")).not.toBe(await marker(ipad, "12430"));
+    } finally {
+      setHeaders(saved);
     }
   });
 }

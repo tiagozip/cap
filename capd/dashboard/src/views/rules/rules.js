@@ -1,4 +1,5 @@
 import { agentName, catalog } from "../../lib/catalog.svelte.js";
+import { isListField } from "../../polish/protection/impact.js";
 
 export const OP_LABELS = {
   eq: "is",
@@ -26,17 +27,21 @@ export const OP_LABELS = {
 export const NO_VALUE_OPS = ["exists", "not_exists", "is_true", "is_false"];
 
 export const ACTION_LABELS = {
-  block: "Block",
   allow: "Allow",
   flag: "Flag",
+  challenge: "Ask for a code",
+  block: "Block",
   harder: "Harder puzzle",
 };
+
+export const ACTION_ORDER = Object.keys(ACTION_LABELS);
 
 export const ACTION_TONES = {
   block: "danger",
   allow: "success",
   flag: "warning",
   harder: "brand",
+  challenge: "warning",
 };
 
 export const ACTION_HELP = {
@@ -45,49 +50,9 @@ export const ACTION_HELP = {
   allow: "Lets the visitor through and skips later rules and automatic blocks.",
   flag: "Lets the visitor through and adds this rule to the risk flags siteverify returns.",
   harder: "Gives the visitor a puzzle that takes longer to solve.",
+  challenge:
+    "Asks the person for an email code first. Only works with account rules.",
 };
-
-export const TEMPLATES = [
-  {
-    name: "Harder puzzles for fast repeat visitors",
-    action: "harder",
-    factor: 4,
-    match: "all",
-    conditions: [{ field: "ip_velocity", op: "gt", value: 20 }],
-  },
-  {
-    name: "Block headless browsers",
-    action: "block",
-    match: "any",
-    conditions: [
-      { field: "browser", op: "eq", value: "HeadlessChrome" },
-      { field: "ua", op: "contains", value: "headless" },
-    ],
-  },
-  {
-    name: "Flag suspicious interaction",
-    action: "flag",
-    match: "all",
-    conditions: [{ field: "score", op: "gte", value: 0.4 }],
-  },
-  {
-    name: "Block unverified AI agents",
-    action: "block",
-    match: "all",
-    conditions: [
-      { field: "flag", op: "has", value: "agent:*" },
-      { field: "agent_verified", op: "is_false" },
-    ],
-  },
-  {
-    name: "Block requests without a browser fetch header",
-    action: "block",
-    match: "all",
-    conditions: [
-      { field: "header", header: "sec-fetch-site", op: "not_exists" },
-    ],
-  },
-];
 
 export const WEBHOOK_CONDITIONS = {
   all: [
@@ -168,6 +133,72 @@ export const WEBHOOK_CONDITIONS = {
     "Rules",
     "rules",
   ],
+  account_failed: [
+    "Failed logins",
+    "Your site reported a wrong password or unknown account",
+    "Accounts",
+    "user",
+  ],
+  account_challenge: [
+    "Logins asked for a code",
+    "Cap told your site to ask for an email code or confirmation",
+    "Accounts",
+    "shield",
+  ],
+  account_stepup: [
+    "Email codes entered",
+    "Someone entered a step-up code, right or wrong",
+    "Accounts",
+    "key",
+  ],
+  account_attack: [
+    "Login attacks",
+    "Credential stuffing or one network trying many accounts, at most every 15 minutes",
+    "Accounts",
+    "ban",
+  ],
+  account_sensitive: [
+    "Sensitive account changes",
+    "A password, email, phone, two-factor, recovery or linked sign-in change",
+    "Accounts",
+    "edit",
+  ],
+  account_sms_fraud: [
+    "SMS toll fraud",
+    "Cap refused texts for a suspicious IP or network, at most every 15 minutes",
+    "Accounts",
+    "ban",
+  ],
+  account_send_held: [
+    "Email or SMS bombing",
+    "Cap held sign-in links or codes asked for too often, at most every 15 minutes",
+    "Accounts",
+    "clock",
+  ],
+  account_proof: [
+    "Owner proved with a second factor",
+    "A passkey, security key, authenticator app, push or SMS check passed",
+    "Accounts",
+    "check",
+  ],
+  entity_blocked: [
+    "Blocked",
+    "A user, email, device, IP or range was blocked in this project",
+    "Bans",
+    "ban",
+  ],
+  entity_unblocked: [
+    "Unblocked",
+    "A block or challenge in this project was removed",
+    "Bans",
+    "check",
+  ],
+  entity_challenged: [
+    "Asked for a code",
+    "A user, device or IP was put on this project's challenge list",
+    "Bans",
+    "shield",
+  ],
   login: [
     "Dashboard sign-ins",
     "Someone signed in with the admin key or the sign-in proxy",
@@ -192,6 +223,12 @@ export const WEBHOOK_CONDITIONS = {
     "Changes",
     "rules",
   ],
+  list_items: [
+    "Shared list entries",
+    "Entries added to or removed from a shared list",
+    "Changes",
+    "list",
+  ],
   settings: [
     "Server setting changes",
     "Rate limits, CORS, IP database, analytics and more",
@@ -203,6 +240,12 @@ export const WEBHOOK_CONDITIONS = {
     "Every change that didn't come from the dashboard",
     "Changes",
     "bot",
+  ],
+  config_changed: [
+    "Every change, with who made it",
+    "Settings, rules, blocks, lists and webhooks, the same entries as History",
+    "Changes",
+    "edit",
   ],
   update: ["New capd versions", "A newer release is out", "Updates", "refresh"],
   security: [
@@ -233,17 +276,27 @@ const anyAgent = (c) =>
   (c.field === "agent" && c.op === "neq" && !c.value) ||
   (c.field === "flag" && c.op === "has" && c.value === "agent:*");
 
+const shortLabel = (label) => {
+  if (!label) return label;
+  const i = label.search(/,? such as /);
+  return i === -1 ? label : label.slice(0, i);
+};
+
 export function conditionText(c, lists) {
   if (anyAgent(c)) return "an AI agent was detected";
-  if (c.field === "list" && (c.op === "in_list" || c.op === "not_in_list"))
-    return `the visitor is ${c.op === "in_list" ? "on" : "not on"} the ${lists.find((l) => l.id === c.value)?.name ?? c.value} list`;
+  if (isListField(c.field) && (c.op === "in_list" || c.op === "not_in_list"))
+    return `the ${c.field === "list" ? "visitor" : "account"} is ${c.op === "in_list" ? "on" : "not on"} the ${lists.find((l) => l.id === c.value)?.name ?? c.value} list`;
   const f = catalog.fields[c.field];
   const name =
     c.field === "header"
       ? `the ${c.header} header`
-      : lowerFirst(f?.label ?? c.field);
+      : c.field === "account_property"
+        ? `the ${c.header} property`
+        : c.field === "connector_value"
+          ? c.header
+          : lowerFirst(shortLabel(f?.label) ?? c.field);
   let value = c.value;
-  if (c.field === "list")
+  if (isListField(c.field))
     value = lists.find((l) => l.id === c.value)?.name ?? c.value;
   else if (c.field === "agent")
     value = c.value ? agentName(c.value) : "any agent";
@@ -264,19 +317,26 @@ export const ruleSentence = (r, lists) => {
 
 export function conditionParts(c, lists) {
   if (anyAgent(c)) return { field: "AI agent", op: "is present" };
-  if (c.field === "list" && (c.op === "in_list" || c.op === "not_in_list"))
+  if (isListField(c.field) && (c.op === "in_list" || c.op === "not_in_list"))
     return {
-      field: "Visitor",
+      field: c.field === "list" ? "Visitor" : "Account",
       op: c.op === "in_list" ? "is on" : "isn't on",
       value: lists.find((l) => l.id === c.value)?.name ?? c.value,
+      list: true,
     };
   const f = catalog.fields[c.field];
   const field =
-    c.field === "header" ? `${c.header} header` : (f?.label ?? c.field);
+    c.field === "header"
+      ? `${c.header} header`
+      : c.field === "account_property"
+        ? `${c.header} property`
+        : c.field === "connector_value"
+          ? c.header
+          : (shortLabel(f?.label) ?? c.field);
   const op = OP_LABELS[c.op] ?? c.op;
   if (NO_VALUE_OPS.includes(c.op)) return { field, op };
   let value = c.value;
-  if (c.field === "list")
+  if (isListField(c.field))
     value = lists.find((l) => l.id === c.value)?.name ?? c.value;
   else if (c.field === "agent")
     value = c.value ? agentName(c.value) : "any agent";
@@ -286,6 +346,7 @@ export function conditionParts(c, lists) {
     op,
     value: value == null || value === "" ? null : String(value),
     mono: ["ip", "ua", "header", "visitor"].includes(c.field),
+    list: isListField(c.field),
   };
 }
 

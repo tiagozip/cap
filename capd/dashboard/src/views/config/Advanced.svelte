@@ -23,7 +23,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
       thumbLabel={label}
       bind:value={() => Number(form[key]), (v) => (form[key] = v)}
     />
-    <output class="w-20 shrink-0 text-right text-sm tabular-nums">{Number(form[key]).toLocaleString()}</output>
+    <output class="w-20 shrink-0 text-right text-sm tabular-nums">{Number(form[key]).toLocaleString()}<span class="text-muted-foreground">{" "}of {max}</span></output>
   </div>
 {/snippet}
 
@@ -50,7 +50,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
     <Row
       label="Allow SHA-256 when WebAssembly is off"
       for="cfgSha256Fallback"
-      help="For browsers without WebAssembly, such as Safari in Lockdown Mode. Bots can fake this."
+      help="For browsers without WebAssembly. Bots can fake this."
     >
       <Switch id="cfgSha256Fallback" bind:checked={form.sha256Fallback} />
     </Row>
@@ -98,7 +98,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
 
   {#if form.instrumentation}
     <div>
-    <Row label="Browser check obfuscation" help="Harder for bots to reverse, but costs more CPU on every visit.">
+    <Row label="Browser check obfuscation" help="Harder to reverse, but costs CPU on every visit.">
       {@render slider("obfuscationLevel", 1, 10, 1, "Browser check obfuscation")}
     </Row>
     </div>

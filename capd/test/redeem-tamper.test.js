@@ -246,8 +246,44 @@ if (!redisAvailable) {
         response: r.body.token,
       });
       expect(v.body.success).toBe(true);
-      expect(v.body.riskFlags ?? []).toEqual([]);
+      expect(
+        (v.body.riskFlags ?? []).filter((f) => f !== "probe_incomplete"),
+      ).toEqual([]);
       expect(v.body.behavior).toBeUndefined();
+    });
+
+    test("a token with anything after its signature is not a valid token", async () => {
+      const key = `${SITE_A}m`;
+      await db.send("HSET", [
+        `key:${key}`,
+        "config",
+        JSON.stringify({
+          protocol: "sha256-pow",
+          challengeCount: 1,
+          saltSize: 8,
+          difficulty: 1,
+          instrumentation: false,
+          behavior: "off",
+        }),
+        "jwtSecret",
+        JWT_SECRET,
+      ]);
+      invalidateKeyCache(key);
+      const { body } = await post(`/${key}/challenge`, {});
+      const plain = await post(`/${key}/redeem`, {
+        token: body.token,
+        solutions: [1],
+      });
+      expect(plain.body.error).toBe("Invalid solution");
+      for (const junk of ["!$~abc", "AAAA", "=", " "]) {
+        const r = await post(`/${key}/redeem`, {
+          token: `${body.token}${junk}`,
+          solutions: [1],
+        });
+        expect(r.status).toBe(403);
+        expect(r.body.error).toBe("Invalid challenge token");
+      }
+      await db.send("DEL", [`key:${key}`]);
     });
 
     test("agent-blocking keys reject isolated and legacy frames without behavior scoring", async () => {

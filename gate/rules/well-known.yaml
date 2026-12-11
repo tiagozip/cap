@@ -1,0 +1,12 @@
+- name: well-known
+  path_regex: ^/\.well-known/
+  action: ALLOW
+- name: favicon
+  path_regex: ^/(favicon\.(ico|png|svg)|apple-touch-icon(-precomposed)?\.png)$
+  action: ALLOW
+- name: robots-txt
+  path_regex: ^/robots\.txt$
+  action: ALLOW
+- name: sitemap
+  path_regex: ^/sitemap[\w-]*\.xml$
+  action: ALLOW

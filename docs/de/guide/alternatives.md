@@ -22,7 +22,7 @@ Cap ist eine kostenlose, quelloffene, selbst gehostete CAPTCHA-Alternative, die 
 
 Ein Kriterium reißt Cap bewusst: Es gibt kein gemanagtes Hosting. Wenn du partout keine Infrastruktur betreiben willst, passen Cloudflare Turnstile oder FriendlyCaptcha besser.
 
-::: tip Hinweis
+::: tip
 
 Nach internen Tests erzielte Cap niedrigere Abbruchraten bei Challenges und eine höhere Kompatibilität mit Privacy-Browsern als konkurrierende Lösungen.
 

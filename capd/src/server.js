@@ -10,11 +10,36 @@ import {
 } from "#ipdb";
 import { runtime, runtimeVersion } from "#platform";
 import {
+  ACCOUNT_BOUNDS,
+  ALIAS_WINDOWS,
+  EMAIL_ACTIONS,
+  EMAIL_CLASSES,
+  SENSITIVE_EVENTS,
+} from "./account/policy.js";
+import {
+  describeProject,
+  fillEmptyProject,
+  filledInto,
+  isEmptyProject,
+  leaveOnDelete,
+  listProjects,
+  moveKey,
+  projectExists,
+  setProjectAccount,
+} from "./account/projects.js";
+import {
+  keysOf,
+  projectConfig,
+  projectSettings,
+  scopeOf,
+} from "./account/scope.js";
+import {
   assetStatus,
   latestVersions,
   refreshAssets,
   saveAssetSettings,
 } from "./assets.js";
+import { record, resolveActor } from "./audit.js";
 import { authBeforeHandle } from "./auth.js";
 import { invalidateKeyCache, resolveProtocol } from "./cap.js";
 import {
@@ -23,16 +48,21 @@ import {
   solvesByKey,
 } from "./events/analytics.js";
 import { getStore } from "./events/index.js";
+import { gateCountDays, gateCountsKey } from "./gate-events.js";
 import { scopeGuard } from "./guards.js";
+import { readJson } from "./oauth-tokens.js";
 import {
   addItems,
   deleteList,
   ensureKeyBlocklist,
   getList,
+  keyAllowListId,
   keyBlocklistId,
+  keyChallengeListId,
   legacyEntry,
   removeItems,
 } from "./policy/lists.js";
+import { deleteRevisions } from "./policy/revisions.js";
 import { ensureBlocklistRule, invalidateRules } from "./policy/rules.js";
 import { cleanAgentActions, cleanSignalActions } from "./policy/signals.js";
 import {
@@ -94,6 +124,94 @@ const keyDefaults = {
   requireInteraction: false,
 };
 
+export async function deleteKey(sk, { keepProject = false } = {}) {
+  const left = await leaveOnDelete(sk, { keepProject });
+  if (left?.status) return left;
+  await Promise.all([
+    db.del(`key:${sk}`),
+    db.del(`metrics:verified:${sk}`),
+    db.del(`metrics:failed:${sk}`),
+    db.del(`metrics:ratelimited:${sk}`),
+    db.del(`metrics:latency_sum:${sk}`),
+    db.del(`metrics:latency_count:${sk}`),
+    db.del(`metrics:country:${sk}`),
+    db.del(`metrics:asn:${sk}`),
+    db.del(`metrics:platform:${sk}`),
+    db.del(`metrics:os:${sk}`),
+    db.del(`blocked:${sk}`),
+    db.send(
+      "DEL",
+      gateCountDays(0, Date.now() + 86_400_000).map((day) =>
+        gateCountsKey(sk, day),
+      ),
+    ),
+    db.del(`rules:${sk}`),
+    deleteRevisions(sk),
+    db.del(`audit:key:${sk}`),
+    db.del(`webhooks:${sk}`),
+    deleteList(keyBlocklistId(sk)),
+    deleteList(keyChallengeListId(sk)),
+    deleteList(keyAllowListId(sk)),
+    db.srem("keys", sk),
+    deleteSharesForKey(sk),
+    getStore()?.deleteSite(sk),
+  ]);
+  invalidateRules();
+  invalidateKeyCache(sk);
+  return left?.emptyProject ? { emptyProject: left.emptyProject } : null;
+}
+
+export const accountSchema = t.Object({
+  enabled: t.Optional(t.Boolean()),
+  mode: t.Optional(t.Union([t.Literal("observe"), t.Literal("enforce")])),
+  maxFactor: t.Optional(t.Number({ minimum: 1, maximum: 10 })),
+  sitePressure: t.Optional(t.Boolean()),
+  ...Object.fromEntries(
+    Object.entries(ACCOUNT_BOUNDS)
+      .filter(([k]) => k !== "maxFactor")
+      .map(([k, [minimum, maximum]]) => [
+        k,
+        t.Optional(t.Integer({ minimum, maximum })),
+      ]),
+  ),
+  sensitiveEvents: t.Optional(
+    t.Array(t.Union(SENSITIVE_EVENTS.map((e) => t.Literal(e))), {
+      maxItems: SENSITIVE_EVENTS.length,
+      uniqueItems: true,
+    }),
+  ),
+  networkProof: t.Optional(t.Boolean()),
+  mailProof: t.Optional(t.Boolean()),
+  challengeWhenSlow: t.Optional(t.Boolean()),
+  refusePaidNumbers: t.Optional(t.Boolean()),
+  email: t.Optional(
+    t.Object({
+      ...Object.fromEntries(
+        EMAIL_CLASSES.map((k) => [
+          k,
+          t.Optional(t.Union(EMAIL_ACTIONS.map((a) => t.Literal(a)))),
+        ]),
+      ),
+      allowDomains: t.Optional(
+        t.Array(t.String({ maxLength: 253 }), { maxItems: 200 }),
+      ),
+      blockDomains: t.Optional(
+        t.Array(t.String({ maxLength: 253 }), { maxItems: 200 }),
+      ),
+      aliasWindow: t.Optional(t.Union(ALIAS_WINDOWS.map((w) => t.Literal(w)))),
+      onLogin: t.Optional(t.Boolean()),
+    }),
+  ),
+});
+
+export const mergeAccount = (current = {}, patch = {}) => ({
+  ...current,
+  ...patch,
+  ...((current.email || patch.email) && {
+    email: { ...current.email, ...patch.email },
+  }),
+});
+
 export const server = new Elysia({
   prefix: "/server",
   detail: {
@@ -119,6 +237,7 @@ export const server = new Elysia({
             "config",
             "created",
             "secretHash",
+            "gateSeen",
           ]);
           return {
             siteKey: sk,
@@ -126,12 +245,17 @@ export const server = new Elysia({
             config: fields[1],
             created: Number(fields[2]),
             secretOutdated: !!fields[3] && !isCurrentHash(fields[3]),
+            gateSeen: Number(fields[4]) || 0,
+            accounts: (await projectSettings(await scopeOf(sk))).enabled,
           };
         }),
       );
       keys.sort((a, b) => b.created - a.created);
 
       const counts = await solvesByKey(keys.map((k) => k.siteKey));
+      const projects = new Map();
+      for (const p of await listProjects(scope?.siteKeys))
+        for (const k of p.keys) projects.set(k.siteKey, p);
       return keys.map((key) => {
         const { current = 0, previous = 0 } = counts[key.siteKey] ?? {};
         const change =
@@ -145,6 +269,9 @@ export const server = new Elysia({
           name: key.name,
           created: key.created,
           ...(key.secretOutdated && { secretOutdated: true }),
+          ...(key.gateSeen && { gate: true, gateSeen: key.gateSeen }),
+          project: projects.get(key.siteKey),
+          accounts: key.accounts,
           solvesLast24h: current,
           difference: {
             value: change.toFixed(2),
@@ -162,7 +289,15 @@ export const server = new Elysia({
   )
   .post(
     "/keys",
-    async ({ body }) => {
+    async ({ body, set }) => {
+      const emptyProject = await isEmptyProject(body?.project);
+      const project = emptyProject
+        ? body.project
+        : (await filledInto(body?.project)) || body?.project;
+      if (project && !emptyProject && !(await projectExists(project))) {
+        set.status = 404;
+        return { success: false, error: "Project not found" };
+      }
       const siteKey = randomBytes(5).toString("hex");
       const secretKey = `sk-${randomBytes(32)
         .toString("base64")
@@ -210,15 +345,22 @@ export const server = new Elysia({
         String(Date.now()),
       ]);
       await db.sadd("keys", siteKey);
+      const pid = emptyProject
+        ? await fillEmptyProject(project, siteKey)
+        : project;
+      if (project && !emptyProject)
+        await moveKey(project, siteKey, { fresh: true });
 
       return {
         siteKey,
         secretKey,
+        ...(pid && { project: await describeProject(pid) }),
       };
     },
     {
       body: t.Object({
         name: t.Optional(t.String()),
+        project: t.Optional(t.String({ maxLength: 64 })),
         instrumentation: t.Optional(t.Boolean()),
         blockAutomatedBrowsers: t.Optional(t.Boolean()),
         detectAutomatedInteractions: t.Optional(t.Boolean()),
@@ -250,7 +392,7 @@ export const server = new Elysia({
   )
   .get(
     "/keys/:siteKey",
-    async ({ params, query, set }) => {
+    async ({ params, query, set, scope }) => {
       const sk = params.siteKey;
       const keyFields = await db.hmget(`key:${sk}`, [
         "name",
@@ -272,13 +414,21 @@ export const server = new Elysia({
       };
 
       const chartDuration = query.chartDuration || "today";
+      const pid = await scopeOf(sk);
+      const allowed = scope?.siteKeys;
+      const partial =
+        allowed && (await keysOf(pid)).some((k) => !allowed.includes(k));
+      const project = await describeProject(pid, partial && allowed);
+      const config = await projectConfig(sk, JSON.parse(key.config));
+      if (partial) delete config.account;
 
       return {
         key: {
           siteKey: key.siteKey,
           name: key.name,
           created: key.created,
-          config: JSON.parse(key.config),
+          config,
+          project,
           ...(keyFields[3] &&
             !isCurrentHash(keyFields[3]) && { secretOutdated: true }),
         },
@@ -308,7 +458,7 @@ export const server = new Elysia({
   )
   .put(
     "/keys/:siteKey/config",
-    async ({ params, body, set }) => {
+    async ({ params, body, set, scope }) => {
       const configStr = await db.hget(`key:${params.siteKey}`, "config");
 
       if (!configStr) {
@@ -317,6 +467,20 @@ export const server = new Elysia({
       }
 
       const existingConfig = JSON.parse(configStr);
+      const pid = await scopeOf(params.siteKey);
+      const shared = pid !== params.siteKey;
+      if (
+        (shared || body.account !== undefined) &&
+        scope?.siteKeys &&
+        !(await keysOf(pid)).every((k) => scope.siteKeys.includes(k))
+      ) {
+        set.status = 403;
+        return {
+          success: false,
+          error:
+            "Forbidden. This API key is not scoped to every key in this project.",
+        };
+      }
       const {
         name,
         difficulty,
@@ -342,6 +506,7 @@ export const server = new Elysia({
         behaviorThreshold,
         behaviorStrict,
         requireInteraction,
+        account,
       } = body;
 
       const config = {
@@ -414,8 +579,14 @@ export const server = new Elysia({
           behaviorStrict ?? existingConfig.behaviorStrict ?? false,
         requireInteraction:
           requireInteraction ?? existingConfig.requireInteraction ?? false,
+        account: shared
+          ? undefined
+          : account
+            ? mergeAccount(existingConfig.account, account)
+            : existingConfig.account,
       };
 
+      if (shared && account) await setProjectAccount(pid, account);
       const currentName = await db.hget(`key:${params.siteKey}`, "name");
 
       await db.hmset(`key:${params.siteKey}`, [
@@ -474,6 +645,7 @@ export const server = new Elysia({
         ),
         behaviorStrict: t.Optional(t.Boolean()),
         requireInteraction: t.Optional(t.Boolean()),
+        account: t.Optional(accountSchema),
       }),
       detail: {
         tags: ["Keys"],
@@ -490,30 +662,15 @@ export const server = new Elysia({
         return { success: false, error: "Key not found" };
       }
 
-      const sk = params.siteKey;
-      await Promise.all([
-        db.del(`key:${sk}`),
-        db.del(`metrics:verified:${sk}`),
-        db.del(`metrics:failed:${sk}`),
-        db.del(`metrics:ratelimited:${sk}`),
-        db.del(`metrics:latency_sum:${sk}`),
-        db.del(`metrics:latency_count:${sk}`),
-        db.del(`metrics:country:${sk}`),
-        db.del(`metrics:asn:${sk}`),
-        db.del(`metrics:platform:${sk}`),
-        db.del(`metrics:os:${sk}`),
-        db.del(`blocked:${sk}`),
-        db.del(`rules:${sk}`),
-        db.del(`webhooks:${sk}`),
-        deleteList(keyBlocklistId(sk)),
-        db.srem("keys", sk),
-        deleteSharesForKey(sk),
-        getStore()?.deleteSite(sk),
-      ]);
-      invalidateRules(sk);
-      invalidateKeyCache(params.siteKey);
-
-      return { success: true };
+      const done = await deleteKey(params.siteKey, { keepProject: true });
+      if (done?.status) {
+        set.status = done.status;
+        return { success: false, error: done.error };
+      }
+      return {
+        success: true,
+        ...(done?.emptyProject && { project: done.emptyProject }),
+      };
     },
     {
       params: t.Object({
@@ -572,7 +729,7 @@ export const server = new Elysia({
   )
   .get(
     "/keys/:siteKey/secret",
-    async ({ params, scope, set }) => {
+    async ({ params, scope, set, actor, route }) => {
       set.headers["cache-control"] = "no-store";
       if (scope?.siteKeys || scope?.readonly) {
         set.status = 403;
@@ -599,6 +756,13 @@ export const server = new Elysia({
             "Cap can't show this secret. Reset it to get one you can reveal.",
         };
       }
+      await record({
+        siteKey: params.siteKey,
+        kind: "keys",
+        summary: "revealed the secret key",
+        actor: await resolveActor(actor),
+        route,
+      }).catch(() => {});
       return { secretKey };
     },
     {
@@ -668,8 +832,21 @@ export const server = new Elysia({
   )
   .post(
     "/keys/:siteKey/block-ip",
-    async ({ params, body, set }) => {
+    async ({ params, body, set, scope }) => {
       const sk = params.siteKey;
+      if (scope?.siteKeys) {
+        const covered = (await keysOf(await scopeOf(sk))).every((k) =>
+          scope.siteKeys.includes(k),
+        );
+        if (!covered) {
+          set.status = 403;
+          return {
+            success: false,
+            error:
+              "Forbidden. This API key is not scoped to every key in this project.",
+          };
+        }
+      }
       const exists = await db.exists(`key:${sk}`);
       if (!exists) {
         set.status = 404;
@@ -686,8 +863,10 @@ export const server = new Elysia({
         return { success: false, error: "Invalid block type" };
       }
       const [kind, v] = legacyEntry(body.type || "ip", value);
-      const listId = await ensureKeyBlocklist(sk);
-      await ensureBlocklistRule(sk);
+      const pid = await scopeOf(sk);
+      const listId = await ensureKeyBlocklist(pid);
+      for (const key of await keysOf(pid))
+        await ensureBlocklistRule(key, listId);
       const res = await addItems(listId, [
         { kind, value: v, ttl: body.duration || 0 },
       ]);
@@ -711,8 +890,21 @@ export const server = new Elysia({
   )
   .post(
     "/keys/:siteKey/unblock-ip",
-    async ({ params, body, set }) => {
+    async ({ params, body, set, scope }) => {
       const sk = params.siteKey;
+      if (scope?.siteKeys) {
+        const covered = (await keysOf(await scopeOf(sk))).every((k) =>
+          scope.siteKeys.includes(k),
+        );
+        if (!covered) {
+          set.status = 403;
+          return {
+            success: false,
+            error:
+              "Forbidden. This API key is not scoped to every key in this project.",
+          };
+        }
+      }
       const exists = await db.exists(`key:${sk}`);
       if (!exists) {
         set.status = 404;
@@ -725,7 +917,9 @@ export const server = new Elysia({
         return { success: false, error: "Missing value" };
       }
       const [kind, v] = legacyEntry(body.type || "ip", value);
-      await removeItems(keyBlocklistId(sk), [{ kind, value: v }]);
+      await removeItems(keyBlocklistId(await scopeOf(sk)), [
+        { kind, value: v },
+      ]);
       return { success: true };
     },
     {
@@ -741,7 +935,7 @@ export const server = new Elysia({
   .get(
     "/keys/:siteKey/blocked-ips",
     async ({ params }) => {
-      const list = await getList(keyBlocklistId(params.siteKey));
+      const list = await getList(keyBlocklistId(await scopeOf(params.siteKey)));
       const result = (list?.items ?? []).map((item) => ({
         ip: item.value,
         type: item.kind === "org" ? "asn" : item.kind,
@@ -824,6 +1018,9 @@ export const server = new Elysia({
             "siteKeys",
             "readonly",
             "tokenHash",
+            "projects",
+            "grant",
+            "app",
           ]);
           return {
             id,
@@ -832,6 +1029,13 @@ export const server = new Elysia({
             siteKeys: fields[2] ? JSON.parse(fields[2]) : null,
             readonly: fields[3] === "true",
             outdated: !!fields[4] && !isCurrentHash(fields[4]),
+            projects: fields[5] ? JSON.parse(fields[5]) : null,
+            app: fields[6]
+              ? {
+                  name: fields[7] || "An MCP app",
+                  connected: !!(await db.exists(`oauth:grant:${fields[6]}`)),
+                }
+              : null,
           };
         }),
       );
@@ -843,7 +1047,9 @@ export const server = new Elysia({
           id: key.id,
           created: new Date(key.created).toISOString(),
           siteKeys: key.siteKeys,
+          projects: key.projects,
           readonly: key.readonly,
+          ...(key.app && { app: key.app }),
           ...(key.outdated && { outdated: true }),
         }));
     },
@@ -855,12 +1061,20 @@ export const server = new Elysia({
   )
   .post(
     "/settings/apikeys",
-    async ({ body, set }) => {
+    async ({ body, set, scope, actor }) => {
+      const grant = scope?.grant ?? actor?.grant;
       const siteKeys = [...new Set(body.siteKeys || [])];
       for (const sk of siteKeys) {
         if (!(await db.exists(`key:${sk}`))) {
           set.status = 400;
           return { success: false, error: `Unknown site key: ${sk}` };
+        }
+      }
+      const projects = [...new Set(body.projects || [])];
+      for (const pid of projects) {
+        if (!(await db.exists(`key:${pid}`)) || (await scopeOf(pid)) !== pid) {
+          set.status = 400;
+          return { success: false, error: `Unknown project: ${pid}` };
         }
       }
 
@@ -881,7 +1095,18 @@ export const server = new Elysia({
         "created",
         String(Date.now()),
         ...(siteKeys.length ? ["siteKeys", JSON.stringify(siteKeys)] : []),
+        ...(projects.length ? ["projects", JSON.stringify(projects)] : []),
         ...(body.readonly ? ["readonly", "true"] : []),
+        ...(grant
+          ? [
+              "grant",
+              grant,
+              "app",
+              (await readJson(`oauth:grant:${grant}`))?.clientName ??
+                actor?.app ??
+                "",
+            ]
+          : []),
       ]);
       await db.sadd("apikeys", id);
 
@@ -893,6 +1118,7 @@ export const server = new Elysia({
       body: t.Object({
         name: t.String(),
         siteKeys: t.Optional(t.Array(t.String())),
+        projects: t.Optional(t.Array(t.String(), { maxItems: 500 })),
         readonly: t.Optional(t.Boolean()),
       }),
       detail: {

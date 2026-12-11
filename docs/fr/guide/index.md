@@ -37,20 +37,81 @@ Le widget communique avec ce serveur depuis le navigateur de vos visiteurs, il l
 
 ## 2. Ajouter le widget {#_2-add-the-widget}
 
-Chargez le script en épinglant une version issue de la [page des versions](https://github.com/tiagozip/cap/releases) :
+Placez le widget dans votre formulaire. Dans un framework, installez-le avec `npm i cap-widget`. Sur une page HTML simple, chargez le script depuis le CDN :
 
-```html
+::: code-group
+
+```html [HTML]
 <script src="https://cdn.jsdelivr.net/npm/cap-widget@<version>"></script>
-```
 
-Placez le widget dans votre formulaire :
-
-```html
 <form action="/submit" method="POST">
   <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
   <button type="submit">Submit</button>
 </form>
 ```
+
+```jsx [React]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```vue [Vue]
+<script setup>
+import "cap-widget";
+</script>
+
+<template>
+  <form action="/submit" method="POST">
+    <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+    <button type="submit">Submit</button>
+  </form>
+</template>
+```
+
+```svelte [Svelte]
+<script>
+  import "cap-widget";
+</script>
+
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+```
+
+```jsx [Solid]
+import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
+```
+
+```astro [Astro]
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+
+<script>
+  import "cap-widget";
+</script>
+```
+
+:::
 
 Le point d'accès est `https://<your-instance>/<site-key>/`.
 
@@ -62,7 +123,7 @@ document.querySelector("cap-widget").addEventListener("solve", (e) => {
 });
 ```
 
-La [page du widget](./widget.md) contient des extraits pour React, Vue, Svelte et d'autres frameworks.
+La [page du widget](./widget.md) couvre d'autres frameworks, avec des remarques pour chacun.
 
 ## 3. Vérifier le jeton {#_3-verify-the-token}
 

@@ -1,5 +1,5 @@
 <script>
-import { onMount, untrack } from "svelte";
+import { onMount } from "svelte";
 import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Bone,
@@ -10,13 +10,7 @@ import {
 } from "../../components/cap/index.js";
 import Odometer from "../../components/cap/Odometer.svelte";
 import Icon from "../../components/Icon.svelte";
-import {
-  Card,
-  CardContent,
-  SlidingTabs,
-  ToggleGroup,
-  ToggleGroupItem,
-} from "../../components/ui/index.js";
+import { Card, SlidingTabs } from "../../components/ui/index.js";
 import { api, liveEvents, qs } from "../../lib/api.js";
 import {
   agentName,
@@ -33,10 +27,11 @@ import {
   navigate,
   openEvents,
 } from "../../lib/state.svelte.js";
+import InsightCard from "../accounts/InsightCard.svelte";
 import AsnIcon from "./AsnIcon.svelte";
 import Breakdown from "./Breakdown.svelte";
+import MetricTiles from "./MetricTiles.svelte";
 import OsIcon from "./OsIcon.svelte";
-import Panel from "./Panel.svelte";
 import TrafficChart from "./TrafficChart.svelte";
 
 const RANGES = [
@@ -59,10 +54,10 @@ const METRICS = [
   },
   {
     id: "solved",
-    label: "Passed",
+    label: "Allowed",
     color: "var(--success)",
     chart: true,
-    view: "View passed solves",
+    view: "View allowed solves",
     filters: ["type:redeem", "outcome:pass"],
   },
   {
@@ -94,12 +89,12 @@ const METRICS = [
   },
   {
     id: "avg_solve",
-    label: "Avg. solve time",
+    label: "Solve time",
     color: "var(--violet)",
     chart: true,
     slow: true,
     format: latency,
-    view: "View passed solves",
+    view: "View allowed solves",
     filters: ["type:redeem", "outcome:pass"],
   },
 ];
@@ -140,30 +135,6 @@ const toggleCompare = () => {
     localStorage.setItem("cap_overview_compare", compare ? "1" : "0");
   } catch {}
 };
-let metricGroup = $state(null);
-let pill = $state(null);
-
-$effect(() => {
-  metric;
-  const group = metricGroup;
-  if (!group) return;
-  const place = () => {
-    const on = group.querySelector('[data-state="on"]');
-    pill = on
-      ? {
-          x: on.offsetLeft,
-          y: on.offsetTop,
-          w: on.offsetWidth,
-          h: on.offsetHeight,
-          ready: untrack(() => pill) != null,
-        }
-      : null;
-  };
-  place();
-  const ro = new ResizeObserver(place);
-  ro.observe(group);
-  return () => ro.disconnect();
-});
 let data = $state(null);
 let top = $state(null);
 let pair = $state(null);
@@ -172,8 +143,16 @@ let insights = $state(null);
 let mapMetric = $state("volume");
 let peek = $state(null);
 let heatMode = $state("all");
+let insight = $state("flow");
+const INSIGHTS = [
+  { id: "flow", label: "Funnel" },
+  { id: "hours", label: "Busy hours" },
+  { id: "scores", label: "Risk scores" },
+  { id: "solve", label: "Solve times" },
+];
 let live = $state(null);
 let loading = $state(true);
+let failed = $state(false);
 let seq = 0;
 
 loadCatalog();
@@ -212,23 +191,13 @@ const partial = $derived.by(() => {
 const geo = $derived(hasGeoSource());
 const total = $derived(summary?.total ?? 0);
 
-const delta = (cur, prev) => {
-  if (prev == null || (!cur && !prev)) return null;
-  if (!prev) return { up: true, text: "New" };
-  const pct = Math.round(((cur - prev) / prev) * 100);
-  return {
-    up: pct > 0,
-    flat: pct === 0,
-    text: pct ? `${Math.abs(pct)}%` : "No change",
-  };
-};
-
 const nf = new Intl.NumberFormat();
 const n = (v) => nf.format(v ?? 0);
 
 async function load() {
   const id = ++seq;
   loading = true;
+  pairing = false;
   const params = qs(where());
   const [overview, dims, extra] = await Promise.all([
     api("GET", `/keys/${siteKey}/analytics${params}`),
@@ -240,12 +209,13 @@ async function load() {
   ]);
   if (id !== seq) return;
   loading = false;
+  failed = !!(overview?.error || dims?.error || extra?.error);
   lastQuiet = Date.now();
   if (!overview?.error) data = overview;
   if (!dims?.error) top = dims;
   if (!extra?.error) insights = extra;
   const r = overview?.range;
-  if (!r || !overview.previous || dims?.error || partial === "all") {
+  if (!r || !overview.previous?.total || !dims || dims.error || partial) {
     pair = null;
     return;
   }
@@ -256,13 +226,15 @@ async function load() {
   );
   if (id !== seq) return;
   pairing = false;
-  pair = before?.error
-    ? null
-    : {
-        now: flat(tabsFor(dims)),
-        before: flat(tabsFor(before)),
-        totals: [overview.summary?.total ?? 0, overview.previous.total ?? 0],
-      };
+  if (!before || before.error) failed = true;
+  pair =
+    !before || before.error
+      ? null
+      : {
+          now: flat(tabsFor(dims)),
+          before: flat(tabsFor(before)),
+          totals: [overview.summary?.total ?? 0, overview.previous.total ?? 0],
+        };
 }
 
 const QUIET = {
@@ -400,6 +372,26 @@ const tabsFor = (t) => ({
       empty: "No network data in this period",
       body: !geo && t?.asn_org?.length === 0 ? geoOff : undefined,
     },
+    {
+      id: "languages",
+      label: "Languages",
+      column: "Language",
+      field: "lang",
+      rows: t?.lang,
+      name: (r) => {
+        try {
+          return (
+            new Intl.DisplayNames(undefined, { type: "language" }).of(
+              r.value,
+            ) ?? r.value
+          );
+        } catch {
+          return r.value;
+        }
+      },
+      risk: true,
+      empty: "No language data in this period",
+    },
   ],
   threats: [
     {
@@ -410,8 +402,7 @@ const tabsFor = (t) => ({
       rows: t?.flag?.filter((r) => !r.value.startsWith("rule:")),
       name: (r) => signalInfo(r.value).text,
       risk: true,
-      empty:
-        "No risk flags in this period. Requests that trip a detection check show up here.",
+      empty: "No risk flags in this period.",
     },
     {
       id: "agents",
@@ -469,8 +460,6 @@ const tabsFor = (t) => ({
       risk: true,
       empty: "No device data in this period",
     },
-  ],
-  sources: [
     {
       id: "origins",
       label: "Websites",
@@ -480,26 +469,6 @@ const tabsFor = (t) => ({
       name: (r) => r.value.replace(/^https?:\/\//, ""),
       risk: true,
       empty: "No origins recorded in this period",
-    },
-    {
-      id: "languages",
-      label: "Languages",
-      column: "Language",
-      field: "lang",
-      rows: t?.lang,
-      name: (r) => {
-        try {
-          return (
-            new Intl.DisplayNames(undefined, { type: "language" }).of(
-              r.value,
-            ) ?? r.value
-          );
-        } catch {
-          return r.value;
-        }
-      },
-      risk: true,
-      empty: "No language data in this period",
     },
   ],
 });
@@ -579,32 +548,6 @@ const mapOf = (ins) => {
   </div>
 {/snippet}
 
-{#snippet mapTabs()}
-  <SlidingTabs
-    tabs={MAP_METRICS}
-    bind:value={mapMetric}
-    flat
-    pillClass="rounded-md bg-background"
-    activeTabClass="text-foreground"
-    tabClass="rounded-md px-2.5 py-1 text-sm"
-  />
-{/snippet}
-
-{#snippet heatTabs()}
-  <SlidingTabs
-    tabs={[{ id: "all", label: "All traffic" }, { id: "bad", label: "Flagged and blocked" }]}
-    bind:value={heatMode}
-    flat
-    pillClass="rounded-md bg-background"
-    activeTabClass="text-foreground"
-    tabClass="rounded-md px-2.5 py-1 text-sm"
-  />
-{/snippet}
-
-{#snippet moversAside()}
-  <span class="pe-2 text-sm text-muted-foreground">Compared with the previous {rangeInfo.noun}</span>
-{/snippet}
-
 {#snippet moversSkeleton()}
   <span class="grid gap-x-6 gap-y-0.5 lg:grid-cols-2">
     {#each Array(6) as _, k (k)}
@@ -616,46 +559,8 @@ const mapOf = (ins) => {
   </span>
 {/snippet}
 
-{#snippet metricSkeleton()}
-  <span class="flex flex-col items-start gap-0.5">
-    <span class="flex h-8 items-center"><Bone height="1.375rem" width="3rem" radius="6px" /></span>
-    <span class="flex h-4 items-center"><Bone height="0.625rem" width="5rem" radius="4px" /></span>
-  </span>
-{/snippet}
-
 {#snippet visitorsSkeleton()}
   <span class="flex h-5 items-center"><Bone height="0.625rem" width="12rem" radius="4px" /></span>
-{/snippet}
-
-{#snippet change(m, cur, prev, format)}
-  {@const d = delta(cur, prev)}
-  {#if d}
-    <span class="grid text-xs tabular-nums">
-    <span
-      class="col-start-1 row-start-1 inline-flex items-center gap-0.5 motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-(--ease-out) [@media(hover:hover)]:group-hover/tile:-translate-y-1 [@media(hover:hover)]:group-hover/tile:opacity-0 {d.flat
-        ? 'text-muted-foreground'
-        : m.bad
-          ? d.up
-            ? 'text-destructive'
-            : 'text-success'
-          : m.slow
-            ? d.up
-              ? 'text-warning'
-              : 'text-success'
-            : 'text-muted-foreground'}"
-    >
-      {#if !d.flat}
-        <Icon name={d.up ? "trendUp" : "trendDown"} size={12} stroke={2.25} />
-        <span class="sr-only">{d.up ? "Up" : "Down"}</span>
-      {/if}
-      {d.text}
-      <span class="sr-only">from {format(prev)} in the previous period</span>
-    </span>
-    <span aria-hidden="true" class="col-start-1 row-start-1 translate-y-1 text-muted-foreground opacity-0 motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-(--ease-out) [@media(hover:hover)]:group-hover/tile:translate-y-0 [@media(hover:hover)]:group-hover/tile:opacity-100">from {format(prev)}</span>
-    </span>
-  {:else if partial !== "all"}
-    <span class="text-xs text-muted-foreground">{partial ? "Not enough earlier data" : "No earlier data"}</span>
-  {/if}
 {/snippet}
 
 <svelte:window onkeydown={onKeydown} />
@@ -665,20 +570,31 @@ const mapOf = (ins) => {
     {#if live != null}
       <button
         type="button"
-        class="flex h-8 cursor-pointer items-center gap-2 rounded-[calc(var(--radius)-4px)] px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
+        class="flex h-8 cursor-pointer items-center gap-2 rounded-[calc(var(--radius)-3px)] px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
         title="Show events from the last hour"
         onclick={() => openEvents(["range:1h"])}
       >
-        <span class="size-2 rounded-full {live > 0 ? 'bg-success' : 'bg-faint-foreground'}" aria-hidden="true"></span>
-        <span><Odometer class="font-medium text-foreground" value={live} format={n} /><span class="ms-1 max-sm:sr-only">in the last hour</span></span>
+        <span><Odometer class="font-medium text-foreground" value={live} format={n} /><span class="ms-1 max-sm:hidden">in the last hour</span><span class="ms-1 sm:hidden">in 1h</span></span>
       </button>
     {/if}
-    <RangePicker class="rounded-[calc(var(--radius)-4px)]" value={range} ranges={RANGES} {custom} onchange={setRange} oncustom={setCustom} />
+    <RangePicker value={range} ranges={RANGES} {custom} onchange={setRange} oncustom={setCustom} />
   {/snippet}
 </PageHeader>
 
 <div class="flex flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
   {#await onboarding then { default: Onboarding }}<Onboarding />{/await}
+  {#if failed && data}
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover px-4 py-3" role="status">
+      <p class="text-sm text-muted-foreground">Some overview data could not be refreshed.</p>
+      <Button size="sm" loading={loading} onclick={load}>Try again</Button>
+    </div>
+  {/if}
+  {#if failed && !data}
+    <section class="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-popover p-6 text-center">
+      <p class="text-sm font-medium" role="status">Could not load overview data.</p>
+      <Button size="sm" loading={loading} onclick={load}>Try again</Button>
+    </section>
+  {:else}
   {#if data?.storage === "redis" || data?.storage === "off"}
     <p class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-pretty text-muted-foreground">
       {data.storage === "off"
@@ -687,63 +603,25 @@ const mapOf = (ins) => {
       <Button size="sm" onclick={() => navigate({ view: "settings", section: "analytics" })}>Open storage settings</Button>
     </p>
   {/if}
-  <div>
-  <Card variant="layered" role="region" aria-label="Traffic">
-    <ToggleGroup
-      type="single"
-      spacing={1}
-      aria-label="Chart metric"
-      bind:value={() => metric, (v) => v && (metric = v)}
-      bind:ref={metricGroup}
-      class="relative grid w-full grid-cols-2 items-stretch pb-1 sm:grid-cols-3 lg:grid-cols-6"
-    >
-      {#if pill}
-        <span
-          aria-hidden="true"
-          class="pointer-events-none absolute top-0 left-0 rounded-lg bg-background {pill.ready ? 'transition-[translate,width,height] duration-300 ease-(--ease-out) motion-reduce:transition-none' : ''}"
-          style:translate="{pill.x}px {pill.y}px"
-          style:width="{pill.w}px"
-          style:height="{pill.h}px"
-        ></span>
-      {/if}
-      {#each METRICS as m, k (m.id)}
-        {@const on = metric === m.id}
-        <ToggleGroupItem
-          value={m.id}
-          aria-keyshortcuts={String(k + 1)}
-          class="group/tile relative h-auto min-w-0 cursor-pointer flex-col items-start justify-start gap-0.5 rounded-lg px-3 py-2.5 text-left sm:px-4 sm:py-3 font-normal whitespace-normal transition-none! [&_svg:not([class*='size-'])]:size-3 [@media(hover:hover)]:hover:bg-background/50 data-[state=on]:bg-transparent data-[state=on]:hover:bg-transparent"
-        >
-          <span class="flex items-center gap-1.5 text-sm {on ? 'text-foreground' : 'text-muted-foreground'}">
-            <span class="size-2 rounded-full" style:background={m.color}></span>
-            {m.label}
-          </span>
-          <Skeleton data={summary} skeleton={metricSkeleton}>
-            {#snippet children(s)}
-              <span class="flex flex-col items-start gap-0.5">
-                <Odometer class="text-2xl font-semibold" value={s[m.id]} format={m.format ?? compact} />
-                {@render change(m, s[m.id], partial ? null : previous?.[m.id], m.format ?? compact)}
-              </span>
-            {/snippet}
-          </Skeleton>
-        </ToggleGroupItem>
-      {/each}
-    </ToggleGroup>
 
-    <CardContent class="gap-2 pt-5 pb-3 transition-opacity duration-200 {loading && data ? 'opacity-60' : ''}">
+  <Card variant="layered" class="min-w-0" role="region" aria-label="Traffic">
+    <MetricTiles metrics={METRICS} bind:metric {summary} {previous} {partial} since={custom ? "previous period" : `prior ${rangeInfo.short}`} />
+    <div class="flex flex-col gap-2 rounded-lg bg-background px-4 pt-4 pb-2 transition-opacity duration-200 {loading && data ? 'opacity-60' : ''}">
       <Skeleton {data} sample={samples.overview} label="Loading chart">
         {#snippet children(d)}
           {#if !d.series?.length || !d.summary?.total}
-            <p class="flex h-[15rem] items-center justify-center text-sm text-muted-foreground">No traffic in {rangeInfo.long}</p>
+            <p class="flex h-[13.5rem] items-center justify-center text-sm text-muted-foreground">No traffic in {rangeInfo.long}</p>
           {:else}
-            <TrafficChart series={d.series} bucket={d.range.bucket} {metric} metrics={METRICS} previous={compare ? d.previousSeries : null} onpick={(from, to) => openEvents([...METRICS.find((m) => m.id === metric).filters, `window:${from}-${to}`])} />
+            <TrafficChart height="h-48" series={d.series} bucket={d.range.bucket} {metric} metrics={METRICS} previous={compare ? d.previousSeries : null} onpick={(from, to) => openEvents([...METRICS.find((m) => m.id === metric).filters, `window:${from}-${to}`])} />
           {/if}
         {/snippet}
       </Skeleton>
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <Skeleton data={summary} skeleton={visitorsSkeleton}>
           {#snippet children(s)}
-            <p class="text-sm text-pretty text-muted-foreground">
-              <Odometer class="font-medium text-foreground" value={s.clients} format={n} /> visitors{#if s.agents}, <Odometer class="font-medium text-foreground" value={s.agents} format={n} /> of them AI agents{/if}
+            <p class="flex items-center gap-4 text-sm text-muted-foreground">
+              <span><Odometer class="font-medium text-foreground" value={s.clients} format={n} /> visitors</span>
+              {#if s.agents}<span><Odometer class="font-medium text-foreground" value={s.agents} format={n} /> AI agents</span>{/if}
             </p>
           {/snippet}
         </Skeleton>
@@ -770,101 +648,94 @@ const mapOf = (ins) => {
           </Button>
         </div>
       </div>
-    </CardContent>
+    </div>
   </Card>
-  </div>
 
-  <div class="grid">
-    <Panel title="Biggest changes" aside={partial || !previous?.total ? null : moversAside} stale={(loading || pairing) && !!pair}>
-      {#if summary && (!previous?.total || partial)}
-        <p class="m-auto max-w-sm py-8 text-center text-sm text-balance text-muted-foreground">
-          {partial === "all"
-            ? "All time has no earlier period to compare against. Pick a shorter range to see what changed."
-            : partial === "retention"
-            ? `Cap keeps events for ${retention} days, so most of the previous ${rangeInfo.noun} is already gone. Pick a shorter range to compare.`
-            : partial
-              ? `Cap only recorded part of the previous ${rangeInfo.noun}, so there's nothing fair to compare against yet. Pick a shorter range.`
-              : "No earlier period to compare yet."}
-        </p>
-      {:else}
-        <Skeleton class="skeleton-fill" data={pair} skeleton={moversSkeleton} label="Loading changes">
-          {#snippet children(p)}{#await moversView then { default: Movers }}<Movers now={p.now} before={p.before} totals={p.totals} onpick={drill} />{/await}{/snippet}
-        </Skeleton>
-      {/if}
-    </Panel>
-  </div>
-  <div class="grid gap-4 lg:grid-cols-2">
-    <Panel title="Risk scores" stale={loading && !!insights}>
-      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
-        {#snippet children(i)}{#await panels then { ScoreChart }}<ScoreChart rows={i.scores} />{/await}{/snippet}
-      </Skeleton>
-    </Panel>
-    <Panel title="Solve times" stale={loading && !!insights}>
-      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
-        {#snippet children(i)}{#await panels then { SolveChart }}<SolveChart solve={i.solve} />{/await}{/snippet}
-      </Skeleton>
-    </Panel>
-  </div>
-  <div class="grid gap-4 lg:grid-cols-2">
-    <Panel title="Where challenges end up" stale={loading && !!insights}>
-      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
-        {#snippet children(i)}{#await panels then { Flow }}<Flow onpick={drill} flow={i.flow} previous={i.previousFlow} />{/await}{/snippet}
-      </Skeleton>
-    </Panel>
-    <Panel title="When traffic arrives" aside={heatTabs} stale={loading && !!insights}>
-      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
-        {#snippet children(i)}{#await panels then { WeekHeatmap }}<WeekHeatmap hours={i.hours} mode={heatMode} onpick={openEvents} />{/await}{/snippet}
-      </Skeleton>
-    </Panel>
-  </div>
-  <div class="grid">
-    <Panel title="Where traffic comes from" aside={mapTabs} stale={loading && !!insights}>
+  <div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+    <InsightCard title="Where traffic comes from" class="lg:col-span-2 {loading && insights ? 'opacity-60' : ''}">
+      {#snippet tabs()}
+        <SlidingTabs tabs={MAP_METRICS} bind:value={mapMetric} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
+      {/snippet}
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading map">
         {#snippet children(i)}
           {@const map = mapOf(i)}
           {#if map.empty}
             {#if !geo}{@render geoOff()}{:else}<p class="m-auto py-10 text-sm text-muted-foreground">No location data in this period</p>{/if}
           {:else}
-            {#await worldMap then { default: WorldMap }}
-            <WorldMap
-              values={map.values}
-              color={mapMetric === "blocked" ? "var(--destructive)" : "var(--chart-3)"}
-              diverging={mapMetric === "change"}
-              describe={map.describe}
-              countries={i.countries}
-              highlight={peek}
-              onpick={(code) => drill([`country:${code}`])}
-            />
-            {/await}
-            <p class="mt-3 border-t border-border pt-3 text-sm text-muted-foreground">
-              {#if mapMetric === "change"}
-                <span class="me-1 inline-block size-2 rounded-full bg-info"></span>More than the previous period
-                <span class="ms-3 me-1 inline-block size-2 rounded-full bg-warning"></span>Less
-              {:else if mapMetric === "blocked"}
-                Share of each country's events that were flagged or blocked, for countries with 5 or more.
-              {:else}
-                Pick a country to see its events.
-              {/if}
-            </p>
+            <div class="relative my-auto">
+              {#await worldMap then { default: WorldMap }}
+              <WorldMap
+                values={map.values}
+                color={mapMetric === "blocked" ? "var(--destructive)" : "var(--chart-3)"}
+                diverging={mapMetric === "change"}
+                describe={map.describe}
+                countries={i.countries}
+                highlight={peek}
+                onpick={(code) => drill([`country:${code}`])}
+              />
+              {/await}
+            </div>
+            {#if mapMetric !== "volume"}
+              <p class="-mt-1 flex items-center gap-4 text-xs text-muted-foreground">
+                {#if mapMetric === "change"}
+                  <span class="flex items-center gap-1.5"><span class="size-2 rounded-[2px] bg-info" aria-hidden="true"></span>More than before</span>
+                  <span class="flex items-center gap-1.5"><span class="size-2 rounded-[2px] bg-warning" aria-hidden="true"></span>Less than before</span>
+                {:else}
+                  Flagged or blocked share, countries with 5 or more events
+                {/if}
+              </p>
+            {/if}
           {/if}
         {/snippet}
       </Skeleton>
-    </Panel>
-  </div>
-  <div class="grid gap-4 lg:grid-cols-2">
-    <Breakdown tabs={tabs.threats} stale={loading && !!top} onpick={drill} />
+    </InsightCard>
+    <Breakdown visible={7} tabs={tabs.threats} stale={loading && !!top} onpick={drill} />
     <Breakdown tabs={tabs.locations} stale={loading && !!top} onpick={drill} onpeek={(field, v) => (peek = field === "country" ? v : null)} />
-  </div>
-  <div class="grid gap-4 lg:grid-cols-2">
     <Breakdown tabs={tabs.clients} stale={loading && !!top} onpick={drill} />
-    <Breakdown tabs={tabs.sources} stale={loading && !!top} onpick={drill} />
-  </div>
-  <div class="grid">
-    <Panel title="Browsers behind many addresses" stale={loading && !!insights}>
+    <InsightCard title="Biggest changes" class="{(loading || pairing) && pair ? 'opacity-60' : ''}">
+      {#snippet aside()}
+        {#if !partial && previous?.total}<span class="text-sm text-muted-foreground">Since the previous {rangeInfo.noun}</span>{/if}
+      {/snippet}
+      <div class="-mx-2 -my-2 flex flex-1 flex-col">
+        {#if summary && (!previous?.total || partial)}
+          <p class="m-auto max-w-xs py-8 text-center text-sm text-balance text-muted-foreground">
+            {partial === "all"
+              ? "All time has no earlier period. Pick a shorter range to compare."
+              : partial === "retention"
+              ? `Cap keeps ${retention} days of events, so the previous ${rangeInfo.noun} is mostly gone. Pick a shorter range.`
+              : partial
+                ? `Cap only recorded part of the previous ${rangeInfo.noun}. Pick a shorter range.`
+                : "No earlier period to compare yet."}
+          </p>
+        {:else}
+          <Skeleton class="skeleton-fill" data={pair} skeleton={moversSkeleton} label="Loading changes">
+            {#snippet children(p)}{#await moversView then { default: Movers }}<Movers single now={p.now} before={p.before} totals={p.totals} onpick={drill} />{/await}{/snippet}
+          </Skeleton>
+        {/if}
+      </div>
+    </InsightCard>
+    <InsightCard title="Browsers behind many addresses" class="lg:col-span-2 {loading && insights ? 'opacity-60' : ''}">
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading browsers">
         {#snippet children(i)}{#await sharedView then { default: SharedClients }}<SharedClients rows={i.shared} onpick={drill} />{/await}{/snippet}
       </Skeleton>
-    </Panel>
+    </InsightCard>
+    <InsightCard title={INSIGHTS.find((t) => t.id === insight).label} class="lg:col-span-2 xl:col-span-1 {loading && insights ? 'opacity-60' : ''}">
+      {#snippet tabs()}
+        <SlidingTabs tabs={INSIGHTS} bind:value={insight} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
+      {/snippet}
+      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
+        {#snippet children(i)}
+          {#await panels then { Flow, WeekHeatmap, ScoreChart, SolveChart }}
+            {#if insight === "flow"}<Flow onpick={drill} flow={i.flow} previous={i.previousFlow} />
+            {:else if insight === "hours"}
+              <SlidingTabs tabs={[{ id: "all", label: "All traffic" }, { id: "bad", label: "Flagged and blocked" }]} bind:value={heatMode} flat pillClass="rounded-md bg-muted" activeTabClass="text-foreground" tabClass="rounded-md px-2.5 py-1 text-sm" class="self-start" />
+              <WeekHeatmap hours={i.hours} mode={heatMode} onpick={openEvents} />
+            {:else if insight === "scores"}<ScoreChart rows={i.scores} />
+            {:else}<SolveChart solve={i.solve} />{/if}
+          {/await}
+        {/snippet}
+      </Skeleton>
+    </InsightCard>
   </div>
+  {/if}
 </div>
-

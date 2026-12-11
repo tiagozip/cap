@@ -2,12 +2,13 @@ import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { Elysia } from "elysia";
 
-const WIDGET_CDN = "https://cdn.jsdelivr.net";
+const WIDGET_CDN = "https://cdn.jsdelivr.net/npm/@cap.js/";
+const PAKO = "https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako_inflate.min.js";
 
 const pagePolicy = (nonce) =>
   [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' 'wasm-unsafe-eval' ${WIDGET_CDN}`,
+    `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' 'wasm-unsafe-eval' ${WIDGET_CDN} ${PAKO}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",

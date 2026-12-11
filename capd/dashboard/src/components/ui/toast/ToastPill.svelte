@@ -18,14 +18,14 @@ const mac =
   );
 
 const ink = {
-  error: "text-error size-5",
+  error: "text-error size-4",
   warning: "text-warning size-4",
   info: "text-info size-4",
   success: "text-success size-4",
 };
 const glyph = {
   error: "alert-circle",
-  warning: "alert-circle",
+  warning: "alert-triangle",
   info: "info-circle",
   success: "circle-check",
 };

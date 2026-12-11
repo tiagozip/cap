@@ -1,111 +1,63 @@
 ---
-description: "capd is the easiest way to self-host the open-source CAPTCHA backend: one Docker container with a dashboard, multiple site keys and a reCAPTCHA-compatible API."
+description: "How to install capd with Docker, put it online, connect a site, choose where analytics are stored and raise puzzle difficulty with rules."
 ---
 
 # capd
 
-capd is the Cap server as a Docker image. It serves challenges to the widget, verifies tokens for your backend, and has a dashboard for site keys, live events, rules, lists and settings. It runs on Bun, idles at about 30 MB of memory, and keeps its data in Valkey, with analytics events in DuckDB or ClickHouse. If you only need totals, or no analytics at all, Valkey is enough.
+capd is the Cap server. It gives the widget its challenges, checks the tokens your backend sends it, and has a dashboard where you manage site keys, watch traffic and write rules. It runs on Bun in one Docker container next to Valkey and idles at about 30 MB of memory.
 
-<DashboardDemo compact />
+<DocShot src="/shots/capd-overview" alt="The capd dashboard showing a site key's challenges over the past 7 days" />
 
-To run the whole thing, dashboard included, on Cloudflare without a server, see [Cloudflare Workers](./workers.md). If you only want challenges inside an existing service, the [core library](../capjs-core.md) does that without a dashboard.
+If you don't want to run a server, capd also runs on [Cloudflare Workers](./workers.md) with D1. If you only need to issue and check challenges inside a service you already have, the [core library](../capjs-core.md) does that without a dashboard.
 
-## Running it
+## Installation {icon=brand-docker}
 
-The [quickstart](../index.md#_1-set-up-capd) downloads a compose file and starts Cap. Cap needs Valkey in every setup, for site keys, settings and sessions, and keeps analytics events in either DuckDB or ClickHouse.
+capd runs in Docker. These steps use the DuckDB compose file, which keeps analytics events in a file inside the capd container. To share events between several capd containers, store them in [ClickHouse](#analytics-storage) instead. If you're upgrading from v3, read [Migrating from v3 to v4](./migrate-v3-v4.md) before pulling the new image.
 
-`ADMIN_KEY` is the only value you have to set. It's the dashboard password, and the server refuses to start without one or with one shorter than 12 characters. Everything else is in [Configuration](./options.md).
+1. Create a folder for capd and download the compose file into it:
 
-To update, pull the new image and recreate the containers:
+   ```bash
+   mkdir cap && cd cap
+   curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.duckdb.yml
+   ```
 
-```bash
-docker compose pull && docker compose up -d
+2. Generate an admin key, the dashboard password, and save it in a `.env` file next to the compose file. It's the only value you have to set:
+
+   ```bash
+   echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
+   ```
+
+3. Start capd, which runs the `cap` and `cap-valkey` containers:
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. Open `http://localhost:3000`, log in with the admin key and create your first site key.
+
+The admin key needs at least 12 characters, and capd warns when it's shorter than 32. If your own key contains spaces, `#` or `$`, wrap it in single quotes in `.env`.
+
+`CAP_PORT` in `.env` changes the host port, by default 3000. `CAP_IMAGE` changes the image, by default `tiago2/cap:4`. Set it to an exact version such as `tiago2/cap:4.0.20` if you want upgrades to happen only when you change it. Everything else is in the dashboard or in [Configuration](./options.md).
+
+## Public access
+
+The widget calls capd from your visitors' browsers, so capd needs a public HTTPS URL. Put it behind the reverse proxy or tunnel you already use and keep port 3000 closed to the internet.
+
+Then configure [client IPs behind a proxy](./options.md#client-ips-behind-a-proxy). Without it, capd sees your proxy's IP for every request, so all visitors share a single rate limit.
+
+Live mode on the **Events** page uses a WebSocket. With nginx, add these lines to the location block for capd, or live mode refreshes less often:
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
 ```
-
-## Analytics storage
-
-DuckDB is a file inside the Cap container, so it needs no extra container. ClickHouse runs as its own container next to Cap and lets several Cap containers share one event history.
-
-::: code-group
-
-```bash [DuckDB]
-curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.duckdb.yml
-echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
-docker compose up -d
-```
-
-```bash [ClickHouse]
-curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.yml
-echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
-docker compose up -d
-```
-
-:::
-
-The DuckDB file runs Cap and Valkey, and Cap writes events to `/usr/src/app/data/events.duckdb` on the `cap-data` volume. DuckDB uses at most 256 MB of memory and 2 threads, which `DUCKDB_MEMORY_LIMIT` and `DUCKDB_THREADS` change. The ClickHouse file runs Cap, Valkey and ClickHouse. ClickHouse uses `ADMIN_KEY` as the password of its `cap` user and isn't published on any port, so there is nothing else to set. Its config turns off ClickHouse's own system log tables and caps it at 1 GB of memory.
-
-| | DuckDB | ClickHouse | `ANALYTICS=redis` |
-| --- | --- | --- | --- |
-| Extra container | No | Yes | No |
-| Memory of the store | Up to 256 MB while the dashboard queries it | About 150 MB idle | A few keys in Valkey |
-| Several Cap containers | Each keeps its own history | Share one event history | Share the same totals |
-| Event list, locations and insights | Yes | Yes | No |
-
-If your password has spaces, `#` or `$`, wrap it in single quotes in `.env`.
-
-### Your own ClickHouse
-
-Use the DuckDB compose file and add `CLICKHOUSE_URL` to `.env`:
-
-```dotenv
-CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
-```
-
-Cap creates the database and tables on first start. The user needs every privilege on that database and `SELECT` on `system.parts`. If ClickHouse can't be reached at startup, Cap stores events in DuckDB until it restarts and shows the error under **Instance settings > Data and storage**.
-
-### How long Cap keeps events {#retention}
-
-Cap keeps events forever unless you pick a limit under **Instance settings > Data and storage**. After 60 days it shortens each stored IP address to its /24 for IPv4 or /48 for IPv6, so old events still show the country and network but no longer point at one visitor. You can change that delay or turn it off on the same page. With **Visitor IP addresses** set to **Shortened** or **Don't keep**, Cap never stores full addresses in the first place.
-
-### Totals only, or no analytics {#analytics-off}
-
-If you only want the number of solves and failures per day, or run several Cap containers behind a load balancer without ClickHouse, set `ANALYTICS` in `.env` and use the DuckDB compose file:
-
-```dotenv
-ANALYTICS=redis
-```
-
-With `redis`, Cap counts challenges, solves, failures, blocks and rate limits for each site key per hour in Valkey. Every Cap container adds to the same counters, so the overview covers all of them. Cap doesn't keep single events in this mode, so the Events page, locations, networks, risk flags and insights stay empty, and the shortest step in the chart is one hour. If you pick a retention limit under **Instance settings > Data and storage**, Cap deletes counters older than that. Counts from v3 still show in the chart.
-
-`ANALYTICS=off` stores no analytics at all. In both modes Cap never opens DuckDB, and verification, rules and webhooks work as before, since none of them read stored events.
-
-### Upgrading from v3
-
-v4 rehashes stored tokens, so your v3 site keys, API keys and dashboard sessions all need a reset on the first start, and a compose file from before analytics needs a `cap-data` volume added for `/usr/src/app/data`. [Migrating from v3 to v4](./migrate-v3-v4.md) walks through every step.
-
-## Putting it online
-
-The widget calls Cap from your visitors' browsers, so the server needs a public HTTPS URL. Put it behind your usual reverse proxy and keep port 3000 closed to the internet.
-
-Cap rate-limits challenges per client IP, which only works if it sees the real IP. Read [client IPs behind a proxy](./options.md#client-ips-behind-a-proxy) before you go live, otherwise every visitor shares one rate-limit bucket.
-
-Live mode on the Events page uses a WebSocket at `/server/live`. Most proxies pass it through as is. With nginx, add `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers to the location for Cap. Without them, the dashboard falls back to checking every 4 s.
 
 ## Site keys
 
-Each site key has its own secret, stats and settings: the challenge protocol and difficulty, [instrumentation](../instrumentation.md), rate limits and block rules. New keys use [HashWX](../hashwx.md) with instrumentation on.
+Each site key has its own secret, rules, stats and settings. New keys use the [HashWX](../hashwx.md) protocol with [instrumentation](../instrumentation.md) turned on. A key's **Key settings** page has the site key, the secret key and a `.env` snippet with both under **Add Cap to your site**.
 
-You can reveal or copy the secret again under **Add Cap to your site** on the key's **Settings** page, next to a `.env` snippet with both keys. Resetting it is under **Danger zone**. Cap stores it encrypted with a key derived from `ADMIN_KEY`, so a copy of the Valkey data alone doesn't give it away. Changing `ADMIN_KEY` makes stored secrets unreadable, so reset the secret afterwards to get one you can reveal again.
-
-## Adaptive difficulty {#adaptive-difficulty}
-
-A rule with the **Harder puzzle** action multiplies the key's difficulty for the requests it matches, by 1.5x to 10x, or 2x if you don't pick a factor. On HashWX keys it raises the difficulty, and on SHA-256 keys it raises the challenge count, up to 500. Rules can match on challenges per minute from an IP or a visitor, country, network, user agent, headers and shared lists, so fast repeat visitors or networks you don't trust pay more while everyone else solves the usual puzzle.
-
-The **Harder puzzles for fast repeat visitors** template gives a 4x puzzle to IPs that ask for more than 20 challenges a minute. The Events page shows these requests as **Puzzle ×4**.
-
-## Endpoints
-
-With a site key `abc123` on `cap.example.com`:
+With a site key `abc123` and capd on `cap.example.com`, these are the URLs you use:
 
 | URL | Called by |
 | --- | --- |
@@ -113,6 +65,151 @@ With a site key `abc123` on `cap.example.com`:
 | `https://cap.example.com/abc123/siteverify` | Your backend, with the secret and the token |
 | `https://cap.example.com/` | You, for the dashboard |
 
-`/siteverify` takes JSON with `secret` and `response`, like reCAPTCHA's, and returns `{ "success": true }` for a valid token. A failed check returns `success: false` with an `error` message and a 4xx status. Tokens work once.
+After you [add the widget to a page](../widget.md), your backend sends each form's token to `/siteverify` as JSON with `secret` and `response` fields, the same shape reCAPTCHA uses:
 
-The dashboard also has a [REST API](./options.md#api) for managing keys from scripts.
+```bash
+curl https://cap.example.com/abc123/siteverify \
+  -H "Content-Type: application/json" \
+  -d '{"secret": "<secret key>", "response": "<token from the widget>"}'
+```
+
+A valid token returns `{ "success": true }`. A token can be verified once, and it expires 2 hours after the visitor solves the challenge. When verification fails, capd returns `success: false` with one of these errors:
+
+| Status | `error` | Cause |
+| --- | --- | --- |
+| 400 | `Missing required parameters` | `secret` or `response` is missing, or the token isn't in Cap's format |
+| 404 | `Invalid site key or secret` | The site key in the token doesn't exist or doesn't match the URL |
+| 403 | `Invalid site key or secret` | The secret is wrong |
+| 403 | `This key's secret was made by an older Cap release…` | The secret is from v3 and has to be reset |
+| 404 | `Token not found` | The token was already used or never existed |
+| 403 | `Token expired` | The token is older than 2 hours |
+
+`/siteverify` accepts 1,000 requests per 10 seconds from each IP address. To manage keys from scripts or an AI agent, use the [REST API](./options.md#api) or the [MCP server](./options.md#mcp-server).
+
+## Updates
+
+Pull the new image and recreate the containers:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+capd checks for new versions and security advisories once a day by default and shows a notice in the dashboard when one applies to you. You can see [what it sends and how to turn it off](./options.md#update-checks).
+
+## Analytics storage {#analytics-storage}
+
+capd records an event for every challenge, solve, failure and block, and builds the **Events** page, the country and network breakdowns and insights from them. The `ANALYTICS` environment variable picks where they go. Verification, rules and webhooks work in every mode.
+
+| | `duckdb` | `clickhouse` | `redis` | `off` |
+| --- | --- | --- | --- | --- |
+| Default | Yes | When `CLICKHOUSE_URL` is set | No | No |
+| Extra container | No | Yes | No | No |
+| Memory | Up to 256 MB while the dashboard queries it | About 150 MB idle | Hourly counters in Valkey | None |
+| Several capd containers | Each keeps its own history | Share one history | Share the same totals | |
+| Events, locations and insights | Yes | Yes | No | No |
+
+<Tabs labels="DuckDB, ClickHouse compose file, Your own ClickHouse, Totals only">
+<template #duckdb>
+
+The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads by default, and `DUCKDB_MEMORY_LIMIT` and `DUCKDB_THREADS` change those limits.
+
+</template>
+<template #clickhouse-compose-file>
+
+The ClickHouse compose file runs capd, Valkey and ClickHouse together. Download it in step 1 of the install instead of the DuckDB file:
+
+```bash
+curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.yml
+```
+
+ClickHouse uses `ADMIN_KEY` as its password inside a URL, so use a key made only of letters and digits, such as one from `openssl rand -hex 24`. ClickHouse isn't published on any port, and it's limited to 1 GB of memory.
+
+</template>
+<template #your-own-clickhouse>
+
+Keep the DuckDB compose file and add `CLICKHOUSE_URL` to `.env`:
+
+```dotenv
+CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
+```
+
+Write the password without URL encoding. The user defaults to `default` and the database to `cap`, and capd creates the tables on first start. The user needs every privilege on that database and `SELECT` on `system.parts`.
+
+If ClickHouse can't be reached at startup, capd writes events to DuckDB until the next restart and shows the error under **Instance settings > Data and storage**.
+
+</template>
+<template #totals-only>
+
+For daily solve and failure counts only, or several capd containers without ClickHouse, add this to `.env`:
+
+```dotenv
+ANALYTICS=redis
+```
+
+capd then counts challenges, solves, failures, blocks and rate limits per key per hour in Valkey. The **Events** page, locations, networks, risk flags and insights stay empty, and the chart's smallest step is one hour. Counts from v3 still show in the chart. `ANALYTICS=off` stores no analytics at all.
+
+</template>
+</Tabs>
+
+### Event retention {#retention}
+
+capd keeps events forever unless you set a limit under **Instance settings > Data and storage**. After 60 days by default, capd shortens stored IP addresses to their /24 for IPv4 or /48 for IPv6, so old events keep the country and network without pointing at one visitor. You can change that delay or turn it off on the same page. With **Visitor IP addresses** set to **Shortened** or **Don't keep**, capd never stores full addresses.
+
+## Adaptive difficulty {#adaptive-difficulty}
+
+Adaptive difficulty gives harder puzzles to traffic you don't trust, such as an IP that asks for many challenges in a row, while everyone else solves the usual one. You set it up with a rule whose action is **Harder puzzle**, which multiplies the key's difficulty by a factor from 1.5 to 10, by default 2:
+
+| Protocol | What gets multiplied | Default | Maximum |
+| --- | --- | --- | --- |
+| HashWX | Difficulty | 1,000,000 | 5,000,000 |
+| SHA-256 | Number of challenges | 80 | 500 |
+
+The maximum caps the result, so on a HashWX key at the default difficulty, any factor above 5 has the same effect as 5.
+
+### Example rule
+
+This rule gives a puzzle 4 times harder to any IP that asks for more than 20 challenges in one minute.
+
+1. Open the site key and go to **Protection > Rules**.
+2. Click **Start from a template** and pick **Harder puzzles for fast repeat visitors**.
+3. Save the rule.
+
+Through the [API](./options.md#api), the same rule looks like this:
+
+```json
+{
+  "name": "Harder puzzles for fast repeat visitors",
+  "action": "harder",
+  "factor": 4,
+  "match": "all",
+  "conditions": [{ "field": "ip_velocity", "op": "gt", "value": 20 }]
+}
+```
+
+On a HashWX key at the default difficulty, that IP's 21st challenge in a minute has a difficulty of 4,000,000. On a SHA-256 key, it has 320 challenges instead of 80. The **Events** page shows these requests with the reason **Puzzle ×4**.
+
+### Allowed conditions
+
+**Harder puzzle** rules can only use what capd knows before the visitor solves anything: the IP address, country, network, user agent, browser, language, request headers, shared lists, and challenges per minute from an IP or a visitor. Account fields aren't allowed. When several match, capd uses the highest factor.
+
+If [account protection](./accounts.md) is on and enforcing, capd also raises difficulty during a site-wide login attack, for IPs and networks with many failed logins, and for Tor exits, hosting providers and proxies. Rules and account protection together never go above a factor of 10.
+
+## Admin key rotation {#change-the-admin-key}
+
+capd encrypts the secrets it stores with a key derived from `ADMIN_KEY`, including site key secrets, connector keys, and webhook and feed secrets, tokens and header values. To change `ADMIN_KEY` without losing them, give capd the old key for one start:
+
+1. In `.env`, set `ADMIN_KEY` to the new key and add the old one as `ADMIN_KEY_PREVIOUS`:
+
+   ```dotenv
+   ADMIN_KEY=<new key>
+   ADMIN_KEY_PREVIOUS=<old key>
+   ```
+
+2. Recreate the containers with `docker compose up -d`.
+3. Check the logs for `re-encrypted … stored secrets with the new ADMIN_KEY`, then remove `ADMIN_KEY_PREVIOUS` from `.env`.
+
+If you changed the key more than once without setting `ADMIN_KEY_PREVIOUS`, list every old key, separated by commas.
+
+A new key signs out every dashboard session. API keys and connected apps keep working, so delete any you don't trust under **API and MCP**.
+
+Without `ADMIN_KEY_PREVIOUS`, capd can't read the secrets it stored. `/siteverify` keeps working, but you can't reveal a site key's secret again until you reset it under **Key settings > Danger zone**, and capd turns off the webhooks and feeds whose secrets it can't read. Start capd once with the old key in `ADMIN_KEY_PREVIOUS`, or add those webhooks and feeds again.

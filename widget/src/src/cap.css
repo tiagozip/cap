@@ -110,8 +110,8 @@
 
 .captcha p {
   margin: 0;
-  font-weight: 500;
-  font-size: 15px;
+  font-weight: var(--cap-font-weight, 500);
+  font-size: var(--cap-font-size, 15px);
   user-select: none;
 }
 

@@ -135,8 +135,8 @@ const revoke = async (s) => {
     <p class="py-5 text-sm text-destructive" role="alert">{error}</p>
   {/snippet}
   {#snippet emptyMessage()}
-    <Empty title="No one is signed in">
-      Browsers show up here after someone signs in with the admin key.
+    <Empty art="devices" title="No one is signed in">
+      Browsers show up here after someone signs in.
     </Empty>
   {/snippet}
   {#snippet children(rows)}
@@ -164,7 +164,7 @@ const revoke = async (s) => {
             </p>
             <p class="min-w-0 text-sm text-muted-foreground tabular-nums" title={stamp(s)}>
               {#if s.country}
-                <span class="whitespace-nowrap">{#if flag}<img src={flag} alt="" width="16" height="12" class="me-1.5 inline-block h-3 w-4 rounded-[2px] object-cover align-[-1px] outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" />{/if}{countryName(s.country.toUpperCase())},</span>
+                <span class="whitespace-nowrap">{#if flag}<img src={flag} alt="" width="16" height="12" class="me-1.5 inline-block h-3 w-4 rounded-[2px] object-cover align-[-1px]" />{/if}{countryName(s.country.toUpperCase())},</span>
               {/if}
               {details(s)}
             </p>

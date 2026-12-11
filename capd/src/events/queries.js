@@ -1,8 +1,10 @@
-import { COLUMN_NAMES, presentEvent } from "./schema.js";
+import { RE2JS } from "re2js";
+import { scopeOf } from "../account/scope.js";
+import { COLUMN_NAMES, presentEvent, siteKeyIn } from "./schema.js";
 
 const INT_FIELDS = new Set(["asn"]);
 
-class Params {
+export class Params {
   constructor(dialect) {
     this.dialect = dialect;
     this.values = {};
@@ -18,7 +20,9 @@ class Params {
 
 function buildWhere(d, ps, { siteKey, from, to, filters = [], q }) {
   const clauses = [];
-  if (siteKey) clauses.push(`site_key = ${ps.add(siteKey)}`);
+  if (siteKey) clauses.push(siteKeyIn(ps, siteKey));
+  if (!filters.some((f) => f.field === "type" && !f.neg))
+    clauses.push("type != 'gate'");
   if (from != null) clauses.push(`ts >= ${ps.add(from, "Int64")}`);
   if (to != null) clauses.push(`ts < ${ps.add(to, "Int64")}`);
 
@@ -32,6 +36,8 @@ function buildWhere(d, ps, { siteKey, from, to, filters = [], q }) {
   for (const { field, neg, values } of groups.values()) {
     const parts = values.map((v) => {
       if (field === "flag") return d.flagHas(ps.add(String(v)));
+      if (field === "action")
+        return `(action = ${ps.add(String(v))} OR ${d.startsWith("action", ps.add(`${v}:`))})`;
       if (INT_FIELDS.has(field))
         return `${field} = ${ps.add(Number(v) || 0, "UInt32")}`;
       return `${field} = ${ps.add(String(v))}`;
@@ -41,18 +47,411 @@ function buildWhere(d, ps, { siteKey, from, to, filters = [], q }) {
   }
 
   if (q) {
-    const prefix = ps.add(`${q}%`);
-    const contains = ps.add(`%${q}%`);
+    const fx = textFns(d);
     clauses.push(
-      `(ip LIKE ${prefix} OR id = ${ps.add(q)} OR token_id = ${ps.add(q)} OR ${d.ilike("ua", contains)} OR ${d.ilike("asn_org", contains)})`,
+      `(${d.startsWith("ip", ps.add(q))} OR id = ${ps.add(q)} OR token_id = ${ps.add(q)} OR ${fx.contains("ua", ps.add(q))} OR ${fx.contains("asn_org", ps.add(q))})`,
     );
   }
 
   return clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
 }
 
+const ACCOUNT_SORTS = {
+  last: "last",
+  login: "last_ok",
+  failed: "failed_24h",
+  attempts: "attempts",
+  challenged: "last_challenge",
+  networks: "networks",
+};
+
+const flagList = (f) => {
+  if (Array.isArray(f)) return f;
+  if (typeof f === "string") {
+    try {
+      return JSON.parse(f);
+    } catch {
+      return [];
+    }
+  }
+  return [...(f ?? [])];
+};
+
 const when = (cond, value = "1") =>
   `sum(CASE WHEN ${cond} THEN ${value} ELSE 0 END)`;
+
+const hasColumn = (c) => COLUMN_NAMES.includes(c);
+
+const TEXT_FIELDS = [
+  "id",
+  "type",
+  "outcome",
+  "reason",
+  "ip",
+  "country",
+  "city",
+  "asn_org",
+  "ua",
+  "browser",
+  "os",
+  "platform",
+  "origin",
+  "lang",
+  "fp",
+  "protocol",
+  "verdict",
+  "agent",
+  "agent_confidence",
+  "rule",
+  "token_id",
+  "account",
+  "action",
+  "path",
+];
+
+export const EXPLORE_FIELDS = {
+  ...Object.fromEntries(TEXT_FIELDS.map((f) => [f, { kind: "string" }])),
+  ts: { kind: "number", param: "Int64" },
+  asn: { kind: "number", param: "Int64" },
+  solve_ms: { kind: "number", param: "Int64", nullable: true },
+  agent_verified: { kind: "number", param: "Int64" },
+  score: { kind: "number", param: "Float32", nullable: true, scale: 0.01 },
+  ...(hasColumn("risk_ato") && {
+    risk_ato: { kind: "number", param: "Int64", nullable: true },
+  }),
+  ...(hasColumn("risk_abuse") && {
+    risk_abuse: { kind: "number", param: "Int64", nullable: true },
+  }),
+  flag: { kind: "flag", prefix: "" },
+  signal: { kind: "flag", prefix: "signal:" },
+  list: { kind: "list" },
+};
+
+export const EXPLORE_OPS = {
+  string: [
+    "eq",
+    "neq",
+    "in",
+    "nin",
+    "contains",
+    "ncontains",
+    "starts",
+    "ends",
+    "regex",
+    "exists",
+  ],
+  number: ["eq", "neq", "in", "nin", "gt", "lt", "between", "exists"],
+  flag: ["eq", "neq", "in", "nin", "contains", "starts", "exists"],
+  list: ["on", "noton"],
+};
+
+const LIST_COLUMNS = {
+  ip: ["ip", "String"],
+  visitor: ["fp", "String"],
+  account: ["account", "String"],
+  country: ["country", "String"],
+  asn: ["asn", "Int64"],
+  org: ["lower(asn_org)", "String"],
+};
+
+export const LIST_KINDS = [...Object.keys(LIST_COLUMNS), "ua"];
+
+export const EXPLORE_GROUPS = [
+  "account",
+  "fp",
+  "ip",
+  "country",
+  "asn",
+  "browser",
+  "os",
+  "action",
+  "outcome",
+  "rule",
+];
+
+const GROUP_EXTRA = {
+  asn: "max(asn_org) AS label",
+  ip: "max(country) AS g_country, max(asn_org) AS label",
+  fp: "max(browser) AS g_browser, max(os) AS g_os, max(country) AS g_country",
+  account: "max(country) AS g_country",
+};
+
+const GROUP_SORTS = {
+  events: "events",
+  users: "users",
+  devices: "devices",
+  ips: "ips",
+  last: "last",
+  ato: "ato DESC NULLS LAST, events",
+  abuse: "abuse DESC NULLS LAST, events",
+};
+
+export class ExploreError extends Error {
+  status = 400;
+}
+
+export const READ_LIMITS = { timeoutMs: 15_000, maxMemory: 2 * 1024 ** 3 };
+
+const createGate = (slots) => {
+  let free = slots;
+  const running = new Map();
+  const waiting = [];
+  const fair = (owner) =>
+    !running.get(owner) || waiting.every((w) => w.owner === owner);
+  const pump = () => {
+    while (free > 0) {
+      const next = waiting.find((w) => fair(w.owner));
+      if (!next) return;
+      waiting.splice(waiting.indexOf(next), 1);
+      clearTimeout(next.timer);
+      free--;
+      running.set(next.owner, (running.get(next.owner) ?? 0) + 1);
+      next.resolve();
+    }
+  };
+  return async (owner, fn, waitMs) => {
+    await new Promise((resolve, reject) => {
+      const entry = { owner, resolve };
+      entry.timer = setTimeout(() => {
+        waiting.splice(waiting.indexOf(entry), 1);
+        pump();
+        reject(
+          Object.assign(
+            new Error(
+              "Cap is busy with other queries. Try again in a few seconds.",
+            ),
+            { status: 503 },
+          ),
+        );
+      }, waitMs);
+      waiting.push(entry);
+      pump();
+    });
+    try {
+      return await fn();
+    } finally {
+      free++;
+      const left = running.get(owner) - 1;
+      if (left) running.set(owner, left);
+      else running.delete(owner);
+      pump();
+    }
+  };
+};
+
+const gates = new WeakMap();
+
+export const scanEvents = async (store, sql, params, siteKey) => {
+  if (!gates.has(store))
+    gates.set(store, createGate(store.kind === "duckdb" ? 2 : 4));
+  const owner = siteKey ? await scopeOf([siteKey].flat()[0]) : "";
+  return gates.get(store)(
+    owner,
+    () => store.query(sql, params, READ_LIMITS),
+    READ_LIMITS.timeoutMs,
+  );
+};
+
+const bad = (message) => {
+  throw new ExploreError(message);
+};
+
+const LIMITS = { leaves: 40, depth: 4, children: 20, values: 100, length: 200 };
+const D1_VALUES = 50;
+
+const nonEmpty = (col) =>
+  EXPLORE_FIELDS[col]?.kind === "number" ? `${col} != 0` : `${col} != ''`;
+
+const distinct = (col) =>
+  `count(DISTINCT CASE WHEN ${col} != '' THEN ${col} END)`;
+
+const counted = (where, col, skipEmpty = true) =>
+  `(SELECT count(*) FROM (SELECT ${col} FROM events ${skipEmpty ? (where ? `${where} AND ${col} != ''` : `WHERE ${col} != ''`) : where} GROUP BY ${col}) AS seen)`;
+
+const textFns = (d) => {
+  const ch = d.name === "clickhouse";
+  const d1 = d.name === "d1";
+  return {
+    contains: (c, p) =>
+      ch
+        ? `positionCaseInsensitive(${c}, ${p}) > 0`
+        : d1
+          ? `instr(lower(${c}), lower(${p})) > 0`
+          : `contains(lower(${c}), lower(${p}))`,
+    ends: (c, p) =>
+      ch
+        ? `endsWith(${c}, ${p})`
+        : d1
+          ? `substr(${c}, -length(${p})) = ${p}`
+          : `ends_with(${c}, ${p})`,
+    regex: d1
+      ? null
+      : (c, p) => (ch ? `match(${c}, ${p})` : `regexp_matches(${c}, ${p})`),
+    anyFlag: (pred) =>
+      ch
+        ? `arrayExists(x -> ${pred("x")}, flags)`
+        : d1
+          ? `EXISTS (SELECT 1 FROM json_each(events.flags) WHERE ${pred("value")})`
+          : `len(list_filter(flags, lambda x: ${pred("x")})) > 0`,
+  };
+};
+
+const text = (v) => {
+  if (typeof v !== "string" && typeof v !== "number")
+    bad("Filter values must be text or numbers");
+  const s = String(v);
+  if (s.length > LIMITS.length) bad("A filter value is too long");
+  return s;
+};
+
+const list = (v, d) => {
+  if (!Array.isArray(v) || !v.length) bad("This filter needs a list of values");
+  if (v.length > (d.name === "d1" ? D1_VALUES : LIMITS.values))
+    bad("A filter has too many values");
+  return v;
+};
+
+const number = (v, def) => {
+  const n = Number(v);
+  if (v === "" || v == null || !Number.isFinite(n))
+    bad("This filter needs a number");
+  if (Math.abs(n) > Number.MAX_SAFE_INTEGER) bad("A filter number is too big");
+  return def.scale ? n * def.scale : def.param === "Int64" ? Math.trunc(n) : n;
+};
+
+function compileLeaf(d, ps, fx, { field, op, value }) {
+  const def = Object.hasOwn(fx.fields, field) ? fx.fields[field] : null;
+  if (!def) bad(`Unknown field ${field}`);
+  const col = def.expr?.(d) ?? field;
+  if (!EXPLORE_OPS[def.kind].includes(op))
+    bad(`${field} can't use the ${op} operator`);
+  const off = op === "exists" && value === false;
+
+  if (def.kind === "list") {
+    const items = fx.lists?.[text(value)];
+    if (!items) bad("That list doesn't exist");
+    const parts = Object.entries(LIST_COLUMNS)
+      .filter(([kind]) => items[kind]?.length)
+      .map(
+        ([kind, [col, type]]) =>
+          `${col} IN (${items[kind].map((v) => ps.add(v, type)).join(", ")})`,
+      );
+    for (const needle of items.ua ?? [])
+      parts.push(fx.contains("ua", ps.add(needle)));
+    const any = parts.length ? `(${parts.join(" OR ")})` : "1 = 0";
+    return op === "noton" ? `NOT ${any}` : any;
+  }
+
+  if (def.kind === "flag") {
+    const one = (v) => d.flagHas(ps.add(`${def.prefix}${text(v)}`));
+    const any = (vs) => `(${list(vs, d).map(one).join(" OR ")})`;
+    if (op === "eq") return one(value);
+    if (op === "neq") return `NOT ${one(value)}`;
+    if (op === "in") return any(value);
+    if (op === "nin") return `NOT ${any(value)}`;
+    if (op === "starts") {
+      const p = ps.add(`${def.prefix}${text(value)}`);
+      return fx.anyFlag((x) => d.startsWith(x, p));
+    }
+    if (op === "contains") {
+      const p = ps.add(text(value));
+      const pre = def.prefix ? ps.add(def.prefix) : null;
+      return fx.anyFlag((x) =>
+        pre
+          ? `${d.startsWith(x, pre)} AND ${fx.contains(x, p)}`
+          : fx.contains(x, p),
+      );
+    }
+    const some = def.prefix
+      ? fx.anyFlag((x) => d.startsWith(x, ps.add(def.prefix)))
+      : d.flagged;
+    return off ? `NOT (${some})` : some;
+  }
+
+  if (def.kind === "number") {
+    const p = (v) => ps.add(number(v, def), def.param);
+    if (op === "eq") return `${col} = ${p(value)}`;
+    if (op === "neq") return `${col} != ${p(value)}`;
+    if (op === "gt") return `${col} > ${p(value)}`;
+    if (op === "lt") return `${col} < ${p(value)}`;
+    if (op === "in" || op === "nin")
+      return `${col} ${op === "nin" ? "NOT IN" : "IN"} (${list(value, d).map(p).join(", ")})`;
+    if (op === "between") {
+      if (!Array.isArray(value) || value.length !== 2)
+        bad("Between needs two numbers");
+      return `(${col} >= ${p(value[0])} AND ${col} <= ${p(value[1])})`;
+    }
+    const some = def.nullable ? `${col} IS NOT NULL` : `${col} != 0`;
+    return off ? `NOT (${some})` : some;
+  }
+
+  const p = (v) => ps.add(text(v));
+  if (op === "eq") return `${col} = ${p(value)}`;
+  if (op === "neq") return `${col} != ${p(value)}`;
+  if (op === "in" || op === "nin")
+    return `${col} ${op === "nin" ? "NOT IN" : "IN"} (${list(value, d).map(p).join(", ")})`;
+  if (op === "contains") return fx.contains(col, p(value));
+  if (op === "ncontains") return `NOT ${fx.contains(col, p(value))}`;
+  if (op === "starts") return d.startsWith(col, p(value));
+  if (op === "ends") return fx.ends(col, p(value));
+  if (op === "regex") {
+    if (!fx.regex) bad("Regex filters aren't available on this storage");
+    const pattern = text(value);
+    try {
+      new RegExp(pattern);
+    } catch {
+      bad("This regex isn't valid");
+    }
+    let runs = !/(?<!\\)\(\?</.test(pattern);
+    try {
+      RE2JS.compile(pattern);
+    } catch {
+      runs = false;
+    }
+    if (!runs)
+      bad(
+        "This regex uses syntax the event store can't run. Lookarounds, backreferences, named groups and \\u escapes aren't available.",
+      );
+    return fx.regex(col, p(pattern));
+  }
+  return off ? `${col} = ''` : `${col} != ''`;
+}
+
+export function compileFilter(d, ps, node, lists, fields = EXPLORE_FIELDS) {
+  const fx = { ...textFns(d), lists, fields };
+  let leaves = 0;
+  const walk = (n, depth) => {
+    if (n == null) return null;
+    if (typeof n !== "object" || Array.isArray(n))
+      bad("Filters must be objects");
+    if (depth > LIMITS.depth) bad("Filters are nested too deeply");
+    const join = n.$and ? "AND" : n.$or ? "OR" : null;
+    if (join) {
+      const kids = n.$and ?? n.$or;
+      if (!Array.isArray(kids)) bad("A filter group needs a list");
+      if (kids.length > LIMITS.children) bad("A filter group is too big");
+      if (n.off) return null;
+      const parts = kids.map((k) => walk(k, depth + 1)).filter(Boolean);
+      if (!parts.length) return null;
+      return parts.length === 1 ? parts[0] : `(${parts.join(` ${join} `)})`;
+    }
+    if (++leaves > LIMITS.leaves) bad("There are too many filters");
+    if (n.off) return null;
+    return compileLeaf(d, ps, fx, n);
+  };
+  return walk(node, 0);
+}
+
+const SPLIT_FIELDS = new Set([
+  ...TEXT_FIELDS.filter((f) => f !== "id" && f !== "ua" && f !== "token_id"),
+  "asn",
+  "flag",
+  "signal",
+]);
+
+export const EXPLORE_SPLITS = [...SPLIT_FIELDS];
+
+export const EXPLORE_CHARTS = ["series", "top", "geo", "heatmap", "none"];
 
 export function createQueries(store) {
   const d = store.dialect;
@@ -60,7 +459,12 @@ export function createQueries(store) {
   const run = async (build) => {
     const ps = new Params(d);
     const sql = build(ps);
-    return store.query(sql, ps.values);
+    return store.query(sql, ps.values, READ_LIMITS);
+  };
+  const scan = async (ctx, build) => {
+    const ps = new Params(d);
+    const sql = build(ps);
+    return scanEvents(store, sql, ps.values, ctx.siteKey);
   };
 
   return {
@@ -152,6 +556,394 @@ export function createQueries(store) {
       }));
     },
 
+    async accounts(ctx, bucketMs, limit = 20) {
+      const where = (ps, extra) => {
+        const w = buildWhere(d, ps, ctx);
+        return w ? `${w} AND ${extra}` : `WHERE ${extra}`;
+      };
+      const fail = "action LIKE '%:failed%'";
+      const ok = "action LIKE '%:succeeded%'";
+      const attempt = "action LIKE '%:attempt%'";
+      const [
+        totals,
+        accounts,
+        networks,
+        series,
+        reasons,
+        failures,
+        countries,
+        ips,
+        recent,
+        verdicts,
+        methods,
+        factors,
+      ] = await Promise.all([
+        run(
+          (ps) => `SELECT
+            ${when("action LIKE 'login:attempt%'")} AS logins,
+            ${when(`${fail} AND action LIKE 'login:%'`)} AS failed,
+            ${when("action LIKE '%unknown_account%'")} AS unknown,
+            ${when(`${ok} AND action LIKE 'login:%'`)} AS succeeded,
+            ${when("action LIKE 'signup:attempt%'")} AS signups,
+            ${when("outcome = 'challenge' AND action LIKE '%:attempt%'")} AS challenged,
+            ${when("action LIKE '%:stepup%' AND outcome = 'pass'")} AS stepups,
+            count(DISTINCT account) AS accounts
+          FROM events ${where(ps, "type = 'account'")}`,
+        ),
+        run(
+          (
+            ps,
+          ) => `SELECT account AS v, ${when(fail)} AS failed, ${when(ok)} AS succeeded,
+            count(DISTINCT asn) AS networks, count(DISTINCT ip) AS ips,
+            ${when("outcome = 'challenge'")} AS challenged, max(ts) AS last
+          FROM events ${where(ps, "type = 'account' AND account != ''")}
+          GROUP BY v ORDER BY failed DESC, networks DESC, last DESC LIMIT ${ps.add(limit, "UInt32")}`,
+        ),
+        run(
+          (
+            ps,
+          ) => `SELECT asn AS v, max(asn_org) AS label, max(country) AS country,
+            count(DISTINCT account) AS accounts, ${when(fail)} AS failed,
+            ${when("action LIKE '%unknown_account%'")} AS unknown
+          FROM events ${where(ps, "type = 'account' AND asn != 0")}
+          GROUP BY v ORDER BY accounts DESC, failed DESC LIMIT ${ps.add(limit, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT ${d.bucket(ps.add(bucketMs, "Int64"))} AS b,
+            ${when("action LIKE 'login:attempt%'")} AS logins,
+            ${when("action LIKE '%unknown_account%'")} AS unknown,
+            ${when("action LIKE '%:stepup%' AND outcome = 'pass'")} AS stepups,
+            ${when(`${fail} AND action LIKE 'login:%'`)} AS failed,
+            ${when(`${ok} AND action LIKE 'login:%'`)} AS succeeded,
+            ${when("action LIKE 'signup:attempt%'")} AS signups,
+            ${when("outcome = 'challenge' AND action LIKE '%:attempt%'")} AS challenged
+          FROM events ${where(ps, "type = 'account'")}
+          GROUP BY b ORDER BY b`,
+        ),
+        run(
+          (ps) => `SELECT reason AS v, count(*) AS n,
+            count(DISTINCT account) AS accounts
+          FROM events ${where(ps, `type = 'account' AND ${attempt} AND reason != ''`)}
+          GROUP BY v ORDER BY n DESC LIMIT ${ps.add(12, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT reason AS v, count(*) AS n,
+            count(DISTINCT account) AS accounts
+          FROM events ${where(ps, `type = 'account' AND ${fail}`)}
+          GROUP BY v ORDER BY n DESC LIMIT ${ps.add(8, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT country AS v, ${when(attempt)} AS attempts,
+            ${when(fail)} AS failed, count(DISTINCT account) AS accounts
+          FROM events ${where(ps, "type = 'account' AND country != ''")}
+          GROUP BY v ORDER BY failed DESC, attempts DESC LIMIT ${ps.add(limit, "UInt32")}`,
+        ),
+        run(
+          (
+            ps,
+          ) => `SELECT ip AS v, max(country) AS country, max(asn_org) AS label,
+            count(DISTINCT account) AS accounts, ${when(fail)} AS failed,
+            max(ts) AS last
+          FROM events ${where(ps, "type = 'account' AND ip != ''")}
+          GROUP BY v HAVING count(DISTINCT account) > 1
+          ORDER BY accounts DESC, failed DESC LIMIT ${ps.add(limit, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT id, ts, account, action, outcome, reason, country,
+            asn, asn_org, ip, flags
+          FROM events ${where(
+            ps,
+            `type = 'account' AND (outcome IN ('challenge', 'block') OR ${fail} OR ${d.flagHas(ps.add("account_observe:challenge"))} OR ${d.flagHas(ps.add("account_observe:deny"))})`,
+          )}
+          ORDER BY ts DESC LIMIT ${ps.add(25, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT
+            ${when("outcome = 'pass'")} AS allowed,
+            ${when("outcome = 'challenge'")} AS challenged,
+            ${when("outcome = 'block'")} AS denied,
+            ${when(`${d.flagHas(ps.add("account_observe:challenge"))} OR ${d.flagHas(ps.add("account_observe:deny"))}`)} AS observed
+          FROM events ${where(ps, `type = 'account' AND ${attempt}`)}`,
+        ),
+        run(
+          (ps) => `SELECT ${d.explodeSelect} AS v, ${when(attempt)} AS attempts,
+            ${when(ok)} AS succeeded, ${when(fail)} AS failed,
+            ${when("outcome = 'challenge'")} AS challenged,
+            count(DISTINCT account) AS accounts
+          FROM ${d.explode(where(ps, "type = 'account'"))}
+          GROUP BY v HAVING v LIKE 'method:%'
+          ORDER BY attempts DESC, succeeded DESC LIMIT ${ps.add(12, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT ${d.explodeSelect} AS v,
+            count(DISTINCT CASE WHEN token_id != '' THEN token_id ELSE events.id END) AS n,
+            ${when("action LIKE '%:stepup%' AND outcome = 'pass'")} AS stepups,
+            ${when("action LIKE '%:trusted%'")} AS trusted,
+            count(DISTINCT account) AS accounts
+          FROM ${d.explode(where(ps, `type = 'account' AND ((action LIKE '%:stepup' AND outcome = 'pass') OR action LIKE '%:trusted' OR ${d.flagHas(ps.add("account:proof"))})`))}
+          GROUP BY v HAVING v LIKE 'factor:%'
+          ORDER BY n DESC LIMIT ${ps.add(12, "UInt32")}`,
+        ),
+      ]);
+      const num = (row) =>
+        Object.fromEntries(
+          Object.entries(row ?? {}).map(([k, v]) => [
+            k,
+            k === "v" && typeof v === "string"
+              ? v
+              : k === "label" || k === "country"
+                ? v
+                : Number(v) || 0,
+          ]),
+        );
+      return {
+        totals: num(totals[0]),
+        accounts: accounts.map(num),
+        networks: networks.map(num),
+        series: series.map(num),
+        reasons: reasons.map(num),
+        failures: failures.map(num),
+        countries: countries.map(num),
+        ips: ips.map(num),
+        verdicts: num(verdicts[0]),
+        methods: methods.map((r) => ({ ...num(r), v: r.v.slice(7) })),
+        factors: factors.map((r) => ({ ...num(r), v: r.v.slice(7) })),
+        recent: recent.map((r) => ({
+          id: r.id,
+          ts: Number(r.ts),
+          account: r.account,
+          action: r.action,
+          outcome: r.outcome,
+          reason: r.reason,
+          country: r.country,
+          asn: Number(r.asn) || 0,
+          asn_org: r.asn_org,
+          ip: r.ip,
+          flags: flagList(r.flags),
+        })),
+      };
+    },
+
+    async accountIds(ctx, limit = 5000) {
+      const rows = await run((ps) => {
+        const w = buildWhere(d, ps, ctx);
+        const extra = "type = 'account' AND account != ''";
+        return `SELECT account AS v, max(ts) AS last
+          FROM events ${w ? `${w} AND ${extra}` : `WHERE ${extra}`}
+          GROUP BY v ORDER BY last DESC LIMIT ${ps.add(limit, "UInt32")}`;
+      });
+      return rows.map((r) => r.v);
+    },
+
+    async accountDirectory(
+      ctx,
+      { sort = "last", dir = "desc", limit = 50, offset = 0, accounts, since },
+    ) {
+      const fail = "action LIKE '%:failed%'";
+      const ok = "action LIKE '%:succeeded%'";
+      const order =
+        ACCOUNT_SORTS[Object.hasOwn(ACCOUNT_SORTS, sort) ? sort : "last"];
+      const scope = (ps) => {
+        const w = buildWhere(d, ps, ctx);
+        const parts = ["type = 'account'", "account != ''"];
+        if (accounts)
+          parts.push(
+            `account IN (${accounts.map((a) => ps.add(a)).join(", ")})`,
+          );
+        const extra = parts.join(" AND ");
+        return w ? `${w} AND ${extra}` : `WHERE ${extra}`;
+      };
+      const [rows, [count]] = await Promise.all([
+        run((ps) => {
+          const recent = `ts >= ${ps.add(since, "Int64")}`;
+          const observed = `(${d.flagHas(ps.add("account_observe:challenge"))} OR ${d.flagHas(ps.add("account_observe:deny"))})`;
+          return `SELECT account AS v, max(ts) AS last,
+            max(CASE WHEN ${ok} THEN ts ELSE 0 END) AS last_ok,
+            max(CASE WHEN outcome = 'challenge' THEN ts ELSE 0 END) AS last_challenge,
+            max(CASE WHEN outcome = 'block' THEN ts ELSE 0 END) AS last_block,
+            max(CASE WHEN ${observed} THEN ts ELSE 0 END) AS last_observed,
+            ${when(`${fail} AND ${recent}`)} AS failed_24h,
+            ${when(fail)} AS failed, ${when(ok)} AS succeeded,
+            ${when("action LIKE '%:attempt%'")} AS attempts,
+            ${when("action LIKE '%:stepup%' AND outcome = 'pass'")} AS confirmed,
+            count(DISTINCT asn) AS networks, count(DISTINCT country) AS countries
+          FROM events ${scope(ps)}
+          GROUP BY v ORDER BY ${order} ${dir === "asc" ? "ASC" : "DESC"}, v ASC
+          LIMIT ${ps.add(limit, "UInt32")} OFFSET ${ps.add(offset, "UInt32")}`;
+        }),
+        run(
+          (ps) =>
+            `SELECT count(DISTINCT account) AS n FROM events ${scope(ps)}`,
+        ),
+      ]);
+      return {
+        total: Number(count?.n) || 0,
+        rows: rows.map((r) =>
+          Object.fromEntries(
+            Object.entries(r).map(([k, v]) => [
+              k,
+              k === "v" ? v : Number(v) || 0,
+            ]),
+          ),
+        ),
+      };
+    },
+
+    async accountFlags(ctx, accounts) {
+      if (!accounts.length) return [];
+      const rows = await run((ps) => {
+        const w = buildWhere(d, ps, ctx);
+        const extra = `type = 'account' AND account IN (${accounts.map((a) => ps.add(a)).join(", ")})`;
+        return `SELECT account AS a, ${d.explodeSelect} AS v, count(*) AS n
+          FROM ${d.explode(w ? `${w} AND ${extra}` : `WHERE ${extra}`)}
+          GROUP BY a, v HAVING v LIKE 'factor:%' OR v LIKE 'method:%'`;
+      });
+      return rows.map((r) => ({ a: r.a, v: r.v, n: Number(r.n) || 0 }));
+    },
+
+    async accountTimeline(ctx, account, limit = 400) {
+      const rows = await run((ps) => {
+        const w = buildWhere(d, ps, ctx);
+        const extra = `type = 'account' AND account = ${ps.add(account)}`;
+        return `SELECT id, ts, token_id, action, outcome, reason, rule, ip,
+            country, city, asn, asn_org, flags
+          FROM events ${w ? `${w} AND ${extra}` : `WHERE ${extra}`}
+          ORDER BY ts DESC LIMIT ${ps.add(limit, "UInt32")}`;
+      });
+      const tokens = [...new Set(rows.map((r) => r.token_id).filter(Boolean))];
+      const clients = tokens.length
+        ? await run((ps) => {
+            const w = buildWhere(d, ps, ctx);
+            const extra = `type != 'account' AND token_id IN (${tokens.map((t) => ps.add(t)).join(", ")})`;
+            return `SELECT token_id AS t, max(browser) AS browser, max(os) AS os,
+                max(platform) AS platform
+              FROM events ${w ? `${w} AND ${extra}` : `WHERE ${extra}`}
+              GROUP BY t`;
+          })
+        : [];
+      return {
+        events: rows.map((r) => ({
+          ...r,
+          ts: Number(r.ts),
+          asn: Number(r.asn) || 0,
+          flags: flagList(r.flags),
+        })),
+        clients: Object.fromEntries(clients.map((c) => [c.t, c])),
+      };
+    },
+
+    async accountScope(ctx, bucketMs, { accounts: withAccounts = true } = {}) {
+      const where = (ps, extra) => {
+        const w = buildWhere(d, ps, ctx);
+        const scoped = `type = 'account'${extra ? ` AND ${extra}` : ""}`;
+        return w ? `${w} AND ${scoped}` : `WHERE ${scoped}`;
+      };
+      const fail = "action LIKE '%:failed%'";
+      const ok = "action LIKE 'login:succeeded%'";
+      const signup = "action LIKE 'signup:succeeded%'";
+      const attempt = "action LIKE '%:attempt%'";
+      const stepup = "action LIKE '%:stepup%' AND outcome = 'pass'";
+      const [
+        totals,
+        series,
+        accounts,
+        countries,
+        networks,
+        ips,
+        agents,
+        reasons,
+      ] = await Promise.all([
+        run(
+          (ps) => `SELECT count(*) AS events, ${when(attempt)} AS attempts,
+            ${when(fail)} AS failed, ${when(ok)} AS succeeded,
+            ${when(`${ok} AND outcome = 'pass'`)} AS allowed, ${when(signup)} AS signups,
+            ${when(`outcome = 'challenge' AND ${attempt}`)} AS challenged,
+            ${when("outcome = 'block'")} AS blocked, ${when(stepup)} AS stepups,
+            ${when("action LIKE '%unknown_account%'")} AS unknown,
+            count(DISTINCT account) AS accounts, count(DISTINCT ip) AS ips,
+            count(DISTINCT asn) AS networks, min(ts) AS first, max(ts) AS last
+          FROM events ${where(ps)}`,
+        ),
+        run(
+          (ps) => `SELECT ${d.bucket(ps.add(bucketMs, "Int64"))} AS b,
+            ${when(attempt)} AS attempts, ${when(fail)} AS failed,
+            ${when(stepup)} AS stepups
+          FROM events ${where(ps)}
+          GROUP BY b ORDER BY b`,
+        ),
+        withAccounts
+          ? run(
+              (ps) => `SELECT account AS v, ${when(attempt)} AS attempts,
+                ${when(fail)} AS failed, ${when(ok)} AS succeeded,
+                ${when(`${ok} AND outcome = 'pass'`)} AS allowed, ${when(signup)} AS signups,
+                ${when(`outcome = 'challenge' AND ${attempt}`)} AS challenged,
+                ${when("outcome = 'block'")} AS blocked, ${when(stepup)} AS stepups,
+                ${when("action LIKE '%unknown_account%'")} AS unknown,
+                max(ts) AS last
+              FROM events ${where(ps, "account != ''")}
+              GROUP BY v ORDER BY allowed + stepups DESC, failed DESC, attempts DESC, v ASC
+              LIMIT ${ps.add(50, "UInt32")}`,
+            )
+          : [],
+        run(
+          (ps) => `SELECT country AS v, count(*) AS n, ${when(fail)} AS failed,
+            count(DISTINCT account) AS accounts
+          FROM events ${where(ps, "country != ''")}
+          GROUP BY v ORDER BY n DESC LIMIT ${ps.add(8, "UInt32")}`,
+        ),
+        run(
+          (
+            ps,
+          ) => `SELECT asn AS v, max(asn_org) AS label, max(country) AS country,
+            count(*) AS n, ${when(fail)} AS failed, count(DISTINCT account) AS accounts,
+            max(ts) AS last
+          FROM events ${where(ps, "asn != 0")}
+          GROUP BY v ORDER BY n DESC LIMIT ${ps.add(8, "UInt32")}`,
+        ),
+        withAccounts
+          ? run(
+              (ps) => `SELECT ip AS v, max(country) AS country, count(*) AS n,
+                ${when(fail)} AS failed, count(DISTINCT account) AS accounts
+              FROM events ${where(ps, "ip != ''")}
+              GROUP BY v ORDER BY accounts DESC, n DESC LIMIT ${ps.add(10, "UInt32")}`,
+            )
+          : [],
+        run(
+          (ps) => `SELECT ua AS v, browser, os, count(*) AS n,
+            count(DISTINCT account) AS accounts
+          FROM events ${where(ps, "(ua != '' OR browser != '')")}
+          GROUP BY v, browser, os ORDER BY n DESC LIMIT ${ps.add(8, "UInt32")}`,
+        ),
+        run(
+          (ps) => `SELECT ${d.explodeSelect} AS v, count(*) AS n,
+            count(DISTINCT account) AS accounts
+          FROM ${d.explode(where(ps), (x) => `${x} LIKE 'account:%' AND ${x} != 'account:proof'`)}
+          GROUP BY v HAVING v LIKE 'account:%' AND v != 'account:proof'
+          ORDER BY n DESC LIMIT ${ps.add(20, "UInt32")}`,
+        ),
+      ]);
+      const TEXT = new Set(["v", "label", "country", "browser", "os"]);
+      const num = (row) =>
+        Object.fromEntries(
+          Object.entries(row ?? {}).map(([k, v]) => [
+            k,
+            TEXT.has(k) && !(k === "v" && typeof v !== "string")
+              ? (v ?? "")
+              : Number(v) || 0,
+          ]),
+        );
+      return {
+        totals: num(totals[0]),
+        series: series.map(num),
+        accounts: accounts.map(num),
+        countries: countries.map(num),
+        networks: networks.map(num),
+        ips: ips.map(num),
+        agents: agents.map(num),
+        reasons: reasons.map((r) => ({ ...num(r), v: r.v.slice(8) })),
+      };
+    },
+
     async distribution(ctx, column, scale, cap) {
       const rows = await run((ps) => {
         const where = buildWhere(d, ps, ctx);
@@ -227,10 +1019,10 @@ export function createQueries(store) {
       };
     },
 
-    async get(siteKey, id) {
+    async get(siteKey, id, ts) {
       const rows = await run(
         (ps) => `SELECT ${COLUMN_NAMES.join(", ")} FROM events
-          WHERE site_key = ${ps.add(siteKey)} AND id = ${ps.add(id)} LIMIT 1`,
+          WHERE ${siteKeyIn(ps, siteKey)} AND id = ${ps.add(id)}${ts == null ? "" : ` AND ts = ${ps.add(ts, "Int64")}`} LIMIT 1`,
       );
       return rows[0] ? presentEvent(rows[0]) : null;
     },
@@ -329,7 +1121,7 @@ export function createQueries(store) {
     async rollups(siteKey, from, to) {
       const rows = await run(
         (ps) => `SELECT hour, verified, failed, ratelimited
-          FROM rollup${d.final} WHERE site_key = ${ps.add(siteKey)} AND hour >= ${ps.add(from ?? 0, "Int64")} AND hour < ${ps.add(to ?? 8e15, "Int64")}`,
+          FROM rollup${d.final} WHERE ${siteKeyIn(ps, siteKey)} AND hour >= ${ps.add(from ?? 0, "Int64")} AND hour < ${ps.add(to ?? 8e15, "Int64")}`,
       );
       return rows.map((r) => ({
         hour: Number(r.hour),
@@ -339,10 +1131,404 @@ export function createQueries(store) {
       }));
     },
 
+    async exploreCount(ctx, filter, lists) {
+      const [row] = await scan(ctx, (ps) => {
+        const base = buildWhere(d, ps, ctx);
+        const f = compileFilter(d, ps, filter, lists);
+        return `SELECT count(*) AS n FROM events ${f ? `${base} AND ${f}` : base}`;
+      });
+      return Number(row?.n) || 0;
+    },
+
+    async exploreDistinct(ctx, filter, lists, column, limit) {
+      if (!["account", "fp", "ip"].includes(column))
+        bad(`Can't list ${column}`);
+      const where = (ps) => {
+        const base = buildWhere(d, ps, ctx);
+        const f = compileFilter(d, ps, filter, lists);
+        const parts = [f, `${column} != ''`].filter(Boolean).join(" AND ");
+        return base ? `${base} AND ${parts}` : `WHERE ${parts}`;
+      };
+      const [rows, [total]] = await Promise.all([
+        scan(
+          ctx,
+          (
+            ps,
+          ) => `SELECT ${column} AS v, max(ts) AS last FROM events ${where(ps)}
+            GROUP BY v ORDER BY last DESC LIMIT ${ps.add(limit, "UInt32")}`,
+        ),
+        scan(
+          ctx,
+          (ps) =>
+            `SELECT count(*) AS n FROM (SELECT ${column} FROM events ${where(ps)} GROUP BY ${column}) AS seen`,
+        ),
+      ]);
+      return { count: Number(total?.n) || 0, values: rows.map((r) => r.v) };
+    },
+
+    async explore(
+      ctx,
+      {
+        filter,
+        groupBy,
+        split,
+        page = 0,
+        pageSize = 50,
+        sort = "events",
+        bucket,
+        chart = "series",
+        tz,
+        lists,
+      },
+    ) {
+      if (groupBy && !EXPLORE_GROUPS.includes(groupBy))
+        bad(`Can't group by ${groupBy}`);
+      if (split?.field && !SPLIT_FIELDS.has(split.field))
+        bad(`Can't split by ${split.field}`);
+      if (!EXPLORE_CHARTS.includes(chart)) bad(`Unknown chart ${chart}`);
+      let zone = null;
+      if (chart === "heatmap")
+        try {
+          zone = new Intl.DateTimeFormat("en-US", {
+            timeZone: tz || "UTC",
+            weekday: "short",
+            hour: "numeric",
+            hourCycle: "h23",
+          });
+        } catch {
+          bad("Unknown time zone");
+        }
+      const topField = split?.field || groupBy || "action";
+      const where = (ps, extra) => {
+        const base = buildWhere(d, ps, ctx);
+        const parts = [compileFilter(d, ps, filter, lists), extra].filter(
+          Boolean,
+        );
+        if (!parts.length) return base;
+        return base
+          ? `${base} AND ${parts.join(" AND ")}`
+          : `WHERE ${parts.join(" AND ")}`;
+      };
+      compileFilter(d, new Params(d), filter, lists);
+      const offset = page * pageSize;
+      const latest = (c, scale = 1) =>
+        `(max(CASE WHEN ${c} IS NOT NULL THEN ts * 1000 + round(${c} * ${scale}) END) % 1000)`;
+      const riskExprs = {
+        bot: latest("score", 100),
+        ato: hasColumn("risk_ato") ? latest("risk_ato") : "NULL",
+        abuse: hasColumn("risk_abuse") ? latest("risk_abuse") : "NULL",
+      };
+
+      const totalsJob = scan(ctx, (ps) => {
+        const w = where(ps);
+        return `SELECT count(*) AS events, ${counted(w, "account")} AS users,
+          ${counted(w, "fp")} AS devices, ${counted(w, "ip")} AS ips,
+          ${counted(w, "country")} AS countries
+        FROM events ${w}`;
+      });
+
+      const groupExprs = groupBy && {
+        events: "count(*)",
+        users: distinct("account"),
+        devices: distinct("fp"),
+        ips: distinct("ip"),
+        [{ account: "users", fp: "devices", ip: "ips" }[groupBy]]: "1",
+        first: "min(ts)",
+        last: "max(ts)",
+        ...Object.fromEntries(
+          ["pass", "fail", "block", "limit", "challenge"].map((o) => [
+            `o_${o}`,
+            when(`outcome = '${o}'`),
+          ]),
+        ),
+        ...riskExprs,
+      };
+      const by = Object.hasOwn(GROUP_SORTS, sort) ? sort : "events";
+      const groupOrder = `${GROUP_SORTS[by]} DESC, v ASC`;
+      const spread = { users: "account", devices: "fp", ips: "ip" }[by];
+      const pairwise = groupBy && spread && groupExprs[by] !== "1";
+      const pickGroups = (ps) => {
+        const page = `LIMIT ${ps.add(pageSize, "UInt32")} OFFSET ${ps.add(offset, "UInt32")}`;
+        if (pairwise)
+          return `SELECT v, sum(c) AS events,
+              sum(CASE WHEN w != '' THEN 1 ELSE 0 END) AS ${by}
+            FROM (SELECT ${groupBy} AS v, ${spread} AS w, count(*) AS c
+              FROM events ${where(ps, nonEmpty(groupBy))} GROUP BY v, w) AS pairs
+            GROUP BY v ORDER BY ${groupOrder} ${page}`;
+        const used = Object.keys(groupExprs).filter((a) =>
+          new RegExp(`\\b${a}\\b`).test(groupOrder),
+        );
+        return `SELECT ${groupBy} AS v${used.map((a) => `, ${groupExprs[a]} AS ${a}`).join("")}
+          FROM events ${where(ps, nonEmpty(groupBy))}
+          GROUP BY v ORDER BY ${groupOrder} ${page}`;
+      };
+      const groupTotal = {
+        account: "users",
+        fp: "devices",
+        ip: "ips",
+        country: "countries",
+      }[groupBy];
+      const rowsJob = groupBy
+        ? Promise.all([
+            totalsJob
+              .then(() => scan(ctx, pickGroups))
+              .then(async (picked) => {
+                if (!picked.length) return [];
+                const type = groupBy === "asn" ? "Int64" : "String";
+                const size = d.name === "d1" ? D1_VALUES : picked.length;
+                const chunks = [];
+                for (let i = 0; i < picked.length; i += size)
+                  chunks.push(picked.slice(i, i + size));
+                const full = await Promise.all(
+                  chunks.map((chunk) =>
+                    scan(
+                      ctx,
+                      (ps) => `SELECT ${groupBy} AS v, ${Object.entries(
+                        groupExprs,
+                      )
+                        .map(([a, x]) => `${x} AS ${a}`)
+                        .join(
+                          ", ",
+                        )}${GROUP_EXTRA[groupBy] ? `, ${GROUP_EXTRA[groupBy]}` : ""}
+                FROM events ${where(ps, `${nonEmpty(groupBy)} AND ${groupBy} IN (${chunk.map((r) => ps.add(r.v, type)).join(", ")})`)}
+                GROUP BY v`,
+                    ),
+                  ),
+                );
+                const byKey = new Map(full.flat().map((r) => [String(r.v), r]));
+                return picked.map((r) => byKey.get(String(r.v)));
+              }),
+            groupTotal
+              ? totalsJob.then(([t]) => [{ n: t?.[groupTotal] }])
+              : scan(ctx, (ps) => {
+                  const w = where(ps, nonEmpty(groupBy));
+                  return `SELECT ${counted(w, groupBy, false)} AS n`;
+                }),
+          ])
+        : scan(
+            ctx,
+            (ps) => `SELECT ${COLUMN_NAMES.join(", ")} FROM events ${where(ps)}
+              ORDER BY ts DESC, id DESC
+              LIMIT ${ps.add(pageSize, "UInt32")} OFFSET ${ps.add(offset, "UInt32")}`,
+          );
+
+      const seriesJob = (async () => {
+        if (!bucket) return null;
+        const b = (ps) => d.bucket(ps.add(bucket, "Int64"));
+        const totals = await scan(
+          ctx,
+          (ps) => `SELECT ${b(ps)} AS b, count(*) AS n
+            FROM events ${where(ps)} GROUP BY b`,
+        );
+        if (!split?.field) return { keys: [], totals, parts: [] };
+        const limit = Math.min(10, Math.max(1, Number(split.limit) || 5));
+        const flags = split.field === "flag" || split.field === "signal";
+        const only = split.field === "signal" ? "v LIKE 'signal:%'" : null;
+        const tops = flags
+          ? await scan(
+              ctx,
+              (ps) => `SELECT ${d.explodeSelect} AS v, count(*) AS n
+                FROM ${d.explode(where(ps), only && ((x) => `${x} LIKE 'signal:%'`))}
+                GROUP BY v${only ? ` HAVING ${only}` : ""}
+                ORDER BY n DESC, v ASC LIMIT ${ps.add(limit, "UInt32")}`,
+            )
+          : await scan(
+              ctx,
+              (ps) => `SELECT ${split.field} AS v, count(*) AS n
+                FROM events ${where(ps, nonEmpty(split.field))}
+                GROUP BY v ORDER BY n DESC, v ASC LIMIT ${ps.add(limit, "UInt32")}`,
+            );
+        const keys = tops.map((r) =>
+          split.field === "asn" ? Number(r.v) : r.v,
+        );
+        if (!keys.length) return { keys, totals, parts: [] };
+        const type = split.field === "asn" ? "Int64" : "String";
+        const parts = flags
+          ? await scan(ctx, (ps) => {
+              const listed = keys.map((k) => ps.add(k)).join(", ");
+              return `SELECT ${b(ps)} AS b, ${d.explodeSelect} AS v, count(*) AS n
+                FROM ${d.explode(where(ps), (x) => `${x} IN (${listed})`)}
+                GROUP BY b, v HAVING v IN (${listed})`;
+            })
+          : await scan(
+              ctx,
+              (ps) => `SELECT ${b(ps)} AS b, ${split.field} AS v, count(*) AS n
+                FROM events ${where(ps, `${split.field} IN (${keys.map((k) => ps.add(k, type)).join(", ")})`)}
+                GROUP BY b, v`,
+            );
+        return { keys, totals, parts };
+      })();
+
+      const chartJob = (async () => {
+        if (chart === "geo")
+          return scan(
+            ctx,
+            (ps) => `SELECT country AS v, count(*) AS n
+              FROM events ${where(ps, "country != ''")}
+              GROUP BY v ORDER BY n DESC LIMIT 300`,
+          );
+        if (chart === "heatmap")
+          return scan(
+            ctx,
+            (
+              ps,
+            ) => `SELECT ${d.bucket(ps.add(3_600_000, "Int64"))} AS b, count(*) AS n
+              FROM events ${where(ps)} GROUP BY b`,
+          );
+        if (chart !== "top") return null;
+        if (topField === "flag" || topField === "signal")
+          return scan(
+            ctx,
+            (ps) => `SELECT ${d.explodeSelect} AS v, count(*) AS n
+              FROM ${d.explode(where(ps), topField === "signal" && ((x) => `${x} LIKE 'signal:%'`))}
+              GROUP BY v${topField === "signal" ? " HAVING v LIKE 'signal:%'" : ""}
+              ORDER BY n DESC, v ASC LIMIT 12`,
+          );
+        return scan(
+          ctx,
+          (
+            ps,
+          ) => `SELECT ${topField} AS v, count(*) AS n${topField === "asn" ? ", max(asn_org) AS label" : ""}
+            FROM events ${where(ps, nonEmpty(topField))}
+            GROUP BY v ORDER BY n DESC, v ASC LIMIT 12`,
+        );
+      })();
+
+      const [[totals], rowsOut, series, chartRows] = await Promise.all([
+        totalsJob,
+        rowsJob,
+        seriesJob,
+        chartJob,
+      ]);
+
+      const num = (v) => Number(v) || 0;
+      const opt = (v) => (v == null ? null : Number(v));
+      const out = {
+        totals: {
+          events: num(totals?.events),
+          users: num(totals?.users),
+          devices: num(totals?.devices),
+          ips: num(totals?.ips),
+          countries: num(totals?.countries),
+        },
+        series: null,
+        rows: [],
+        total: 0,
+      };
+
+      if (groupBy) {
+        const [rows, [count]] = rowsOut;
+        out.total = num(count?.n);
+        out.rows = rows.map((r) => {
+          const outcomes = Object.fromEntries(
+            ["pass", "fail", "block", "limit", "challenge"].map((o) => [
+              o,
+              num(r[`o_${o}`]),
+            ]),
+          );
+          const top = Object.entries(outcomes).sort((a, b) => b[1] - a[1])[0];
+          return {
+            value: groupBy === "asn" ? num(r.v) : r.v,
+            events: num(r.events),
+            users: num(r.users),
+            devices: num(r.devices),
+            ips: num(r.ips),
+            first: num(r.first),
+            last: num(r.last),
+            outcomes,
+            outcome: top?.[1] ? top[0] : null,
+            scores: {
+              bot: opt(r.bot),
+              ato: opt(r.ato),
+              abuse: opt(r.abuse),
+            },
+            ...(r.label != null && r.label !== "" && { label: r.label }),
+            ...(r.g_country && { country: r.g_country }),
+            ...(r.g_browser && { browser: r.g_browser }),
+            ...(r.g_os && { os: r.g_os }),
+          };
+        });
+      } else {
+        out.total = out.totals.events;
+        out.rows = rowsOut.map(presentEvent);
+      }
+
+      if (series) {
+        const from = Math.floor(ctx.from / bucket) * bucket;
+        const index = new Map();
+        const points = [];
+        for (let t = from; t < ctx.to && points.length < 2000; t += bucket) {
+          const p = { b: t, n: 0, parts: {}, other: 0 };
+          index.set(t, p);
+          points.push(p);
+        }
+        for (const r of series.totals) {
+          const p = index.get(Number(r.b));
+          if (p) p.n += num(r.n);
+        }
+        for (const r of series.parts) {
+          const p = index.get(Number(r.b));
+          const key = split.field === "asn" ? num(r.v) : r.v;
+          if (p) p.parts[key] = (p.parts[key] ?? 0) + num(r.n);
+        }
+        if (split?.field && split.field !== "flag" && split.field !== "signal")
+          for (const p of points)
+            p.other = Math.max(
+              0,
+              p.n - Object.values(p.parts).reduce((a, v) => a + v, 0),
+            );
+        out.series = { bucket, keys: series.keys, points };
+      }
+
+      if (chart === "geo")
+        out.chart = {
+          kind: "geo",
+          countries: chartRows.map((r) => ({ v: r.v, n: num(r.n) })),
+        };
+      if (chart === "heatmap") {
+        const cells = Array(168).fill(0);
+        const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        for (const r of chartRows) {
+          const parts = Object.fromEntries(
+            zone
+              .formatToParts(new Date(Number(r.b)))
+              .map((p) => [p.type, p.value]),
+          );
+          cells[days.indexOf(parts.weekday) * 24 + (Number(parts.hour) % 24)] +=
+            num(r.n);
+        }
+        out.chart = {
+          kind: "heatmap",
+          tz: zone.resolvedOptions().timeZone,
+          cells,
+        };
+      }
+      if (chart === "top") {
+        const rows = chartRows.map((r) => ({
+          value: topField === "asn" ? num(r.v) : r.v,
+          n: num(r.n),
+          ...(r.label && { label: r.label }),
+        }));
+        const flags = topField === "flag" || topField === "signal";
+        out.chart = {
+          kind: "top",
+          field: topField,
+          rows,
+          other: flags
+            ? 0
+            : Math.max(
+                0,
+                out.totals.events - rows.reduce((a, r) => a + r.n, 0),
+              ),
+        };
+      }
+      return out;
+    },
+
     async firstEventTs(siteKey) {
       const [row] = await run(
         (ps) =>
-          `SELECT min(ts) AS t FROM events WHERE site_key = ${ps.add(siteKey)}`,
+          `SELECT min(ts) AS t FROM events WHERE ${siteKeyIn(ps, siteKey)}`,
       );
       const t = Number(row?.t);
       return t > 0 ? t : null;

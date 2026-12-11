@@ -40,3 +40,19 @@
     opacity: 1;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="table-row"],
+  .trail {
+    transition-property: background-color, color;
+    transition-duration: var(--speed-highlight-out);
+    transition-timing-function: var(--ease-out-quad);
+  }
+
+  [data-slot="table-row"]:hover,
+  .trail:hover,
+  .trail[data-highlighted],
+  :hover > .trail {
+    transition-duration: var(--speed-highlight-in);
+  }
+}

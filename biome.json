@@ -4,6 +4,8 @@
     "includes": [
       "core/src/**",
       "core/test/**",
+      "core/signals/**",
+      "core/scripts/**",
       "widget/src/src/**",
       "widget/build.js",
       "widget/test/**",
@@ -15,6 +17,10 @@
       "capd/vite.config.mjs",
       "demo-dashboard/src/**",
       "demo-dashboard/vite.config.mjs",
+      "examples/**",
+      "gate/src/**",
+      "gate/test/**",
+      "!gate/src/bundled.js",
       "!**/node_modules",
       "!**/cap_wasm.js",
       "!**/cap_wasm_bg.wasm.d.ts",
@@ -23,6 +29,7 @@
       "!**/dist",
       "!widget/test/fixtures",
       "!widget/test/legacy",
+      "!core/src/signals.js",
       "!widget/src/cap.min.js",
       "!widget/src/cap-floating.min.js",
       "!widget/src/wasm-hashes.min.js",
@@ -82,6 +89,9 @@
           },
           "suspicious": {
             "noDuplicateProperties": "off"
+          },
+          "correctness": {
+            "noUnknownMediaFeatureName": "off"
           }
         }
       }

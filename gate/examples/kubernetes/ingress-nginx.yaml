@@ -1,0 +1,63 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: http://cap-gate.default.svc.cluster.local:8923/.cap/check$request_uri
+    nginx.ingress.kubernetes.io/auth-signin: https://$host/.cap/
+    nginx.ingress.kubernetes.io/auth-signin-redirect-param: redir
+    nginx.ingress.kubernetes.io/auth-response-headers: X-Cap-Gate-Action
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: app, port: { number: 3000 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cap-gate
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: example.com
+      http:
+        paths:
+          - path: /.cap/
+            pathType: Prefix
+            backend:
+              service: { name: cap-gate, port: { number: 8923 } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cap-gate
+spec:
+  selector: { app: cap-gate }
+  ports: [{ port: 8923, targetPort: 8923 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cap-gate
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: cap-gate }
+  template:
+    metadata:
+      labels: { app: cap-gate }
+    spec:
+      containers:
+        - name: cap-gate
+          image: ghcr.io/tiagozip/cap-gate
+          env:
+            - { name: TARGET, value: " " }
+            - name: CAP_GATE_SECRET
+              valueFrom: { secretKeyRef: { name: cap-gate, key: secret } }
+          ports: [{ containerPort: 8923 }]

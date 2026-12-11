@@ -33,7 +33,7 @@ const realFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init) => {
   const target = String(input?.url ?? input);
   const at = target.indexOf("server/keys/");
-  if (at < 0 || !/\/events\/export(\?|$)/.test(target))
+  if (at < 0 || !/\/(events|entities\/\w+)\/export(\?|$)/.test(target))
     return realFetch(input, init);
   const result = await api("GET", target.slice(at + 6));
   if (!result?.export) return Response.json(result ?? {}, { status: 400 });

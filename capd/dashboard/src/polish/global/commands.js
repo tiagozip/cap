@@ -7,24 +7,49 @@ import { copy, pageCommands, setTheme, theme } from "../../lib/ui.svelte.js";
 export { pushRecent, readRecent } from "../../lib/ui.svelte.js";
 
 import { FILTER_LABELS, filterValueLabel } from "../../views/events/labels.js";
-import { KEY_TABS, keyTab } from "../../views/keyTabs.js";
+import {
+  accountsOn,
+  isAccountTab,
+  KEY_TABS,
+  keyTab,
+} from "../../views/keyTabs.js";
 
 const TAB_ICONS = {
   activity: "dashboard",
   events: "activity",
+  explore: "compass",
+  accounts: "bars",
+  users: "user",
+  review: "inbox",
+  devices: "monitor",
+  ips: "globe",
+  clusters: "affiliate",
+  signals: "radar",
   protection: "shield",
   configuration: "settings",
+  audit: "clock",
+  project: "folder",
 };
+
+const tabLabel = (t) =>
+  t.id === "accounts"
+    ? "Insights"
+    : t.id === "configuration"
+      ? "Key settings"
+      : t.label;
 
 const SECTIONS = [
   ["security", "Default protection", "shield", "rules difficulty"],
-  ["ipdata", "Visitor location", "globe", "geoip country asn database"],
-  ["analytics", "Data and storage", "server", "retention storage"],
-  ["widget", "Widget files", "code", "assets cdn"],
+  ["ipdata", "Visitor location", "mapPin", "geoip country asn database"],
+  ["analytics", "Data and storage", "database", "retention storage"],
+  ["widget", "Widget files", "package", "assets cdn"],
   ["lists", "Shared lists", "list", "blocklist allowlist ip"],
-  ["proxy", "Proxy sign-in", "key", "sso oidc auth"],
-  ["sessions", "Sign-in sessions", "monitor", "devices logout"],
+  ["proxy", "Proxy sign-in", "login", "sso oidc auth"],
+  ["webhooks", "Webhooks", "webhook", "alerts discord slack notifications"],
+  ["sessions", "Sign-in sessions", "lock", "devices logout"],
+  ["history", "History", "clock", "audit changes log"],
   ["appearance", "Appearance", "sun", "theme dark light"],
+  ["transfer", "Backup", "archive", "export import restore"],
   ["about", "About", "info", "version update"],
 ];
 
@@ -32,7 +57,7 @@ const OUTCOMES = [
   ["fail", "Failed solves", "x"],
   ["block", "Blocked visitors", "ban"],
   ["flagged", "Flagged visitors", "flag"],
-  ["limit", "Rate limited visitors", "clock"],
+  ["limit", "Rate limited visitors", "hourglass"],
 ];
 
 const IP = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7})$/i;
@@ -53,23 +78,25 @@ export function buildCommands() {
   const list = pageCommands();
 
   if (key)
-    for (const t of KEY_TABS)
+    for (const t of KEY_TABS) {
+      if (isAccountTab(t.id) && !accountsOn(key.siteKey)) continue;
       list.push({
         id: `tab:${t.id}`,
         group: "Go to",
-        label: t.label,
-        hint: key.name,
+        label: tabLabel(t),
+        keywords: t.id === "accounts" ? "accounts" : undefined,
         icon: TAB_ICONS[t.id],
         current:
           onKey && keyTab(tab) === t.id && app.key?.siteKey === key.siteKey,
         run: () => navigate({ view: "key", siteKey: key.siteKey, tab: t.id }),
       });
+    }
   list.push(
     {
       id: "view:settings",
       group: "Go to",
       label: "Instance settings",
-      icon: "sliders",
+      icon: "server",
       current: app.route.view === "settings",
       run: () => navigate({ view: "settings" }),
     },
@@ -101,17 +128,19 @@ export function buildCommands() {
           tab: onKey ? tab : "activity",
         }),
     });
-    for (const t of KEY_TABS)
+    for (const t of KEY_TABS) {
+      if (isAccountTab(t.id) && !accountsOn(k.siteKey)) continue;
       list.push({
         id: `key:${k.siteKey}:${t.id}`,
         group: "Site keys",
-        label: `${k.name} ${t.label.toLowerCase()}`,
+        label: `${tabLabel(t)} in ${k.name}`,
         icon: TAB_ICONS[t.id],
         deep: true,
         current:
           onKey && app.key?.siteKey === k.siteKey && keyTab(tab) === t.id,
         run: () => navigate({ view: "key", siteKey: k.siteKey, tab: t.id }),
       });
+    }
   }
 
   for (const [id, title, icon, words] of SECTIONS)
@@ -119,7 +148,6 @@ export function buildCommands() {
       id: `settings:${id}`,
       group: "Instance settings",
       label: title,
-      hint: "Instance settings",
       icon,
       keywords: words,
       deep: true,
@@ -148,7 +176,6 @@ export function buildCommands() {
         id: `events:${id}`,
         group: "Events",
         label,
-        hint: key.name,
         icon,
         keywords: `events outcome ${id}`,
         run: () => toEvents(key.siteKey, [`outcome:${id}`]),
@@ -178,7 +205,7 @@ export function buildCommands() {
   for (const [value, label, icon] of [
     ["dark", "Use dark theme", "moon"],
     ["light", "Use light theme", "sun"],
-    ["system", "Match system theme", "monitor"],
+    ["system", "Match system theme", "brightness"],
   ])
     if (theme.value !== value)
       list.push({
@@ -276,7 +303,7 @@ export function eventCommands(query) {
       group: "Search events",
       label: `Events from ${name}`,
       hint: key.name,
-      icon: "globe",
+      icon: "search",
       dynamic: true,
       siteKey: key.siteKey,
       filters: [`country:${code}`],

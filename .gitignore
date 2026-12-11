@@ -97,7 +97,7 @@ target/
 capd/test-local.sh
 capd/public/tester.html
 capd/data/
-trycap
+/trycap
 .claude
 bench
 .wrangler

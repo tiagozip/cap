@@ -73,7 +73,7 @@ async function inRange({ siteKey, from, to, filters, q }) {
   const start = from == null ? -Infinity : Math.floor(from / HOUR) * HOUR;
   const end = to ?? Infinity;
   return (await readCounts(siteKey)).filter(
-    (r) => r.hour >= start && r.hour < end,
+    (r) => r.type !== "gate" && r.hour >= start && r.hour < end,
   );
 }
 

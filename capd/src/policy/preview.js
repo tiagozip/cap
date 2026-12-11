@@ -6,7 +6,12 @@ const SAMPLING = { windows: 12, perWindow: 250 };
 const D1_SAMPLING = { windows: 4, perWindow: 750 };
 const EXAMPLES = 5;
 const TOP = 5;
-const UNSEEN_FIELDS = new Set(["header", "ip_velocity", "visitor_velocity"]);
+const UNSEEN_FIELDS = new Set([
+  "header",
+  "ip_velocity",
+  "visitor_velocity",
+  "connector_value",
+]);
 const TOP_FIELDS = ["ip", "country", "asn_org"];
 
 export const eventContext = (e) => ({
@@ -70,6 +75,7 @@ async function simulate(compiled, sample) {
     let harder = false;
     for (const rule of compiled) {
       if (stage === "challenge" && !rule.requestOnly) continue;
+      if (rule.accountStage) continue;
       if (!(await ruleHits(rule, ctx))) continue;
       const c = perRule.get(rule.id);
       c.matched++;
@@ -118,7 +124,11 @@ const present = (rule, c) => ({
   name: rule.name,
   action: rule.action,
   enabled: rule.enabled,
-  stage: rule.requestOnly ? "challenge" : "redeem",
+  stage: rule.accountStage
+    ? "account"
+    : rule.requestOnly
+      ? "challenge"
+      : "redeem",
   unseen: [
     ...new Set(
       rule.conditions

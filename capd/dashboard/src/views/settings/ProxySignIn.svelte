@@ -12,6 +12,7 @@ import { toast } from "../../lib/ui.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
 
 let loaded = $state(null);
+let loadError = $state("");
 let mode = $state("off");
 let header = $state("X-Cap-Proxy-Secret");
 let secret = $state("");
@@ -23,7 +24,11 @@ let confirmTimer;
 
 const load = async () => {
   const res = await api("GET", "/settings/proxy-auth");
-  if (res?.error) return;
+  if (!res || res.error || !["off", "allow", "require"].includes(res.mode)) {
+    loadError = res?.error || "Couldn't load proxy sign-in settings";
+    return;
+  }
+  loadError = "";
   loaded = res;
   mode = res.mode;
   header = res.header;
@@ -48,6 +53,10 @@ const save = async () => {
     return false;
   }
   await load();
+  if (loadError) {
+    error = loadError;
+    return false;
+  }
 };
 
 const rotate = async () => {
@@ -73,10 +82,18 @@ const rotate = async () => {
 };
 </script>
 
-<div class="flex flex-col divide-y divide-border">
+{#if !loaded && loadError}
+  <div class="flex flex-wrap items-center gap-3 py-5">
+    <p class="text-sm text-destructive" role="alert">{loadError}</p>
+    <Button size="sm" onclick={() => { loadError = ""; load(); }}>Try again</Button>
+  </div>
+{:else if !loaded}
+  <p class="py-5 text-sm text-muted-foreground" role="status">Loading proxy sign-in settings</p>
+{:else}
+<div class="proxy-settings flex min-w-0 flex-col divide-y divide-border">
   <Row
     label="Sign in through a proxy"
-    help="Trust a secret header from a sign-in proxy like Authentik or Authelia."
+    help="Trust a header from Authentik, Authelia or similar."
   >
     <Segmented
       class="self-start md:self-auto"
@@ -150,3 +167,4 @@ const rotate = async () => {
     }}
   />
 </div>
+{/if}

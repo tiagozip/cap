@@ -423,8 +423,45 @@
   }
 }
 
+.busy-face {
+  transition-property: transform, opacity, filter, visibility;
+  transition-duration: 0.3s;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.busy-label,
+[data-busy] > .busy-spinner {
+  opacity: 1;
+  filter: blur(0);
+  visibility: visible;
+  transform: perspective(320px) translateY(0) rotateX(0);
+}
+
+[data-busy] > .busy-label {
+  opacity: 0;
+  filter: blur(4px);
+  transform: perspective(320px) translateY(6px) rotateX(90deg);
+}
+
+.busy-spinner {
+  opacity: 0;
+  filter: blur(4px);
+  visibility: hidden;
+  transform: perspective(320px) translateY(-6px) rotateX(-90deg);
+}
+
 .busy-spinner:not([data-busy] > *) .t-spinner-bar {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-label,
+  .busy-spinner,
+  [data-busy] > .busy-label,
+  [data-busy] > .busy-spinner {
+    filter: none;
+    transform: none;
+  }
 }
 
 .t-toggle-thumb {
@@ -507,5 +544,41 @@
   .t-check,
   .t-check svg path {
     transition: none !important;
+  }
+}
+
+.collapsible-resize {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collapsible-resize[data-state="open"] {
+    animation: collapsible-open 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .collapsible-resize[data-state="closed"] {
+    animation: collapsible-close 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+
+@keyframes collapsible-open {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--bits-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes collapsible-close {
+  from {
+    height: var(--bits-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
   }
 }

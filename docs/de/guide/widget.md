@@ -29,7 +29,7 @@ bun add cap-widget
 
 :::
 
-Pinne bei Nutzung des CDN eine Version von der [Releases-Seite](https://github.com/tiagozip/cap/releases). jsDelivr ist in Teilen Chinas blockiert. Wenn deine Besucher dort sind, installiere über npm oder [hoste das Widget selbst](#self-hosting-the-widget).
+Das CDN-Snippet pinnt die neueste Version. Auf der [Releases-Seite](https://github.com/tiagozip/cap/releases) steht, was sich in neueren Versionen geändert hat. jsDelivr ist in Teilen Chinas blockiert. Wenn deine Besucher dort sind, installiere über npm oder [hoste das Widget selbst](#self-hosting-the-widget).
 
 ## Verwendung {#usage}
 

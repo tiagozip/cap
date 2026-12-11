@@ -1,60 +1,106 @@
 const ipv4ToInt = (a) =>
   a.split(".").reduce((r, b) => (r << 8) + Number.parseInt(b, 10), 0) >>> 0;
 
+const V4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const GROUP = /^[0-9a-f]{1,4}$/i;
+
 export function ipv6ToBytes(addr) {
-  let a = addr;
-  if (a.includes("::")) {
-    const [left, right] = a.split("::");
-    const l = left ? left.split(":") : [];
-    const r = right ? right.split(":") : [];
-    a = [...l, ...Array(8 - l.length - r.length).fill("0"), ...r].join(":");
+  let a = String(addr ?? "");
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (dotted) {
+    const [b0, b1, b2, b3] = dotted.slice(2).map(Number);
+    if (b0 > 255 || b1 > 255 || b2 > 255 || b3 > 255) return null;
+    a = `${dotted[1]}${((b0 << 8) | b1).toString(16)}:${((b2 << 8) | b3).toString(16)}`;
   }
-  const hex = a
-    .split(":")
-    .map((g) => g.padStart(4, "0"))
-    .join("");
+  const [left, right, extra] = a.split("::");
+  if (extra !== undefined) return null;
+  const l = left ? left.split(":") : [];
+  const r = right ? right.split(":") : [];
+  if (right !== undefined && l.length + r.length > 7) return null;
+  const groups =
+    right === undefined
+      ? l
+      : [...l, ...Array(8 - l.length - r.length).fill("0"), ...r];
+  if (groups.length !== 8 || !groups.every((g) => GROUP.test(g))) return null;
   const bytes = new Uint8Array(16);
-  for (let i = 0; i < 16; i++)
-    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  groups.forEach((g, i) => {
+    const n = Number.parseInt(g, 16);
+    bytes[i * 2] = n >> 8;
+    bytes[i * 2 + 1] = n & 0xff;
+  });
   return bytes;
 }
 
 const isV4 = (s) => s.includes(".") && !s.includes(":");
 
-export function parseCidr(cidr) {
-  const [range, prefix] = String(cidr).split("/");
-  const bits = Number.parseInt(prefix, 10);
-  if (!range || Number.isNaN(bits)) return null;
-  if (isV4(range)) {
-    if (bits < 0 || bits > 32 || !/^\d{1,3}(\.\d{1,3}){3}$/.test(range))
-      return null;
-    const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
-    return { v4: true, mask, base: (ipv4ToInt(range) & mask) >>> 0 };
+export function parseIp(ip) {
+  const s = String(ip ?? "");
+  if (isV4(s)) {
+    if (!V4.test(s) || s.split(".").some((o) => Number(o) > 255)) return null;
+    return { v4: true, int: ipv4ToInt(s) };
   }
-  if (bits < 0 || bits > 128 || !/^[0-9a-f:]+$/i.test(range)) return null;
-  return { v4: false, bits, base: ipv6ToBytes(range) };
+  const bytes = ipv6ToBytes(s);
+  return bytes ? { v4: false, bytes } : null;
+}
+
+export function canonicalIp(ip) {
+  const s = String(ip ?? "").trim();
+  const parsed = /^[0-9a-f:.]+$/i.test(s) ? parseIp(s) : null;
+  if (parsed?.v4) return /(^|\.)0\d/.test(s) ? null : s;
+  const bytes = parsed?.bytes;
+  if (!bytes) return null;
+  const groups = Array.from({ length: 8 }, (_, i) =>
+    ((bytes[i * 2] << 8) | bytes[i * 2 + 1]).toString(16),
+  );
+  let start = -1;
+  let length = 0;
+  for (let i = 0; i < 8; i++) {
+    let j = i;
+    while (j < 8 && groups[j] === "0") j++;
+    if (j - i > length) {
+      start = i;
+      length = j - i;
+    }
+    if (j > i) i = j;
+  }
+  if (length < 2) return groups.join(":");
+  return `${groups.slice(0, start).join(":")}::${groups.slice(start + length).join(":")}`;
+}
+
+export function canonicalCidr(cidr) {
+  if (!parseCidr(cidr)) return null;
+  const [range, prefix] = String(cidr).trim().split("/");
+  const ip = canonicalIp(range);
+  return ip ? `${ip}/${Number(prefix)}` : null;
+}
+
+export function parseCidr(cidr) {
+  const [range, prefix, extra] = String(cidr).trim().split("/");
+  if (!range || extra !== undefined || !/^\d{1,3}$/.test(prefix ?? ""))
+    return null;
+  const bits = Number(prefix);
+  const parsed = parseIp(range);
+  if (!parsed) return null;
+  if (parsed.v4) {
+    if (bits > 32) return null;
+    const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+    return { v4: true, mask, base: (parsed.int & mask) >>> 0 };
+  }
+  if (bits > 128) return null;
+  return { v4: false, bits, base: parsed.bytes };
 }
 
 export function ipInCidr(ip, parsed) {
   if (!ip || !parsed) return false;
-  try {
-    if (parsed.v4) {
-      if (!isV4(ip)) return false;
-      return (ipv4ToInt(ip) & parsed.mask) >>> 0 === parsed.base;
-    }
-    if (isV4(ip)) return false;
-    const bytes = ipv6ToBytes(ip);
-    const full = Math.floor(parsed.bits / 8);
-    for (let i = 0; i < full; i++)
-      if (bytes[i] !== parsed.base[i]) return false;
-    if (parsed.bits % 8 === 0) return true;
-    const mask = 0xff << (8 - (parsed.bits % 8));
-    return (bytes[full] & mask) === (parsed.base[full] & mask);
-  } catch {
-    return false;
-  }
+  const addr = typeof ip === "string" ? parseIp(ip) : ip;
+  if (!addr || addr.v4 !== parsed.v4) return false;
+  if (parsed.v4) return (addr.int & parsed.mask) >>> 0 === parsed.base;
+  const full = Math.floor(parsed.bits / 8);
+  for (let i = 0; i < full; i++)
+    if (addr.bytes[i] !== parsed.base[i]) return false;
+  if (parsed.bits % 8 === 0) return true;
+  const mask = 0xff << (8 - (parsed.bits % 8));
+  return (addr.bytes[full] & mask) === (parsed.base[full] & mask);
 }
 
-export const isIp = (s) =>
-  /^\d{1,3}(\.\d{1,3}){3}$/.test(s) ||
-  (/^[0-9a-f:]+$/i.test(s) && s.includes(":"));
+export const isIp = (s) => canonicalIp(s) !== null;

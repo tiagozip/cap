@@ -1,0 +1,131 @@
+:root {
+  color-scheme: light dark;
+  --color-bg: #fafafa;
+  --color-surface: #ffffff;
+  --color-border: #e4e4e7;
+  --color-text: #18181b;
+  --color-text-secondary: #52525b;
+  --color-accent-solid: #2563eb;
+  --color-accent-text: #ffffff;
+  --color-danger: #b91c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0c0c0e;
+    --color-surface: #18181b;
+    --color-border: #2e2e33;
+    --color-text: #f4f4f5;
+    --color-text-secondary: #a1a1aa;
+    --color-accent-solid: #3b82f6;
+    --color-danger: #f87171;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font:
+    15px / 1.5 system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+main {
+  width: min(100%, 380px);
+}
+
+section {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+h1 {
+  margin: 0;
+  font-size: 20px;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  text-wrap: pretty;
+}
+
+form {
+  display: grid;
+  gap: 12px;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  font-weight: 500;
+}
+
+input {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+button {
+  font: inherit;
+  font-weight: 500;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-accent-solid);
+  color: var(--color-accent-text);
+  cursor: pointer;
+  transition: scale 200ms ease-out;
+}
+
+button:active {
+  scale: 0.97;
+}
+
+button.quiet {
+  background: transparent;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--color-accent-solid);
+  outline-offset: 2px;
+}
+
+nav,
+.methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+output {
+  color: var(--color-text-secondary);
+}

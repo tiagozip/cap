@@ -82,6 +82,14 @@
   };
 
   const solveRsw = (data) => {
+    try {
+      runRsw(data);
+    } catch (e) {
+      self.postMessage({ found: false, error: e?.message || String(e) });
+    }
+  };
+
+  const runRsw = (data) => {
     const N = BigInt(`0x${data.N}`);
     let y = BigInt(`0x${data.x}`);
     const t = data.t | 0;

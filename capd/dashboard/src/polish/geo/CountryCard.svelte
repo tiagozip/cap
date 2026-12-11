@@ -54,7 +54,7 @@ const card = $derived.by(() => {
 </script>
 
 <div class="flex items-center gap-1.5">
-  {#if flagUrl(code)}<img src={flagUrl(code)} alt="" class="h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" width="18" height="14" />{/if}
+  {#if flagUrl(code)}<img src={flagUrl(code)} alt="" class="h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover" width="18" height="14" />{/if}
   <span class="truncate font-medium">{countryName(code)}</span>
   {#if card.rank}<span class="ms-auto text-muted-foreground tabular-nums">#{card.rank} of {stats.count}</span>{/if}
 </div>
@@ -72,8 +72,8 @@ const card = $derived.by(() => {
     {#if card.blocked}<span class="h-full min-w-0.5 bg-destructive" style:flex-grow={card.blocked}></span>{/if}
   </div>
   <div class="mt-1.5 flex gap-3 text-muted-foreground tabular-nums">
-    <span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-warning"></span>{pct(card.flagged)} flagged</span>
-    <span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-destructive"></span>{pct(card.blocked)} blocked</span>
+    <span><span class="text-warning">{pct(card.flagged)}</span> flagged</span>
+    <span><span class="text-destructive">{pct(card.blocked)}</span> blocked</span>
   </div>
   {#if card.change}
     <p class="mt-2 border-t border-border/60 pt-2 {card.change.up ? 'text-info' : 'text-warning'}">{card.change.text}</p>

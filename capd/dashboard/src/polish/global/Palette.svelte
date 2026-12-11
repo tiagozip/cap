@@ -225,6 +225,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
           class="h-full min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-faint-foreground"
           placeholder="Search keys, settings, events or actions"
           type="text"
+          aria-label="Search"
           role="combobox"
           aria-expanded="true"
           aria-controls="cmdk-list"
@@ -284,7 +285,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
         <span class="flex items-center gap-1.5"><kbd class="cmdk-kbd">↑</kbd><kbd class="cmdk-kbd">↓</kbd> Move</span>
         <span class="flex items-center gap-1.5"><kbd class="cmdk-kbd">↵</kbd> Open</span>
         <span class="ms-auto flex items-center gap-1.5"><kbd class="cmdk-kbd">?</kbd> Shortcuts</span>
-        <span class="flex items-center gap-1.5"><kbd class="cmdk-kbd">{isMac ? "⌘" : "Ctrl"}</kbd><kbd class="cmdk-kbd">K</kbd> Toggle</span>
+        <span class="flex items-center gap-1.5"><kbd class="cmdk-kbd">{isMac ? "⌘" : "Ctrl"}</kbd><kbd class="cmdk-kbd">K</kbd> Close</span>
       </div>
     </Dialog.Content>
   </Dialog.Portal>

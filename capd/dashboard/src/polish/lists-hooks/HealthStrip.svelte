@@ -9,7 +9,7 @@ const failed = $derived(recent.filter((d) => !d.ok).length);
 </script>
 
 {#if recent.length}
-  <span class="flex h-3.5 items-end gap-px {className}" aria-hidden="true">
+  <span class="flex h-3.5 items-end gap-px {className}" aria-hidden="true" title="Last {recent.length} deliveries, taller bars took longer, red failed">
     {#each recent as d, i (i)}
       <span
         class="w-[3px] rounded-[1px] {d.ok ? 'bg-success/70' : 'bg-destructive'}"

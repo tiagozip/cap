@@ -1,0 +1,258 @@
+---
+description: "Use Cap Gate with forward auth from nginx, Caddy, Traefik, Envoy, Kubernetes ingress-nginx and Nginx Proxy Manager, or in front of HAProxy and Apache."
+---
+
+# Web servers
+
+With forward auth, your web server keeps serving the site and asks the gate about each request before it continues. The gate never sees your app's traffic, only a short check per request. Use this setup when your web server already routes to several apps, or when you don't want another hop in front of your app.
+
+## Forward auth
+
+Your web server sends requests for `/.cap/` straight to the gate, because the verification page, the widget and its API live there. For every other request it calls `/.cap/check` on the gate first and acts on the answer:
+
+| Status | Meaning | Your server |
+| --- | --- | --- |
+| 200 | The request may continue. | Serves it as usual. |
+| 401 | The visitor needs the verification page. | Redirects to `/.cap/?redir=<the URL they asked for>`. The gate sends them back there after they pass. |
+| 403 | The policy blocks the request. | Answers with a 403. |
+| 307 | Same as 401, sent when `PUBLIC_URL` is set. | Passes the redirect on. |
+
+Each answer also carries `X-Cap-Gate-Action`, which is `ALLOW`, `DENY` or `CHALLENGE`, and `X-Cap-Gate-Rule` with the name of the policy rule that matched, like `everyone`. You can log them or pass them on to your app.
+
+## Check-only mode
+
+Start the gate with `TARGET` set to a single space. This tells it not to forward traffic anywhere and only answer checks:
+
+```bash
+docker run -d -p 8923:8923 -e TARGET=" " -e CAP_GATE_SECRET=... ghcr.io/tiagozip/cap-gate
+```
+
+Every server config below sends the same headers with the check:
+
+| Header | Value |
+| --- | --- |
+| `X-Forwarded-Uri` or `X-Original-URI` | The original path and query, so the policy can tell `/robots.txt` from `/checkout` |
+| `X-Real-IP` | The visitor's address |
+| `X-Forwarded-Proto` | `http` or `https` |
+
+## Server configuration
+
+<span id="kubernetes-ingress-nginx"></span>
+
+<Tabs labels="nginx, Caddy, Traefik, Envoy, ingress-nginx, Nginx Proxy Manager, HAProxy and Apache">
+<template #nginx>
+
+nginx uses `auth_request` for the check and an `error_page` to turn a 401 into a redirect:
+
+```nginx
+server {
+  absolute_redirect off;
+
+  location /.cap/ {
+    proxy_pass http://gate:8923;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Method $request_method;
+    proxy_set_header X-Forwarded-Uri $request_uri;
+    proxy_set_header X-Cap-Inline "";
+    auth_request off;
+  }
+
+  location @cap {
+    return 307 /.cap/?redir=$scheme://$http_host$request_uri;
+    auth_request off;
+  }
+
+  location / {
+    auth_request /.cap/check;
+    error_page 401 = @cap;
+    proxy_pass http://app;
+  }
+}
+```
+
+`absolute_redirect off` stops nginx from adding its own port to the redirect. For PHP sites served with `fastcgi_pass`, add the same `auth_request` and `error_page` lines to the `location ~ \.php$` block.
+
+</template>
+<template #caddy>
+
+Caddy's `forward_auth` directive does the check, and `handle_response` turns a 401 into a redirect:
+
+```caddy
+example.com {
+  handle /.cap/* {
+    reverse_proxy gate:8923
+  }
+  handle {
+    forward_auth gate:8923 {
+      uri /.cap/check
+      trusted_proxies private_ranges
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-Method {method}
+      @unauthorized status 401
+      handle_response @unauthorized {
+        redir * /.cap/?redir={uri} 307
+      }
+    }
+    reverse_proxy app:3000
+  }
+}
+```
+
+</template>
+<template #traefik>
+
+Traefik can't turn a 401 into a redirect, so the gate sends the redirect itself. Set `PUBLIC_URL` to where the gate is reachable and `REDIRECT_DOMAINS` to the hosts it may send visitors back to:
+
+```yaml
+services:
+  gate:
+    image: ghcr.io/tiagozip/cap-gate
+    environment:
+      TARGET: " "
+      PUBLIC_URL: https://example.com
+      REDIRECT_DOMAINS: example.com
+      CAP_GATE_SECRET: ${CAP_GATE_SECRET}
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.cap.rule: Host(`example.com`) && PathPrefix(`/.cap/`)
+      traefik.http.routers.cap.priority: "100"
+      traefik.http.services.cap.loadbalancer.server.port: "8923"
+      traefik.http.middlewares.cap.forwardauth.address: http://gate:8923/.cap/check
+
+  app:
+    image: your-app
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.app.rule: Host(`example.com`)
+      traefik.http.routers.app.middlewares: cap@docker
+```
+
+If one gate serves several hosts, like `a.example.com` and `b.example.com`, also set `COOKIE_DOMAIN=example.com` so a pass works on all of them.
+
+</template>
+<template #envoy>
+
+Envoy's `ext_authz` filter can show the verification page directly, without a redirect. The `X-Cap-Inline: 1` header on each check tells the gate to answer with the page itself. For a page the policy doesn't allow, that answer has status 401 so Envoy denies the request, and `X-Cap-Gate-Status` carries the status the page would have had. Route `/.cap/` to the gate and turn the filter off on that route:
+
+```yaml
+http_filters:
+  - name: envoy.filters.http.ext_authz
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+      transport_api_version: V3
+      http_service:
+        server_uri: { uri: http://gate:8923, cluster: gate, timeout: 3s }
+        path_prefix: /.cap/check
+        authorization_request:
+          headers_to_add:
+            - { key: X-Cap-Inline, value: "1" }
+          allowed_headers:
+            patterns:
+              - exact: cookie
+              - exact: user-agent
+              - exact: accept
+              - exact: accept-language
+              - exact: x-forwarded-for
+              - exact: x-forwarded-proto
+              - prefix: sec-
+        authorization_response:
+          allowed_client_headers:
+            patterns:
+              - exact: set-cookie
+              - exact: content-type
+              - exact: cache-control
+              - exact: content-security-policy
+              - prefix: x-cap-gate-
+          allowed_client_headers_on_success:
+            patterns:
+              - exact: set-cookie
+  - name: envoy.filters.http.router
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+routes:
+  - match: { prefix: /.cap/ }
+    route: { cluster: gate }
+    typed_per_filter_config:
+      envoy.filters.http.ext_authz:
+        "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
+        disabled: true
+  - match: { prefix: / }
+    route: { cluster: app }
+```
+
+The full file with the clusters and listener is `gate/test/proxies/envoy.yaml` in the repository. Istio uses the same filter, so these settings also work in an `EnvoyFilter` or as an Istio external authorizer.
+
+</template>
+<template #ingress-nginx>
+
+ingress-nginx does forward auth through annotations. `auth-url` ends in `$request_uri` because the gate reads the original path from the end of the check URL:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: http://cap-gate.default.svc.cluster.local:8923/.cap/check$request_uri
+    nginx.ingress.kubernetes.io/auth-signin: https://$host/.cap/
+    nginx.ingress.kubernetes.io/auth-signin-redirect-param: redir
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: example.com
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: app, port: { number: 3000 } } } }
+```
+
+Add a second Ingress without the annotations that sends `/.cap/` on the same host to the `cap-gate` Service. The full example with the Deployment and Service is `gate/examples/kubernetes/ingress-nginx.yaml`. This setup hasn't been run on a live cluster yet.
+
+</template>
+<template #nginx-proxy-manager>
+
+Open the proxy host, go to the **Advanced** tab, and paste this config. `cap-gate` is the gate's container name on the same Docker network as Nginx Proxy Manager.
+
+```nginx
+location /.cap/ {
+  auth_request off;
+  proxy_pass http://cap-gate:8923;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-Uri $request_uri;
+}
+
+location @cap {
+  auth_request off;
+  return 307 /.cap/?redir=$scheme://$http_host$request_uri;
+}
+
+auth_request /.cap/check;
+error_page 401 = @cap;
+absolute_redirect off;
+```
+
+</template>
+<template #haproxy-and-apache>
+
+HAProxy and Apache have no built-in forward auth. Put the gate [between them and your app](./reverse-proxy.md#behind-another-proxy) instead. For HAProxy, send traffic to the gate and pass the visitor's address:
+
+```haproxy
+frontend web
+  bind :80
+  option forwardfor
+  http-request set-header X-Forwarded-Proto https if { ssl_fc }
+  http-request set-header X-Forwarded-Proto http if !{ ssl_fc }
+  http-request set-header X-Real-IP %[src]
+  default_backend gate
+
+backend gate
+  server gate gate:8923
+```
+
+</template>
+</Tabs>

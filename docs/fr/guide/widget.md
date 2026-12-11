@@ -29,7 +29,7 @@ bun add cap-widget
 
 :::
 
-Épinglez une version de la [page des versions](https://github.com/tiagozip/cap/releases) lorsque vous utilisez le CDN. jsDelivr est bloqué dans certaines régions de Chine. Si vos visiteurs s'y trouvent, installez le paquet depuis npm ou [auto-hébergez le widget](#self-hosting-the-widget).
+L'extrait CDN épingle la dernière version. La [page des versions](https://github.com/tiagozip/cap/releases) liste les changements des versions suivantes. jsDelivr est bloqué dans certaines régions de Chine. Si vos visiteurs s'y trouvent, installez le paquet depuis npm ou [auto-hébergez le widget](#self-hosting-the-widget).
 
 ## Utilisation {#usage}
 

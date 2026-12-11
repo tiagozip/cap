@@ -1,8 +1,9 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { inject, onBeforeUnmount, onMounted, ref } from "vue";
 
 defineProps({ t: { type: Object, required: true }, lp: { type: String, default: "" } });
 
+const wall = inject("tbWall");
 const hex = "0123456789abcdef";
 const size = 7;
 const at = (n) => 14 + n * 12;
@@ -87,6 +88,7 @@ const gen = ref(0);
 const prog = ref(make(0x2545f491));
 const spin = ref(0);
 const art = ref(null);
+const die = ref(null);
 let lastRoll = 0;
 let timer = 0;
 let io;
@@ -98,6 +100,11 @@ const roll = () => {
   prog.value = make(crypto.getRandomValues(new Uint32Array(1))[0]);
   gen.value += 1;
   spin.value += 1;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  die.value?.animate?.([{ transform: "translateY(0)" }, { transform: "translateY(9px)", offset: 0.28 }, { transform: "translateY(0)" }], {
+    duration: 620,
+    easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+  });
 };
 
 const stopHover = () => {
@@ -135,23 +142,32 @@ onBeforeUnmount(() => {
 <template>
   <article class="cell tb-c-pow">
     <div ref="art" class="tb-art pw-art" @pointerenter="enter" @pointerleave="stopHover">
-      <div class="tb-shelf pw-shelf" aria-hidden="true"></div>
-      <div class="tb-plate pw-plate" aria-hidden="true"></div>
-      <div class="pw-chip" aria-hidden="true">
-        <div class="pw-die">
-          <svg viewBox="0 0 100 100" class="pw-svg">
-            <circle v-for="([cx, cy], n) in dots" :key="n" class="pw-dot" :cx="cx" :cy="cy" r="1.1" />
-            <Transition name="pw-run" :duration="{ enter: 1500, leave: 220 }">
-              <g :key="gen" class="pw-prog">
-                <path class="pw-lead" :d="prog.lead" pathLength="1" />
-                <path v-for="(d, j) in prog.segs" :key="j" class="pw-seg" :d="d" pathLength="1" :style="{ '--j': j }" />
-                <path class="pw-tail" :d="prog.tail" pathLength="1" />
-                <circle class="pw-pad" :cx="prog.start[0]" :cy="prog.start[1]" r="2.6" />
-                <circle v-for="([cx, cy], j) in prog.nodes" :key="`n${j}`" class="pw-node" :cx="cx" :cy="cy" r="1.9" :style="{ '--j': j }" />
-                <circle class="pw-pad pw-out" :cx="prog.end[0]" :cy="prog.end[1]" r="2.6" />
-              </g>
-            </Transition>
-          </svg>
+      <div class="pw-stage" aria-hidden="true">
+        <div class="tb-iso pw-base">
+          <div class="tb-iso-slab" :style="{ '--iso-walls': wall(9) }">
+            <svg viewBox="0 0 100 100" class="pw-etch">
+              <path v-for="n in 9" :key="n" :d="`M${n * 10} 0V100M0 ${n * 10}H100`" />
+            </svg>
+          </div>
+        </div>
+        <div ref="die" class="pw-lift">
+          <div class="tb-iso pw-die">
+            <div class="tb-iso-slab" :style="{ '--iso-walls': wall(13) }">
+              <svg viewBox="0 0 100 100" class="pw-svg">
+                <circle v-for="([cx, cy], n) in dots" :key="n" class="pw-dot" :cx="cx" :cy="cy" r="1.2" />
+                <Transition name="pw-run" :duration="{ enter: 1500, leave: 220 }">
+                  <g :key="gen" class="pw-prog">
+                    <path class="pw-lead" :d="prog.lead" pathLength="1" />
+                    <path v-for="(d, j) in prog.segs" :key="j" class="pw-seg" :d="d" pathLength="1" :style="{ '--j': j }" />
+                    <path class="pw-tail" :d="prog.tail" pathLength="1" />
+                    <circle class="pw-pad" :cx="prog.start[0]" :cy="prog.start[1]" r="2.8" />
+                    <circle v-for="([cx, cy], j) in prog.nodes" :key="`n${j}`" class="pw-node" :cx="cx" :cy="cy" r="2" :style="{ '--j': j }" />
+                    <circle class="pw-pad pw-out" :cx="prog.end[0]" :cy="prog.end[1]" r="2.8" />
+                  </g>
+                </Transition>
+              </svg>
+            </div>
+          </div>
         </div>
       </div>
       <div class="pw-slip">
@@ -189,114 +205,77 @@ onBeforeUnmount(() => {
 
 <style>
 #homev2 .cell.tb-c-pow .pw-art {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 30px;
   min-height: 0;
-  padding: 30px 28px 0;
+  padding: 0 0 26px;
 }
-#homev2 .cell.tb-c-pow .pw-art::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 420px;
-  background: radial-gradient(50% 55% at 50% 0%, #cdd6f414, transparent 75%);
-  pointer-events: none;
-}
-#homev2 .cell.tb-c-pow .pw-shelf {
-  top: 142px;
-}
-#homev2 .cell.tb-c-pow .pw-plate {
-  --c: 22px;
-  top: 18px;
-  left: calc(50% - 146px);
-  width: 292px;
-  height: 125px;
-}
-#homev2 .cell.tb-c-pow .pw-chip {
+#homev2 .cell.tb-c-pow .pw-stage {
+  --pw: min(228px, 66cqw);
+  --pw-y: calc(var(--pw) * -0.1 - 4px);
   position: relative;
-  width: min(100%, 224px);
-  aspect-ratio: 1;
   flex: none;
-  padding: 14px;
-  border-radius: 18px;
-  background:
-    linear-gradient(to bottom right, #ffffff12, transparent 60%),
-    #2a2a3e;
-  box-shadow:
-    0 0 0 4px #11111b80,
-    inset 0 1px 0 #ffffff14,
-    inset 0 0 0 1px #ffffff0a,
-    0 1px 2px #00000033,
-    0 8px 20px -8px #00000066;
+  height: calc(var(--pw) * 0.72 + 76px);
+  margin: auto 0;
 }
-#homev2 .cell.tb-c-pow .pw-chip::before,
-#homev2 .cell.tb-c-pow .pw-chip::after {
-  content: "";
+#homev2 .cell.tb-c-pow .pw-base {
+  --iso: var(--pw);
+  --iso-tint: #7f849c;
+  left: calc(50% - var(--pw) / 2);
+  top: calc(var(--pw-y) + var(--pw) * 0.41 + 68px - var(--pw) / 2);
+}
+#homev2 .cell.tb-c-pow .pw-base .tb-iso-slab {
+  --iso-body: #313244;
+}
+#homev2 .cell.tb-c-pow .pw-etch {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 0.4;
+  opacity: 0.12;
+}
+#homev2 .cell.tb-c-pow .pw-lift {
   position: absolute;
-  inset: -12px 30px;
-  background:
-    repeating-linear-gradient(to right, #45475a 0 4px, transparent 4px 13px) top / 100% 6px no-repeat,
-    repeating-linear-gradient(to right, #45475a 0 4px, transparent 4px 13px) bottom / 100% 6px no-repeat;
-  pointer-events: none;
-}
-#homev2 .cell.tb-c-pow .pw-chip::after {
-  inset: 30px -12px;
-  background:
-    repeating-linear-gradient(to bottom, #45475a 0 4px, transparent 4px 13px) left / 6px 100% no-repeat,
-    repeating-linear-gradient(to bottom, #45475a 0 4px, transparent 4px 13px) right / 6px 100% no-repeat;
+  inset: 0;
 }
 #homev2 .cell.tb-c-pow .pw-die {
-  height: 100%;
-  border-radius: 6px;
-  background: #151521;
-  box-shadow:
-    inset 0 1px 2px #00000080,
-    0 1px 0 #ffffff0d;
+  --iso: calc(var(--pw) * 0.76);
+  --iso-tint: #89b4fa;
+  left: calc(50% - var(--iso) / 2);
+  top: calc(var(--pw-y) + var(--pw) * 0.41 + 28px - var(--iso) / 2);
 }
 #homev2 .cell.tb-c-pow .pw-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
   overflow: visible;
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 #homev2 .cell.tb-c-pow .pw-dot {
-  fill: #ffffff26;
+  fill: #11111b40;
 }
 #homev2 .cell.tb-c-pow .pw-seg,
 #homev2 .cell.tb-c-pow .pw-lead,
 #homev2 .cell.tb-c-pow .pw-tail {
-  stroke: var(--accent);
-  stroke-width: 2.2;
+  stroke: #11111b;
+  stroke-width: 2.4;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
 }
 #homev2 .cell.tb-c-pow .pw-lead,
 #homev2 .cell.tb-c-pow .pw-tail {
-  stroke: #89b4fa80;
+  stroke: #11111b8c;
 }
 #homev2 .cell.tb-c-pow .pw-node {
-  fill: #151521;
-  stroke: var(--accent);
-  stroke-width: 1.4;
+  fill: #89b4fa;
+  stroke: #11111b;
+  stroke-width: 1.5;
 }
 #homev2 .cell.tb-c-pow .pw-pad {
-  fill: var(--text);
+  fill: #11111b;
 }
 #homev2 .cell.tb-c-pow .pw-slip {
   position: relative;
-  width: 100%;
-  max-width: 340px;
-  border-radius: 12px;
-  background:
-    linear-gradient(to bottom right, #ffffff08, transparent 55%),
-    #ffffff04;
-  box-shadow: inset 0 0 0 1px var(--tb-line);
+  padding: 0 28px;
 }
 #homev2 .cell.tb-c-pow .pw-head {
   display: flex;
@@ -304,15 +283,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 40px;
-  padding: 0 14px 0 16px;
-  border-radius: 12px 12px 0 0;
-  box-shadow: inset 0 -1px 0 var(--tb-line);
+  height: 44px;
+  box-shadow: 0 1px 0 var(--tb-line);
   cursor: pointer;
 }
 #homev2 .cell.tb-c-pow .pw-head:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 4px;
 }
 #homev2 .cell.tb-c-pow .pw-head code {
   color: var(--text);
@@ -321,7 +298,7 @@ onBeforeUnmount(() => {
 #homev2 .cell.tb-c-pow .pw-seed {
   display: inline-flex;
   vertical-align: top;
-  color: var(--accent);
+  color: #89b4fa;
 }
 #homev2 .cell.tb-c-pow .pw-digit {
   display: inline-block;
@@ -346,7 +323,7 @@ onBeforeUnmount(() => {
 }
 #homev2 .cell.tb-c-pow .pw-lines {
   display: grid;
-  padding: 10px 0 12px;
+  padding-top: 14px;
 }
 #homev2 .cell.tb-c-pow .pw-line {
   display: grid;
@@ -354,8 +331,7 @@ onBeforeUnmount(() => {
 #homev2 .cell.tb-c-pow .pw-line code {
   grid-area: 1 / 1;
   display: block;
-  padding-inline: 16px;
-  line-height: 1.7;
+  line-height: 1.85;
   color: var(--text-secondary);
 }
 #homev2 .cell.tb-c-pow .pw-line i {
@@ -369,7 +345,7 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 #homev2 .cell.tb-c-pow .pw-line code.br b {
-  color: var(--accent);
+  color: #89b4fa;
 }
 @media (prefers-reduced-motion: no-preference) {
   #homev2 .cell.tb-c-pow .pw-run-enter-active .pw-seg {
@@ -394,13 +370,10 @@ onBeforeUnmount(() => {
     opacity: 0;
   }
   #homev2 .cell.tb-c-pow .pw-run-leave-active {
-    transition:
-      opacity 200ms ease-in,
-      filter 200ms ease-in;
+    transition: opacity 200ms ease-in;
   }
   #homev2 .cell.tb-c-pow .pw-run-leave-to {
     opacity: 0;
-    filter: blur(2px);
   }
   #homev2 .cell.tb-c-pow .pw-strip {
     transition: transform 900ms var(--tb-move) calc(var(--i) * 40ms);

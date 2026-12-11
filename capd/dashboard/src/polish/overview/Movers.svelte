@@ -2,7 +2,14 @@
 import Icon from "../../components/Icon.svelte";
 import { compact } from "../../lib/format.js";
 
-let { now, before, limit = 60, totals = [0, 0], onpick } = $props();
+let {
+  now,
+  before,
+  limit = 60,
+  totals = [0, 0],
+  onpick,
+  single = false,
+} = $props();
 
 const SHOWN = 6;
 const KIND = {
@@ -81,7 +88,7 @@ const change = (m) => {
 {#if movers && !movers.length}
   <p class="m-auto py-8 text-center text-sm text-balance text-muted-foreground">Nothing moved much since the previous period.</p>
 {:else if movers}
-  <ul class="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
+  <ul class="grid grid-cols-1 gap-x-8 {single ? '' : 'lg:grid-cols-2'}">
     {#each movers as m (`${m.tab.id}:${m.r.value}`)}
       {@const up = m.cur > m.was}
       {@const risky = m.tab.id === "flags" || m.tab.id === "agents" || m.tab.id === "reasons"}
@@ -89,10 +96,10 @@ const change = (m) => {
       {@const now = tone === "danger" ? "stroke-destructive" : up ? "stroke-(--chart-1)" : "stroke-muted-foreground"}
       {@const ratio = m.was ? Math.abs(m.cur - m.was) / m.was : 10}
       {@const moved = Math.min(100, Math.max(4, up ? (Math.log10(1 + ratio) / Math.log10(11)) * 100 : ratio * 100))}
-      <li class="min-w-0 border-b border-border/60 last:border-b-0 lg:[&:nth-last-child(2):nth-child(odd)]:border-b-0">
+      <li class="min-w-0 border-b border-border/60 last:border-b-0 {single ? '' : 'lg:[&:nth-last-child(2):nth-child(odd)]:border-b-0'}">
         <button
           type="button"
-          class="mover grid w-full cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_1.75rem] [@media(hover:hover)]:hover:bg-nav-hover"
+          class="trail mover grid w-full cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 {single ? 'py-1.5' : 'py-3'} text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {single ? '' : 'sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_1.75rem]'} [@media(hover:hover)]:hover:bg-nav-hover"
           title="Show events where {m.tab.column.toLowerCase()} is {m.tab.name(m.r)}"
           onclick={() => onpick([`${m.tab.field}:${m.r.value}`])}
         >
@@ -100,7 +107,7 @@ const change = (m) => {
             {#if m.tab.icon}{@render m.tab.icon(m.r)}{:else}<Icon name={GLYPH[m.tab.id] ?? "activity"} size={15} />{/if}
           </span>
           <span class="flex min-w-0 flex-col gap-0.5">
-            <span class="truncate leading-5">{m.tab.name(m.r)}</span>
+            <span class="leading-5 truncate">{m.tab.name(m.r)}</span>
             <span class="truncate text-xs leading-4 text-muted-foreground">{KIND[m.tab.id] ?? m.tab.column}</span>
           </span>
           <span class="flex min-w-[6.5rem] flex-col items-end gap-0.5">
@@ -116,7 +123,7 @@ const change = (m) => {
             </span>
             <span class="text-xs leading-4 text-muted-foreground tabular-nums">{m.was ? `from ${compact(m.was)}` : "None before"}</span>
           </span>
-          <svg class="size-7 -rotate-90 max-sm:hidden {up ? '' : '-scale-y-100'}" viewBox="0 0 28 28" aria-hidden="true">
+          <svg class="size-7 -rotate-90 max-sm:hidden {single ? 'hidden' : ''} {up ? '' : '-scale-y-100'}" viewBox="0 0 28 28" aria-hidden="true">
             <circle cx="14" cy="14" r="11" fill="none" stroke-width="3" class="stroke-muted" />
             <circle cx="14" cy="14" r="11" fill="none" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="{moved} 100" class={now} />
           </svg>

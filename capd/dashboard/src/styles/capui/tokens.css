@@ -33,6 +33,15 @@
   --animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ease-exit: cubic-bezier(0.4, 0, 0.6, 1);
+  --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ease-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --speed-highlight-in: 0s;
+  --speed-highlight-out: 0.2s;
+  --speed-quick: 0.1s;
+  --speed-regular: 0.25s;
   --color-foreground: var(--foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-error: var(--error);

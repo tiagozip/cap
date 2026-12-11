@@ -2,6 +2,7 @@ import {
   ACTIONS,
   ENTRY_KINDS,
   INSTANCE_TRIGGERS,
+  METRIC_PRESETS,
   OPS,
   RULE_FIELDS,
   risk,
@@ -21,6 +22,8 @@ import {
   serviceLabel,
   WEBHOOK_SERVICES,
 } from "../../../capd/src/policy/webhook-services.js";
+import { accountRoutes } from "./account-routes.js";
+import { ACCOUNT_KEY, accountData } from "./accounts.js";
 import {
   eventDetail,
   insights,
@@ -75,6 +78,18 @@ function normalizeEntry(kind, raw) {
   if (kind === "ua") return ["ua", value];
   if (kind === "visitor")
     return /^[0-9a-f]{16}$/.test(value) ? ["visitor", value] : null;
+  if (kind === "account")
+    return /^[0-9a-f]{16}$/i.test(value)
+      ? ["account", value.toLowerCase()]
+      : null;
+  if (kind === "email_domain") {
+    const domain = value.toLowerCase().replace(/^.*@/, "").replace(/\.$/, "");
+    return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/.test(
+      domain,
+    )
+      ? ["email_domain", domain]
+      : null;
+  }
   return null;
 }
 
@@ -83,6 +98,8 @@ const listSummary = (l) => ({
   name: l.name,
   description: l.description,
   created: l.created,
+  ...(l.kind && { kind: l.kind }),
+  ...(l.source && { source: l.source, refreshed: l.refreshed }),
   count: l.items.filter((i) => !i.expires || i.expires > Date.now()).length,
 });
 
@@ -91,6 +108,7 @@ const listDetail = (l) => ({
   name: l.name,
   description: l.description,
   created: l.created,
+  ...(l.kind && { kind: l.kind }),
   items: l.items
     .filter((i) => !i.expires || i.expires > Date.now())
     .toSorted((a, b) => (b.added ?? 0) - (a.added ?? 0))
@@ -278,9 +296,15 @@ function deliveries(sk, hook) {
 const rulesOut = (rules) =>
   rules.map((r) => ({
     ...r,
-    stage: r.conditions.every((c) => RULE_FIELDS[c.field]?.stage === "request")
-      ? "challenge"
-      : "redeem",
+    stage: r.conditions.some(
+      (c) =>
+        RULE_FIELDS[c.field]?.stage === "account" ||
+        c.field.startsWith("metric:"),
+    )
+      ? "account"
+      : r.conditions.every((c) => RULE_FIELDS[c.field]?.stage === "request")
+        ? "challenge"
+        : "redeem",
   }));
 
 function validateRules(input) {
@@ -305,7 +329,11 @@ function validateRules(input) {
       return { error: `Rule "${name}" has too many conditions` };
     const clean = [];
     for (const c of conditions) {
-      const spec = RULE_FIELDS[c?.field];
+      const spec =
+        RULE_FIELDS[c?.field] ??
+        (/^metric:[a-z0-9_]{1,48}$/.test(c?.field ?? "")
+          ? { type: "metric", stage: "account", label: "A metric" }
+          : undefined);
       if (!spec) return { error: `Rule "${name}" uses an unknown field` };
       if (!OPS[spec.type].includes(c.op))
         return {
@@ -543,6 +571,7 @@ route("GET", "/keys", () =>
         siteKey: key.siteKey,
         name: key.name,
         created: key.created,
+        accounts: key.config?.account?.enabled === true,
         solvesLast24h: current,
         difference: {
           value: change.toFixed(2),
@@ -553,7 +582,441 @@ route("GET", "/keys", () =>
     }),
 );
 
+const AUDIT_SEED = [
+  [
+    "rules",
+    'Added the rule "Block users and devices on the block list"',
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    2,
+  ],
+  [
+    "blocks",
+    "Asked 45.89.76.90 for a code until unblocked",
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    5,
+  ],
+  [
+    "lists",
+    'Added 3 entries to "Block list"',
+    { type: "api", name: "Backend" },
+    9,
+  ],
+  [
+    "accounts",
+    "Marked omar.garcia7@gmx.de as suspicious",
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    26,
+  ],
+  [
+    "config",
+    "Turned on account protection",
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    50,
+  ],
+  [
+    "webhooks",
+    'Created the webhook "Slack alerts"',
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    74,
+  ],
+  [
+    "feeds",
+    'Subscribed to the ban feed "Spamhaus DROP"',
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    120,
+  ],
+  [
+    "lists",
+    'Removed 12 expired entries from "Block list"',
+    { type: "cap", name: "Cap" },
+    168,
+  ],
+  ["accounts", "Synced 276 users", { type: "sync" }, 190],
+  [
+    "rules",
+    'Changed the rule "Challenge new devices"',
+    { type: "mcp", name: "Claude" },
+    240,
+  ],
+  [
+    "keys",
+    'Renamed the key to "Account login"',
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    400,
+  ],
+  [
+    "apikeys",
+    'Created the API key "Backend"',
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    520,
+  ],
+  [
+    "keys",
+    'Created the key "Account login"',
+    {
+      type: "dashboard",
+      id: "s7f3a1c9e2b4d6",
+      name: "Dashboard",
+      via: "Admin key",
+      device: "Firefox on macOS",
+    },
+    700,
+  ],
+];
+
+const auditFor = (key) =>
+  AUDIT_SEED.map(([kind, summary, actor, hoursAgo], i) => {
+    const at = Date.now() - hoursAgo * 3_600_000;
+    return {
+      id: `${String(at).padStart(15, "0")}${String(i).padStart(3, "0")}${key.siteKey}`,
+      at,
+      siteKey: key.siteKey,
+      keyName: key.name,
+      kind,
+      summary,
+      actor,
+    };
+  });
+
+const readAudit = (entries, query) => {
+  const kinds = query.get("kind")?.split(",");
+  const actor = query.get("actor");
+  const from = Number(query.get("from")) || 0;
+  const to = Number(query.get("to")) || Infinity;
+  const cursor = query.get("cursor");
+  const limit = Number(query.get("limit")) || 50;
+  const list = entries
+    .filter(
+      (e) =>
+        e.at >= from &&
+        e.at <= to &&
+        (!kinds || kinds.includes(e.kind)) &&
+        (!actor || e.actor.type === actor.split(":")[0]) &&
+        (!cursor || e.id < cursor),
+    )
+    .toSorted((a, b) => b.at - a.at);
+  const page = list.slice(0, limit);
+  return {
+    entries: page,
+    next: list.length > limit ? page.at(-1).id : null,
+  };
+};
+
+route("GET", "/audit", ({ query }) =>
+  readAudit(
+    state.keys
+      .flatMap(auditFor)
+      .filter(
+        (e) =>
+          Number(e.id.slice(15, 18)) % state.keys.length ===
+          state.keys.findIndex((k) => k.siteKey === e.siteKey),
+      ),
+    query,
+  ),
+);
+
+route("GET", "/projects/:pid/audit", ({ params, query }) => {
+  const key = findKey(params.pid);
+  return readAudit(key ? auditFor(key) : [], query);
+});
+
+route(
+  "GET",
+  "/keys/:siteKey/audit",
+  withKey(({ key, query }) => readAudit(auditFor(key), query)),
+);
+
+const feedsOf = (key) => {
+  key.feeds ??= [
+    {
+      id: "f_spamhaus",
+      name: "Spamhaus DROP",
+      url: "https://www.spamhaus.org/drop/drop.txt",
+      format: "lines",
+      kind: "cidr",
+      action: "block",
+      interval: 86400,
+      headers: [],
+      secretHint: "whsec_…4f2a",
+      enabled: true,
+      lastRun: {
+        at: Date.now() - 5 * 3_600_000,
+        ok: true,
+        added: 12,
+        removed: 3,
+        total: 1284,
+        status: 200,
+      },
+    },
+    {
+      id: "f_support",
+      name: "Support desk verified users",
+      url: "https://support.example.com/cap/verified.json",
+      format: "json",
+      kind: "user",
+      action: "allow",
+      interval: 3600,
+      headers: [{ name: "Authorization", value: "" }],
+      secretHint: "whsec_…91c0",
+      enabled: true,
+      lastRun: {
+        at: Date.now() - 40 * 60_000,
+        ok: true,
+        unchanged: true,
+        total: 86,
+      },
+    },
+  ];
+  return key.feeds;
+};
+
+route(
+  "GET",
+  "/keys/:siteKey/feeds",
+  withKey(({ key }) => ({ feeds: feedsOf(key) })),
+);
+
+route(
+  "PUT",
+  "/keys/:siteKey/feeds/:id",
+  withKey(({ key, params, body }) => {
+    const feed = feedsOf(key).find((f) => f.id === params.id);
+    if (!feed) return { error: "Not found" };
+    Object.assign(feed, body);
+    return { success: true, feed };
+  }),
+);
+
+route(
+  "POST",
+  "/keys/:siteKey/feeds/:id/run",
+  withKey(({ key, params }) => {
+    const feed = feedsOf(key).find((f) => f.id === params.id);
+    if (!feed) return { error: "Not found" };
+    feed.lastRun = {
+      at: Date.now(),
+      ok: true,
+      unchanged: true,
+      total: feed.lastRun?.total ?? 0,
+      status: 200,
+    };
+    return { success: true, feed };
+  }),
+);
+
+route(
+  "POST",
+  "/keys/:siteKey/feeds",
+  withKey(({ key, body }) => {
+    if (feedsOf(key).length >= 10)
+      return fail("You can add at most 10 feeds to a key");
+    const secret = `whsec_${newHex(24)}`;
+    const feed = {
+      name: body?.name || "Feed",
+      url: body?.url ?? "",
+      format: body?.format ?? "lines",
+      kind: body?.kind ?? "ip",
+      action: body?.action ?? "block",
+      interval: body?.interval ?? 3600,
+      headers: body?.headers ?? [],
+      enabled: body?.enabled ?? true,
+      id: `f_${newHex(8)}`,
+      secretHint: `whsec_…${secret.slice(-4)}`,
+      created: Date.now(),
+      lastRun: null,
+    };
+    key.feeds.push(feed);
+    save();
+    return { success: true, feed, secret };
+  }),
+);
+
+route(
+  "DELETE",
+  "/keys/:siteKey/feeds/:id",
+  withKey(({ key, params }) => {
+    if (!feedsOf(key).some((f) => f.id === params.id))
+      return fail("Feed not found");
+    key.feeds = key.feeds.filter((f) => f.id !== params.id);
+    save();
+    return { success: true, removed: 0 };
+  }),
+);
+
+route(
+  "POST",
+  "/keys/:siteKey/feeds/:id/rotate",
+  withKey(({ key, params }) => {
+    const feed = feedsOf(key).find((f) => f.id === params.id);
+    if (!feed) return fail("Feed not found");
+    const secret = `whsec_${newHex(24)}`;
+    feed.secretHint = `whsec_…${secret.slice(-4)}`;
+    save();
+    return { success: true, feed, secret };
+  }),
+);
+
+route(
+  "GET",
+  "/keys/:siteKey/explore/views",
+  withKey(({ key }) => ({ views: structuredClone(key.views ?? []) })),
+);
+
+route(
+  "PUT",
+  "/keys/:siteKey/explore/views",
+  withKey(({ key, body }) => {
+    const views = body?.views ?? [];
+    if (new Set(views.map((v) => v.id)).size !== views.length)
+      return fail("Two views share an id");
+    key.views = structuredClone(views);
+    save();
+    return { success: true, views };
+  }),
+);
+
+route(
+  "GET",
+  "/keys/:siteKey/gate",
+  withKey(({ query }) => {
+    const spans = {
+      "1h": 3_600_000,
+      "7d": 7 * 86_400_000,
+      "30d": 30 * 86_400_000,
+    };
+    const to = Number(query.get("to")) || Date.now();
+    const from =
+      Number(query.get("from")) ||
+      to - (spans[query.get("range")] ?? 86_400_000);
+    const bucket = Math.max(
+      60_000,
+      Math.ceil((to - from) / 48 / 60_000) * 60_000,
+    );
+    const series = [];
+    for (let b = from; b < to; b += bucket)
+      series.push({ b, allow: 0, challenge: 0, deny: 0, maze: 0 });
+    const zero = { allow: 0, challenge: 0, deny: 0, maze: 0 };
+    return {
+      range: { from, to, bucket },
+      totals: { ...zero },
+      previous: { ...zero },
+      series,
+      top: Object.fromEntries(
+        ["rule", "path", "country", "asn_org", "browser", "origin"].map((d) => [
+          d,
+          [],
+        ]),
+      ),
+      storage: "duckdb",
+    };
+  }),
+);
+
+const describeProject = (pid) => {
+  const draft = state.drafts?.find((d) => d.id === pid);
+  if (draft) return { ...draft, keys: [] };
+  const key = findKey(pid);
+  if (!key) return null;
+  return {
+    id: key.siteKey,
+    name: key.project ?? key.name,
+    keys: [{ siteKey: key.siteKey, name: key.name }],
+  };
+};
+
+route("GET", "/projects/:pid", ({ params }) => {
+  const project = describeProject(params.pid);
+  if (!project) return fail("Project not found");
+  return { project, accounts: 0 };
+});
+
+route("POST", "/projects/:pid/keys", ({ params, body }) => {
+  const project = describeProject(params.pid);
+  if (!project) return fail("Project not found");
+  const key = findKey(body?.siteKey);
+  if (!key) return fail("Key not found");
+  if (key.siteKey === params.pid)
+    return fail("This key is already in the project");
+  key.project = project.name;
+  if (state.drafts?.some((d) => d.id === params.pid))
+    state.drafts = state.drafts.filter((d) => d.id !== params.pid);
+  save();
+  return { project: describeProject(params.pid) ?? project };
+});
+
+route("GET", "/projects", () => [
+  ...state.keys.map((k) => ({
+    id: k.siteKey,
+    name: k.project ?? k.name,
+    keys: [{ siteKey: k.siteKey, name: k.name }],
+  })),
+  ...(state.drafts ?? []).map((d) => ({ ...d, keys: [] })),
+]);
+
+route("POST", "/projects", ({ body }) => {
+  const project = { id: `p_${newHex(6)}`, name: body?.name || "Project" };
+  state.drafts = [...(state.drafts ?? []), project];
+  save();
+  return { project: { ...project, keys: [] } };
+});
+
+route("DELETE", "/projects/:pid", ({ params }) => {
+  state.drafts = (state.drafts ?? []).filter((d) => d.id !== params.pid);
+  save();
+  return { success: true };
+});
+
 route("POST", "/keys", ({ body }) => {
+  const draft = state.drafts?.find((d) => d.id === body?.project);
+  if (draft) state.drafts = state.drafts.filter((d) => d !== draft);
   const siteKey = newHex(5);
   const secretKey = newSecret();
   const config = {
@@ -573,6 +1036,7 @@ route("POST", "/keys", ({ body }) => {
   state.keys.push({
     siteKey,
     name: body?.name || siteKey,
+    ...(draft && { project: draft.name }),
     created: Date.now(),
     secret: secretKey,
     config,
@@ -604,6 +1068,12 @@ route(
       if (v === undefined) continue;
       if (k === "signalActions") next[k] = cleanSignalActions(v);
       else if (k === "agentActions") next[k] = cleanAgentActions(v);
+      else if (k === "account")
+        next[k] = {
+          ...next.account,
+          ...v,
+          email: { ...next.account?.email, ...v?.email },
+        };
       else next[k] = v;
     }
     next.saltSize = 32;
@@ -758,21 +1228,41 @@ route(
   ),
 );
 
+const signupFlags = (query) => {
+  const span = { "24h": 1, "7d": 7, "30d": 30 }[query.get("range")] ?? 7;
+  const since = Date.now() - span * 86_400_000;
+  const counts = new Map();
+  for (const e of accountData().events)
+    if (e.action.startsWith("signup") && e.ts >= since)
+      for (const f of e.flags) counts.set(f, (counts.get(f) ?? 0) + 1);
+  return {
+    flag: [...counts]
+      .map(([value, n]) => ({ value, n, blocked: 0 }))
+      .sort((a, b) => b.n - a.n)
+      .slice(0, Number(query.get("limit")) || 10),
+  };
+};
+
 route(
   "GET",
   "/keys/:siteKey/analytics/top",
   withKey(({ key, query }) =>
-    topDimensions(
-      key.siteKey,
-      {
-        ...queryOpts(query),
-        dims: (
-          query.get("dims") ?? "country,asn_org,flag,agent,reason,browser,os"
-        ).split(","),
-        limit: Number(query.get("limit")) || 10,
-      },
-      retention(),
-    ),
+    key.siteKey === ACCOUNT_KEY &&
+    query.get("dims") === "flag" &&
+    query.getAll("f").includes("action:signup")
+      ? signupFlags(query)
+      : topDimensions(
+          key.siteKey,
+          {
+            ...queryOpts(query),
+            dims: (
+              query.get("dims") ??
+              "country,asn_org,flag,agent,reason,browser,os"
+            ).split(","),
+            limit: Number(query.get("limit")) || 10,
+          },
+          retention(),
+        ),
   ),
 );
 
@@ -875,7 +1365,8 @@ route(
   "/keys/:siteKey/events/:id",
   ({ params }) =>
     (findKey(params.siteKey) &&
-      eventDetail(params.siteKey, decodeURIComponent(params.id))) ??
+      (eventDetail(params.siteKey, params.id) ??
+        accounts.eventDetail(params.siteKey, params.id))) ||
     fail("Event not found"),
 );
 
@@ -1534,10 +2025,24 @@ route(
     if (error) return fail(error);
     const lists = new Set(state.lists.map((l) => l.id));
     const missing = rules.find((r) =>
-      r.conditions.some((c) => c.field === "list" && !lists.has(c.value)),
+      r.conditions.some(
+        (c) => RULE_FIELDS[c.field]?.type === "list" && !lists.has(c.value),
+      ),
     );
     if (missing)
       return fail(`Rule "${missing.name}" points at a list that doesn't exist`);
+    const metrics = new Set(
+      [...METRIC_PRESETS, ...(state.accounts?.metrics ?? [])].map(
+        (m) => `metric:${m.id}`,
+      ),
+    );
+    const stray = rules.find((r) =>
+      r.conditions.some(
+        (c) => c.field.startsWith("metric:") && !metrics.has(c.field),
+      ),
+    );
+    if (stray)
+      return fail(`Rule "${stray.name}" uses a metric that doesn't exist`);
     state.rules[key.siteKey] = rules;
     save();
     return { success: true, rules };
@@ -1566,15 +2071,85 @@ route("GET", "/lists", () =>
   state.lists.map(listSummary).toSorted((a, b) => b.created - a.created),
 );
 
+const DISPOSABLE_DOMAINS = [
+  "10minutemail.com",
+  "20minutemail.com",
+  "33mail.com",
+  "dispostable.com",
+  "emailondeck.com",
+  "fakeinbox.com",
+  "getairmail.com",
+  "getnada.com",
+  "guerrillamail.com",
+  "guerrillamail.net",
+  "guerrillamailblock.com",
+  "harakirimail.com",
+  "inboxkitten.com",
+  "mailcatch.com",
+  "maildrop.cc",
+  "mailinator.com",
+  "mailnesia.com",
+  "mintemail.com",
+  "mohmal.com",
+  "moakt.com",
+  "mytemp.email",
+  "sharklasers.com",
+  "spamgourmet.com",
+  "temp-mail.org",
+  "tempail.com",
+  "tempmail.dev",
+  "tempmailo.com",
+  "throwawaymail.com",
+  "trashmail.com",
+  "yopmail.com",
+];
+
+route("POST", "/lists/disposable", () => {
+  const id = "l_disposable";
+  let list = state.lists.find((l) => l.id === id);
+  if (!list) {
+    list = {
+      id,
+      name: "Disposable email domains",
+      description:
+        "Throwaway email providers from the disposable-email-domains project",
+      created: Date.now(),
+      items: [],
+    };
+    state.lists.push(list);
+  }
+  const now = Date.now();
+  list.items = DISPOSABLE_DOMAINS.map((value) => ({
+    kind: "email_domain",
+    value,
+    note: "",
+    added: now,
+    expires: null,
+  }));
+  list.source = "disposable";
+  list.refreshed = now;
+  save();
+  return { success: true, id, count: list.items.length };
+});
+
 route("POST", "/lists", ({ body }) => {
   const name = String(body?.name ?? "").trim();
   if (!name || name.length > 80)
     return fail("Give the list a name of up to 80 characters");
+  if (
+    state.lists.some(
+      (l) =>
+        !/^(blk|chl|alw)_/.test(l.id) &&
+        l.name.trim().toLowerCase() === name.toLowerCase(),
+    )
+  )
+    return fail("A list with this name already exists");
   const list = {
     id: `l_${newHex(5)}`,
     name,
     description: body?.description?.trim() ?? "",
     created: Date.now(),
+    ...(["user", "device", "ip"].includes(body?.kind) && { kind: body.kind }),
     items: [],
   };
   state.lists.push(list);
@@ -1614,7 +2189,9 @@ route(
   withList(({ list }) => {
     const used = Object.values(state.rules).some((rules) =>
       rules.some((r) =>
-        r.conditions.some((c) => c.field === "list" && c.value === list.id),
+        r.conditions.some(
+          (c) => RULE_FIELDS[c.field]?.type === "list" && c.value === list.id,
+        ),
       ),
     );
     if (used)
@@ -1632,6 +2209,36 @@ route(
     const res = addItems(list, body?.items);
     save();
     return res;
+  }),
+);
+
+route(
+  "PATCH",
+  "/lists/:id/items",
+  withList(({ list, body }) => {
+    const now = Date.now();
+    const missing = [];
+    let updated = 0;
+    for (const item of body?.items ?? []) {
+      const entry = normalizeEntry(item.kind, item.value);
+      const hit =
+        entry &&
+        list.items.find((i) => i.kind === entry[0] && i.value === entry[1]);
+      if (!hit || (hit.expires && hit.expires <= now)) {
+        missing.push(item.value);
+        continue;
+      }
+      if (item.ttl !== undefined)
+        hit.expires = item.ttl ? now + item.ttl * 1000 : null;
+      if (item.expires !== undefined) hit.expires = item.expires || null;
+      if (item.note !== undefined)
+        hit.note = String(item.note ?? "")
+          .trim()
+          .slice(0, 200);
+      updated++;
+    }
+    save();
+    return { success: true, updated, missing };
   }),
 );
 
@@ -1921,12 +2528,13 @@ route("POST", "/settings/proxy-auth/secret", () => {
 route("GET", "/settings/apikeys", () =>
   state.apikeys
     .toSorted((a, b) => b.created - a.created)
-    .map((k) => ({
+    .map((k, i) => ({
       name: k.name,
       id: k.id,
       created: new Date(k.created).toISOString(),
       siteKeys: k.siteKeys,
       readonly: k.readonly,
+      ...(i < 2 && { app: { name: "Claude Code", connected: i === 0 } }),
     })),
 );
 
@@ -2184,11 +2792,17 @@ const grants = () => {
   return state.grants;
 };
 
-route("GET", "/oauth/grants", () => grants().map(({ log, ...g }) => g));
+route("GET", "/oauth/grants", () =>
+  grants().map(({ log, ...g }, i) => ({
+    ...g,
+    apiKeys: i === 0 ? [{ id: "ak_demo", name: "CI deploy checks" }] : [],
+  })),
+);
 
-route("GET", "/oauth/requests/:id", () => ({
+route("GET", "/oauth/requests/:id", ({ params }) => ({
   clientName: "Claude Code",
-  redirectTo: "localhost:33418",
+  redirectTo: params.id === "remote" ? "mcp.example.net" : "localhost:33418",
+  local: params.id !== "remote",
   readOnly: false,
 }));
 
@@ -2205,6 +2819,15 @@ route("DELETE", "/oauth/grants/:id", ({ params }) => {
   state.grants = grants().filter((x) => x.id !== params.id);
   save();
   return { success: true };
+});
+
+const accounts = accountRoutes({
+  route,
+  fail,
+  findKey,
+  state,
+  save,
+  validateRules,
 });
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -2234,3 +2857,174 @@ export async function handle(method, path, body) {
     return fail("Something went wrong in the demo");
   }
 }
+
+route("PATCH", "/projects/:pid", ({ params, body }) => {
+  const key = state.keys.find((item) => item.siteKey === params.pid);
+  const draft = state.drafts?.find((item) => item.id === params.pid);
+  if (!key && !draft) return fail("Project not found");
+  if (body?.account && !key)
+    return fail(
+      "Create a key in this project before changing its account settings",
+    );
+  if (body?.account)
+    key.config.account = {
+      ...key.config.account,
+      ...body.account,
+      email: { ...key.config.account?.email, ...body.account.email },
+    };
+  const name =
+    body?.name == null
+      ? (key?.project ?? key?.name ?? draft.name)
+      : String(body.name).trim();
+  if (!name || name.length > 80)
+    return fail("Enter a project name of up to 80 characters");
+  if (body?.name != null && key) key.project = name;
+  else if (body?.name != null) draft.name = name;
+  save();
+  return {
+    project: {
+      id: params.pid,
+      name,
+      keys: key ? [{ siteKey: key.siteKey, name: key.name }] : [],
+    },
+  };
+});
+
+const REV_ACTOR = {
+  type: "dashboard",
+  name: "Dashboard",
+  via: "Admin key",
+  device: "Firefox on macOS",
+};
+
+const revShape = (r) =>
+  JSON.stringify({
+    name: r.name,
+    enabled: r.enabled !== false,
+    match: r.match,
+    action: r.action,
+    factor: r.factor ?? null,
+    conditions: r.conditions,
+  });
+
+const revDiff = (before = [], after = []) => {
+  const old = new Map(before.map((r) => [r.id, r]));
+  const next = new Map(after.map((r) => [r.id, r]));
+  const changed = after
+    .filter((r) => old.has(r.id) && revShape(old.get(r.id)) !== revShape(r))
+    .map((r) => {
+      const was = old.get(r.id);
+      return {
+        name: r.name,
+        fields: [
+          ["name", "name"],
+          ["enabled", "on or off"],
+          ["action", "action"],
+          ["match", "match"],
+          ["factor", "puzzle factor"],
+          ["conditions", "conditions"],
+        ]
+          .filter(
+            ([k]) =>
+              JSON.stringify(was[k] ?? null) !== JSON.stringify(r[k] ?? null),
+          )
+          .map(([, label]) => label),
+      };
+    });
+  const order = (list) => list.map((r) => r.id).filter((id) => old.has(id));
+  const added = after.filter((r) => !old.has(r.id)).map((r) => r.name);
+  const removed = before.filter((r) => !next.has(r.id)).map((r) => r.name);
+  return {
+    added,
+    removed,
+    changed,
+    moved:
+      !added.length &&
+      !removed.length &&
+      JSON.stringify(order(after)) !==
+        JSON.stringify(order(before).filter((id) => next.has(id))),
+  };
+};
+
+const ruleRevisions = (sk) => {
+  state.ruleRevisions ??= {};
+  const live = structuredClone(state.rules[sk] ?? []);
+  let revs = state.ruleRevisions[sk];
+  if (!revs) {
+    const now = Date.now();
+    const base = live.filter((r) => !/block list$/i.test(r.name));
+    const older = base.map((r) =>
+      r.name.startsWith("Challenge takeover")
+        ? {
+            ...r,
+            conditions: r.conditions.map((c) => ({ ...c, value: 70 })),
+          }
+        : r,
+    );
+    const first = older.filter((r) => !r.name.startsWith("Challenge shared"));
+    revs = [
+      { n: 1, at: now - 41 * 86_400_000, by: null, rules: first },
+      { n: 2, at: now - 9 * 86_400_000, by: REV_ACTOR, rules: older },
+      { n: 3, at: now - 3 * 86_400_000, by: REV_ACTOR, rules: base },
+      { n: 4, at: now - 2 * 3_600_000, by: REV_ACTOR, rules: live },
+    ];
+    state.ruleRevisions[sk] = revs;
+  }
+  const last = revs.at(-1);
+  if (JSON.stringify(last.rules) !== JSON.stringify(live)) {
+    revs.push({ n: last.n + 1, at: Date.now(), by: REV_ACTOR, rules: live });
+    save();
+  }
+  return revs;
+};
+
+route(
+  "GET",
+  "/keys/:siteKey/rules/revisions",
+  withKey(({ key }) => {
+    const revs = ruleRevisions(key.siteKey);
+    return {
+      current: revs.at(-1).n,
+      revisions: revs
+        .map((r, i) => ({
+          n: r.n,
+          at: r.at,
+          by: r.by,
+          count: r.rules.length,
+          changes: i ? revDiff(revs[i - 1].rules, r.rules) : null,
+        }))
+        .reverse(),
+    };
+  }),
+);
+
+route(
+  "GET",
+  "/keys/:siteKey/rules/revisions/:revision",
+  withKey(({ key, params }) => {
+    const revs = ruleRevisions(key.siteKey);
+    const rev = revs.find((r) => r.n === Number(params.revision));
+    if (!rev) return fail("Revision not found");
+    const live = state.rules[key.siteKey] ?? [];
+    return {
+      ...rev,
+      current: revs.at(-1).n,
+      live,
+      diff: revDiff(rev.rules, live),
+    };
+  }),
+);
+
+route(
+  "POST",
+  "/keys/:siteKey/rules/revisions/:revision/restore",
+  withKey(({ key, params }) => {
+    const revs = ruleRevisions(key.siteKey);
+    const rev = revs.find((r) => r.n === Number(params.revision));
+    if (!rev) return fail("Revision not found");
+    state.rules[key.siteKey] = structuredClone(rev.rules);
+    const next = ruleRevisions(key.siteKey).at(-1).n;
+    save();
+    return { success: true, revision: next };
+  }),
+);

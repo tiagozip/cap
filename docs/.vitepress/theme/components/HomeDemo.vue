@@ -10,7 +10,7 @@ const torchLines = [
   { text: "puppeteer-extra-stealth · webdriver_stripped · blocked", kind: 1 },
   { text: "python-requests · no token · rejected", kind: 1 },
   { text: "Safari on iPhone · 2.4 s · passed", kind: 2 },
-  { text: "Camoufox · geometry_quantized · blocked", kind: 1 },
+  { text: "Puppeteer · stealth_patches · blocked", kind: 1 },
   { text: "chrome-headless-shell · chrome_object_missing · blocked", kind: 1 },
   { text: "Canvas Blocker extension · native_tamper · harder puzzle", kind: 3 },
   { text: "HeadlessChrome/142 · headless_token · blocked", kind: 1 },
@@ -220,7 +220,9 @@ onBeforeUnmount(() => {
     <div ref="cardEl" class="demo" data-torch-ignore :data-tab="tab">
       <div class="demo-panes">
         <div class="demo-try" aria-hidden="true">
-          <span>{{ tab === "bot" ? t.demoTryBot : t.demoTry }}</span>
+          <Transition name="try" mode="out-in">
+            <span :key="tab">{{ tab === "bot" ? t.demoTryBot : t.demoTry }}</span>
+          </Transition>
           <svg viewBox="0 0 72 46" width="72" height="46" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M10 4c2 18 12 32 30 34 8 1 16 0 24-3" />
             <path d="M56 29l9 5-8 6" />
@@ -377,6 +379,21 @@ onBeforeUnmount(() => {
 #homev2 .demo-try svg {
   justify-self: end;
 }
+#homev2 .try-enter-active {
+  transition:
+    opacity 260ms var(--ease-out),
+    filter 260ms var(--ease-out);
+}
+#homev2 .try-leave-active {
+  transition:
+    opacity 120ms ease,
+    filter 120ms ease;
+}
+#homev2 .try-enter-from,
+#homev2 .try-leave-to {
+  opacity: 0;
+  filter: blur(4px);
+}
 @media (max-width: 760px) {
   #homev2 .demo-try {
     display: none;
@@ -515,6 +532,7 @@ onBeforeUnmount(() => {
     visibility 0s linear 100ms;
 }
 #homev2 .demo-widget {
+  filter: drop-shadow(0 1px 1px #00000052) drop-shadow(0 5px 8px #0000003d) drop-shadow(0 18px 28px #00000061);
   display: block;
   width: 260px;
   min-height: 58px;
@@ -541,7 +559,9 @@ onBeforeUnmount(() => {
   #homev2 .demo-pane[data-active="false"] {
     transform: none;
   }
-  #homev2 .hero-tab-thumb {
+  #homev2 .hero-tab-thumb,
+  #homev2 .try-enter-active,
+  #homev2 .try-leave-active {
     transition: none;
   }
 }

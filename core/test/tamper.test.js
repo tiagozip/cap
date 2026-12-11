@@ -8,6 +8,7 @@ import {
   serializeBound,
   verifyInstrumentationResult,
 } from "../src/instrumentation.js";
+import { SIGNALS } from "../src/signals.js";
 import {
   boundData,
   boundPayload,
@@ -205,9 +206,9 @@ describe("script hardening", () => {
           obfuscationLevel: level,
           behavior: true,
         });
-        const src = inflateRawSync(
-          Buffer.from(meta.instrumentation, "base64"),
-        ).toString();
+        const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64"))
+          .toString()
+          .replace(SIGNALS, "");
         for (const seed of meta.binding.hs) {
           expect(src).not.toContain(String(seed));
         }
@@ -227,9 +228,9 @@ describe("script hardening", () => {
 
   test("a wrapped addEventListener is tolerated but every event is brand checked", async () => {
     const meta = await generateInstrumentation({ obfuscationLevel: 1 });
-    const src = inflateRawSync(
-      Buffer.from(meta.instrumentation, "base64"),
-    ).toString();
+    const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64"))
+      .toString()
+      .replace(SIGNALS, "");
     const list = src.slice(src.indexOf("[native code]"), src.indexOf("for("));
     expect(list).not.toContain("EventTarget.prototype.addEventListener]");
     expect(list).toContain('(Event.prototype,"timeStamp").get]');

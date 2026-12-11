@@ -115,6 +115,7 @@ function seed() {
       blockNonBrowserUA: null,
       requiredHeaders: null,
       ...m.def.config,
+      account: { ...m.def.config?.account, enabled: true },
       name: m.def.name,
     },
   }));
@@ -191,7 +192,7 @@ function seed() {
           30,
         ),
         item("country", "KP", "", 29 * 24),
-        item("asn", "9009", "Proxy network", 12 * 24, 7),
+        item("asn", "9009", "Proxy network", 12 * 24, 30),
       ],
     });
   }

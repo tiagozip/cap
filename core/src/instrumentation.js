@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import { detectAutomation } from "./detect.js";
+import { SIGNALS } from "./signals.js";
 
 let _obfuscator = null;
 async function getObfuscator() {
@@ -72,11 +73,16 @@ const rHex = (len = 16) => randomBytes(len).toString("hex").slice(0, len);
 const fastRnd = (a, b) => a + ((Math.random() * (b - a + 1)) | 0);
 const VAR_LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const VAR_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+const RESERVED = new Set(
+  "true null void this case else enum eval with break catch class const false super throw while yield delete export import public return static switch typeof default extends finally package private continue debugger function arguments interface protected implements instanceof undefined".split(
+    " ",
+  ),
+);
 const rVar = (len) => {
-  if (!len) len = ((Math.random() * 7) | 0) + 4;
+  const size = len || ((Math.random() * 7) | 0) + 4;
   let s = VAR_LETTERS[(Math.random() * 26) | 0];
-  for (let i = 1; i < len; i++) s += VAR_CHARS[(Math.random() * 36) | 0];
-  return s;
+  for (let i = 1; i < size; i++) s += VAR_CHARS[(Math.random() * 36) | 0];
+  return RESERVED.has(s) ? rVar(len) : s;
 };
 const toInt32 = (n) => n | 0;
 
@@ -347,7 +353,7 @@ const PROBE_FONT_STACKS = [
   "'Noto Sans'",
 ];
 
-function buildProbe(P) {
+function buildProbe(P, sg) {
   const sf = rVar();
   const nat = rVar();
   const fields = [
@@ -394,7 +400,7 @@ function buildProbe(P) {
     `var ${P}={};function ${sf}(k,f){try{${P}[k]=f()}catch(e){${P}[k]=null}}` +
     `function ${nat}(fn){try{return /\\{\\s*\\[native code\\]\\s*\\}/.test(Function.prototype.toString.call(fn))}catch(e){return true}}` +
     fields.join("") +
-    `var ${nv}=${collect};${sf}("mainNav",${nv});` +
+    `var ${nv}=${collect};${sf}("mainNav",${nv});${sf}("sg",${sg});` +
     `var ${gpP}=new Promise(function(r){try{var g=navigator.gpu;if(!g){r(null);return}var t=setTimeout(function(){r(null)},900);g.requestAdapter().then(function(a){clearTimeout(t);if(!a){r({v:"",a:"",f:false,n:true});return}var i=a.info||{};r({v:String(i.vendor||"").slice(0,32),a:String(i.architecture||"").slice(0,32),f:!!(i.isFallbackAdapter||a.isFallbackAdapter),n:false})},function(){clearTimeout(t);r(null)})}catch(e){r(null)}});` +
     `var ${vcP}=new Promise(function(r){try{var s=speechSynthesis,f=function(){var v=s.getVoices();if(!v.length)return false;var g=0;for(var i=0;i<v.length;i++)if(/^Google /.test(v[i].name))g++;r([v.length,g]);return true};if(f())return;var t=setTimeout(function(){r(null)},900);s.addEventListener("voiceschanged",function(){if(f())clearTimeout(t)})}catch(e){r(null)}});` +
     `var ${lcP}=new Promise(function(r){var t,k;function d(v){clearTimeout(t);try{k&&k.stop()}catch(x){}r(v)}t=setTimeout(function(){d(null)},800);try{var c=document.createElement("canvas");if(!c.captureStream){d(null);return}k=c.captureStream().getVideoTracks()[0];var h="1.00000000000000011102230246251565404236316680908203125";var f=h+Array(850-h.length).join("0")+"1";k.applyConstraints({mandatory:{maxWidth:"99999999999"}}).then(function(){var w=k.getConstraints().width;return k.applyConstraints({mandatory:{maxAspectRatio:f}}).then(function(){var a=k.getConstraints().aspectRatio;d([w&&typeof w.max==="number"?w.max:null,a&&typeof a.max==="number"?a.max>1:null])})}).catch(function(){d(null)})}catch(e){d(null)}});` +
@@ -676,6 +682,7 @@ function buildClientScript({
   fold,
   cfg,
   noWasm,
+  sg,
 }) {
   const h = hashWith(checkSeed);
   const pn = new Map();
@@ -762,7 +769,7 @@ function buildClientScript({
   const post = (m) => `${N("$P")}.postMessage(${m},"*")`;
   return `(function(){${prelude}if(!${N("$ok")}){parent.postMessage({type:"cap:error",nonce:${nonce},reason:"natives_tampered"},"*");return}${helpers}var ${iso}=0;try{${N("$P")}.document.nodeType}catch(e){${iso}=1}var ${t0}=${N("$now")}(),${fin},${finP}=new Promise(function(r){${fin}=r}),${col}=null;window.addEventListener("message",function(e){var d=e.data;if(e.source===${N("$P")}&&d&&d.type==="cap:finalize"&&d.nonce===${nonce})${fin}()});try{${col}=(${randomizeNames(`${COLLECTOR_HEAD}${cfg.bh ? COLLECTOR_TRACE : ""}${COLLECTOR_TAIL}`)})(${iso}?window:parent,window,JSON.parse(${JSON.stringify(JSON.stringify(cfg))}),${CDP_PROBE})}catch(e){${col}=null}window.addEventListener("pagehide",function(){try{if(${col})${col}.stop()}catch(e){}});${post(`{type:"cap:ready",nonce:${nonce},observe:${observe}}`)};window.onload=async function(){var ${dvKey}=null;try {var ${agAll}=[];${dvKey}=await (async function(){${shuffle(envChecks).join("")}${blockChecks}${agentScan}
       var ${vars[0]}=${initVals[0]};var ${vars[1]}=${initVals[1]};var ${vars[2]}=${initVals[2]};var ${vars[3]}=${initVals[3]};${clientEqs}
-      var ${outKey}={};${outKey}["${vars[0]}"]=${vars[0]};${outKey}["${vars[1]}"]=${vars[1]};${outKey}["${vars[2]}"]=${vars[2]};${outKey}["${vars[3]}"]=${vars[3]};return ${outKey};})();if (!${dvKey} || typeof ${dvKey} !== 'object') throw 0;${buildProbe(pKey)}var ${emit}=function(${lw}){if(${col}){var ${mk}=${col}.marks();for(var i=0;i<${mk}.length;i++)if(${agAll}.indexOf(${mk}[i])<0)${agAll}.push(${mk}[i])}${agAll}.sort();var ${data}={${collected}};if(${lw}){${data}.ia=null;${data}.bh=null;${data}.lw=1}if(${iso}){${data}.ia=null;${data}.bh=null;${data}.is=1}var ${ser}=${N("$S")}(${data}),${g1}=${N("$H")}(${ser},(${seedKeys[0][1]}^${N("$H")}(${mix},${seedKeys[0][0]}))>>>0),${g2}=${N("$H")}(${ser},(${seedKeys[1][1]}^${N("$H")}(${mix},${seedKeys[1][0]}))>>>0),${st}={};${folds}return {i:${nonce},state:${st},d:${ser}}};${observe ? `${post(`{type:"cap:instr",nonce:${nonce},early:true,result:${emit}(1)}`)};await ${finP};` : ""}var ${res}=${emit}(0);if(${col})${col}.stop();${post(`{type:"cap:instr",nonce:${nonce},result:${res}}`)};} catch (e) {try{if(${col})${col}.stop()}catch(x){}${post(`{type:"cap:error",nonce:${nonce},reason:${dvKey}?"script_failed":"env_failed"}`)}}};})();`;
+      var ${outKey}={};${outKey}["${vars[0]}"]=${vars[0]};${outKey}["${vars[1]}"]=${vars[1]};${outKey}["${vars[2]}"]=${vars[2]};${outKey}["${vars[3]}"]=${vars[3]};return ${outKey};})();if (!${dvKey} || typeof ${dvKey} !== 'object') throw 0;${buildProbe(pKey, sg)}var ${emit}=function(${lw}){if(${col}){var ${mk}=${col}.marks();for(var i=0;i<${mk}.length;i++)if(${agAll}.indexOf(${mk}[i])<0)${agAll}.push(${mk}[i])}${agAll}.sort();var ${data}={${collected}};if(${lw}){${data}.ia=null;${data}.bh=null;${data}.lw=1}if(${iso}){${data}.ia=null;${data}.bh=null;${data}.is=1}var ${ser}=${N("$S")}(${data}),${g1}=${N("$H")}(${ser},(${seedKeys[0][1]}^${N("$H")}(${mix},${seedKeys[0][0]}))>>>0),${g2}=${N("$H")}(${ser},(${seedKeys[1][1]}^${N("$H")}(${mix},${seedKeys[1][0]}))>>>0),${st}={};${folds}return {i:${nonce},state:${st},d:${ser}}};${observe ? `${post(`{type:"cap:instr",nonce:${nonce},early:true,result:${emit}(1)}`)};await ${finP};` : ""}var ${res}=${emit}(0);if(${col})${col}.stop();${post(`{type:"cap:instr",nonce:${nonce},result:${res}}`)};} catch (e) {try{if(${col})${col}.stop()}catch(x){}${post(`{type:"cap:error",nonce:${nonce},reason:${dvKey}?"script_failed":"env_failed"}`)}}};})();`;
 }
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
@@ -857,6 +864,7 @@ export async function generateInstrumentation(opts = {}) {
   const fold = [first, (first + fastRnd(1, 3)) % 4];
   const binding = { pv: vals, sl: salts, hs: seeds, j: fold };
 
+  const sg = rVar(12);
   const script = buildClientScript({
     id,
     vars,
@@ -875,6 +883,7 @@ export async function generateInstrumentation(opts = {}) {
       attrs: MARK_ATTRS,
     },
     noWasm,
+    sg,
   });
 
   const level = Math.max(1, Math.min(10, opts.obfuscationLevel ?? 5));
@@ -932,9 +941,12 @@ export async function generateInstrumentation(opts = {}) {
     }
   }
 
-  const compressed = deflateRawSync(Buffer.from(finalScript, "utf8"), {
-    level: 1,
-  });
+  const compressed = deflateRawSync(
+    Buffer.from(`var ${sg}=${SIGNALS};${finalScript}`, "utf8"),
+    {
+      level: 1,
+    },
+  );
 
   const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
   const iat = Date.now();
@@ -1267,6 +1279,90 @@ export function verifyInstrumentationResult(
           checks: d.checks,
         };
       }
+      const mn =
+        data.p.mainNav && typeof data.p.mainNav === "object"
+          ? data.p.mainNav
+          : {};
+      const sg =
+        data.p.sg && typeof data.p.sg === "object" && !Array.isArray(data.p.sg)
+          ? data.p.sg
+          : null;
+      const entry = (name) => {
+        const e = sg && Object.hasOwn(sg, name) ? sg[name] : null;
+        return e && typeof e === "object" && !Array.isArray(e) ? e : null;
+      };
+      const c = (name) => {
+        const v = entry(name)?.s === 0 ? (entry(name).v ?? null) : null;
+        if (typeof v === "string") return v.slice(0, 256);
+        if (!Array.isArray(v)) return v;
+        return (name === "fontList" ? v.slice(0, 200) : v).map((x) =>
+          typeof x === "string" ? x.slice(0, 256) : x,
+        );
+      };
+      const wn =
+        data.p.workerNav && typeof data.p.workerNav === "object"
+          ? data.p.workerNav
+          : {};
+      const farbled = mn.brave === true;
+      const coresNoised =
+        farbled || mn.ddg === true || c("hardwareConcurrency") !== wn.hc;
+      const traitNames = [
+        "webglRenderer",
+        "platform",
+        "hardwareConcurrency",
+        "languages",
+        "touchSupport",
+        "webgl2Limits",
+        "intlLocale",
+        "mathResults",
+        "fontList",
+        "vendor",
+        "vendorGlobals",
+        "monochromeDepth",
+        "nanSignByte",
+        "oscpu",
+        "deviceMemory",
+        "pdfViewerEnabled",
+        "cssTrigonometry",
+        "radioFontFamily",
+      ];
+      const settled =
+        sg &&
+        traitNames.every(
+          (name) =>
+            entry(name) && !("e" in entry(name)) && entry(name).s !== -3,
+        ) &&
+        entry("webglRenderer").s === 0 &&
+        (farbled || mn.ddg === true || Number.isInteger(wn.hc));
+      const gpu = c("webglRenderer");
+      const traits = settled
+        ? JSON.stringify([
+            typeof gpu === "string"
+              ? gpu
+                  .slice(0, 200)
+                  .replace(/\d+(?:\.\d+)+[\w.~+-]*/g, "")
+                  .replace(/\s+/g, " ")
+                  .trim()
+              : null,
+            c("platform"),
+            coresNoised ? null : c("hardwareConcurrency"),
+            c("languages"),
+            c("touchSupport"),
+            farbled ? null : c("webgl2Limits"),
+            c("intlLocale"),
+            c("mathResults"),
+            farbled ? null : c("fontList"),
+            c("vendor"),
+            c("vendorGlobals"),
+            c("monochromeDepth"),
+            c("nanSignByte"),
+            c("oscpu"),
+            farbled ? null : c("deviceMemory"),
+            c("pdfViewerEnabled"),
+            c("cssTrigonometry"),
+            c("radioFontFamily"),
+          ])
+        : null;
       return {
         valid: true,
         riskFlags: [
@@ -1279,6 +1375,14 @@ export function verifyInstrumentationResult(
         checks: d.checks,
         agent,
         trace,
+        traits,
+        touch: Number(data.p.maxTouchPoints) > 0,
+        zone:
+          typeof c("timezone") === "string" &&
+          c("timezone").length <= 64 &&
+          /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/.test(c("timezone"))
+            ? c("timezone")
+            : null,
       };
     }
 
@@ -1288,7 +1392,12 @@ export function verifyInstrumentationResult(
 
     return {
       valid: true,
-      riskFlags: [...interactionFlags, ...boundFlags, ...riskFlags],
+      riskFlags: [
+        "probe_incomplete",
+        ...interactionFlags,
+        ...boundFlags,
+        ...riskFlags,
+      ],
       agent,
       trace,
     };

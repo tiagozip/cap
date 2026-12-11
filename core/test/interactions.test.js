@@ -45,6 +45,7 @@ describe("interaction reporting", () => {
     ).toMatchObject({
       valid: true,
       riskFlags: [
+        "probe_incomplete",
         "interaction_synthetic_clicks",
         "interaction_synthetic_keydowns",
       ],
@@ -55,7 +56,7 @@ describe("interaction reporting", () => {
     ]) {
       const r = verifyInstrumentationResult(meta, boundPayload(meta, { ia }));
       expect(r.valid).toBe(true);
-      expect(r.riskFlags).toEqual([]);
+      expect(r.riskFlags).toEqual(["probe_incomplete"]);
     }
   });
 
@@ -77,7 +78,7 @@ describe("interaction reporting", () => {
       boundPayload(meta, { ia: [9, 9] }),
     );
     expect(r.valid).toBe(true);
-    expect(r.riskFlags).toEqual([]);
+    expect(r.riskFlags).toEqual(["probe_incomplete"]);
   });
 
   test("counts sent next to the result instead of inside it are ignored", async () => {

@@ -69,7 +69,7 @@
     if (!capWidgetSelector) return;
 
     const capWidget = document.querySelector(capWidgetSelector);
-    if (!document.contains(capWidget) && !capWidget.solve) {
+    if (!capWidget) {
       throw new Error(
         `[cap floating] "${capWidgetSelector}" doesn't exist or isn't a Cap widget`,
       );
@@ -77,6 +77,7 @@
 
     capWidget.style.display = "none";
     let bypass = false;
+    let waiting = false;
 
     element.addEventListener(
       "click",
@@ -90,8 +91,11 @@
         e.preventDefault();
 
         showWidget(element, capWidget);
+        if (waiting) return;
+        waiting = true;
 
         const onSolve = ({ detail }) => {
+          waiting = false;
           capWidget.removeEventListener("solve", onSolve);
           element.setAttribute("data-cap-token", detail.token);
           element.setAttribute("data-cap-progress", "done");
@@ -115,13 +119,18 @@
     root.querySelectorAll("[data-cap-floating]").forEach(setupElement);
   };
 
-  init(document.body);
+  const start = () => {
+    init(document.body);
 
-  new MutationObserver((mutations) => {
-    for (const mutation of mutations) {
-      for (const node of mutation.addedNodes) {
-        if (node.nodeType === Node.ELEMENT_NODE) init(node);
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE) init(node);
+        }
       }
-    }
-  }).observe(document.body, { childList: true, subtree: true });
+    }).observe(document.body, { childList: true, subtree: true });
+  };
+
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
 })();

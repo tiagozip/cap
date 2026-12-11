@@ -19,11 +19,17 @@ export function rateLimitBucket(ip) {
   return `${groups.join(":")}::/64`;
 }
 
+const WORKER_SUBREQUEST_BUCKET = rateLimitBucket("2a06:98c0:3600::103");
 let warnedNoIp = false;
 
 const generator = (req, server) => {
   const ip = getClientIp(req, server);
-  if (ip) return rateLimitBucket(ip);
+  if (ip) {
+    const bucket = rateLimitBucket(ip);
+    const worker =
+      bucket === WORKER_SUBREQUEST_BUCKET && req.headers.get("cf-worker");
+    return worker ? `${bucket}|${worker.slice(0, 80)}` : bucket;
+  }
   if (!warnedNoIp) {
     warnedNoIp = true;
     console.warn(

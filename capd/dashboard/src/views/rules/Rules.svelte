@@ -3,11 +3,9 @@ import { tick } from "svelte";
 import {
   Button,
   Empty,
-  Group,
   Icon,
   Menu,
   MenuItem,
-  MenuLabel,
   MenuSeparator,
   Skeleton,
   Switch,
@@ -39,14 +37,20 @@ import {
   stageOf,
 } from "../../polish/protection/impact.js";
 import RuleSpark from "../../polish/protection/RuleSpark.svelte";
+import { loadMetricFields } from "../accounts/metrics.js";
+import { accountsOn } from "../keyTabs.js";
+import { ruleDraft } from "./draft.svelte.js";
 import RuleEditor from "./RuleEditor.svelte";
+import { ACTION_TONES, actionLabel, conditionParts } from "./rules.js";
+import TemplatePicker from "./TemplatePicker.svelte";
 import {
-  ACTION_TONES,
-  actionLabel,
-  conditionParts,
-  TEMPLATES,
-} from "./rules.js";
+  ACCOUNT_TEMPLATES,
+  DISPOSABLE_LIST,
+  REQUEST_TEMPLATES,
+  VIP_LIST_NAME,
+} from "./templates.js";
 
+let { count = $bindable(null) } = $props();
 const sk = app.key.siteKey;
 const TONE_VARS = {
   danger: "var(--destructive)",
@@ -114,11 +118,11 @@ let templateHits = $state({});
 $effect(() => {
   if (loading || failed) return;
   Promise.all(
-    TEMPLATES.map(async (t) => {
-      const { test } = compileRule(t);
+    REQUEST_TEMPLATES.map(async (t) => {
+      const { test } = compileRule(t.rule);
       if (!test) return null;
-      const sample = await loadSample(sk, stageOf(t));
-      return [t.name, estimate(sample, test).matched];
+      const sample = await loadSample(sk, stageOf(t.rule));
+      return [t.id, estimate(sample, test).matched];
     }),
   ).then(
     (got) => {
@@ -208,12 +212,18 @@ async function refresh() {
       "GET",
       `/keys/${sk}/analytics/top${qs({ range: "24h", dims: "rule", limit: 100 })}`,
     ),
+    loadMetricFields(sk),
   ]);
   failed = !Array.isArray(r);
   rules = Array.isArray(r) ? r : [];
+  count = rules.length;
   lists = Array.isArray(l) ? l : [];
   counts = Object.fromEntries((hits?.rule ?? []).map((x) => [x.value, x.n]));
   loading = false;
+  if (ruleDraft.rule) {
+    editor = { rule: ruleDraft.rule, index: -1 };
+    ruleDraft.rule = null;
+  }
   loadActivity(rules);
 }
 refresh();
@@ -375,9 +385,68 @@ async function keyMove(e, i) {
   await pending;
 }
 
-const fromTemplate = (t) => {
-  editor = { rule: { ...t, enabled: true }, index: -1 };
-};
+const SPARK_TITLE = "Matches over 24 hours, scaled to this rule's busiest hour";
+const recordOnly = (r) =>
+  r.stage === "account" &&
+  ["challenge", "block"].includes(r.action) &&
+  app.key.config?.account?.mode !== "enforce";
+
+let picking = $state(false);
+let historyView = $state(null);
+let historyOpen = $state(false);
+let preparing = $state(null);
+
+export async function openHistory() {
+  historyView ??= (await import("./RuleHistory.svelte")).default;
+  historyOpen = true;
+}
+export function pickTemplate() {
+  picking = true;
+}
+export function newRule() {
+  editor = { rule: null, index: -1 };
+}
+
+async function listFor(t) {
+  if (t.needs === "disposable") {
+    if (lists.some((l) => l.id === DISPOSABLE_LIST)) return DISPOSABLE_LIST;
+    const res = await api("POST", "/lists/disposable");
+    if (!res?.success) {
+      toast(res?.error || "Couldn't download the disposable domains", "error");
+      return null;
+    }
+    toast(`Imported ${res.count.toLocaleString()} disposable email domains`);
+    return res.id;
+  }
+  const vip = lists.find((l) => l.name === VIP_LIST_NAME);
+  if (vip) return vip.id;
+  const res = await api("POST", "/lists", { name: VIP_LIST_NAME });
+  if (!res?.id) {
+    toast(res?.error || `Couldn't create the ${VIP_LIST_NAME} list`, "error");
+    return null;
+  }
+  toast(`Created the ${VIP_LIST_NAME} list. Add accounts to it from the rule.`);
+  return res.id;
+}
+
+async function fromTemplate(t) {
+  const rule = { ...structuredClone(t.rule), enabled: true };
+  if (t.needs) {
+    preparing = t.id;
+    const id = await listFor(t);
+    if (!id) {
+      preparing = null;
+      return;
+    }
+    const l = await api("GET", "/lists");
+    if (Array.isArray(l)) lists = l;
+    preparing = null;
+    for (const c of rule.conditions)
+      if (c.field === "account_list") c.value = id;
+  }
+  picking = false;
+  editor = { rule, index: -1, at: t.first ? 0 : undefined };
+}
 
 async function saveFromEditor(rule) {
   const all = current();
@@ -396,78 +465,52 @@ async function saveFromEditor(rule) {
 
 {#snippet chip(c)}
   {@const p = conditionParts(c, lists)}
-  <span class="inline-flex min-h-6 max-w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 py-0.5 rounded-md bg-muted pr-0.5 pl-1.5 text-xs shadow-[inset_0_0_0_1px_var(--border)] {p.value ? '' : 'pr-1.5'}">
-    <span class="min-w-0 break-words">{p.field}</span>
-    <span class="shrink-0 whitespace-nowrap text-muted-foreground">{p.op}</span>
-    {#if p.value}
-      <span class="inline-flex h-5 min-w-0 items-center rounded-[5px] bg-card px-1.5 shadow-[0_0_0_1px_var(--border),0_1px_1px_rgb(0_0_0/0.04)] {p.mono ? 'font-mono text-[11px]' : ''}">
-        <span class="truncate" title={p.value}>{p.value}</span>
-      </span>
-    {/if}
+  <span class="inline min-w-0 text-[13px] leading-5 text-muted-foreground">
+    {p.field} {p.op}{#if p.value}{" "}<span class="font-medium break-words text-foreground {p.mono ? 'font-mono text-xs' : ''}" title={p.value}>{p.list ? `"${p.value}"` : p.value}</span>{/if}
   </span>
 {/snippet}
 
+{#snippet actionText(r)}
+  <span class="text-sm font-medium whitespace-nowrap" style:color={recordOnly(r) ? "var(--muted-foreground)" : TONE_VARS[ACTION_TONES[r.action]]}>{actionLabel(r)}</span>
+{/snippet}
+
 {#snippet ruleLine(r)}
-  <span class="flex flex-wrap items-center gap-1.5">
-    <span class="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 md:flex-nowrap">
-      <Tag tone={ACTION_TONES[r.action]} class="shrink-0">{actionLabel(r)}</Tag>
-      {#if r.conditions[0]}{@render chip(r.conditions[0])}{/if}
-    </span>
-    {#each r.conditions.slice(1) as c, j (j)}
-      <span class="text-xs text-muted-foreground">{r.match === "any" ? "or" : "and"}</span>
+  <span class="block max-w-xl text-pretty">
+    {#each r.conditions as c, j (j)}
+      {#if j}<span class="text-[13px] text-faint-foreground">{" "}{r.match === "any" ? "or" : "and"}{" "}</span>{/if}
       {@render chip(c)}
     {/each}
   </span>
 {/snippet}
-
-<Group
-  id="rules"
-  title="Rules"
-  flush
->
-  {#snippet action()}
-    {#if rules?.length}
-    <Menu width="w-80">
-      {#snippet trigger(props)}
-        <Button {...props} size="sm">
-          Use a template
-          <Icon name="down" size={13} class="-mr-0.5 text-muted-foreground" />
-        </Button>
-      {/snippet}
-      <MenuLabel>Templates</MenuLabel>
-      {#each TEMPLATES as t (t.name)}
-        <MenuItem onselect={() => fromTemplate(t)} hint={templateHits[t.name] != null ? `${compact(templateHits[t.name])} a day` : undefined}>{t.name}</MenuItem>
-      {/each}
-    </Menu>
-    {/if}
-    <Button variant="primary" size="sm" class="pl-2" onclick={() => (editor = { rule: null, index: -1 })}>
-      <Icon name="plus" size={14} />
-      New rule
-    </Button>
-  {/snippet}
 
   <Skeleton data={loading ? null : rules} sample={samples.rules} error={failed} empty={!loading && !failed && !rules.length} label="Loading rules">
     {#snippet errorMessage()}
       <p class="px-5 py-5 text-sm text-destructive" role="alert">Couldn't load the rules for this key.</p>
     {/snippet}
     {#snippet emptyMessage()}
-      <Empty title="No rules yet">
-        Start from one of these, or make your own.
+      <Empty art="rules" title="No rules yet">
+        Start from a template or make your own.
         {#snippet action()}
-          <div class="grid w-full gap-2 text-left sm:grid-cols-2">
-            {#each TEMPLATES.slice(0, 4) as t (t.name)}
-              <button
-                type="button"
-                class="flex cursor-pointer flex-col items-start gap-2 rounded-lg bg-card p-3 shadow-[0_0_0_1px_var(--border)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out [@media(hover:hover)]:hover:bg-muted/60"
-                onclick={() => fromTemplate(t)}
-              >
-                <Tag tone={ACTION_TONES[t.action]}>{actionLabel(t)}</Tag>
-                <span class="text-sm font-medium text-pretty">{t.name}</span>
-                {#if templateHits[t.name] != null}
-                  <span class="-mt-1 text-xs text-muted-foreground tabular-nums">Matches about {compact(templateHits[t.name])} a day</span>
-                {/if}
-              </button>
-            {/each}
+          <div class="flex w-full flex-col items-center gap-3">
+            <div class="grid w-full gap-2 text-left sm:grid-cols-2">
+              {#each accountsOn(sk) ? [ACCOUNT_TEMPLATES[0], ACCOUNT_TEMPLATES[2], REQUEST_TEMPLATES[0], REQUEST_TEMPLATES[1]] : REQUEST_TEMPLATES.slice(0, 4) as t (t.id)}
+                <button
+                  type="button"
+                  class="flex cursor-pointer flex-col items-start gap-2 rounded-lg bg-card p-3 shadow-[0_0_0_1px_var(--border)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] disabled:cursor-progress disabled:opacity-60 motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out [@media(hover:hover)]:hover:bg-muted/60"
+                  disabled={!!preparing}
+                  aria-busy={preparing === t.id}
+                  onclick={() => fromTemplate(t)}
+                >
+                  <Tag tone={ACTION_TONES[t.rule.action]}>{actionLabel(t.rule)}</Tag>
+                  <span class="text-sm font-medium text-pretty">{t.title}</span>
+                  <span class="-mt-1 text-xs text-pretty text-muted-foreground">{t.description}</span>
+                  {#if templateHits[t.id] != null}
+                    <span class="-mt-1 text-xs text-muted-foreground tabular-nums">Matches about {compact(templateHits[t.id])} a day</span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+            <Button variant="ghost" size="sm" onclick={() => (picking = true)}>Show all templates</Button>
           </div>
         {/snippet}
       </Empty>
@@ -477,9 +520,10 @@ async function saveFromEditor(rule) {
         <TableHeader>
           <TableRow>
             <TableHead class="w-px pe-0!"><span class="sr-only">Order</span></TableHead>
-            <TableHead class="md:w-56">Name</TableHead>
-            <TableHead class="max-md:hidden">Rule</TableHead>
-            <TableHead class="w-px text-right! whitespace-nowrap max-sm:hidden">Matches, 24 hours</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead class="w-px max-xl:hidden">Action</TableHead>
+            <TableHead class="max-lg:hidden">When</TableHead>
+            <TableHead class="w-px text-right! whitespace-nowrap max-sm:hidden"><span title="Matches in the past 24 hours">Matches<span class="max-xl:hidden">, 24 hours</span></span></TableHead>
             <TableHead class="w-px"><span class="sr-only">On</span></TableHead>
             <TableHead class="w-px"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -503,24 +547,30 @@ async function saveFromEditor(rule) {
                   </svg>
                 </button>
               </TableCell>
-              <TableCell class="py-2.5! max-md:w-full max-md:max-w-0">
-                <span class="flex min-w-0 flex-col gap-0.5 whitespace-normal md:max-w-64 md:min-w-48">
-                  <span class="font-medium break-words">{r.name}</span>
+              <TableCell class="py-2.5! max-lg:w-full max-lg:max-w-0">
+                <span class="flex min-w-0 flex-col gap-0.5 whitespace-normal lg:max-w-72 lg:min-w-40 xl:max-w-80">
+                  <button
+                    type="button"
+                    class="cursor-pointer self-start rounded-sm text-left font-medium break-words outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline"
+                    aria-label="Edit {r.name}"
+                    onclick={() => (editor = { rule: r, index: i })}
+                  >{r.name}</button>
                   <span class="text-xs text-muted-foreground">
-                    {r.enabled ? (r.stage === "challenge" ? "Before the puzzle" : r.stage === "redeem" ? "After the solve" : `Rule ${i + 1}`) : "Off"}
+                    {r.stage === "challenge" ? "Before the puzzle" : r.stage === "redeem" ? "After the solve" : r.stage === "account" ? (recordOnly(r) ? "On account checks, recording only" : "On account checks") : `Rule ${i + 1}`}
                   </span>
-                  <span class="mt-1.5 md:hidden">{@render ruleLine(r)}</span>
+                  <span class="mt-1.5 flex flex-col items-start gap-1.5 lg:hidden">{@render actionText(r)}{@render ruleLine(r)}</span>
                 </span>
               </TableCell>
-              <TableCell class="py-2.5! max-md:hidden">{@render ruleLine(r)}</TableCell>
+              <TableCell class="py-2.5! max-xl:hidden">{@render actionText(r)}</TableCell>
+              <TableCell class="py-2.5! whitespace-normal max-lg:hidden"><span class="flex flex-col items-start gap-1 xl:contents"><span class="xl:hidden">{@render actionText(r)}</span>{@render ruleLine(r)}</span></TableCell>
               <TableCell class="text-right whitespace-nowrap max-sm:hidden">
                 <span class="inline-flex items-center gap-3">
                   {#if !r.enabled && idle[r.id]}
-                    <RuleSpark series={idle[r.id].bars.flatMap((b) => [b.matched, b.matched])} />
+                    <span class="flex max-xl:hidden" title={SPARK_TITLE}><RuleSpark series={idle[r.id].bars.flatMap((b) => [b.matched, b.matched])} /></span>
                     <span class="min-w-8 text-muted-foreground tabular-nums">{compact(idle[r.id].matched)} if on</span>
                   {:else}
                   {#if activity[r.id]?.series?.length}
-                    <RuleSpark series={activity[r.id].series} tone={TONE_VARS[ACTION_TONES[r.action]]} />
+                    <span class="flex max-xl:hidden" title={SPARK_TITLE}><RuleSpark series={activity[r.id].series} tone={TONE_VARS[ACTION_TONES[r.action]]} /></span>
                   {/if}
                   {#if hitsOf(r.id)}
                     <Tip label={trendText(activity[r.id]) || "Show the events this rule matched"}>
@@ -528,7 +578,7 @@ async function saveFromEditor(rule) {
                         <button
                           {...props}
                           type="button"
-                          class="min-w-8 cursor-pointer rounded-sm text-right font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline"
+                          class="min-w-8 cursor-pointer rounded-sm border-b border-dotted border-muted-foreground/50 text-right font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:border-solid"
                           aria-label="Show the {hitsOf(r.id).toLocaleString()} events {r.name} matched"
                           onclick={() => openEvents([`rule:${r.id}`])}
                         ><Odometer value={hitsOf(r.id)} format={compact} /></button>
@@ -540,14 +590,14 @@ async function saveFromEditor(rule) {
                   {/if}
                 </span>
               </TableCell>
-              <TableCell>
+              <TableCell class="max-sm:px-1">
                 <Switch
                   checked={r.enabled}
                   label="Turn on {r.name}"
                   onchange={(v) => quickSave(current().map((x, j) => (j === i ? { ...x, enabled: v } : x)))}
                 />
               </TableCell>
-              <TableCell>
+              <TableCell class="max-sm:ps-1">
                 <Menu width="w-44">
                   {#snippet trigger(props)}
                     <Button {...props} variant="ghost" size="sm" icon aria-label="More for {r.name}">
@@ -581,8 +631,16 @@ async function saveFromEditor(rule) {
       <p class="sr-only" aria-live="polite">{announce}</p>
     {/snippet}
   </Skeleton>
-</Group>
+
+{#if historyView}
+  {@const RuleHistory = historyView}
+  <RuleHistory bind:open={historyOpen} siteKey={sk} {lists} onrestored={refresh} />
+{/if}
+
+{#if picking}
+  <TemplatePicker {lists} accounts={accountsOn(sk)} hits={templateHits} busy={preparing} onpick={fromTemplate} onclose={() => (picking = false)} />
+{/if}
 
 {#if editor}
-  <RuleEditor rule={editor.rule} editing={editor.index >= 0} ahead={current().slice(0, editor.index >= 0 ? editor.index : (editor.at ?? Infinity))} {lists} onsave={saveFromEditor} onclose={() => (editor = null)} />
+  <RuleEditor rule={editor.rule} editing={editor.index >= 0} ahead={current().slice(0, editor.index >= 0 ? editor.index : (editor.at ?? Infinity))} behind={editor.index >= 0 ? current().slice(editor.index + 1) : editor.at == null ? [] : current().slice(editor.at)} {lists} onsave={saveFromEditor} onclose={() => (editor = null)} />
 {/if}

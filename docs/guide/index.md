@@ -1,72 +1,107 @@
 ---
 outline: [2, 3]
-description: "Set up Cap, the open-source self-hosted CAPTCHA, in about five minutes. Run the server with Docker or inside your own backend, add the widget, verify tokens. No Google, no telemetry, no visual puzzles."
+description: "Run capd with Docker, create a site key, add the Cap widget to a form and verify its tokens from your server."
 ---
 
 # Quickstart
 
-Cap has two parts: a widget, which runs and solves challenges in the visitor's browser and gives you a token; and the server (capd), which issues challenges and verifies those tokens.
+You'll run capd with Docker on your machine and protect one form with the Cap widget.
+
+Cap has two parts. The widget runs in your visitors' browsers, where it solves a challenge and gives you a token. The server, capd, issues those challenges and verifies the tokens, and it has a dashboard with analytics, rules and an API.
 
 ## 1. Set up capd
 
-First, you'll need to set up capd. It runs as a self-hosted server with a dashboard, analytics, rules, and an API. Keys and settings are stored in Valkey. Before you start, you'll need to make two choices:
+These steps run capd with Docker. You can also deploy it on [Railway](https://railway.com/deploy/cap-1?referralCode=93HYBZ&utm_medium=integration&utm_source=template&utm_campaign=generic), or run it without a server on [Cloudflare Workers](./capd/workers.md).
 
-**1. Where to run capd:** You can run it on your own server with Docker, use [Railway](https://railway.com/deploy/cap-1?referralCode=93HYBZ&utm_medium=integration&utm_source=template&utm_campaign=generic), or use a serverless platform like [Workers](./capd/workers.md). This guide uses Docker.
+capd keeps site keys and settings in Valkey, and analytics events in [DuckDB or ClickHouse](./capd/index.md#analytics-storage).
 
-**2. Where to store analytics:** You can use DuckDB (lightweight, best for small websites) or ClickHouse (more scalable). Both are easy to set up and built-in.
+1. In an empty folder, download the compose file, generate an admin key and start the containers:
 
-::: code-group
+   ::: code-group
 
-```bash [DuckDB]
-curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.duckdb.yml
-echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
-docker compose up -d
-```
+   ```bash [DuckDB]
+   curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.duckdb.yml
+   echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
+   docker compose up -d
+   ```
 
-```bash [ClickHouse]
-curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.yml
-echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
-docker compose up -d
-```
+   ```bash [ClickHouse]
+   curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/tiagozip/cap/main/capd/docker-compose.yml
+   echo "ADMIN_KEY=$(openssl rand -hex 24)" > .env
+   docker compose up -d
+   ```
 
-:::
+   :::
 
-Open `http://localhost:3000` and log in with the `ADMIN_KEY` from `.env`, which is the dashboard password. Create a site key and copy both the site key and its secret.
+   `ADMIN_KEY` is the dashboard password. capd refuses to start without one, or with one shorter than 12 characters.
 
-The widget talks to this server from your visitors' browsers, so in production it needs a public URL. We recommend using something like [Tunnels](https://developers.cloudflare.com/tunnel/), but [the capd docs](./capd/index.md) cover most other cases, including reverse proxies.
+2. Open `http://localhost:3000` and sign in with the `ADMIN_KEY` from `.env`.
+3. Click **Create site key**, give the key a **Name** and pick a **Protection level**.
+4. The next screen shows the **Site key** and the **Secret key**. Copy both, or click **Copy as .env** to copy them as `CAP_SITE_KEY` and `CAP_SECRET`. You can reveal the secret again later from the key's **Settings** page.
+
+The widget talks to capd straight from your visitors' browsers, so in production capd needs a public HTTPS URL. You can expose it with [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/) or put it [behind a reverse proxy](./capd/index.md).
 
 ## 2. Add the widget
 
-Load the script, pinning a version from the [releases page](https://github.com/tiagozip/cap/releases):
+Put the widget inside the form you want to protect. On a plain HTML page, load the script from the CDN. In a framework, install it with `npm i cap-widget` and import it once:
 
-```html
+::: code-group
+
+```html [HTML]
 <script src="https://cdn.jsdelivr.net/npm/cap-widget@<version>"></script>
-```
 
-Put the widget inside your form:
-
-```html
 <form action="/submit" method="POST">
   <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
   <button type="submit">Submit</button>
 </form>
 ```
 
-The endpoint is `https://<your-instance>/<site-key>/`.
+```jsx [React]
+import "cap-widget";
 
-When the visitor solves it, the widget adds a hidden `cap-token` field to the form. Outside a form, listen for the `solve` event instead:
-
-```js
-document.querySelector("cap-widget").addEventListener("solve", (e) => {
-  const token = e.detail.token;
-});
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
 ```
 
-The [widget page](./widget.md) has snippets for React, Vue, Svelte and other frameworks.
+```vue [Vue]
+<script setup>
+import "cap-widget";
+</script>
+
+<template>
+  <form action="/submit" method="POST">
+    <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+    <button type="submit">Submit</button>
+  </form>
+</template>
+```
+
+```svelte [Svelte]
+<script>
+  import "cap-widget";
+</script>
+
+<form action="/submit" method="POST">
+  <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Submit</button>
+</form>
+```
+
+:::
+
+The endpoint is your capd URL followed by the site key and a slash. While you test locally, that's `http://localhost:3000/<site-key>/`.
+
+When the visitor solves the widget, it adds a hidden `cap-token` field to the form, and the browser submits the token with the other fields. If you send the form with JavaScript instead, [listen for the `solve` event](./widget.md#get-the-token-in-javascript). The widget also works in [Solid, Qwik, Astro and other frameworks](./widget.md#frameworks).
 
 ## 3. Verify the token
 
-Before you trust a submission, send its token to `/siteverify` from your server:
+When the form reaches your server, read the token from `cap-token` and send it to capd's `/siteverify` endpoint together with the secret key. Do this before you act on the submission:
 
 ::: code-group
 
@@ -107,15 +142,30 @@ curl -X POST "https://cap.example.com/<site-key>/siteverify" \
 
 :::
 
-`<secret>` is the site key's secret, not your `ADMIN_KEY`. Mixing the two up is the most common setup mistake.
+::: warning
+`<secret>` is the site key's secret, which starts with `sk-`. It isn't your `ADMIN_KEY`.
+:::
 
-If you're moving from reCAPTCHA, `/siteverify` takes the same request format, so your verification code only needs your server's hostname.
+A valid token returns `{ "success": true }`. On keys with behavior scoring or rules, the response also carries `riskFlags`, `behavior` and `rules`, which you can log or use for your own decisions. Each token can be verified once, and it stays valid for 2 hours.
 
-A valid token returns `{ "success": true }`. Each token works once, so a second verification of the same token fails. Sending it twice is a quick way to check the setup end to end.
+If you're moving from reCAPTCHA, `/siteverify` takes the same `secret` and `response` fields, so your verification code only needs the new URL.
 
-## Using the core library instead
+### Verification errors
 
-If you'd rather issue and check challenges inside your own backend, the [core library](./capjs-core.md) is a minimal npm package that does only that. You store tokens in your own database, and you don't get the dashboard, analytics or rate limiting.
+A failed check returns `success: false` and an `error` message:
+
+| Status | `error` | What it means |
+| --- | --- | --- |
+| `400` | `Missing required parameters` | The request has no `secret` or `response`, or the token isn't in Cap's format. |
+| `403` | `Invalid site key or secret` | The secret doesn't belong to this site key. |
+| `404` | `Invalid site key or secret` | The site key in the URL or the token doesn't exist, or the token belongs to another site key. |
+| `404` | `Token not found` | The token was already verified, is more than 2 hours old, or never existed. |
+| `403` | `Token expired` | The token expired before you verified it. |
+| `403` | `This key's secret was made by an older Cap release...` | Reset the secret on the key's **Settings** page under **Danger zone**, then update your server's environment. |
+
+## Core library
+
+To issue and check challenges inside your own backend without capd, use the [core library](./capjs-core.md), a small npm package. You store tokens in your own database, and you don't get the dashboard, analytics or rate limiting.
 
 ## Next steps
 

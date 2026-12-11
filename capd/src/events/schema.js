@@ -1,3 +1,4 @@
+import { CONNECTOR_SIGNALS } from "../account/connector-catalog.js";
 export const COLUMNS = [
   ["id", "string"],
   ["ts", "int"],
@@ -29,12 +30,23 @@ export const COLUMNS = [
   ["city", "string"],
   ["lat", "nfloat"],
   ["lon", "nfloat"],
+  ["account", "string"],
+  ["action", "string"],
+  ["risk_ato", "nint"],
+  ["risk_abuse", "nint"],
+  ["path", "string"],
 ];
 
 export const COLUMN_NAMES = COLUMNS.map(([name]) => name);
 
-export const EVENT_TYPES = ["challenge", "redeem", "siteverify"];
-export const OUTCOMES = ["pass", "fail", "block", "limit"];
+export const EVENT_TYPES = [
+  "challenge",
+  "redeem",
+  "siteverify",
+  "account",
+  "gate",
+];
+export const OUTCOMES = ["pass", "fail", "block", "limit", "challenge"];
 
 export const FILTER_FIELDS = new Set([
   "type",
@@ -58,6 +70,9 @@ export const FILTER_FIELDS = new Set([
   "rule",
   "token_id",
   "flag",
+  "account",
+  "action",
+  "path",
 ]);
 
 export const TOP_DIMENSIONS = new Set([
@@ -77,7 +92,11 @@ export const TOP_DIMENSIONS = new Set([
   "rule",
   "fp",
   "flag",
+  "action",
+  "path",
 ]);
+
+const MAX_INT = { risk_ato: 100, risk_abuse: 100 };
 
 const MAX_LEN = {
   ua: 512,
@@ -85,6 +104,7 @@ const MAX_LEN = {
   origin: 255,
   asn_org: 128,
   rule: 64,
+  path: 255,
 };
 
 export function normalizeEvent(raw) {
@@ -100,7 +120,9 @@ export function normalizeEvent(raw) {
     } else if (kind === "nint") {
       const n = Math.trunc(Number(value));
       event[name] =
-        value == null || !Number.isFinite(n) ? null : Math.max(0, n);
+        value == null || value === "" || !Number.isFinite(n)
+          ? null
+          : Math.min(MAX_INT[name] ?? Number.MAX_SAFE_INTEGER, Math.max(0, n));
     } else if (kind === "nfloat") {
       const n = Number(value);
       event[name] = value == null || !Number.isFinite(n) ? null : n;
@@ -135,3 +157,63 @@ export function presentEvent(row) {
   out.asn = out.asn || null;
   return out;
 }
+
+export const siteKeyIn = (ps, siteKey) =>
+  Array.isArray(siteKey) && siteKey.length > 1
+    ? `site_key IN (${siteKey.map((k) => ps.add(k)).join(", ")})`
+    : `site_key = ${ps.add([siteKey].flat()[0])}`;
+
+export const SIGNALS = [
+  "new_device",
+  "new_country",
+  "new_isp",
+  "new_os",
+  "new_language",
+  "new_device_type",
+  "impossible_travel",
+  "timezone_area_mismatch",
+  "carrier_ip_country_mismatch",
+  "multiple_accounts_per_device",
+  "multiple_aliases_per_email",
+  "account_ring",
+  "credential_stuffing",
+  "high_activity_account",
+  "high_activity_device",
+  "busy_network_browser",
+  "high_activity_ip",
+  "bot_behavior",
+  "headless_browser",
+  "http_client_library",
+  "web_crawler",
+  "spoofed_device",
+  "emulated_device",
+  "replayed_device_data",
+  "missing_device_data",
+  "invalid_device_data",
+  "missing_headers",
+  "proxy_ip",
+  "residential_proxy",
+  "vpn_access",
+  "tor_ip",
+  "datacenter_ip",
+  "abuse_ip",
+  "disposable_email_domain",
+  "fraudulent_email_domain",
+  "generated_email",
+  "invalid_email",
+  "low_quality_email",
+  "unreachable_email",
+  "relay_email",
+  "subaddressed_email",
+  ...Object.keys(CONNECTOR_SIGNALS).filter(
+    (s) => !["abuse_ip", "residential_proxy"].includes(s),
+  ),
+];
+
+export const ENUMS = {
+  type: EVENT_TYPES,
+  outcome: OUTCOMES,
+  verdict: ["ok", "suspicious", "automated", "agent"],
+  platform: ["Desktop", "Phone", "Tablet"],
+  signal: SIGNALS,
+};

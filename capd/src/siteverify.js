@@ -1,10 +1,15 @@
 import { Elysia } from "elysia";
 
 import { db } from "#db";
+import { accountConfig, slowVerdict } from "./account/policy.js";
+import { assessSiteverify } from "./account/routes.js";
+import { projectConfig } from "./account/scope.js";
 import { recordEvent } from "./events/index.js";
 import { OLD_SECRET_ERROR } from "./hash-migration.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { isCurrentHash, verifySecret } from "./secret-hash.js";
+
+const ASSESS_MS = 1500;
 
 export const siteverifyServer = new Elysia({
   detail: {
@@ -106,10 +111,58 @@ export const siteverifyServer = new Elysia({
     }
 
     track("pass", "", record).catch(() => {});
+    let account = null;
+    let fallback = "allow";
+    if (body?.account != null) {
+      try {
+        let keyConfig = {};
+        try {
+          keyConfig = JSON.parse(
+            (await db.hget(`key:${sitekey}`, "config")) || "{}",
+          );
+        } catch {}
+        const acctCfg = accountConfig(await projectConfig(sitekey, keyConfig));
+        const event = String(body.account?.event ?? body.account?.type ?? "")
+          .trim()
+          .replace(/^\$/, "")
+          .toLowerCase();
+        if (acctCfg.enabled) fallback = slowVerdict(event, acctCfg);
+        let timer;
+        account = !acctCfg.enabled
+          ? { verdict: "allow", disabled: true }
+          : await Promise.race([
+              assessSiteverify(
+                sitekey,
+                keyConfig,
+                body.account,
+                record,
+                parts[1],
+                body.remoteip,
+              ),
+              new Promise((resolve) => {
+                timer = setTimeout(
+                  () =>
+                    resolve({ verdict: fallback, error: "assessment_timeout" }),
+                  ASSESS_MS,
+                );
+              }),
+            ]).finally(() => clearTimeout(timer));
+        if (account?.error && !account.verdict)
+          account = { ...account, verdict: "challenge" };
+        if (account?.error === "assessment_timeout")
+          console.warn(
+            `[cap] account assessment took over ${ASSESS_MS} ms, answered ${fallback}`,
+          );
+      } catch (e) {
+        console.error("[cap] account assessment failed:", e);
+        account = { verdict: fallback, error: "assessment_failed" };
+      }
+    }
     if (!(record?.v || record?.f?.length || record?.a || record?.r))
-      return { success: true };
+      return account ? { success: true, account } : { success: true };
     return {
       success: true,
+      ...(account && { account }),
       riskFlags: Array.isArray(record.f) ? record.f : [],
       ...(record.v && {
         behavior: {

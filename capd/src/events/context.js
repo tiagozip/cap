@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { isLoaded as ipdbIsLoaded, lookup as ipLookup } from "#ipdb";
-import { socketIp as platformSocketIp, requestGeo } from "#platform";
+import { socketIp as platformSocketIp, requestGeo, runtime } from "#platform";
 import { dottedToHex, isPrivateAddress, unmapIpv4 } from "../policy/address.js";
 import { ipv6ToBytes } from "../policy/ip.js";
 import { getHeaders } from "../settings-cache.js";
 
 const FORWARDING_HEADERS = ["X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"];
 let warnedForwarding = false;
+
+const proxyHeaders = () =>
+  runtime === "cloudflare-workers" ? {} : getHeaders() || {};
 
 const warnForwarding = (request, socketIp) => {
   if (warnedForwarding || !socketIp || !isPrivateAddress(socketIp)) return;
@@ -19,7 +22,7 @@ const warnForwarding = (request, socketIp) => {
 };
 
 export function getClientIp(request, srv) {
-  const configured = getHeaders()?.ipHeader;
+  const configured = proxyHeaders().ipHeader;
   const forwarded = configured
     ? request.headers
         .get(configured)
@@ -99,7 +102,7 @@ export function setVisitorSalt(value) {
 export async function requestContext(request, srv) {
   const ip = getClientIp(request, srv) || "";
   const ua = request.headers.get("user-agent") || "";
-  const hs = getHeaders() || {};
+  const hs = proxyHeaders();
   let country = hs.countryHeader ? request.headers.get(hs.countryHeader) : null;
   let asnRaw = hs.asnHeader ? request.headers.get(hs.asnHeader) : null;
   let asnOrg = null;
@@ -161,6 +164,28 @@ export async function requestContext(request, srv) {
     lat: coord(place?.lat),
     lon: coord(place?.lon),
     headers: request.headers,
+    ...parseUA(ua),
+  };
+}
+
+export async function ipContext(ip, ua = "", lang = "") {
+  let geo = null;
+  if (ip && ipdbIsLoaded()) geo = await ipLookup(ip).catch(() => null);
+  const asn = asnNumber(geo?.asn);
+  return {
+    ip,
+    ua,
+    lang,
+    country: geo?.country ? String(geo.country).toUpperCase().slice(0, 2) : "",
+    asn,
+    asn_org: geo?.org || (asn ? `AS${asn}` : ""),
+    city: geo?.city ? String(geo.city).slice(0, 96) : "",
+    lat: coord(geo?.lat),
+    lon: coord(geo?.lon),
+    fp: createHash("sha256")
+      .update(`${salt ?? ""}|${ip}|${ua}|${lang}`)
+      .digest("hex")
+      .slice(0, 16),
     ...parseUA(ua),
   };
 }

@@ -413,6 +413,28 @@ if (!redisAvailable) {
   });
 
   describe("export", () => {
+    test("csv quotes cells a spreadsheet would split or run", async () => {
+      events.recordEvent({
+        site_key: siteKey,
+        type: "redeem",
+        outcome: "pass",
+        ip: "192.0.2.77",
+        country: "ZZ",
+        ua: "a;b\tc",
+        asn_org: "=cmd()",
+        ts: Date.now() - 20 * 86_400_000,
+      });
+      await events.flush();
+      const csv = await call(
+        "GET",
+        `/server/keys/${siteKey}/events/export?range=30d&f=country:ZZ`,
+        { auth: admin },
+      );
+      const row = csv.text.trim().split("\n")[1];
+      expect(row).toContain('"a;b\tc"');
+      expect(row).toContain("'=cmd()");
+    });
+
     test("streams filtered events as csv and ndjson", async () => {
       const csv = await call(
         "GET",

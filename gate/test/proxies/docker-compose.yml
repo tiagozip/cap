@@ -1,0 +1,125 @@
+name: cap-gate-proxies
+x-gate: &gate
+  build: ../..
+  environment: &gate-env
+    CAP_GATE_SECRET: proxy-test-secret-0123456789
+    CAP_BLOCK_AUTOMATED_BROWSERS: "false"
+    COOKIE_SECURE: "false"
+services:
+  app:
+    image: nginx:alpine
+    volumes: ["./app:/usr/share/nginx/html:ro"]
+  gate-proxy:
+    <<: *gate
+    environment:
+      <<: *gate-env
+      TARGET: http://app
+  gate-check:
+    <<: *gate
+    environment:
+      <<: *gate-env
+      TARGET: " "
+    networks:
+      default:
+        aliases: [cap-gate]
+  gate-envoy:
+    <<: *gate
+    environment:
+      <<: *gate-env
+      TARGET: " "
+  gate-traefik:
+    <<: *gate
+    environment:
+      <<: *gate-env
+      TARGET: " "
+      PUBLIC_URL: http://localhost:18083
+      REDIRECT_DOMAINS: localhost
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.cap.rule: PathPrefix(`/.cap/`)
+      traefik.http.routers.cap.entrypoints: web
+      traefik.http.routers.cap.priority: "100"
+      traefik.http.services.cap.loadbalancer.server.port: "8923"
+  nginx-auth:
+    image: nginx:alpine
+    volumes: ["./nginx-auth.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["18081:80"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }
+  nginx-proxy:
+    image: nginx:alpine
+    volumes: ["./nginx-proxy.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["18086:80"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }
+  caddy:
+    image: caddy:2-alpine
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: ["18082:80", "18085:81"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }
+  traefik:
+    image: traefik:v3.3
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    ports: ["18083:80"]
+  traefik-app:
+    image: nginx:alpine
+    volumes: ["./app:/usr/share/nginx/html:ro"]
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.app.rule: PathPrefix(`/`)
+      traefik.http.routers.app.entrypoints: web
+      traefik.http.routers.app.middlewares: cap@docker
+      traefik.http.middlewares.cap.forwardauth.address: http://gate-traefik:8923/.cap/check
+      traefik.http.services.app.loadbalancer.server.port: "80"
+  apache:
+    image: httpd:2.4-alpine
+    volumes: ["./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro"]
+    ports: ["18084:80"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }
+  envoy:
+    image: envoyproxy/envoy:v1.32-latest
+    volumes: ["./envoy.yaml:/etc/envoy/envoy.yaml:ro"]
+    ports: ["18087:80"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }
+  haproxy:
+    image: haproxy:3.0-alpine
+    volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports: ["18088:80"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }
+  npm:
+    image: nginx:alpine
+    volumes:
+      - ./npm-host.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./npm-advanced.conf:/etc/nginx/custom/advanced.conf:ro
+    ports: ["18089:80"]
+    depends_on:
+      gate-proxy: { condition: service_healthy }
+      gate-check: { condition: service_healthy }
+      gate-envoy: { condition: service_healthy }
+      gate-traefik: { condition: service_healthy }

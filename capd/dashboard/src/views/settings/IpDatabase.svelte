@@ -27,6 +27,7 @@ const PROVIDERS = {
 let data = $state(null);
 let loadError = $state("");
 let actionError = $state("");
+let invalid = $state("");
 let progress = $state(null);
 let starting = $state(false);
 let updateOpen = $state(false);
@@ -42,7 +43,10 @@ const mode = $derived(updateOpen ? data.mode : provider);
 const serverError = $derived(data?.error || data?.progress?.error || "");
 const percent = $derived(
   progress?.total > 0
-    ? Math.round((progress.downloaded / progress.total) * 100)
+    ? Math.min(
+        100,
+        Math.max(0, Math.round((progress.downloaded / progress.total) * 100)),
+      )
     : null,
 );
 
@@ -83,13 +87,17 @@ $effect(() => () => clearInterval(timer));
 load();
 
 const start = async () => {
+  if (starting || progress) return;
   actionError = "";
+  invalid = "";
   const body = { mode, cities };
   if (mode === "maxmind") {
     body.maxmindAccountId = accountId.trim();
     body.maxmindKey = licenseKey.trim();
     if (!body.maxmindAccountId || !body.maxmindKey) {
       actionError = "Enter your MaxMind account ID and license key.";
+      invalid = !body.maxmindAccountId ? "mm-account" : "mm-key";
+      document.getElementById(invalid)?.focus();
       return;
     }
   }
@@ -97,6 +105,8 @@ const start = async () => {
     body.ipinfoToken = token.trim();
     if (!body.ipinfoToken) {
       actionError = "Enter your IPInfo token.";
+      invalid = "ipinfo-token";
+      document.getElementById(invalid)?.focus();
       return;
     }
   }
@@ -133,16 +143,16 @@ const remove = async () => {
   {#if m === "maxmind"}
     <div class="flex w-full flex-col gap-4 md:max-w-sm">
       <Field label="MaxMind account ID" for="mm-account">
-        <Input id="mm-account" inputmode="numeric" autocomplete="off" bind:value={accountId} />
+        <Input id="mm-account" inputmode="numeric" autocomplete="off" invalid={invalid === "mm-account"} aria-describedby={invalid === "mm-account" ? "ipdb-error" : undefined} bind:value={accountId} />
       </Field>
       <Field label="License key" for="mm-key">
-        <Input id="mm-key" type="password" autocomplete="off" bind:value={licenseKey} />
+        <Input id="mm-key" type="password" autocomplete="off" invalid={invalid === "mm-key"} aria-describedby={invalid === "mm-key" ? "ipdb-error" : undefined} bind:value={licenseKey} />
       </Field>
     </div>
   {:else if m === "ipinfo"}
     <div class="flex w-full flex-col gap-4 md:max-w-sm">
       <Field label="IPInfo token" for="ipinfo-token">
-        <Input id="ipinfo-token" type="password" autocomplete="off" bind:value={token} />
+        <Input id="ipinfo-token" type="password" autocomplete="off" invalid={invalid === "ipinfo-token"} aria-describedby={invalid === "ipinfo-token" ? "ipdb-error" : undefined} bind:value={token} />
       </Field>
     </div>
   {/if}
@@ -150,7 +160,7 @@ const remove = async () => {
 
 {#snippet cityRow(m)}
   {#if m !== "ipinfo"}
-    <Row label="Look up cities" for="ipdb-cities" help="Adds the city to each event and puts city dots on the map. The city database takes 127 MB on disk and about as much memory.">
+    <Row label="Look up cities" for="ipdb-cities" help="Adds cities to events. Uses 127 MB of disk and memory.">
       <Switch
         id="ipdb-cities"
         bind:checked={cities}
@@ -167,7 +177,7 @@ const remove = async () => {
 
 {#snippet status()}
   {#if actionError || serverError || loadError}
-    <p class="text-sm text-destructive md:text-end" role="alert">{actionError || serverError || loadError}</p>
+    <p id="ipdb-error" class="text-sm text-destructive md:text-end" role="alert">{actionError || serverError || loadError}</p>
   {/if}
   {#if progress}
     <div class="flex w-full flex-col gap-1.5 md:max-w-sm" role="status">
@@ -186,7 +196,13 @@ const remove = async () => {
   {/if}
 {/snippet}
 
-<Skeleton loading={!data && !loadError} label="Loading the location database status">
+<Skeleton loading={!data && !loadError} error={loadError} label="Loading the location database status">
+  {#snippet errorMessage()}
+    <div class="flex flex-wrap items-center gap-3 py-5">
+      <p class="text-sm text-destructive" role="alert">{loadError}</p>
+      <Button size="sm" onclick={() => { loadError = ""; load(); }}>Try again</Button>
+    </div>
+  {/snippet}
   {#if data && active}
     <Row
       label={PROVIDERS[data.mode]?.[0] ?? data.mode}
@@ -199,7 +215,7 @@ const remove = async () => {
         .join(" ")}
     >
       <div class="flex flex-wrap items-center gap-2">
-        <Health tone="ok" class="me-2">Active</Health>
+        <Health tone={serverError ? "bad" : "ok"} class="me-2">{serverError ? "Needs attention" : "Active"}</Health>
         <Button
           disabled={!!progress || starting}
           onclick={() => {

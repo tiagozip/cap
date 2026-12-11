@@ -27,6 +27,20 @@ const nav = (over = {}) => ({
   ...over,
 });
 
+const ok = (v) => ({ s: 0, v });
+const cleanSignals = () => ({
+  mathRandom: ok([125537910, 1315302895, 829928704, 1285, 77, 9]),
+  strippedBrowser: ok(false),
+  pluginPrototypes: ok(true),
+  mimeTypePrototypes: ok(true),
+  nodeProcess: { s: -1, v: null },
+  attackGlobals: ok([]),
+  automationMarkers: ok([]),
+  frameWebdriver: ok(false),
+  getterToStringTrap: ok(false),
+  languagesWritable: ok(false),
+});
+
 const chromeHuman = () => ({
   ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
   productSub: "20030107",
@@ -57,6 +71,7 @@ const chromeHuman = () => ({
     permissionsQuery: true,
     fnToString: true,
   },
+  sg: cleanSignals(),
 });
 
 const firefoxHuman = () => ({
@@ -85,6 +100,7 @@ const firefoxHuman = () => ({
     permissionsQuery: true,
     fnToString: true,
   },
+  sg: cleanSignals(),
 });
 
 const safariHuman = () => ({
@@ -112,6 +128,7 @@ const safariHuman = () => ({
     permissionsQuery: true,
     fnToString: true,
   },
+  sg: cleanSignals(),
 });
 
 describe("geometryStats", () => {
@@ -208,6 +225,7 @@ describe("detectAutomation humans", () => {
         permissionsQuery: true,
         fnToString: true,
       },
+      sg: cleanSignals(),
     };
     const wire = JSON.parse(JSON.stringify(S));
     const r = detectAutomation(wire, { fontStackCount: 17 });
@@ -834,6 +852,14 @@ describe("verifyInstrumentationResult with probe", () => {
     expect(v.reason).toBe("instr_probe_missing");
   });
 
+  test("a result without the probe is flagged when blocking is off", async () => {
+    const r = await generateInstrumentation({});
+    const v = verifyInstrumentationResult(r, boundPayload(r, { p: null }));
+    expect(v.valid).toBe(true);
+    expect(v.riskFlags).toContain("probe_incomplete");
+    expect(v.traits).toBeUndefined();
+  });
+
   test("widget-supplied viewport feeds the override check", async () => {
     const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
     const S = chromeHuman();
@@ -1302,5 +1328,116 @@ describe("fingerprint consistency checks", () => {
     const S = real();
     S.host = { nav: {}, ha: ["lang", "data-playwright-id"] };
     expect(detectAutomation(S).riskFlags).toContain("html_automation_attr");
+  });
+});
+
+describe("detectAutomation browser signal checks", () => {
+  const withSignals = (over) => {
+    const S = chromeHuman();
+    S.sg = { ...S.sg, ...over };
+    return detectAutomation(S);
+  };
+
+  test("a Node process, iframe webdriver, constant Math.random or automation framework blocks", () => {
+    expect(withSignals({ nodeProcess: ok(true) }).blockedBy).toEqual([
+      "signals_bot",
+    ]);
+    expect(withSignals({ nodeProcess: ok(false) }).pass).toBe(true);
+    expect(withSignals({ frameWebdriver: ok(true) }).blockedBy).toEqual([
+      "signals_bot",
+    ]);
+    expect(
+      withSignals({ mathRandom: ok([5, 5, 5, 5, 5, 5]) }).blockedBy,
+    ).toEqual(["signals_bot"]);
+    const r = withSignals({ automationMarkers: ok(["selenium"]) });
+    expect(r.blockedBy).toEqual(["signals_bot"]);
+    expect(r.checks.find((c) => c.id === "signals_bot").detail).toBe(
+      "automation:selenium",
+    );
+  });
+
+  test("embedded browsers, stripped APIs and known bad globals are risk flags only", () => {
+    for (const over of [
+      { automationMarkers: ok(["cefsharp"]) },
+      { strippedBrowser: ok(true) },
+      { attackGlobals: ok(["beef_init"]) },
+    ]) {
+      const r = withSignals(over);
+      expect(r.pass).toBe(true);
+      expect(r.riskFlags).toEqual(["signals_bot_hints"]);
+    }
+  });
+
+  test("unknown names in the attack globals list raise nothing", () => {
+    const r = withSignals({ attackGlobals: ok(["chrome", "loadTimes"]) });
+    expect(r.riskFlags).toEqual([]);
+  });
+
+  test("tampering reasons are risk flags", () => {
+    const cases = [
+      { languagesWritable: ok(true) },
+      { getterToStringTrap: ok(true) },
+      { navigatorMethodNames: ok([["javaEnabled", "patched"]]) },
+      { userAgent: ok("Mozilla/5.0 spoofed") },
+      { pluginPrototypes: ok(false) },
+      { navigatorMethodNames: { e: "TypeError: boom" } },
+    ];
+    for (const over of cases) {
+      const r = withSignals(over);
+      expect(r.pass).toBe(true);
+      expect(r.riskFlags).toEqual(["signals_tamper"]);
+    }
+  });
+
+  test("a missing or malformed signal result blocks", () => {
+    for (const sg of [undefined, null, {}, [], "x", new Map()]) {
+      const S = chromeHuman();
+      S.sg = sg;
+      const r = detectAutomation(S);
+      expect(r.blockedBy).toEqual(["signals_bot"]);
+      expect(r.riskFlags).toEqual([]);
+    }
+  });
+
+  test("skip markers on required signals block", () => {
+    for (const over of [
+      { mathRandom: { s: -1, v: null } },
+      { mathRandom: { s: -3, v: null } },
+      { mathRandom: { e: "Error: boom" } },
+      { automationMarkers: { s: -1, v: null } },
+      { automationMarkers: { e: "Error: boom" } },
+      { nodeProcess: { s: -3, v: null } },
+      { nodeProcess: { e: "Error: boom" } },
+      { nodeProcess: undefined },
+      { frameWebdriver: { s: -3, v: null } },
+      { frameWebdriver: { e: "Error: boom" } },
+      { frameWebdriver: [] },
+      { frameWebdriver: "ok" },
+    ]) {
+      const r = withSignals(over);
+      expect(r.blockedBy).toEqual(["signals_bot"]);
+      expect(r.checks.find((c) => c.id === "signals_bot").detail).toStartWith(
+        "missing: ",
+      );
+    }
+  });
+
+  test("absent APIs on nodeProcess and frameWebdriver pass", () => {
+    const r = withSignals({
+      nodeProcess: { s: -1, v: null },
+      frameWebdriver: { s: -1, v: null },
+    });
+    expect(r.pass).toBe(true);
+    expect(r.riskFlags).toEqual([]);
+  });
+
+  test("hostile signal entries do not throw", () => {
+    const S = chromeHuman();
+    S.sg = { ...S.sg, navigatorMethodNames: 5, vendorGlobals: "x" };
+    expect(() => detectAutomation(S)).not.toThrow();
+    S.sg = Object.assign(Object.create(null), cleanSignals(), {
+      eventIsTrusted: null,
+    });
+    expect(detectAutomation(S).pass).toBe(true);
   });
 });

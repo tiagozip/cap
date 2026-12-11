@@ -1,0 +1,31 @@
+- name: discordbot
+  user_agent_regex: Discordbot
+  remote_addresses_feed: discord
+  action: ALLOW
+- name: twitterbot
+  user_agent_regex: Twitterbot
+  remote_addresses:
+    - 199.16.156.0/22
+    - 199.59.148.0/22
+    - 192.133.76.0/22
+  action: ALLOW
+- name: facebookexternalhit
+  user_agent_regex: facebookexternalhit|WhatsApp/
+  remote_addresses_feed: meta
+  action: ALLOW
+- name: linkedinbot
+  user_agent_regex: LinkedInBot
+  expression: 'verifyFCrDNS(remoteAddress, "\\.linkedin\\.com$")'
+  action: ALLOW
+- name: pinterestbot
+  user_agent_regex: Pinterest
+  expression: 'verifyFCrDNS(remoteAddress, "\\.(pinterest|pinterestcrawler)\\.com$")'
+  action: ALLOW
+- name: telegrambot
+  user_agent_regex: TelegramBot
+  remote_addresses_feed: telegram
+  action: ALLOW
+- name: iframely
+  user_agent_regex: Iframely
+  remote_addresses_feed: iframely
+  action: ALLOW

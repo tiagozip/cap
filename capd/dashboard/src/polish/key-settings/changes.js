@@ -1,3 +1,6 @@
+import { SENSITIVE_EVENT_NAMES } from "../../lib/catalog.svelte.js";
+import { ACCOUNT_LIMITS } from "../../views/config/form.js";
+
 const onOff = (v) => (v ? "On" : "Off");
 const plain = (v) => (typeof v === "number" ? v.toLocaleString() : String(v));
 
@@ -37,6 +40,22 @@ const FIELDS = {
     (v) => (v === "off" ? "Off" : v[0].toUpperCase() + v.slice(1)),
   ],
   allowVerifiedAgents: ["Allow verified agents", null, onOff],
+  account: [
+    "Account checks",
+    "cfgAccounts",
+    (v) => {
+      if (!v.enabled) return "Off";
+      const custom =
+        Object.entries(ACCOUNT_LIMITS).filter(([k, [d]]) => v[k] !== d).length +
+        (v.sensitiveEvents?.length === Object.keys(SENSITIVE_EVENT_NAMES).length
+          ? 0
+          : 1) +
+        (v.networkProof ? 1 : 0) +
+        (v.mailProof ? 1 : 0) +
+        (v.challengeWhenSlow ? 1 : 0);
+      return `${v.mode === "enforce" ? "Acting" : "Observing"}, puzzles up to ${v.maxFactor}x${custom ? `, ${custom} custom ${custom === 1 ? "setting" : "settings"}` : ""}`;
+    },
+  ],
 };
 
 export const describe = (changes, prev, defaults) =>

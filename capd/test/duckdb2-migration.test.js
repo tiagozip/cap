@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { createDuckdbStore } from "../src/events/duckdb.js";
 import {
   convertFromDuckdb2,
+  isWalReplayError,
+  recoverWal,
   storageVersion,
 } from "../src/events/open-store.js";
 
@@ -95,5 +97,33 @@ describe("DuckDB 2.0 event store migration", () => {
       { n: 0 },
     ]);
     await store.close();
+  });
+
+  test("a write-ahead log DuckDB 1.4 can't replay is recovered with DuckDB 2", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cap-wal-"));
+    const path = join(dir, "events.duckdb");
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        join(import.meta.dir, "fixtures", "wal-kill.js"),
+        path,
+      ],
+      { stdout: "ignore", stderr: "ignore" },
+    );
+    await proc.exited;
+    expect(existsSync(`${path}.wal`)).toBe(true);
+    const error = await createDuckdbStore({ path }).catch((e) => e);
+    expect(isWalReplayError(error)).toBe(true);
+
+    expect(await recoverWal(path)).toBe(true);
+    expect(existsSync(`${path}.walfail`)).toBe(true);
+    const store = await createDuckdbStore({ path });
+    expect(
+      await store.query(
+        "SELECT count(*) AS n, count(*) FILTER (WHERE account = '') AS blank FROM events",
+      ),
+    ).toEqual([{ n: 2, blank: 2 }]);
+    await store.close();
+    expect(await recoverWal(path)).toBe(false);
   });
 });

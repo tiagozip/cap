@@ -1,39 +1,173 @@
 ---
-description: "Send capd events, summaries and update notices to a signed webhook, Discord, Slack, Telegram, ntfy and 17 other services."
+description: "Send capd events, summaries and server notices to your own endpoint with signed JSON, or to Discord, Slack, Telegram, ntfy and 17 other services."
 ---
 
 # Webhooks
 
-capd has two kinds of webhooks:
+Webhooks let capd tell you when something happens, such as a blocked request, a login attack or a new release, without you watching the dashboard. capd can post signed JSON to your own endpoint, or format the message for a chat or push service like Discord, Slack or Telegram.
 
-- **Key webhooks** post about traffic on one site key. Add one under the key's **Configuration** tab, in the **Webhooks** section.
-- **Server webhooks** post about the server itself: sign-ins, changes and updates. Add one under **Instance settings > Webhooks**.
+| Kind | Posts about | Where you add it |
+| --- | --- | --- |
+| Project webhooks | Traffic on a project's keys | The project's settings, under **Webhooks** |
+| Server webhooks | Sign-ins, changes and updates | **Instance settings > Webhooks** |
 
-The add dialog shows a live preview of the message for the service and conditions you pick.
+A project and the server can each have up to 10 webhooks.
 
-## Key webhook conditions
+## Webhook setup {#add-a-webhook}
 
-**Send when** takes any number of conditions. A webhook sends when an event matches at least one of them.
+1. Open the project's settings and go to **Webhooks**, or open **Instance settings > Webhooks** for a server webhook.
+2. Click **Add webhook**.
+3. Under **Send to**, pick **Webhook** for signed JSON to your own **Endpoint URL**, or pick a service and fill in the fields it asks for, like a bot token and chat id for Telegram.
+4. Under **Send when**, add one or more [project](#project-webhook-conditions) or [server](#server-webhook-conditions) conditions. The webhook sends when an event matches any of them.
+5. For a project webhook, you can also limit it to some keys or countries, and choose under **How often** whether to send each event or a [summary](#summaries).
+6. Click **Add webhook**.
+
+A normal webhook shows its signing secret once, so copy it for [signature verification](#verify-signatures).
+
+## Signed JSON webhooks {#normal-webhooks}
+
+A normal webhook gets a JSON `POST` with these headers:
+
+| Header | Value |
+| --- | --- |
+| `cap-webhook-id` | The webhook's id, which starts with `wh_` |
+| `cap-signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256>` |
+| `user-agent` | `Cap-Webhooks/1` |
+
+Your endpoint should answer with a `2xx` status within 5 seconds, so return `200` before any slow work. capd doesn't follow redirects, so register the final URL.
+
+You can add up to 10 extra headers, for example an `Authorization` header for a gateway in front of your endpoint, but not the headers capd sets itself. Header values are hidden once saved, and a blank value when you edit keeps the saved one.
+
+### Signature verification {#verify-signatures}
+
+The signature is an HMAC-SHA256 of `<t>.<raw body>`, keyed with the webhook's whole secret, including the `whsec_` prefix. `t` is the signing time in Unix seconds, and each retry gets a new one.
+
+Read the raw body before your framework parses it, compute the HMAC, and compare it to `v1` in constant time. Reject the request if `t` is more than 5 minutes from your clock, so a captured request can't be replayed. These functions return `true` for a valid request:
+
+::: code-group
+
+```js [Node.js]
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verify(secret, header, rawBody) {
+  const { t, v1 = "" } = Object.fromEntries(
+    String(header ?? "").split(",").map((part) => part.split("=")),
+  );
+  if (!(Math.abs(Date.now() / 1000 - Number(t)) <= 300)) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+  return v1.length === expected.length && timingSafeEqual(Buffer.from(v1), Buffer.from(expected));
+}
+```
+
+```python [Python]
+import hashlib, hmac, time
+
+def verify(secret: str, header: str, raw_body: bytes) -> bool:
+    parts = dict(p.split("=", 1) for p in (header or "").split(",") if "=" in p)
+    t, v1 = parts.get("t", ""), parts.get("v1", "")
+    if not t.isdigit() or abs(time.time() - int(t)) > 300:
+        return False
+    expected = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(v1, expected)
+```
+
+:::
+
+If the check fails but these functions pass with the same secret, your framework probably re-serialized the body before you hashed it.
+
+**Rotate secret** in the webhook's menu makes a new secret and shows it once. capd signs with it from the next delivery, so update your server right after you rotate.
+
+### Message types
+
+The body's `type` tells you what it carries:
+
+| `type` | Sent for |
+| --- | --- |
+| `cap.event` | One event that matched a condition, in `event` |
+| `cap.digest` | A [summary](#summaries) of a time window |
+| `cap.account_attack` | **Login attacks** |
+| `cap.account_sms_fraud` | **SMS toll fraud** |
+| `cap.account_send_held` | **Email or SMS bombing** |
+| `cap.entity` | Changes to the project's lists, to [mirror Cap's bans](./feeds-and-syncing.md#mirror-bans) |
+| `cap.config_changed` | **Every change, with who made it** on a project |
+| `cap.instance` | Server sign-ins and changes |
+| `cap.update` | A newer capd release |
+| `cap.security` | A security advisory that affects your capd |
+| `cap.test` | **Send test** on a project webhook. Other tests use the real type with `"test": true` |
+
+A `cap.event` body looks like this:
+
+```json
+{
+  "type": "cap.event",
+  "site_key": "c4f1a9e27b",
+  "event": {
+    "id": "019a7c1e-5b2f-7c4d-9e1a-3f6b8d2c4a10",
+    "ts": 1795810155027,
+    "site_key": "c4f1a9e27b",
+    "type": "redeem",
+    "outcome": "block",
+    "reason": "rule:test",
+    "flags": ["bh_linear_path"],
+    "ip": "203.0.113.7",
+    "country": "US"
+  }
+}
+```
+
+`event.type` is `challenge`, `redeem`, `siteverify` or `account`, and `outcome` is `pass`, `fail`, `block`, `limit` or `challenge`. Some events also carry `rule`, `agent`, `asn_org`, `origin`, `account`, `account_label` or `action`. The IP follows your IP masking setting.
+
+A `cap.instance` body has `at`, `trigger`, a readable `summary` and an `actor` whose `type` is `dashboard`, `api` or `mcp`. Change messages add `siteKey` and `keyName`, and sign-in messages add `ip`, `ua` and `country`.
+
+## Project webhook conditions
 
 | Condition | Sends when |
 | --- | --- |
 | Every event | Any challenge, solve or token check |
-| Every challenge | A visitor's browser asks for a puzzle |
-| Every passed solve | A visitor solves the puzzle and gets a token |
+| Every challenge | A browser asks for a puzzle |
+| Every passed solve | A visitor solves the puzzle |
 | Every token check | Your backend calls siteverify |
 | Blocked requests | Rules, lists or detection block a request |
 | Failed solves | A wrong answer, or an expired or reused challenge |
 | Rate-limited requests | A visitor goes over the rate limit |
-| Failed token checks | Your backend sends a token that doesn't verify |
+| Failed token checks | A token doesn't verify |
 | Solves with risk flags | A solve passes, but a detection signal fired |
-| Risk score over a value | Behavior scoring rates the solve at or above the score you set |
+| Risk score over a value | Behavior scoring rates the solve at or above your score |
 | AI agents | A known AI agent or browser solves |
 | Specific reasons | A block or failure has one of the reasons you pick |
 | Rule matches | Any rule matches, or only the rules you pick |
+| Failed logins | Your site [reported](./accounts.md) a failed login |
+| Logins asked for a code | Cap answered `challenge` to an account check |
+| Email codes entered | Someone entered a step-up code or opened a step-up link |
+| Login attacks | Credential stuffing, a password spray, or one IP or network trying many accounts |
+| Sensitive account changes | A password, email, phone or two-factor change, a recovery or a linked sign-in |
+| SMS toll fraud | Cap refused SMS codes for an IP or network that texted many accounts or countries |
+| Email or SMS bombing | Cap held a sign-in link or code because too many were asked for |
+| Owner proved with a second factor | A passkey, security key, authenticator app, push or SMS check passed |
+| Blocked, Unblocked, Asked for a code | An entry on the project's lists changes, to [mirror Cap's bans](./feeds-and-syncing.md#mirror-bans) |
+| Every change, with who made it | Settings, rules, blocks, lists or webhooks change, as in History |
 
-Some conditions narrow down further. **Solves with risk flags** and **AI agents** take a list of flags or agents, and leave it empty to match any. **Risk score over a value** takes a score from 0.05 to 1.
+### Condition filters
 
-**From** limits every condition to visitors from, or not from, a list of countries.
+Some conditions take a list of values, up to 100. An empty list matches anything.
+
+| Condition | Filter |
+| --- | --- |
+| Solves with risk flags | Flags |
+| AI agents | Agents |
+| Risk score over a value | A score from 0.05 to 1, by default 0.75 |
+| Specific reasons, Rule matches | Reasons or rules |
+| Failed logins | `bad_password`, `unknown_account`, `locked`, `mfa_failed` or `other` |
+| Sensitive account changes | `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` or `oauth_link`, and optionally only the ones Cap asked to confirm |
+| Owner proved with a second factor | `passkey`, `security_key`, `totp`, `push`, `sms` or `email` |
+
+**From** limits every condition to visitors from, or not from, a list of countries. **Keys** appears when the project has more than one key. By default a webhook covers every key in the project, including keys added later. Account and ban conditions always cover the whole project.
+
+### Account conditions
+
+Account conditions need [account checks](./accounts.md) on the key. Their messages carry the account's hash, its label and the action, like `login:failed:bad_password`. The label is the name your site [synced](./accounts.md#sync-your-users) or the identifier the visitor typed, masked like `j•••@example.com` for an account that doesn't exist.
+
+**Login attacks**, **SMS toll fraud** and **Email or SMS bombing** send at most one message per webhook every 15 minutes, and never as part of a summary.
 
 ## Server webhook conditions
 
@@ -42,88 +176,62 @@ Some conditions narrow down further. **Solves with risk flags** and **AI agents*
 | Dashboard sign-ins | Someone signs in with the admin key or the sign-in proxy |
 | Failed sign-in attempts | Someone tries a wrong admin key |
 | API keys, MCP apps and share links | One is created, revoked or reset |
-| Site key, rule and list changes | Keys are created, deleted or reconfigured, or rules, lists and blocks change |
-| Server setting changes | Rate limits, CORS, the IP database, analytics and other instance settings change |
-| Anything MCP apps or API keys change | Any of the changes above, when an MCP app or API key made it |
+| Site key, rule and list changes | Keys, rules, lists or blocks change |
+| Shared list entries | A shared list changes |
+| Server setting changes | An instance setting changes |
+| Anything MCP apps or API keys change | Any change above made by an MCP app or API key, so you can watch agents without hearing about your own clicks |
+| Every change, with who made it | Any entry in History, across the whole server |
 | New capd versions | A newer release is out |
 | Security advisories | A published advisory affects the capd you run |
 
-Each message names who made the change: the dashboard, the API key by name, or the MCP app by its client name. Use the MCP condition to watch what agents do without hearing about your own clicks.
-
-The last two come from [update checks](./update-checks.md), so they need update checks switched on. **Instance settings > About > Manage** links to server webhooks and adds one with both ticked when you have none.
-
-## Services
-
-The **Service** menu has a normal signed webhook and these services, which capd formats natively:
-
-Discord, Slack, Microsoft Teams, Google Chat, Telegram, ntfy, Pushover, Gotify, Matrix, Mattermost, Rocket.Chat, Zulip, Lark, Pushbullet, Bark, Join, IFTTT, Opsgenie, PagerDuty, Twilio and Notifiarr.
-
-They cover the HTTP services that Shoutrrr supports. Email, MQTT and XMPP aren't in the list.
-
-Each service asks for its own fields, like a bot token and chat ids for Telegram. capd checks the values when you save and sends a test message right after you add one. Tokens and keys are hidden once saved, and the dashboard shows only their last 4 characters. Leave a secret field blank when editing to keep the saved value.
-
-## Normal webhooks
-
-A normal webhook gets a JSON `POST` with these headers:
-
-| Header | Value |
-| --- | --- |
-| `cap-webhook-id` | The webhook's id |
-| `cap-signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256>` |
-
-The signature is an HMAC-SHA256 of `<t>.<raw body>` with the webhook's secret. capd shows the secret once, when you create the webhook. **Rotate secret** makes a new one and shows it once more.
-
-```js
-import { createHmac, timingSafeEqual } from "node:crypto";
-
-function verify(secret, header, body) {
-  const { t, v1 } = Object.fromEntries(header.split(",").map((p) => p.split("=")));
-  if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
-  const expected = createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
-  return v1.length === expected.length && timingSafeEqual(Buffer.from(v1), Buffer.from(expected));
-}
-```
-
-You can add custom headers, for example an `Authorization` header for a gateway in front of your endpoint. capd keeps their values hidden the same way it hides service secrets. It refuses headers it sets itself, like `Host`, `Content-Type` and the two above.
-
-The body's `type` tells you what it carries: `cap.event`, `cap.digest`, `cap.test`, `cap.update`, `cap.security` or `cap.instance`.
-
-A `cap.instance` body looks like this:
-
-```json
-{
-  "type": "cap.instance",
-  "at": 1795810155027,
-  "trigger": "keys",
-  "summary": "Changed the rules of \"Account login\"",
-  "actor": { "type": "mcp", "name": "Claude" },
-  "siteKey": "c4f1a9e27b",
-  "keyName": "Account login"
-}
-```
-
-`actor.type` is `dashboard`, `api` or `mcp`. Sign-in messages carry `ip`, `ua` and `country` instead of a site key.
+The last two conditions need [update checks](./options.md#update-checks) on. **Add webhook** in the **Updates** dialog under **Instance settings > About** opens a server webhook with both ticked.
 
 ## Summaries
 
-On key webhooks, **How often** sends every matching event on its own by default. Pick 1, 5, 15 or 60 minutes and capd groups events into one `cap.digest` message per window instead, with the count, the top countries and up to 50 events. This keeps a busy key from flooding a chat channel.
+By default a project webhook sends each matching event on its own. With **How often** set to 1, 5, 15 or 60 minutes, capd sends one `cap.digest` per window, with `from`, `to`, `count` and up to 50 of the events. Chat services show the count with the top reasons and countries. **Send the summary** can skip windows with fewer events than a number from 5 to 500.
 
-**Send the summary** skips a window that has fewer events than the number you pick, so a quiet hour doesn't post a summary of 2 events.
+Server webhooks, and every webhook on [Cloudflare Workers](./workers.md), send each message on its own.
 
-Server webhooks always send each message on its own.
+## Services
 
-## API
+The **Send to** menu has a normal signed webhook and these services: Discord, Slack, Microsoft Teams, Google Chat, Telegram, ntfy, Pushover, Gotify, Matrix, Mattermost, Rocket.Chat, Zulip, Lark, Pushbullet, Bark, Join, IFTTT, Opsgenie, PagerDuty, Twilio and Notifiarr. Email, MQTT and XMPP aren't supported.
 
-Key webhooks live under `/server/keys/:siteKey/webhooks` and server webhooks under `/server/settings/webhooks`. Both take the same body. Server webhooks ignore `digest` and `filters`. Your server shows the full API reference at `/swagger`.
+Tokens and keys are hidden once saved, apart from their last 4 characters. If you change the webhook's scheme, host or port, you have to enter them again.
 
-## Retries and pausing
+## Retries
 
-capd waits 5 seconds for an answer. When the request times out, can't connect, or gets a `429` or `5xx`, capd retries after 1, 5 and 30 seconds. On [Workers](./workers.md) the 30 second retry usually doesn't run.
+| Case | What capd does |
+| --- | --- |
+| Timeout after 5 seconds, connection error, `429` or `5xx` | Retries 3 times, after 1, 5 and 30 seconds. On [Workers](./workers.md), the last retry usually doesn't run |
+| Redirect or other `4xx` | Fails without a retry |
+| 20 failed deliveries in a row | Pauses the webhook until you turn it back on. `429` never counts, and timeouts, connection errors and `5xx` only count after 10 minutes |
 
-After 20 failed deliveries in a row, capd pauses the webhook and the dashboard says so. Turning it back on resets the count.
+| Queue limit per webhook | Value |
+| --- | --- |
+| Queued `cap.event` deliveries | 1,000 |
+| Queued deliveries of other types | 2,000 |
+| Deliveries per second | 50 |
+| Requests in flight | 4 |
 
-The delivery log under each webhook lists recent attempts with their status. Failed event deliveries have a **Resend** button.
+When the queue is full, capd skips new deliveries and the delivery log says how many.
+
+## Delivery log
+
+Click a webhook's last delivery, or **Show deliveries** in its menu, to see the last 50 attempts from the past 7 days with status, time taken and retries. **Send test** sends a sample message and shows your endpoint's answer. Failed event deliveries on a project webhook have a **Resend** button while capd still stores the event.
+
+| Error | Fix |
+| --- | --- |
+| Couldn't reach the URL | Check that capd can reach the host, and answer within 5 seconds |
+| HTTP `3xx` | Use the URL the redirect points to |
+| HTTP `401` or `403` | Check the extra headers and your signature check |
+| Skipped deliveries because the queue was full | Use a summary or narrow the conditions |
 
 ## Private addresses
 
-capd refuses to post to private and loopback addresses, so a webhook can't reach services inside your network. To post to something on your LAN, like an n8n instance, set `WEBHOOK_ALLOW_PRIVATE=true`. See [configuration](./options.md).
+By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, set `WEBHOOK_ALLOW_PRIVATE=true` in [capd's environment](./options.md#environment-variables).
+
+Webhook secrets, service tokens and header values are encrypted with `ADMIN_KEY`. To keep them when you change it, follow the steps to [change the admin key](./index.md#change-the-admin-key).
+
+## API
+
+Project webhooks live under `/server/keys/:siteKey/webhooks`, and server webhooks under `/server/settings/webhooks`. Only dashboard sessions and API keys that aren't limited to some site keys can manage them. Your server documents every route at `/swagger`.

@@ -83,7 +83,12 @@ const dirty = $derived({
     blockUA !== saved.blockUA ||
     JSON.stringify(required) !== JSON.stringify(saved.headers),
 });
-const anyDirty = $derived(dirty.ratelimit || dirty.cors || dirty.filtering);
+const invalidOrigin = $derived(
+  corsOn && rows.some((r) => r.value.trim() && !normalizeOrigin(r.value)),
+);
+const anyDirty = $derived(
+  dirty.ratelimit || dirty.cors || dirty.filtering || invalidOrigin,
+);
 
 const ensureEmptyRow = () => {
   const empties = rows.filter((r) => !r.value.trim());
@@ -119,10 +124,17 @@ const save = async () => {
     document.getElementById("rl-window")?.focus();
     return false;
   }
-  if (corsOn && rows.some((r) => r.invalid)) {
-    error =
-      "Fix the highlighted website addresses, for example https://example.com.";
-    return false;
+  if (corsOn) {
+    rows = rows.map((r) => ({
+      ...r,
+      invalid: !!r.value.trim() && !normalizeOrigin(r.value),
+    }));
+    const invalid = rows.find((r) => r.invalid);
+    if (invalid) {
+      error = "Enter a website address, for example https://example.com.";
+      document.getElementById(`origin-${invalid.id}`)?.focus();
+      return false;
+    }
   }
   saving = true;
   const jobs = [];
@@ -162,11 +174,11 @@ const save = async () => {
 
 <div class="flex flex-col divide-y divide-border">
   <Row label="Challenges per visitor">
-    <div class="flex flex-wrap items-center gap-2 text-sm">
+    <div class="flex items-center gap-2 text-sm whitespace-nowrap">
       <label for="rl-max" class="sr-only">Challenges allowed</label>
-      <div class="w-20 tabular-nums"><Input id="rl-max" type="number" inputmode="numeric" min="1" max="10000" bind:value={max} /></div>
+      <div class="w-16 tabular-nums"><Input id="rl-max" type="number" inputmode="numeric" min="1" max="10000" bind:value={max} /></div>
       <label for="rl-window" class="text-muted-foreground">every</label>
-      <div class="w-20 tabular-nums"><Input id="rl-window" type="number" inputmode="decimal" min="1" max="3600" step="any" bind:value={seconds} /></div>
+      <div class="w-16 tabular-nums"><Input id="rl-window" type="number" inputmode="decimal" min="1" max="3600" step="any" bind:value={seconds} /></div>
       <span class="text-muted-foreground">seconds</span>
     </div>
   </Row>
@@ -185,6 +197,7 @@ const save = async () => {
           {#each rows as r (r.id)}
             <div>
             <Input
+              id="origin-{r.id}"
               type="text"
               inputmode="url"
               aria-label="Allowed website"
@@ -250,7 +263,7 @@ const save = async () => {
                   headers = on ? [...headers, h] : headers.filter((x) => x !== h);
                 }}
               />
-              <label for="hdr-{h}" class="cursor-pointer font-mono text-sm whitespace-nowrap">{h}</label>
+              <label for="hdr-{h}" class="cursor-pointer break-words text-sm">{h}</label>
             </div>
           {/each}
         </div>

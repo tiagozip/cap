@@ -1,0 +1,20 @@
+:80 {
+  handle /.cap/* {
+    reverse_proxy gate-check:8923
+  }
+  handle {
+    forward_auth gate-check:8923 {
+      uri /.cap/check
+      trusted_proxies private_ranges
+      @unauthorized status 401
+      handle_response @unauthorized {
+        redir * /.cap/?redir={uri} 307
+      }
+    }
+    reverse_proxy app:80
+  }
+}
+
+:81 {
+  reverse_proxy gate-proxy:8923
+}

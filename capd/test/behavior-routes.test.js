@@ -264,7 +264,7 @@ if (!redisAvailable) {
       expect(good.status).toBe(200);
       const v = await siteverify(good.body.token);
       expect(v.behavior.verdict).toBe("ok");
-      expect(v.riskFlags).toEqual([]);
+      expect(v.riskFlags.filter((f) => f !== "probe_incomplete")).toEqual([]);
     });
 
     test("block: a replayed trace is rejected the second time", async () => {

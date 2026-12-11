@@ -3,8 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import claude from "../../../../capd/dashboard/src/assets/agents/claude.svg?raw";
 import codex from "../../../../capd/dashboard/src/assets/agents/codex.svg?raw";
 import cursor from "../../../../capd/dashboard/src/assets/agents/cursor.svg?raw";
-import { playConnect } from "../../../../capd/dashboard/src/components/cap/connect.js";
-import { fieldLines } from "../../../../capd/dashboard/src/polish/login/field.js";
+import CopyCheck from "./CopyCheck.vue";
 
 const props = defineProps({
   t: { type: Object, required: true },
@@ -18,12 +17,12 @@ const PROMPT =
 const AGENTS = [
   {
     name: "Claude Code",
-    host: "localhost:33418",
     icon: claude,
-    acts: [
-      ["list_site_keys", "3 keys"],
-      ["get_analytics", "41.2k solves this week"],
-      ["set_rules", "challenge datacenter IPs"],
+    past: ["list_blocked_ips", "get_analytics"],
+    tools: [
+      { name: "what_changed", ms: 184, args: { siteKey: "a3f09c1e7b", range: "1h" }, chips: { range: "1h" } },
+      { name: "search_events", ms: 96, args: { siteKey: "a3f09c1e7b", range: "1h", f: "asn:64500" }, chips: { filter: "asn:64500" } },
+      { name: "block_ip", ms: 41, args: { siteKey: "a3f09c1e7b", ip: "203.0.113.0/24", duration: 86400 }, chips: { ip: "203.0.113.0/24" } },
     ],
     code: [
       [["c-tag", "claude"], ["", " mcp add "], ["c-attr", "--transport"], ["", " http capd \\"]],
@@ -32,13 +31,13 @@ const AGENTS = [
   },
   {
     name: "Cursor",
-    host: "cursor:",
     icon: cursor,
     file: "~/.cursor/mcp.json",
-    acts: [
-      ["create_site_key", "Checkout"],
-      ["set_cors", "shop.example.com"],
-      ["get_secret_key", "added to .env"],
+    past: ["get_rules", "get_geo_stats"],
+    tools: [
+      { name: "get_site_key", ms: 22, args: { siteKey: "5d2b8e04c6" }, chips: {} },
+      { name: "update_site_key", ms: 31, args: { siteKey: "5d2b8e04c6", corsOrigins: ["https://example.com", "https://shop.example.com"] }, chips: {} },
+      { name: "get_site_key", ms: 19, args: { siteKey: "5d2b8e04c6" }, chips: {} },
     ],
     code: [
       [["", "{"]],
@@ -52,12 +51,12 @@ const AGENTS = [
   },
   {
     name: "Codex",
-    host: "localhost:1455",
     icon: codex,
-    acts: [
-      ["what_changed", "fails up 6x since 14:02"],
-      ["search_events", "1.8k from AS16509"],
-      ["block_ip", "203.0.113.0/24"],
+    past: ["get_insights", "list_blocked_ips"],
+    tools: [
+      { name: "get_analytics", ms: 143, args: { siteKey: "5d2b8e04c6", range: "7d" }, chips: { range: "7d" } },
+      { name: "get_top", ms: 88, args: { siteKey: "5d2b8e04c6", range: "7d", dims: "reason" }, chips: { top: "reason" } },
+      { name: "what_changed", ms: 171, args: { siteKey: "5d2b8e04c6", range: "7d" }, chips: { range: "7d" } },
     ],
     code: [
       [["c-tag", "codex"], ["", " mcp add capd \\"]],
@@ -66,34 +65,33 @@ const AGENTS = [
   },
 ];
 
-const PACKETS = [
-  [13, 9, 0],
-  [16, 11, 3.5],
-  [11, 13, 6.2],
-  [18, 10, 1.8],
-  [9, 12, 8.4],
-  [20, 14, 4.9],
-  [14, 8.5, 10.1],
-  [6, 15, 2.7],
-  [23, 12.5, 7.3],
-];
+const LAST = 5;
 
 const box = ref(null);
-const stage = ref(null);
-const allow = ref(null);
-const canvas = ref(null);
+const thread = ref(null);
 const at = ref(0);
-const done = ref(false);
-const pressing = ref(false);
-const linked = ref(false);
-const charged = ref(0);
-const fading = ref(false);
-const mark = ref(null);
-const run = ref(0);
+const stage = ref(0);
+const open = ref(-1);
 const copied = ref(false);
 const promptCopied = ref(false);
 const snippets = ref([]);
 const snipHeight = ref(null);
+const tabs = ref([]);
+const pill = ref({ x: 0, w: 0 });
+let sizes = null;
+
+const chat = computed(() => props.t.mcpChats[at.value]);
+const reply = computed(() => {
+  let n = 0;
+  return chat.value.reply.split("`").flatMap((part, i) =>
+    i % 2 ? [{ text: part, code: true, n: n++ }] : part.split(" ").filter(Boolean).map((text) => ({ text, code: false, n: n++ })),
+  );
+});
+
+const place = () => {
+  const tab = tabs.value[at.value];
+  if (tab) pill.value = { x: tab.offsetLeft, w: tab.offsetWidth };
+};
 
 const fit = async () => {
   await nextTick();
@@ -105,85 +103,54 @@ const snippet = computed(() =>
   AGENTS[at.value].code.map((line) => line.map(([, text]) => text).join("")).join("\n"),
 );
 
-let timer = 0;
 let copyTimer = 0;
 let promptTimer = 0;
-let stop = null;
 let seen;
-let live = false;
+let timer = 0;
 let gen = 0;
-let pinned = false;
+let live = false;
+let still = false;
 
-const wait = (ms) =>
-  new Promise((resolve) => {
-    timer = setTimeout(resolve, ms);
-  });
-
-const connect = async () => {
-  pressing.value = true;
-  await wait(140);
-  pressing.value = false;
-  const cb = stage.value.getBoundingClientRect();
-  const bb = allow.value.getBoundingClientRect();
-  const press = [bb.left - cb.left + bb.width / 2, bb.top - cb.top + bb.height / 2];
-  done.value = true;
+const grow = async (change) => {
+  const before = thread.value.offsetHeight;
+  change();
   await nextTick();
-  stop = playConnect(canvas.value, {
-    origin: performance.now(),
-    press,
-    fadeAt: 9000,
-    end: 9600,
-    onready: (ms) => {
-      charged.value = ms;
-      linked.value = true;
-    },
-    onmark: (m) => {
-      mark.value = m;
-    },
+  const delta = thread.value.offsetHeight - before;
+  if (still || !delta) return;
+  thread.value.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }], {
+    duration: 460,
+    easing: "cubic-bezier(0.16, 1, 0.3, 1)",
   });
 };
 
-const reset = async (next) => {
-  fading.value = true;
-  at.value = next;
-  done.value = false;
-  await wait(440);
-  stop?.();
-  stop = null;
-  mark.value = null;
-  linked.value = false;
-  run.value++;
-  await wait(60);
-  fading.value = false;
-};
-
-const loop = async (g) => {
-  while (live && g === gen) {
-    await wait(2400);
-    if (g !== gen) return;
-    await connect();
-    await wait(5400);
-    if (g !== gen) return;
-    await reset(pinned ? at.value : (at.value + 1) % AGENTS.length);
+const play = async () => {
+  const mine = ++gen;
+  clearTimeout(timer);
+  const pace = [500, ...AGENTS[at.value].tools.map((tool) => 620 + tool.ms * 3), reply.value.length * 55 + 420];
+  for (const ms of pace) {
+    await new Promise((resolve) => {
+      timer = setTimeout(resolve, ms);
+    });
+    if (mine !== gen) return;
+    await grow(() => {
+      stage.value++;
+    });
   }
 };
 
-const restart = () => {
-  gen++;
-  clearTimeout(timer);
-  if (live) loop(gen);
+const pick = (i) => {
+  if (i === at.value) return;
+  at.value = i;
+  open.value = -1;
+  if (still) return;
+  stage.value = 0;
+  if (live) play();
 };
 
-const pick = async (i) => {
-  pinned = true;
-  if (i === at.value && !done.value) return;
-  gen++;
-  clearTimeout(timer);
-  pressing.value = false;
-  if (done.value || stop) await reset(i);
-  else at.value = i;
-  restart();
-};
+const toggle = (i) =>
+  grow(() => {
+    open.value = open.value === i ? -1 : i;
+  });
 
 const copy = async () => {
   try {
@@ -211,31 +178,37 @@ const copyPrompt = async () => {
   }, 2200);
 };
 
+watch(at, place, { flush: "post" });
+
 onMounted(() => {
+  place();
+  sizes = new ResizeObserver(place);
+  sizes.observe(tabs.value[0].parentElement);
   fit();
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  seen = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting && !live) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    still = true;
+    stage.value = LAST;
+    return;
+  }
+  seen = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting) return;
       live = true;
-      restart();
-    } else if (!entry.isIntersecting && live) {
-      live = false;
-      gen++;
-      clearTimeout(timer);
-      if (done.value) reset(at.value);
-    }
-  });
+      seen.disconnect();
+      play();
+    },
+    { threshold: 0.45 },
+  );
   seen.observe(box.value);
 });
 
 onBeforeUnmount(() => {
-  live = false;
   gen++;
   clearTimeout(timer);
   clearTimeout(copyTimer);
   clearTimeout(promptTimer);
   seen?.disconnect();
-  stop?.();
+  sizes?.disconnect();
 });
 </script>
 
@@ -245,34 +218,27 @@ onBeforeUnmount(() => {
     <p>{{ props.t.mcpBody }}</p>
     <div class="code-win mc-win">
       <div class="code-head">
-        <div class="seg" role="tablist" :aria-label="props.t.mcpClientLabel" :style="{ '--n': AGENTS.length, '--i': at }">
+        <div class="seg" role="tablist" :aria-label="props.t.mcpClientLabel" :style="{ '--pill-x': `${pill.x}px`, '--pill-w': `${pill.w}px` }">
           <span class="seg-pill" aria-hidden="true"></span>
-          <button v-for="(a, i) in AGENTS" :key="a.name" type="button" role="tab" class="seg-opt mc-tab" :aria-selected="i === at" :aria-label="a.name" @click="pick(i)">
+          <button v-for="(a, i) in AGENTS" :key="a.name" type="button" role="tab" ref="tabs" class="seg-opt mc-tab" :aria-selected="i === at" :aria-label="a.name" @click="pick(i)">
             <span class="mc-tab-icon" aria-hidden="true" v-html="a.icon"></span>
             <span class="mc-tab-name">{{ a.name }}</span>
           </button>
         </div>
-        <button type="button" class="code-copy" :class="{ 'is-copied': copied }" @click="copy">
-          <span class="cc-icons" aria-hidden="true">
-            <svg class="cc-copy" viewBox="0 0 16 16"><rect x="5.25" y="5.25" width="8" height="8" rx="2" /><path d="M10.75 3.5v-.25a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5h.25" /></svg>
-            <svg class="cc-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5" /></svg>
-          </span>
-          <span>{{ copied ? props.t.heroCtaCopied : props.t.startCopy }}</span>
+        <button type="button" class="code-copy mc-copy" :class="{ 'is-copied': copied }" :aria-label="props.t.startCopy" :title="props.t.startCopy" @click="copy">
+          <CopyCheck :copied="copied" :size="15" :stroke-width="1.6" />
           <span class="sr-only" role="status">{{ copied ? props.t.heroCtaCopied : "" }}</span>
         </button>
       </div>
       <div class="mc-snippets" :style="{ height: snipHeight ? `${snipHeight}px` : undefined }">
         <div v-for="(a, i) in AGENTS" :key="a.name" ref="snippets" class="mc-snippet" :class="{ 'mc-shown': i === at }" :aria-hidden="i !== at">
-          <span class="mc-file">{{ a.file ?? "Terminal" }}</span>
+          <span v-if="a.file" class="mc-file">{{ a.file }}</span>
           <pre class="code"><code><span v-for="(line, li) in a.code" :key="li" class="mc-code-line"><span v-for="([c, text], ti) in line" :key="ti" :class="c || undefined">{{ text }}</span></span></code></pre>
         </div>
       </div>
     </div>
     <button type="button" class="btn btn-primary mc-prompt" :class="{ 'is-copied': promptCopied }" data-cta="mcp_prompt" data-cta-location="home" @click="copyPrompt">
-      <span class="mc-prompt-icons" aria-hidden="true">
-        <svg class="mc-pi-copy" viewBox="0 0 16 16"><rect x="5.25" y="5.25" width="8" height="8" rx="2" /><path d="M10.75 3.5v-.25a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5h.25" /></svg>
-        <svg class="mc-pi-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5" /></svg>
-      </span>
+      <CopyCheck :copied="promptCopied" :size="16" :stroke-width="1.6" />
       <span class="mc-prompt-label">
         <span class="mc-pl-idle">{{ props.t.mcpPrompt }}</span>
         <span class="mc-pl-done">{{ props.t.heroCtaCopied }}</span>
@@ -280,624 +246,606 @@ onBeforeUnmount(() => {
       <span class="sr-only" role="status">{{ promptCopied ? props.t.heroCtaCopied : "" }}</span>
     </button>
   </div>
-  <div ref="box" class="mcp-box" :style="{ '--charged': `${charged}ms` }" role="img" :aria-label="props.t.mcpAlt">
-  <svg class="mc-field" viewBox="0 0 1600 960" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
-    <path v-for="(d, i) in fieldLines" :key="i" class="mc-line" :class="{ 'mc-strong': i % 5 === 2 }" :d="d" />
-    <g v-for="([line, dur, delay], i) in PACKETS" :key="`p${i}`" :style="{ '--dur': `${dur}s`, '--delay': `-${delay}s` }">
-      <path class="mc-trail" :d="fieldLines[line]" pathLength="1" />
-      <path class="mc-head" :d="fieldLines[line]" pathLength="1" />
-    </g>
-  </svg>
-  <div ref="stage" class="mcp-stage" :class="{ 'mc-fading': fading }">
-    <canvas :key="run" ref="canvas" class="mc-dots"></canvas>
-    <div class="mc-consent" :class="{ 'mc-done': done }" aria-hidden="true">
-      <div class="mc-tiles">
-        <span class="mc-tile from-start" :class="{ 'mc-joined': linked }" :style="{ '--join': `${charged - 100}ms` }">
-          <Transition name="swap">
-            <span :key="AGENTS[at].name" class="mc-glyph" v-html="AGENTS[at].icon"></span>
+  <div ref="box" class="mcp-box" role="group" :aria-label="props.t.mcpChatAlt">
+    <div class="kb-client">
+      <div class="kb-view">
+        <div ref="thread" class="kb-thread">
+          <Transition name="kb-swap" mode="out-in">
+            <div :key="at" class="kb-turns">
+              <template v-for="(turn, n) in chat.past" :key="n">
+                <div class="kb-turn kb-end kb-old" :data-gone="stage >= 4 || undefined">
+                  <span class="kb-bubble">{{ turn[0] }}</span>
+                </div>
+                <div class="kb-turn kb-old" :data-gone="stage >= 4 || undefined">
+                  <span class="kb-who"><span class="kb-who-icon" aria-hidden="true" v-html="AGENTS[at].icon"></span>{{ AGENTS[at].name }}</span>
+                  <span class="kb-ran">
+                    <svg class="kb-mark" data-state="done" viewBox="0 0 16 16" aria-hidden="true"><circle class="kb-mark-fill" cx="8" cy="8" r="7" /><path class="kb-mark-check" d="M5 8.4l2 2 4-4.6" /></svg>
+                    <span class="kb-tool">{{ AGENTS[at].past[n] }}</span>
+                  </span>
+                  <p class="kb-reply">{{ turn[1] }}</p>
+                </div>
+              </template>
+              <div class="kb-turn kb-end">
+                <span class="kb-bubble kb-sent">{{ chat.ask }}</span>
+              </div>
+              <div v-if="stage >= 1" class="kb-turn">
+                <span class="kb-who kb-in"><span class="kb-who-icon" aria-hidden="true" v-html="AGENTS[at].icon"></span>{{ AGENTS[at].name }}</span>
+                <div class="kb-calls">
+                  <template v-for="(tool, i) in AGENTS[at].tools" :key="i">
+                    <div v-if="stage >= i + 1" class="kb-call" :data-state="stage > i + 1 ? 'done' : 'running'" :data-open="open === i || undefined">
+                      <button type="button" class="kb-call-row" :aria-expanded="open === i" :disabled="stage <= i + 1" @click="toggle(i)">
+                        <svg class="kb-mark" :data-state="stage > i + 1 ? 'done' : 'running'" viewBox="0 0 16 16" aria-hidden="true">
+                          <circle class="kb-mark-ring" cx="8" cy="8" r="6.25" />
+                          <circle class="kb-mark-fill" cx="8" cy="8" r="7" />
+                          <path class="kb-mark-check" d="M5 8.4l2 2 4-4.6" />
+                        </svg>
+                        <span class="kb-call-main">
+                          <span class="kb-tool" :style="{ '--spread': `${tool.name.length * 2}px` }">{{ tool.name }}</span>
+                          <span v-for="(value, label) in tool.chips" :key="label" class="kb-chip"><span class="kb-chip-key">{{ label }}</span>{{ value }}</span>
+                        </span>
+                        <span class="kb-ms">{{ stage > i + 1 ? `${tool.ms} ms` : "" }}</span>
+                        <svg class="kb-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" /></svg>
+                        <span class="kb-status">
+                          <Transition name="kb-step" type="transition" mode="out-in">
+                            <span v-if="stage > i + 1" key="done">{{ chat.results[i] }}</span>
+                            <span v-else key="running" class="kb-running" :style="{ '--spread': `${props.t.mcpRunning.length * 2}px` }">{{ props.t.mcpRunning }}</span>
+                          </Transition>
+                        </span>
+                      </button>
+                      <div v-if="open === i" class="kb-json"><div class="kb-json-body"><span class="kb-json-line">{</span><span v-for="(value, key, n) in tool.args" :key="key" class="kb-json-line kb-json-arg"><span class="kb-json-key">"{{ key }}"</span>: <span :class="typeof value === 'number' ? 'kb-json-num' : 'kb-json-str'">{{ JSON.stringify(value) }}</span>{{ n < Object.keys(tool.args).length - 1 ? "," : "" }}</span><span class="kb-json-line">}</span></div></div>
+                    </div>
+                  </template>
+                </div>
+                <p v-if="stage >= 4" class="kb-reply kb-stream">
+                  <template v-for="part in reply" :key="part.n"><code v-if="part.code" class="kb-word kb-code" :style="{ '--w': part.n }">{{ part.text }}</code><span v-else class="kb-word" :style="{ '--w': part.n }">{{ part.text }}</span>{{ " " }}</template>
+                </p>
+                <div v-if="stage >= 5" class="kb-outcome">
+                  <svg class="kb-outcome-icon" viewBox="0 0 16 16" aria-hidden="true"><path v-if="chat.undo" d="M8 1.75 2.75 3.9v3.6c0 3.2 2.2 5.6 5.25 6.75 3.05-1.15 5.25-3.55 5.25-6.75V3.9L8 1.75Z" /><path v-if="chat.undo" d="m5.9 8.1 1.5 1.5 2.8-3.1" /><path v-if="!chat.undo" d="M1.75 8S4 3.5 8 3.5 14.25 8 14.25 8 12 12.5 8 12.5 1.75 8 1.75 8Z" /><circle v-if="!chat.undo" cx="8" cy="8" r="1.75" /></svg>
+                  <span class="kb-outcome-text">{{ chat.outcome }}</span>
+                  <span v-if="chat.undo" class="kb-undo" aria-hidden="true">{{ props.t.mcpUndo }}</span>
+                </div>
+              </div>
+            </div>
           </Transition>
-        </span>
-        <span class="consent-link" :class="{ 'mc-gone': linked }" :style="{ transitionDelay: linked ? `${charged + 200}ms` : '0ms' }">
-          <span class="mc-wire"></span>
-          <svg class="mc-link" viewBox="0 0 24 24" width="20" height="20"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
-          <span class="mc-wire"></span>
-        </span>
-        <span class="mc-tile from-end"><img src="/logo.png" alt="" width="38" height="38" /></span>
-      </div>
-
-      <div class="mc-head">
-        <Transition name="swap-text" mode="out-in">
-          <p :key="`${done}${at}`" class="mc-title" :style="{ '--d': done ? `${charged + 760}ms` : '0ms' }">
-            {{ done ? `${AGENTS[at].name} is connected` : `Connect ${AGENTS[at].name} to Cap` }}
-          </p>
-        </Transition>
-      </div>
-
-      <div class="mc-acts">
-        <div class="mc-acts-inner">
-          <template v-if="linked">
-          <div v-for="([tool, detail], ai) in AGENTS[at].acts" :key="`${run}${tool}`" class="mc-act" :style="{ '--d': `${charged + 1100 + ai * 520}ms` }">
-            <span class="mc-act-state" aria-hidden="true">
-              <span class="mc-spin"></span>
-              <svg class="mc-act-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5" /></svg>
-            </span>
-            <span class="mc-tool">{{ tool }}</span>
-            <span class="mc-act-detail">{{ detail }}</span>
-          </div>
-          </template>
         </div>
       </div>
-
-      <div class="mc-fold">
-        <div class="mc-fold-inner">
-          <p class="mc-host">Returns to <b>{{ AGENTS[at].host }}</b></p>
-          <div class="mc-panel">
-            <div class="mc-row">
-              <span class="mc-row-label">Access<small>Can view and change</small></span>
-              <span class="mc-seg"><span class="mc-on">Full</span><span>Read only</span></span>
-            </div>
-            <div class="mc-row">
-              <span class="mc-row-label">Site keys</span>
-              <span class="mc-seg"><span class="mc-on">All</span><span>Some</span></span>
-            </div>
-          </div>
-          <div class="mc-buttons">
-            <span class="mc-btn mc-deny">Deny</span>
-            <span ref="allow" class="mc-btn mc-allow" :class="{ 'mc-pressing': pressing }">Allow</span>
-          </div>
-        </div>
+      <div class="kb-composer" aria-hidden="true">
+        <span class="kb-field">{{ props.t.mcpAsk.replace("{agent}", AGENTS[at].name) }}</span>
+        <span class="kb-server"><b>capd</b>{{ chat.scope }}</span>
+        <span class="kb-send" :data-busy="(stage > 0 && stage < LAST) || undefined">
+          <svg class="kb-send-go" viewBox="0 0 16 16"><path d="M8 12.5v-9M4.25 7.25 8 3.5l3.75 3.75" /></svg>
+          <svg class="kb-send-stop" viewBox="0 0 16 16"><rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1.5" /></svg>
+        </span>
       </div>
     </div>
-    <svg v-if="mark" class="mc-tick" :style="{ left: `${mark.x}px`, top: `${mark.y}px`, '--d': `${mark.delay}ms` }" width="30" height="30" viewBox="0 0 30 30" fill="none">
-      <path d="M7.5 15.5l5 5L22.5 9.5" pathLength="1" />
-    </svg>
-  </div>
   </div>
 </template>
 
 <style scoped>
 .mcp-box {
-  position: relative;
-  isolation: isolate;
   display: grid;
   justify-items: center;
   align-content: center;
-  min-height: 400px;
-  padding-inline: 20px;
 }
 
-.mc-field {
-  position: absolute;
-  inset: -72px -40px;
-  z-index: -1;
-  width: calc(100% + 80px);
-  height: calc(100% + 144px);
-  pointer-events: none;
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 45%, transparent 100%);
-}
-
-.mc-line {
-  stroke: color-mix(in oklab, var(--text) 11%, transparent);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.mc-line.mc-strong {
-  stroke: color-mix(in oklab, var(--text) 20%, transparent);
-}
-
-.mc-trail,
-.mc-head {
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-  opacity: 0;
-}
-
-.mc-trail {
-  stroke: color-mix(in oklab, var(--text) 34%, transparent);
-  stroke-width: 1;
-  stroke-dasharray: 0.12 1.3;
-}
-
-.mc-head {
-  stroke: color-mix(in oklab, var(--text) 90%, transparent);
-  stroke-width: 1.75;
-  stroke-dasharray: 0.025 1.4;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .mc-trail,
-  .mc-head {
-    opacity: 1;
-    animation: travel var(--dur) var(--delay) linear infinite;
-  }
-
-  .mc-trail {
-    --from: 0.12;
-    --to: -1;
-  }
-
-  .mc-head {
-    --from: 0.025;
-    --to: -1.095;
-  }
-}
-
-@keyframes travel {
-  from {
-    stroke-dashoffset: var(--from);
-  }
-
-  to {
-    stroke-dashoffset: var(--to);
-  }
-}
-
-.mcp-stage {
-  position: relative;
+.kb-client {
+  --kb-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --kb-line: var(--edge-strong);
   display: grid;
-  width: 100%;
-  max-width: 384px;
-  padding: 32px 24px 24px;
+  width: min(100%, 476px);
   border-radius: 24px;
   background: var(--panel);
-  box-shadow:
-    inset 0 0 0 1px var(--edge-strong),
-    0 1px 2px #0000001f,
-    0 8px 24px -8px #00000033;
-}
-
-.mc-consent {
-  position: relative;
-  display: grid;
-  width: 100%;
-  max-width: 336px;
+  box-shadow: inset 0 0 0 1px var(--kb-line);
   color: var(--text);
   font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.25rem;
 }
 
-.mc-tiles {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+.kb-view {
+  position: relative;
+  height: 452px;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+  mask-image: linear-gradient(to bottom, transparent 6px, #000 40px);
 }
 
-.mc-tile {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px #ffffff1a;
+.kb-thread {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 20px;
+  will-change: transform;
 }
 
-.mc-glyph {
-  grid-area: 1 / 1;
-  display: grid;
-  place-items: center;
+.kb-old {
+  transition: opacity 320ms var(--ease-out);
 }
 
-.mc-glyph :deep(svg) {
-  width: 28px;
-  height: 28px;
-}
-
-.consent-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-faint);
-  transition: opacity 300ms var(--ease-out);
-}
-
-.consent-link.mc-gone {
+.kb-old[data-gone] {
   opacity: 0;
 }
 
-.mc-wire {
-  width: 16px;
-  border-top: 1px dashed currentColor;
+.kb-turns {
+  display: grid;
+  gap: 18px;
 }
 
-.mc-link {
-  margin: 2px;
+.kb-turn {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kb-turn.kb-end {
+  justify-items: end;
+}
+
+.kb-bubble {
+  max-width: min(80%, 270px);
+  padding: 8px 14px;
+  border-radius: 18px;
+  border-end-end-radius: 8px;
+  background: color-mix(in oklab, var(--accent) 16%, var(--raised));
+  font-size: 0.9375rem;
+  line-height: 1.375;
+  overflow-wrap: break-word;
+  transform-origin: 100% 100%;
+}
+
+.kb-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.kb-who-icon {
+  display: grid;
+}
+
+.kb-who-icon :deep(svg) {
+  width: 14px;
+  height: 14px;
+}
+
+.kb-ran {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.kb-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
   fill: none;
-  stroke: var(--text-secondary);
-  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.mc-head {
-  display: grid;
-  margin-top: 24px;
-  text-align: center;
+.kb-mark-ring {
+  stroke: var(--text-secondary);
+  stroke-width: 1.25;
+  stroke-dasharray: 1.2 2;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: opacity 200ms var(--kb-ease);
 }
 
-.mc-title {
-  font-size: 1.125rem;
-  line-height: 1.75rem;
-  font-weight: 600;
-  color: var(--text);
-  text-wrap: balance;
-}
-
-.mc-done .mc-title {
-  animation: rise 460ms var(--ease-out) var(--d) backwards;
-}
-
-.mc-fold {
-  display: grid;
-  grid-template-rows: 1fr;
+.kb-mark-fill {
+  fill: var(--success);
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
   transition:
-    grid-template-rows 420ms var(--ease-out),
-    opacity 300ms var(--ease-out);
+    opacity 240ms var(--kb-ease),
+    scale 240ms var(--kb-ease);
 }
 
-.mc-done .mc-fold {
-  grid-template-rows: 0fr;
+.kb-mark-check {
+  stroke: var(--panel);
+  stroke-width: 1.6;
+  transition: opacity 240ms var(--kb-ease) 60ms;
+}
+
+.kb-mark[data-state="running"] :is(.kb-mark-fill, .kb-mark-check) {
   opacity: 0;
 }
 
-.mc-fold-inner {
-  min-height: 0;
+.kb-mark[data-state="running"] .kb-mark-fill {
+  scale: 0.5;
+}
+
+.kb-mark[data-state="done"] .kb-mark-ring {
+  opacity: 0;
+}
+
+.kb-calls {
+  display: grid;
+  justify-self: stretch;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--kb-line);
+}
+
+.kb-call + .kb-call {
+  box-shadow: inset 0 1px 0 var(--edge);
+}
+
+.kb-call-row {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.kb-call-row:disabled {
+  cursor: default;
+}
+
+.kb-call-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.kb-call-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   overflow: hidden;
-  padding: 4px 4px 16px;
-  margin: 0 -4px -16px;
 }
 
-.mc-host {
-  text-align: center;
-  font-size: 0.8125rem;
-  line-height: 1.2rem;
-  color: var(--text-secondary);
-}
-
-.mc-host b {
+.kb-tool {
+  flex: none;
   font-weight: 500;
   color: var(--text);
 }
 
-.mc-panel {
-  margin-top: 24px;
-  border-radius: 16px;
-  background: #ffffff08;
-  box-shadow: inset 0 0 0 1px #ffffff0d;
-}
-
-.mc-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 51px;
-  padding: 12px 16px;
-}
-
-.mc-row + .mc-row {
-  border-top: 1px solid var(--edge);
-}
-
-.mc-row-label {
-  display: grid;
-  gap: 2px;
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-  font-weight: 500;
-}
-
-.mc-row-label small {
+.kb-chip {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--edge);
   font-size: 0.75rem;
   line-height: 1rem;
-  font-weight: 400;
   color: var(--text-secondary);
-}
-
-.mc-seg {
-  display: flex;
-  padding: 2px;
-  border-radius: 10px;
-  background: #ffffff0f;
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-  color: var(--text-secondary);
-}
-
-.mc-seg span {
-  padding: 2px 10px;
-  border-radius: 8px;
   white-space: nowrap;
 }
 
-.mc-seg .mc-on {
-  background: color-mix(in oklch, var(--raised), var(--text) 16%);
-  box-shadow: inset 0 0 0 1px #ffffff12;
-  color: var(--text);
+.kb-chip-key {
+  color: var(--text-faint);
 }
 
-.mc-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 24px;
+.kb-ms {
+  min-width: 46px;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--text-faint);
+  text-align: end;
+  white-space: nowrap;
 }
 
-.mc-btn {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  place-items: center;
-  height: 36px;
-  border-radius: 10px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  transition: scale 160ms var(--ease-out);
-}
-
-.mc-btn::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-}
-
-.mc-deny {
-  color: var(--text);
-}
-
-.mc-deny::before {
-  background: #ffffff0d;
-  box-shadow:
-    inset 0 1px 0 #ffffff0f,
-    inset 0 8px 24px -4px #ffffff0a,
-    inset 0 -4px 12px -4px #ffffff0a,
-    inset 0 0 0 1px #ffffff14;
-}
-
-.mc-allow {
-  color: var(--accent-ink);
-}
-
-.mc-allow::before {
-  background: var(--text);
-  box-shadow:
-    inset 0 1px 0 #fffffff2,
-    inset 0 1px 2px -0.5px #fffc,
-    inset 0 12px 16px -10px #ffffffb3,
-    inset 0 -12px 16px -10px #0000003d,
-    inset 0 -1px 2px -1px #00000024,
-    0 0 0 1px #0006,
-    0 0.5px 0.5px #00000029,
-    0 2px 2px -1px #0000001f,
-    0 3px 3px -1.5px #0000001a,
-    0 5px 5px -2.5px #00000014,
-    0 8px 8px -3px #0000000f,
-    0 12px 12px -6px #0000000d;
-}
-
-.mc-btn.mc-pressing {
-  scale: 0.97;
-}
-
-.mc-dots {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  pointer-events: none;
-  color: var(--success);
-  --splash-ink: var(--text);
-  transition: opacity 400ms var(--ease-out);
-}
-
-.mc-tick {
-  position: absolute;
-  translate: -50% -50%;
-  color: var(--success);
-  pointer-events: none;
-  animation: tick-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--d) backwards;
-  transition: opacity 400ms var(--ease-out);
-}
-
-.mc-tick path {
-  stroke: currentColor;
-  stroke-width: 2.75;
+.kb-chevron {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 1;
-  animation: tick-draw 380ms cubic-bezier(0.65, 0, 0.35, 1) var(--d) backwards;
+  transition:
+    opacity 200ms var(--kb-ease),
+    rotate 200ms var(--kb-ease);
 }
 
-.mc-fading .mc-dots,
-.mc-fading .mc-tick {
+.kb-call[data-state="running"] .kb-chevron {
   opacity: 0;
 }
 
-.mc-tile.mc-joined {
-  animation: join 1100ms var(--ease-out) var(--join, 0ms);
+.kb-call[data-open] .kb-chevron {
+  rotate: 180deg;
 }
 
-.from-start {
-  --pull: -10px;
+.kb-status {
+  display: grid;
+  grid-column: 2 / -1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--text-secondary);
 }
 
-.from-end {
-  --pull: 10px;
+.kb-status > span {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.swap-enter-active,
-.swap-leave-active {
+.kb-json {
+  box-shadow: inset 0 1px 0 var(--edge);
+  overflow: hidden;
+}
+
+.kb-json-body {
+  display: block;
+  padding: 10px 12px 12px 36px;
+  font: 0.75rem/1.6 var(--font-code);
+  color: var(--text-secondary);
+  white-space: pre;
+}
+
+.kb-json-line {
+  display: block;
+}
+
+.kb-json-arg {
+  padding-left: 2ch;
+}
+
+.kb-json-key {
+  color: var(--text);
+}
+
+.kb-json-str {
+  color: #a6e3a1;
+}
+
+.kb-json-num {
+  color: #fab387;
+}
+
+.kb-reply {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.kb-code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  background: #ffffff0a;
+  font: 0.8125rem/1.4 var(--font-code);
+}
+
+.kb-outcome {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-self: stretch;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--kb-line);
+  color: var(--text-secondary);
+}
+
+.kb-outcome-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kb-outcome-text {
+  color: var(--text);
+}
+
+.kb-undo {
+  padding: 2px 8px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--edge-strong);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.kb-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 14px 12px 12px 20px;
+  box-shadow: inset 0 1px 0 var(--kb-line);
+}
+
+.kb-field {
+  grid-column: 1 / -1;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  color: var(--text-faint);
+}
+
+.kb-server {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.kb-server b {
+  padding: 1px 7px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.kb-send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  background: #cdd6f414;
+  color: var(--text-secondary);
+}
+
+.kb-send svg {
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   transition:
-    opacity 260ms var(--ease-out),
-    scale 260ms var(--ease-out),
-    filter 260ms var(--ease-out);
+    opacity 200ms var(--kb-ease),
+    scale 200ms var(--kb-ease),
+    filter 200ms var(--kb-ease);
 }
 
-.swap-enter-from,
-.swap-leave-to {
+.kb-send-stop {
+  fill: currentColor;
+  stroke: none;
+}
+
+.kb-send:not([data-busy]) .kb-send-stop,
+.kb-send[data-busy] .kb-send-go {
   opacity: 0;
   scale: 0.25;
   filter: blur(4px);
 }
 
-.swap-text-enter-active,
-.swap-text-leave-active {
-  transition:
-    opacity 220ms var(--ease-out),
-    filter 220ms var(--ease-out),
-    translate 220ms var(--ease-out);
-}
-
-.swap-text-enter-from {
-  opacity: 0;
-  filter: blur(4px);
-  translate: 0 4px;
-}
-
-.swap-text-leave-to {
-  opacity: 0;
-  filter: blur(4px);
-  translate: 0 -2px;
-}
-
-@keyframes join {
-  30% {
-    translate: var(--pull) 0;
-  }
-
-  62% {
-    translate: calc(var(--pull) * -0.35) 0;
+@media (hover: hover) {
+  .kb-call-row:not(:disabled):hover .kb-chevron {
+    stroke: var(--text);
   }
 }
 
-@keyframes rise {
-  from {
+@media (prefers-reduced-motion: no-preference) {
+  .kb-swap-enter-active,
+  .kb-swap-leave-active {
+    transition:
+      opacity 180ms var(--kb-ease),
+      filter 180ms var(--kb-ease);
+  }
+
+  .kb-swap-enter-from,
+  .kb-swap-leave-to {
     opacity: 0;
     filter: blur(4px);
-    translate: 0 4px;
   }
-}
 
-@keyframes tick-pop {
-  from {
-    scale: 0.6;
+  .kb-step-enter-active,
+  .kb-step-leave-active {
+    transition:
+      opacity 150ms var(--kb-ease),
+      filter 150ms var(--kb-ease),
+      translate 150ms var(--kb-ease);
+  }
+
+  .kb-step-enter-from {
+    opacity: 0;
     filter: blur(2px);
+    translate: 0 6px;
+  }
+
+  .kb-step-leave-to {
+    opacity: 0;
+    filter: blur(2px);
+    translate: 0 -6px;
+  }
+
+  .kb-in,
+  .kb-call,
+  .kb-outcome,
+  .kb-json {
+    animation: kb-rise 320ms var(--kb-ease) backwards;
+  }
+
+  .kb-call[data-state="running"] .kb-mark-ring {
+    animation: kb-spin 2.4s linear infinite;
+  }
+
+  .kb-call[data-state="running"] .kb-tool,
+  .kb-running {
+    background-image:
+      linear-gradient(90deg, transparent calc(50% - var(--spread)), currentColor, transparent calc(50% + var(--spread))),
+      linear-gradient(color-mix(in oklab, currentColor 45%, transparent), color-mix(in oklab, currentColor 45%, transparent));
+    background-size:
+      250% 100%,
+      auto;
+    background-repeat: no-repeat;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: kb-shimmer 900ms linear infinite;
+  }
+
+  .kb-stream .kb-word {
+    animation:
+      kb-appear 180ms cubic-bezier(0.25, 0.1, 0.25, 1) calc(120ms + var(--w) * 55ms) backwards,
+      kb-hue 180ms linear calc(120ms + var(--w) * 55ms) backwards;
   }
 }
 
-@keyframes tick-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-}
-
-.mc-acts {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 420ms var(--ease-out),
-    opacity 300ms var(--ease-out);
-}
-
-.mc-done .mc-acts {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition-delay: calc(var(--charged) + 900ms);
-}
-
-.mc-acts-inner {
-  display: grid;
-  gap: 2px;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.mc-act {
-  display: grid;
-  grid-template-columns: 16px auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding-inline: 12px;
-  border-radius: 10px;
-  background: #ffffff06;
-  font-size: 0.8125rem;
-  animation: rise 420ms var(--ease-out) var(--d) backwards;
-}
-
-.mc-act:first-child {
-  margin-top: 20px;
-}
-
-.mc-tool {
-  font: 0.75rem/1 var(--font-code);
-  color: var(--text);
-}
-
-.mc-act-detail {
-  overflow: hidden;
-  text-align: end;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-secondary);
-}
-
-.mc-act-state {
-  display: grid;
-  width: 16px;
-  height: 16px;
-}
-
-.mc-spin,
-.mc-act-check {
-  grid-area: 1 / 1;
-}
-
-.mc-spin {
-  margin: 1.5px;
-  border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 15%, var(--text-secondary));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 1.75px), #000 calc(100% - 1.5px));
-  animation:
-    spin 700ms linear infinite,
-    out 220ms var(--ease-out) calc(var(--d) + 520ms) forwards;
-}
-
-.mc-act-check {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: var(--success);
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  animation: check-in 320ms var(--ease-out) calc(var(--d) + 560ms) backwards;
-}
-
-@keyframes check-in {
+@keyframes kb-rise {
   from {
     opacity: 0;
-    scale: 0.25;
-    filter: blur(4px);
+    filter: blur(2px);
+    transform: translateY(6px);
   }
 }
 
-@keyframes spin {
+@keyframes kb-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes kb-spin {
   to {
     rotate: 1turn;
   }
 }
 
-@keyframes out {
+@keyframes kb-shimmer {
+  from {
+    background-position: 100%;
+  }
+
   to {
-    opacity: 0;
-    scale: 0.25;
-    filter: blur(4px);
+    background-position: 0%;
+  }
+}
+
+@keyframes kb-hue {
+  0% {
+    color: #89b4fa;
+  }
+
+  30% {
+    color: #cba6f7;
+  }
+
+  60% {
+    color: #f5c2e7;
   }
 }
 
@@ -915,16 +863,12 @@ onBeforeUnmount(() => {
 
 .mc-tab-icon {
   display: grid;
-  opacity: 0.55;
-  filter: grayscale(1);
-  transition:
-    opacity 200ms var(--ease-out),
-    filter 200ms var(--ease-out);
+  opacity: 0.5;
+  transition: opacity 200ms var(--ease-out);
 }
 
 .mc-tab[aria-selected="true"] .mc-tab-icon {
   opacity: 1;
-  filter: none;
 }
 
 .mc-tab-icon :deep(svg) {
@@ -967,7 +911,7 @@ onBeforeUnmount(() => {
   color: var(--text-faint);
 }
 
-.mc-snippet .code {
+.mc-file + .code {
   padding-top: 6px;
 }
 
@@ -975,18 +919,35 @@ onBeforeUnmount(() => {
   display: block;
 }
 
+@media (min-width: 761px) and (max-width: 1140px) {
+  .mc-tab-name {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
-  .mcp-box {
-    min-height: 380px;
-    padding-inline: 4px;
+  .kb-view {
+    height: 492px;
+  }
+
+  .kb-thread {
+    padding: 16px;
+  }
+
+  .kb-chip {
+    display: none;
+  }
+
+  .kb-composer {
+    padding-inline: 16px 12px;
+  }
+
+  .kb-bubble {
+    max-width: min(88%, 270px);
   }
 
   .mc-tab-name {
     display: none;
-  }
-
-  .mcp-stage {
-    padding: 28px 18px 18px;
   }
 }
 </style>
@@ -995,50 +956,47 @@ onBeforeUnmount(() => {
 #homev2 .mc-win .code-head {
   gap: 8px;
   height: 44px;
-  padding-inline: 5px;
+  padding-inline: 7px;
 }
 
 #homev2 .mc-win .seg {
   flex: 0 1 auto;
   min-width: 0;
-  border-radius: 9px;
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  border-radius: 7px;
+  background: none;
 }
 
 #homev2 .mc-win .seg-pill {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--pill-w);
   border-radius: 7px;
+  translate: var(--pill-x) 0;
+  transition:
+    translate 260ms var(--ease-out),
+    width 260ms var(--ease-out);
 }
 
 #homev2 .mc-win .seg-opt {
+  height: 30px;
   border-radius: 7px;
-  padding-inline: 9px 11px;
+  padding-inline: 10px 12px;
 }
 
-#homev2 .mc-win .code-copy {
-  border-radius: 9px;
+#homev2 .mc-win .mc-copy {
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  border-radius: 7px;
 }
 
 #homev2 .mc-prompt {
   gap: 9px;
   padding-inline: 14px 16px;
-}
-
-#homev2 .mc-prompt-icons {
-  display: grid;
-}
-
-#homev2 .mc-prompt-icons svg {
-  grid-area: 1 / 1;
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition:
-    opacity 200ms var(--ease-out),
-    scale 200ms var(--ease-out),
-    filter 200ms var(--ease-out);
 }
 
 #homev2 .mc-prompt-label {
@@ -1054,8 +1012,6 @@ onBeforeUnmount(() => {
     filter 200ms var(--ease-out);
 }
 
-#homev2 .mc-pi-check,
-#homev2 .mc-prompt.is-copied .mc-pi-copy,
 #homev2 .mc-pl-done,
 #homev2 .mc-prompt.is-copied .mc-pl-idle {
   opacity: 0;
@@ -1068,16 +1024,21 @@ onBeforeUnmount(() => {
   scale: 0.9;
 }
 
-#homev2 .mc-prompt.is-copied .mc-pi-check,
 #homev2 .mc-prompt.is-copied .mc-pl-done {
   opacity: 1;
   scale: 1;
   filter: none;
 }
 
-@media (max-width: 640px) {
+@media (prefers-reduced-motion: reduce) {
+  #homev2 .mc-win .seg-pill {
+    transition: none;
+  }
+}
+
+@media (max-width: 640px), (min-width: 761px) and (max-width: 1140px) {
   #homev2 .mc-win .seg-opt {
-    padding-inline: 14px;
+    padding-inline: 8px;
   }
 }
 </style>

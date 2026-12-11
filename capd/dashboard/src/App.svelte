@@ -13,7 +13,7 @@ import {
 import { app, init, navigate } from "./lib/state.svelte.js";
 import { palette, pushRecent } from "./lib/ui.svelte.js";
 import KeyDetail from "./views/KeyDetail.svelte";
-import { keyTab } from "./views/keyTabs.js";
+import { accountsOn, isAccountTab, keyTab } from "./views/keyTabs.js";
 import Sidebar from "./views/shell/Sidebar.svelte";
 
 const LAZY = {
@@ -21,6 +21,7 @@ const LAZY = {
   api: () => import("./views/api/Api.svelte"),
   home: () => import("./views/shell/Home.svelte"),
   createKey: () => import("./views/CreateKey.svelte"),
+  project: () => import("./views/shell/ProjectStart.svelte"),
 };
 const views = $state({});
 const failed = $state({});
@@ -136,6 +137,9 @@ $effect(() => {
 const GO = {
   o: "activity",
   e: "events",
+  x: "explore",
+  n: "accounts",
+  u: "users",
   p: "protection",
   s: "configuration",
   i: "settings",
@@ -148,10 +152,13 @@ const go = (target) => {
     return;
   }
   const siteKey = app.key?.siteKey ?? app.keys[0]?.siteKey;
-  if (siteKey) navigate({ view: "key", siteKey, tab: target });
+  if (!siteKey || (isAccountTab(target) && !accountsOn(siteKey))) return;
+  navigate({ view: "key", siteKey, tab: target });
 };
 
 const focusSearch = () => {
+  const own = document.querySelector("[data-page-search]");
+  if (own) return own.focus();
   let tries = 0;
   const attempt = () => {
     const el = document.getElementById("evSearch");
@@ -287,10 +294,10 @@ const grab = (e) => {
       {@const lazy = app.route.view in LAZY ? app.route.view : "home"}
       {#if !loading && failed[lazy]}
         <div class="grid flex-1 place-items-center p-6">
-          <Empty title="Couldn't load this page">
-            Check your connection, then reload. If capd was just updated, a reload picks up the new version.
+          <Empty art="offline" title="Couldn't load this page">
+            Check your connection, then reload.
             {#snippet action()}
-              <Button onclick={() => location.reload()}>Reload</Button>
+              <Button onclick={() => location.reload()}>Reload page</Button>
             {/snippet}
           </Empty>
         </div>
@@ -303,6 +310,8 @@ const grab = (e) => {
       <views.settings section={app.route.section} />
     {:else if screen === "api"}
       <views.api />
+    {:else if screen === "project"}
+      <views.project />
     {:else if onKey}
       <KeyDetail />
     {:else}

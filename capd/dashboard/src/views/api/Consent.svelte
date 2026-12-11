@@ -10,33 +10,35 @@ import {
   Segmented,
   Spinner,
 } from "../../components/cap/index.js";
-import { agentIconId } from "../../lib/agents.js";
+import { knownAgent } from "../../lib/agents.js";
 import { api } from "../../lib/api.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, loadProjects } from "../../lib/state.svelte.js";
 import LoginBackdrop from "../login/LoginBackdrop.svelte";
 import { loadTools } from "./tools.js";
 
 let { id } = $props();
 
 let request = $state(null);
+let brand = $state("unknown");
 let error = $state("");
 let access = $state("full");
 let reach = $state("all");
-let siteKeys = $state([]);
+let projects = $state([]);
 let busy = $state(false);
 let done = $state(null);
 let invalid = $state(false);
-let tools = $state([]);
+let ops = $state([]);
 let linkedAt = $state(0);
 let linked = $state(false);
 let charged = $state(0);
 let card = $state();
 let press = null;
 
+loadProjects();
 loadTools().then((t) => {
-  tools = t;
+  ops = t.areas.flatMap((a) => a.operations);
 });
-const reads = $derived(tools.filter((t) => !t.write).length);
+const reads = $derived(ops.filter((o) => !o.write).length);
 
 api("GET", `/oauth/requests/${untrack(() => id)}`).then((r) => {
   if (!r?.clientName) {
@@ -44,11 +46,16 @@ api("GET", `/oauth/requests/${untrack(() => id)}`).then((r) => {
     return;
   }
   request = r;
-  access = r.readOnly ? "read" : "full";
+  brand = knownAgent(r.clientName, r.redirectTo, r.local);
+  access = r.readOnly || brand === "unknown" ? "read" : "full";
+  if (r.project) {
+    reach = "some";
+    projects = [r.project];
+  }
 });
 
 const answer = async (allow, button) => {
-  if (allow && reach === "some" && !siteKeys.length) {
+  if (allow && reach === "some" && !projects.length) {
     invalid = true;
     return;
   }
@@ -61,7 +68,7 @@ const answer = async (allow, button) => {
   const r = await api("POST", `/oauth/requests/${id}`, {
     allow,
     access,
-    siteKeys: reach === "some" ? siteKeys : undefined,
+    projects: reach === "some" ? projects : undefined,
   });
   if (!r?.redirect) {
     busy = false;
@@ -94,7 +101,7 @@ const phase = $derived(
   <div bind:this={card} class="consent-card relative flex w-full max-w-sm flex-col gap-6 rounded-3xl bg-background px-6 pt-8 pb-6 ring-1 ring-border">
     <div class="flex items-center justify-center gap-2" aria-hidden="true">
       <span class:joined={linked} style:--join="{charged - 100}ms" class="consent-tile from-start grid size-14 place-items-center rounded-2xl bg-muted ring-1 ring-foreground/10">
-        {#if request}<AgentIcon id={agentIconId(request.clientName)} size={28} />{/if}
+        {#if request}<AgentIcon id={brand} size={28} />{/if}
       </span>
       <span class:opacity-0={linked} style:transition-delay={linked ? `${charged + 200}ms` : null} class="consent-link flex items-center gap-2 transition-[color,opacity] {phase === 'allowed' ? 'text-success' : 'text-faint-foreground'} duration-300">
         <span class="consent-wire origin-left w-4 border-t border-current {phase === 'allowed' ? '' : 'border-dashed'}"></span>
@@ -125,7 +132,7 @@ const phase = $derived(
       {:else}
         <div class="flex flex-col gap-1 text-center">
           <h1 class="text-lg font-semibold text-balance">Connect {request.clientName} to Cap</h1>
-          <p class="text-[13px] [overflow-wrap:anywhere] text-pretty text-muted-foreground" title={request.redirectTo}>Returns to <span class="font-medium text-foreground">{request.redirectTo}</span></p>
+          <p class="text-[13px] [overflow-wrap:anywhere] text-pretty text-muted-foreground" title={request.redirectTo}>{#if request.local}Returns to <span class="font-medium text-foreground">{request.redirectTo}</span>{:else}Gives access to whoever runs <span class="font-medium text-foreground">{request.redirectTo}</span>{/if}</p>
         </div>
       {/if}
 
@@ -136,8 +143,8 @@ const phase = $derived(
           <div class="flex min-w-0 flex-col gap-0.5">
             <span id="consent-access" class="text-sm font-medium">Access</span>
             <span class="grid text-xs text-muted-foreground">
-              <span class="col-start-1 row-start-1 transition-opacity duration-150 {access === 'full' ? '' : 'opacity-0'}" aria-hidden={access !== "full"}>{tools.length ? `All ${tools.length} tools` : "Can view and change"}</span>
-              <span class="col-start-1 row-start-1 transition-opacity duration-150 {access === 'read' ? '' : 'opacity-0'}" aria-hidden={access !== "read"}>{tools.length ? `${reads} view-only tools` : "Can view, not change"}</span>
+              <span class="col-start-1 row-start-1 transition-opacity duration-150 {access === 'full' ? '' : 'opacity-0'}" aria-hidden={access !== "full"}>{ops.length ? `All ${ops.length} operations` : "Can view and change"}</span>
+              <span class="col-start-1 row-start-1 transition-opacity duration-150 {access === 'read' ? '' : 'opacity-0'}" aria-hidden={access !== "read"}>{ops.length ? `${reads} view-only operations` : "Can view, not change"}</span>
             </span>
           </div>
           <Segmented
@@ -152,10 +159,10 @@ const phase = $derived(
         </div>
         <div class="flex flex-col gap-2 border-t border-border px-4 py-3">
           <div class="flex items-center justify-between gap-3">
-            <span id="consent-keys" class="text-sm font-medium">Site keys</span>
+            <span id="consent-keys" class="text-sm font-medium">Projects</span>
             <Segmented
               size="sm"
-              label="Site keys"
+              label="Projects"
               bind:value={reach}
               options={[
                 ["all", "All"],
@@ -165,23 +172,23 @@ const phase = $derived(
           </div>
           {#if reach === "some"}
             <div class="consent-keys flex max-h-44 flex-col overflow-y-auto" role="group" aria-labelledby="consent-keys" aria-describedby={invalid ? "consent-keys-error" : undefined}>
-              {#each app.keys as k (k.siteKey)}
+              {#each app.projects.filter((p) => p.keys.length) as p (p.id)}
                 <div class="flex h-9 items-center gap-2.5">
                   <Checkbox
-                    id="consent-{k.siteKey}"
-                    checked={siteKeys.includes(k.siteKey)}
+                    id="consent-{p.id}"
+                    checked={projects.includes(p.id)}
                     onchange={(on) => {
                       invalid = false;
-                      siteKeys = on ? [...siteKeys, k.siteKey] : siteKeys.filter((x) => x !== k.siteKey);
+                      projects = on ? [...projects, p.id] : projects.filter((x) => x !== p.id);
                     }}
                   />
-                  <label for="consent-{k.siteKey}" class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-sm">
-                    <span class="truncate">{k.name}</span>
-                    <code class="ms-auto truncate font-mono text-xs text-muted-foreground" title={k.siteKey}>{k.siteKey}</code>
+                  <label for="consent-{p.id}" class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-sm">
+                    <span class="truncate">{p.name}</span>
+                    <span class="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">{p.keys.length} key{p.keys.length === 1 ? "" : "s"}</span>
                   </label>
                 </div>
               {:else}
-                <p class="py-1 text-sm text-muted-foreground">No site keys yet.</p>
+                <p class="py-1 text-sm text-muted-foreground">No projects yet.</p>
               {/each}
             </div>
             {#if invalid}
@@ -193,7 +200,7 @@ const phase = $derived(
 
       <div class="grid grid-cols-2 gap-2">
         <Button disabled={busy} onclick={() => answer(false)}>Deny</Button>
-        <Button variant="primary" disabled={busy} onclick={(e) => answer(true, e.currentTarget)}>
+        <Button variant="primary" loading={busy} onclick={(e) => answer(true, e.currentTarget)}>
           {#if busy}<Spinner label="Connecting" />{/if}
           Allow
         </Button>

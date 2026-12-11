@@ -1,9 +1,11 @@
 <script>
 import { Collapsible } from "bits-ui";
 
-let { ref = $bindable(null), children, ...rest } = $props();
+import { cn } from "../../../lib/utils.js";
+
+let { ref = $bindable(null), class: className, children, ...rest } = $props();
 </script>
 
-<Collapsible.Content bind:ref data-slot="collapsible-content" {...rest}>
+<Collapsible.Content bind:ref data-slot="collapsible-content" class={cn("collapsible-resize", className)} {...rest}>
   {@render children?.()}
 </Collapsible.Content>

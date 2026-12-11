@@ -11,7 +11,7 @@ const CHANNEL = "cap:live";
 const AUTH_TIMEOUT_MS = 5_000;
 const RECHECK_MS = 60_000;
 const MAX_SOCKETS = 500;
-const MAX_PENDING = 50;
+const MAX_PENDING = 200;
 const MAX_PENDING_PER_IP = 5;
 const SITE_KEY = /^[a-z0-9]{1,64}$/;
 
@@ -69,7 +69,7 @@ const authorize = async (authorization, siteKey, request) => {
   };
   const denied = await authBeforeHandle(ctx);
   if (denied) return false;
-  return !scopeGuard({ ...ctx, scope: ctx.scope });
+  return !(await scopeGuard({ ...ctx, scope: ctx.scope }));
 };
 
 const release = (live) => {

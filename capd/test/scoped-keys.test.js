@@ -28,6 +28,9 @@ if (!redisAvailable) {
   const { auth } = await import("../src/auth.js");
   const { server } = await import("../src/server.js");
   const { shareServer } = await import("../src/share.js");
+  const { customSignalRoutes } = await import("../src/custom-signal-routes.js");
+  const { policyRoutes } = await import("../src/policy-routes.js");
+  const { ensureKeyBlocklist } = await import("../src/policy/lists.js");
   const { publicStatic } = await import("../src/static.js");
   const { db } = await import("../src/db.js");
 
@@ -35,6 +38,8 @@ if (!redisAvailable) {
     .use(auth)
     .use(server)
     .use(shareServer)
+    .use(customSignalRoutes)
+    .use(policyRoutes)
     .use(publicStatic);
 
   const call = async (method, path, { body, auth: authHeader } = {}) => {
@@ -67,6 +72,11 @@ if (!redisAvailable) {
   const keyB = (
     await call("POST", "/server/keys", { body: { name: "B" }, auth: admin })
   ).json.siteKey;
+  for (const sk of [keyA, keyB])
+    await call("PUT", `/server/keys/${sk}/config`, {
+      body: { account: { enabled: true } },
+      auth: admin,
+    });
 
   const createdApiKeys = [];
   const makeApiKey = async (body) => {
@@ -111,6 +121,49 @@ if (!redisAvailable) {
       expect(scoped.readonly).toBe(true);
       expect(full.siteKeys).toBeNull();
       expect(full.readonly).toBe(false);
+    });
+
+    test("a key scoped to A can't build a signal on B's block list", async () => {
+      const { json } = await makeApiKey({ name: "signals", siteKeys: [keyA] });
+      const bot = `Bot ${json.apiKey}`;
+      const signal = (list) => ({
+        name: "Listed",
+        conditions: [{ field: "account_list", op: "in_list", value: list }],
+      });
+      const theirs = await call("POST", `/server/keys/${keyA}/custom-signals`, {
+        body: signal(await ensureKeyBlocklist(keyB)),
+        auth: bot,
+      });
+      expect(theirs.status).toBe(400);
+      const ours = await call("POST", `/server/keys/${keyA}/custom-signals`, {
+        body: signal(await ensureKeyBlocklist(keyA)),
+        auth: bot,
+      });
+      expect(ours.status).toBe(200);
+    });
+
+    test("a key scoped to A can't write a rule on B's block list", async () => {
+      const { json } = await makeApiKey({ name: "rules", siteKeys: [keyA] });
+      const bot = `Bot ${json.apiKey}`;
+      const rules = (list) => ({
+        rules: [
+          {
+            name: "Listed",
+            action: "block",
+            conditions: [{ field: "account_list", op: "in_list", value: list }],
+          },
+        ],
+      });
+      const theirs = await call("PUT", `/server/keys/${keyA}/rules`, {
+        body: rules(await ensureKeyBlocklist(keyB)),
+        auth: bot,
+      });
+      expect(theirs.status).toBe(400);
+      const ours = await call("PUT", `/server/keys/${keyA}/rules`, {
+        body: rules(await ensureKeyBlocklist(keyA)),
+        auth: bot,
+      });
+      expect(ours.status).toBe(200);
     });
 
     test("read-only key scoped to A can only read A", async () => {
@@ -252,6 +305,376 @@ if (!redisAvailable) {
         auth: bot,
       });
       expect(settings.status).toBe(200);
+    });
+  });
+
+  describe("project reads", () => {
+    test("a key scoped to one site key only reads that key's events", async () => {
+      const { readableKeys, bustScope } = await import(
+        "../src/account/scope.js"
+      );
+      await db.send("SADD", ["project:proj-x:keys", "sib-a", "sib-b"]);
+      await db.send("HSET", ["key:sib-a", "project", "proj-x"]);
+      await db.send("HSET", ["key:sib-b", "project", "proj-x"]);
+      bustScope();
+      expect(await readableKeys(null, "sib-a")).toEqual(["sib-a", "sib-b"]);
+      expect(await readableKeys({ siteKeys: ["sib-a"] }, "sib-a")).toEqual([
+        "sib-a",
+      ]);
+      await db.send("DEL", ["project:proj-x:keys", "key:sib-a", "key:sib-b"]);
+      bustScope();
+    });
+
+    test("account reads need a key scoped to the whole project", async () => {
+      const { scopeGuard } = await import("../src/guards.js");
+      const { bustScope } = await import("../src/account/scope.js");
+      await db.send("SADD", ["project:proj-y:keys", "sib-c", "sib-d"]);
+      await db.send("HSET", ["key:sib-c", "project", "proj-y"]);
+      await db.send("HSET", ["key:sib-d", "project", "proj-y"]);
+      bustScope();
+      const ask = (route, siteKeys) => {
+        const set = {};
+        return scopeGuard({
+          scope: { siteKeys, readonly: true },
+          request: { method: "GET" },
+          params: { siteKey: "sib-c" },
+          set,
+          route,
+        }).then(() => set.status);
+      };
+      for (const route of [
+        "/server/keys/:siteKey/accounts/directory",
+        "/server/keys/:siteKey/users/:account",
+        "/server/keys/:siteKey/review",
+        "/server/keys/:siteKey/clusters",
+      ]) {
+        expect(await ask(route, ["sib-c"])).toBe(403);
+        expect(await ask(route, ["sib-c", "sib-d"])).toBeUndefined();
+      }
+      expect(
+        await ask("/server/keys/:siteKey/events", ["sib-c"]),
+      ).toBeUndefined();
+      await db.send("DEL", ["project:proj-y:keys", "key:sib-c", "key:sib-d"]);
+      bustScope();
+    });
+
+    test("project lists and custom signals need a key scoped to the whole project", async () => {
+      const { scopeGuard } = await import("../src/guards.js");
+      const { bustScope } = await import("../src/account/scope.js");
+      await db.send("SADD", ["project:proj-z:keys", "sib-e", "sib-f"]);
+      await db.send("HSET", ["key:sib-e", "project", "proj-z"]);
+      await db.send("HSET", ["key:sib-f", "project", "proj-z"]);
+      bustScope();
+      const ask = (method, route, siteKeys, body) => {
+        const set = {};
+        return scopeGuard({
+          scope: { siteKeys, readonly: true },
+          request: { method },
+          params: { siteKey: "sib-e" },
+          set,
+          route,
+          body,
+        }).then(() => set.status);
+      };
+      for (const route of [
+        "/server/keys/:siteKey/explore/schema",
+        "/server/keys/:siteKey/query/schema",
+      ]) {
+        expect(await ask("GET", route, ["sib-e"])).toBe(403);
+        expect(await ask("GET", route, ["sib-e", "sib-f"])).toBeUndefined();
+      }
+      const explore = {
+        filters: { $and: [{ field: "list", op: "eq", value: "blk_proj-z" }] },
+      };
+      const query = {
+        select: [{ where: { field: "list", op: "eq", value: "blk_proj-z" } }],
+      };
+      for (const [route, body] of [
+        ["/server/keys/:siteKey/explore", explore],
+        ["/server/keys/:siteKey/query", query],
+      ]) {
+        expect(await ask("POST", route, ["sib-e"], body)).toBe(403);
+        expect(
+          await ask("POST", route, ["sib-e", "sib-f"], body),
+        ).toBeUndefined();
+        expect(
+          await ask("POST", route, ["sib-e"], { filters: [] }),
+        ).toBeUndefined();
+      }
+      await db.send("DEL", ["project:proj-z:keys", "key:sib-e", "key:sib-f"]);
+      bustScope();
+    });
+
+    test("project-wide logs and block lists need a key scoped to the whole project", async () => {
+      const { scopeGuard } = await import("../src/guards.js");
+      const { bustScope } = await import("../src/account/scope.js");
+      await db.send("SADD", ["project:proj-w:keys", "sib-g", "sib-h"]);
+      await db.send("HSET", ["key:sib-g", "project", "proj-w"]);
+      await db.send("HSET", ["key:sib-h", "project", "proj-w"]);
+      bustScope();
+      const ask = (route, siteKeys) => {
+        const set = {};
+        return scopeGuard({
+          scope: { siteKeys, readonly: true },
+          request: { method: "GET" },
+          params: { siteKey: "sib-g" },
+          set,
+          route,
+        }).then(() => set.status);
+      };
+      for (const route of [
+        "/server/keys/:siteKey/blocked-ips",
+        "/server/keys/:siteKey/audit",
+        "/server/keys/:siteKey/rules/revisions",
+        "/server/keys/:siteKey/rules/revisions/:revision",
+      ]) {
+        expect(await ask(route, ["sib-g"])).toBe(403);
+        expect(await ask(route, ["sib-g", "sib-h"])).toBeUndefined();
+      }
+      await db.send("DEL", ["project:proj-w:keys", "key:sib-g", "key:sib-h"]);
+      bustScope();
+    });
+
+    test("a key scoped to part of a project only sees its own keys and no account config", async () => {
+      const first = (
+        await call("POST", "/server/keys", {
+          body: { name: "Sibling one" },
+          auth: admin,
+        })
+      ).json.siteKey;
+      const second = (
+        await call("POST", "/server/keys", {
+          body: { name: "Sibling two", project: first },
+          auth: admin,
+        })
+      ).json.siteKey;
+      await call("PUT", `/server/keys/${first}/config`, {
+        body: { account: { enabled: true } },
+        auth: admin,
+      });
+      const read = async (siteKeys) => {
+        const { json } = await makeApiKey({
+          name: `describe-${siteKeys.length}`,
+          siteKeys,
+          readonly: true,
+        });
+        return call("GET", `/server/keys/${second}`, {
+          auth: `Bot ${json.apiKey}`,
+        });
+      };
+      const partial = await read([second]);
+      expect(partial.status).toBe(200);
+      expect(partial.json.key.project.keys.map((k) => k.siteKey)).toEqual([
+        second,
+      ]);
+      expect(JSON.stringify(partial.json.key.project.keys)).not.toContain(
+        "Sibling one",
+      );
+      expect(partial.json.key.config.account).toBeUndefined();
+      const whole = await read([first, second]);
+      expect(whole.json.key.project.keys.map((k) => k.siteKey)).toEqual([
+        first,
+        second,
+      ]);
+      expect(whole.json.key.config.account?.enabled).toBe(true);
+      await call("DELETE", `/server/keys/${second}`, { auth: admin });
+      await call("DELETE", `/server/keys/${first}`, { auth: admin });
+    });
+
+    test("another project's own lists stay out of this project's lists", async () => {
+      const { projectLists, ensureKeyFraudList } = await import(
+        "../src/policy/lists.js"
+      );
+      await ensureKeyFraudList("other-project");
+      const ids = (await projectLists(keyA)).map((l) => l.id);
+      expect(ids).not.toContain("frd_other-project");
+      expect((await projectLists("other-project")).map((l) => l.id)).toContain(
+        "frd_other-project",
+      );
+    });
+  });
+
+  test("a webhook whose secrets can't be opened comes back turned off", async () => {
+    const webhooks = await import("../src/policy/webhooks.js");
+    const hook = {
+      id: "wh_lost",
+      url: "https://example.com/hook",
+      secret: "whsec_lost",
+      enabled: true,
+      triggers: ["all"],
+      headers: [{ name: "X-Token", value: "t0ken" }],
+    };
+    await webhooks.saveWebhooks("lost-sk", [hook]);
+    expect(await db.get("webhooks:lost-sk")).not.toContain("whsec_lost");
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "another-admin-key-0123456789";
+    const [read] = await webhooks.getWebhooks("lost-sk");
+    process.env.ADMIN_KEY = before;
+    expect(read).toMatchObject({
+      id: "wh_lost",
+      url: hook.url,
+      enabled: false,
+      unreadable: true,
+    });
+    expect(read.secret).toBeUndefined();
+    await db.send("DEL", ["webhooks:lost-sk"]);
+  });
+
+  test("webhook edits don't carry headers to a new host or wipe secrets Cap can't read", async () => {
+    const webhooks = await import("../src/policy/webhooks.js");
+    const made = await call("POST", `/server/keys/${keyA}/webhooks`, {
+      auth: admin,
+      body: {
+        url: "https://hooks.example.com/cap",
+        triggers: ["block"],
+        headers: [{ name: "X-Token", value: "t0ken" }],
+      },
+    });
+    expect(made.status).toBe(200);
+    const id = made.json.webhook.id;
+    const renamed = await call("PUT", `/server/keys/${keyA}/webhooks/${id}`, {
+      auth: admin,
+      body: { name: "renamed" },
+    });
+    expect(renamed.status).toBe(200);
+    expect((await webhooks.getWebhooks(keyA))[0].headers).toEqual([
+      { name: "X-Token", value: "t0ken" },
+    ]);
+    const moved = await call("PUT", `/server/keys/${keyA}/webhooks/${id}`, {
+      auth: admin,
+      body: { url: "https://attacker.example/x" },
+    });
+    expect(moved.status).toBe(200);
+    expect((await webhooks.getWebhooks(keyA))[0].headers).toEqual([]);
+
+    await webhooks.saveWebhooks(keyA, await webhooks.getWebhooks(keyA));
+    const stored = await db.get(`webhooks:${keyA}`);
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "another-admin-key-0123456789";
+    await webhooks.saveWebhooks(keyA, await webhooks.getWebhooks(keyA));
+    const listed = await call("GET", `/server/keys/${keyA}/webhooks`, {
+      auth: admin,
+    });
+    const edit = await call("PUT", `/server/keys/${keyA}/webhooks/${id}`, {
+      auth: admin,
+      body: { name: "again" },
+    });
+    await webhooks.saveWebhooks(keyA, await webhooks.getWebhooks(keyA));
+    process.env.ADMIN_KEY = before;
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(listed.json)).not.toContain("sealed");
+    expect(edit.status).toBe(409);
+    expect(await db.get(`webhooks:${keyA}`)).toBe(stored);
+    const [back] = await webhooks.getWebhooks(keyA);
+    expect(back.secret).toStartWith("whsec_");
+    expect(back.enabled).toBe(true);
+    expect(back.unreadable).toBeUndefined();
+    await webhooks.saveWebhooks(keyA, []);
+  });
+
+  test("a changed admin key signs dashboard sessions out once", async () => {
+    const { endSessionsOnKeyChange } = await import("../src/reseal.js");
+    const fresh = await call("POST", "/auth/login", {
+      body: { admin_key: process.env.ADMIN_KEY },
+    });
+    const hash = fresh.json.hashed_token;
+    const mine = await db.get(`session:${login.json.hashed_token}`);
+    await db.del("auth:keymark");
+    await endSessionsOnKeyChange();
+    await endSessionsOnKeyChange();
+    expect(await db.exists(`session:${hash}`)).toBeTruthy();
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "rotated-admin-key-0123456789";
+    const log = console.log;
+    console.log = () => {};
+    await endSessionsOnKeyChange();
+    console.log = log;
+    process.env.ADMIN_KEY = before;
+    expect(await db.exists(`session:${hash}`)).toBeFalsy();
+    expect(await db.exists(`session:${login.json.hashed_token}`)).toBeFalsy();
+    await db.del("auth:keymark");
+    await db.set(`session:${login.json.hashed_token}`, mine);
+    await db.sadd("sessions", login.json.hashed_token);
+  });
+
+  test("a restart with the previous admin key seals stored secrets again", async () => {
+    const { sealFields, openFields, sealSecret, openSecret } = await import(
+      "../src/secret-box.js"
+    );
+    const { resealStored } = await import("../src/reseal.js");
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "old-admin-key-0123456789";
+    const hook = { id: "wh_r", url: "https://example.com", secret: "whsec_r" };
+    await db.sadd("keys", "reseal-sk");
+    await db.send("HSET", [
+      "key:reseal-sk",
+      "secretEnc",
+      sealSecret("reseal-sk", "sk-plain"),
+    ]);
+    await db.set(
+      "webhooks:reseal-sk",
+      JSON.stringify([sealFields("reseal-sk", hook, ["secret"])]),
+    );
+    await db.send("HSET", [
+      "conn:reseal-sk",
+      "c1",
+      JSON.stringify({ secret: sealSecret("reseal-sk", "conn-key") }),
+    ]);
+    process.env.ADMIN_KEY = "new-admin-key-0123456789";
+    process.env.ADMIN_KEY_PREVIOUS = "old-admin-key-0123456789";
+    await resealStored();
+    delete process.env.ADMIN_KEY_PREVIOUS;
+    expect(
+      openSecret("reseal-sk", await db.hget("key:reseal-sk", "secretEnc")),
+    ).toBe("sk-plain");
+    expect(
+      openFields(
+        "reseal-sk",
+        JSON.parse(await db.get("webhooks:reseal-sk"))[0],
+      ),
+    ).toEqual(hook);
+    expect(
+      openSecret(
+        "reseal-sk",
+        JSON.parse(await db.hget("conn:reseal-sk", "c1")).secret,
+      ),
+    ).toBe("conn-key");
+    process.env.ADMIN_KEY = before;
+    await db.srem("keys", "reseal-sk");
+    await db.send("DEL", [
+      "key:reseal-sk",
+      "webhooks:reseal-sk",
+      "conn:reseal-sk",
+    ]);
+  });
+
+  describe("bot weights", () => {
+    const path = (name) => `/server/keys/${keyA}/signal-weights/${name}`;
+    test("a signal's bot weight is checked, saved and reset", async () => {
+      const bad = await call("PUT", path("headless_browser"), {
+        body: { bot: 150 },
+        auth: admin,
+      });
+      expect(bad.status).toBe(422);
+      const ok = await call("PUT", path("headless_browser"), {
+        body: { bot: 20 },
+        auth: admin,
+      });
+      expect(ok.json.override).toEqual({ bot: 20 });
+      const fast = await call("PUT", path("fast_solve"), {
+        body: { bot: 0 },
+        auth: admin,
+      });
+      expect(fast.status).toBe(404);
+      const list = await call("GET", `/server/keys/${keyA}/signal-weights`, {
+        auth: admin,
+      });
+      expect(list.json.overrides.headless_browser).toEqual({ bot: 20 });
+      await call("DELETE", path("headless_browser"), { auth: admin });
+      const after = await call("GET", `/server/keys/${keyA}/signal-weights`, {
+        auth: admin,
+      });
+      expect(after.json.overrides).toEqual({});
     });
   });
 

@@ -1,44 +1,101 @@
 ---
 outline: [2, 3]
-description: "Cap's instrumentation challenges run a script generated per challenge in a sandboxed frame to confirm a real browser, alongside proof of work in the self-hosted, open-source CAPTCHA."
+description: "How Cap's instrumentation check confirms a real browser, and how its automation, scripted click, behavior and AI agent checks work."
 ---
 
 # Instrumentation
 
-Instrumentation challenges check that a challenge was solved in a real browser. They run next to the proof of work, are on by default for new keys in capd, and are opt-in in the [core library](./capjs-core.md#instrumentation).
+Instrumentation is the part of a Cap challenge that checks the proof of work was solved in a real browser. It runs next to the proof of work, it is on by default for new keys in capd, and it is opt-in in the [core library](./capjs-core.md#instrumentation).
 
 <InstrumentationFlow />
 
-## How it works
+## Browser check
 
-Every challenge comes with a program the server has never sent before. Its arithmetic changes every time, so a solver has to parse and run each new program instead of replaying an old answer. Everything the program notes about the page is hashed into its answer, and the server recomputes that answer, so a client can't edit the notes without failing.
+When the server creates a challenge, it also generates a short JavaScript program with random arithmetic that it has never sent before. The widget runs it in an iframe while the proof of work is being solved. The program confirms that it runs in a real page rather than in Node, Bun or Deno, collects facts about the browser and, depending on the key's settings, about clicks, key presses and pointer movement, and hashes them into its answer. If a client edits the collected data, the answer no longer matches and the solve fails with `failed_challenge`.
 
-The frame shares the page's origin so the program can see the page around it. Pages with a strict Content Security Policy need `window.CAP_SCRIPT_NONCE`, and [pages with an HTML injection bug](./widget.md#pages-with-an-html-injection-bug) can isolate the frame with `CAP_ISOLATE`. Isolate it as well when the endpoint is a server you don't control, because without `CAP_ISOLATE` that server's script can run in your page.
+By default the frame shares your page's origin, so it can see clicks and key presses on your form. On pages with a strict Content Security Policy, set [`CAP_SCRIPT_NONCE`](./widget.md#give-the-widget-your-nonce). On pages with an HTML injection bug, or when the endpoint is a server you don't control, [isolate the frame](./widget.md#pages-with-an-html-injection-bug) with `CAP_ISOLATE`.
+
+## capd settings
+
+Each check below has a setting on the key's **Protection** page in capd, and an option in the [core library](./capjs-core.md#instrumentation-options).
+
+| Check | capd setting | New keys | Failure code |
+| --- | --- | --- | --- |
+| [Automated browsers](#automated-browser-detection) | **Automation tools**: Flag or Block | Flag | `instr_automated_browser` |
+| [Scripted clicks](#interaction-detection) | **Scripted clicks**: Allow, Flag or Block | Allow | `instr_automated_interaction` |
+| [Behavior](#behavior-scoring) | **Robotic movement**: Allow, Flag or Block | Allow | `behavior_automated` |
+| [AI agents](#ai-agent-detection) | **AI agents**: Flag, Block known or Block all | | `behavior_agent` |
 
 ## Automated browser detection
 
-With **Attempt to block headless browsers** on in capd, or `blockAutomatedBrowsers` in core, the server blocks browsers that show automation markers. Failed checks are listed in `blockedBy`, and weaker hints go to `riskFlags` without blocking.
+The program collects browser signals with a script in `core/signals`. It writes nothing to the visitor's storage and makes no network requests.
+
+| Signal | Result |
+| --- | --- |
+| A Node `process` object, `navigator.webdriver` in a fresh frame, globals from Selenium, PhantomJS, Nightmare or another automation framework, six identical `Math.random` values, no signal result, or required signals that are missing or malformed | `signals_bot`, which fails the solve when the key blocks automation tools. The check's detail starts with `missing:` when signals were absent. |
+| An embedded browser such as CefSharp, a browser missing most modern APIs, or globals from attack tools such as BeEF | `signals_bot_hints` risk flag |
+| Patched navigator values, forged plugin prototypes, or a user agent that changed during the check | `signals_tamper` risk flag |
+
+The signals script doesn't use `eval` or `new Function`, so it runs under a strict Content Security Policy.
+
+The program also runs checks of its own that fail the solve when the key blocks automation tools:
+
+| Group | Checks |
+| --- | --- |
+| Automation flags | `webdriver_true`, `webdriver_stripped`, `headless_token`, `juggler_package`, `stealth_patches`, `devtools_globals` |
+| A browser that contradicts itself | `gecko_contradiction`, `chrome_object_missing`, `worker_mismatch`, `arch_mismatch` |
+| A window or viewport that doesn't fit the screen | `window_exceeds_screen`, `viewport_override` |
+| Text measurement and missing data | `geometry_quantized`, `geometry_unmeasured`, `probe_incomplete` |
+
+`blockedBy` lists the checks that failed. The other checks only add risk flags. In the core library, set `blockAutomatedBrowsers: true` to block. Blocking also stops your own Puppeteer, Playwright or Selenium tests, so use a separate key for them or flag instead.
 
 ## Interaction detection
 
-This is experimental and off by default. With **Block automated clicks and typing** on, the program counts clicks and key presses that a script dispatched instead of the visitor, and three of either fail the solve. It never reads field values, and it ignores password, one-time code and payment card fields.
+Interaction detection is experimental. It counts clicks and key presses that a script dispatched instead of the visitor, and three or more of either trigger the check. The program never reads field values, and it ignores events in password, one-time code and payment card fields.
+
+A flagged solve gets `interaction_synthetic_clicks` or `interaction_synthetic_keydowns` in its risk flags, and a blocked one fails with `instr_automated_interaction`.
 
 ## Behavior scoring
 
-Behavior scoring is off by default and set per key. The program records how the pointer reached the widget and the rhythm of key presses, never which keys. The server turns that into a score from 0 to 1 and a verdict of `ok`, `suspicious`, `automated` or `agent`, and blocks `automated` at 0.75 by default. A straight-line pointer path, a script-dispatched press or typing at a perfectly even pace all push the score up.
+Behavior scoring records how the pointer reached the widget and the rhythm of key presses. It records when keys were pressed, never which keys. The server turns that trace into a score from 0 to 1 and a verdict.
 
-[Invisible](./invisible.md) and [floating](./floating.md) modes call `solve()` without a press on the widget, so they fail on keys that require one.
+| Verdict | When |
+| --- | --- |
+| `ok` | The score is below 0.4. |
+| `suspicious` | The score is 0.4 or higher, and below the threshold. |
+| `automated` | The score reached the threshold, which is 0.75 by default. |
+| `no_interaction` | Nothing pressed the widget, and the score is below 0.4. |
+| `agent` | An [AI agent](#ai-agent-detection) was detected. |
+| `missing` | The result has no behavior trace. |
+
+When **Robotic movement** is on, these controls appear below it:
+
+| Control | What it does |
+| --- | --- |
+| **Block when Cap is this sure**, or **Flag when Cap is this sure** | Sets the threshold, from 40% to 100%. |
+| **Count weak signals** | Turns on strict mode. Scores made only of weak signals are otherwise capped at 0.6, below the default threshold. Strict mode catches more bots, and it also flags some people who use voice control. |
+| **Require a click or key press** | Fails `no_interaction` verdicts with `behavior_no_interaction`. It only appears with **Block**, and new keys leave it off. |
+
+### Click or key press requirement {#require-a-click-or-key-press}
+
+[Invisible](./invisible.md) and [floating](./floating.md) widgets call `solve()` without a press on the widget, so leave **Require a click or key press** off on keys that use them. In the core library, `requireInteraction` defaults to `true`, so set `requireInteraction: false` in the `behavior` policy for routes that serve invisible or floating widgets.
 
 ## AI agent detection
 
-Cap names AI agents from marks their tools leave in the page, from click and typing patterns, and from `User-Agent` and signed `Signature-Agent` headers. A detected agent adds `agent:<name>` to `riskFlags`. Keys can block every agent, only the ones identified with high confidence, or let agents with a verified [Web Bot Auth](https://datatracker.ietf.org/doc/draft-meunier-web-bot-auth-architecture/) signature through.
+Cap names AI agents from marks their tools leave in the page, from click and typing patterns, and from the `User-Agent` and signed `Signature-Agent` headers on the redeem request. A detected agent adds `agent:<name>` to the risk flags. In capd, the **AI agents** setting has three choices:
 
-## What it can't stop
+| Choice | What it does |
+| --- | --- |
+| **Flag** | Adds the risk flag and lets the agent through. |
+| **Block known** | Blocks agents identified with high confidence. |
+| **Block all** | Blocks every detected agent. |
 
-The program runs in the visitor's browser, so the defenses make faking it cost more than running it: frozen built-ins, hashes over every field, results tied to one challenge, and failure markers that only ever fail. Cap still can't tell a person from a real browser that a person drives, so it doesn't stop paid human solvers, agents whose input arrives as ordinary operating system events, or browsers rebuilt from source to hide automation. Proof of work is what still charges each of those solves.
+**Let in agents that sign their requests** lets agents with a verified [Web Bot Auth](https://datatracker.ietf.org/doc/draft-meunier-web-bot-auth-architecture/) signature through. A blocked agent fails with `behavior_agent`.
 
-The failure codes are listed in [troubleshooting](./error-codes.md).
+## Limits
 
-## Widgets from earlier releases
+The program runs on a machine the attacker controls. Cap makes faking it cost more than running it, and a failed check can never be turned into a pass. Cap still can't tell a person from a real browser that a person drives. It doesn't stop paid human solvers, agents whose input arrives as ordinary operating system events, or browsers rebuilt from source to hide automation. Proof of work still charges each of those solves, and capd's rate limits and rules stop the ones that keep coming back. Read more about [what Cap can't stop](./workings.md#what-cap-can-t-stop), or look up a failure in [error codes](./error-codes.md).
 
-Older widgets keep solving against a new server, and their solves carry the `legacy_widget` risk flag. They fail with `instr_widget_outdated` on keys that block automated interactions, score behavior or block agents. Updating the widget fixes it.
+## Earlier widget releases {#widgets-from-earlier-releases}
+
+Widgets from earlier releases keep solving against a new server, and their solves carry the `legacy_widget` risk flag. They fail with `instr_widget_outdated` on keys that block automation tools, block scripted clicks, block on the behavior score, or block AI agents, until you update the widget. A widget in an isolated frame fails the same way with `instr_isolated`.

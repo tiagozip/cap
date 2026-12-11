@@ -1,10 +1,12 @@
 ---
 outline: deep
-description: "How Cap meets GDPR, CCPA and WCAG 2.2. The self-hosted, open-source CAPTCHA keeps user data on your servers, with no cookies, tracking, or third-party calls."
+description: "How Cap fits GDPR, CCPA and WCAG 2.2 when you self-host it: what data it handles, where that data stays, and which third parties are involved."
 ---
 
 # Compliance
 
-Cap is built privacy-first and self-hosted, which makes most regulatory questions simple to answer: **your users' data never leaves your infrastructure.** There are no cookies or tracking for end users, no third-party calls in the verification flow, and the proof-of-work runs entirely in the visitor's browser.
+Cap runs on your own infrastructure, so the data it handles stays with you and you remain the only controller. It sets no cookies on your visitors, and verification data never leaves your servers.
+
+The widget files are the exception. By default, the widget script and its WebAssembly files load from jsDelivr, and browsers without `DecompressionStream` also load a small decompression library from there. [Self-hosting the widget](./widget.md#self-hosting-the-widget) removes those requests.
 
 <Compliance />

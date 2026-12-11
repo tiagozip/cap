@@ -1,6 +1,6 @@
 <script>
 import { MESSAGE_COLORS } from "../../../../src/policy/webhook-services.js";
-import { highlight } from "../../views/integration/highlight.js";
+import { highlight } from "../../lib/highlight.js";
 import ServiceIcon from "./ServiceIcon.svelte";
 
 let { service, name, items = [], url = "", config = {} } = $props();

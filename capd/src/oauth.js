@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { Elysia, t } from "elysia";
-import { db } from "#db";
+import { db, incrWithTtl } from "#db";
 import { authBeforeHandle } from "./auth.js";
 import {
   ACCESS_TTL,
   GRANT_TTL,
+  keepJson,
   randomToken,
   readJson,
   sha,
@@ -14,7 +15,10 @@ import {
 import valkeyRateLimit from "./ratelimit.js";
 
 const CLIENT_TTL = 90 * 86_400;
-const NEW_CLIENT_TTL = 86_400;
+const NEW_CLIENT_TTL = 3600;
+const NEW_CLIENTS_PER_HOUR = 2000;
+const REUSE_GRACE_MS = 60_000;
+const SPENT_TTL = 30 * 86_400;
 const REQUEST_TTL = 600;
 const CODE_TTL = 120;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -72,16 +76,21 @@ const errorPage = (set, message) => {
   return `capd couldn't start this sign-in: ${message}`;
 };
 
-const issueTokens = async (grant, clientId) => {
+const issueTokens = async (grant, clientId, fresh = false) => {
   const access = `capo_${randomToken()}`;
   const refresh = `capr_${randomToken()}`;
+  const kept = await (fresh ? writeJson : keepJson)(
+    `oauth:grant:${grant.id}`,
+    grant,
+    GRANT_TTL,
+  );
+  if (kept !== "OK") return null;
   await writeJson(`oauth:at:${sha(access)}`, { grant: grant.id }, ACCESS_TTL);
   await writeJson(
     `oauth:rt:${sha(refresh)}`,
     { grant: grant.id, clientId },
     GRANT_TTL,
   );
-  await writeJson(`oauth:grant:${grant.id}`, grant, GRANT_TTL);
   return {
     access_token: access,
     token_type: "Bearer",
@@ -106,16 +115,44 @@ const sessionOnly = ({ scope, set }) => {
   };
 };
 
-const protectedResource = ({ request, set }) => {
+const projectParam = (value) => {
+  const pid = typeof value === "string" ? value.trim() : "";
+  return pid && pid.length <= 64 ? pid : undefined;
+};
+
+const resourceProject = (resource) => {
+  try {
+    return projectParam(new URL(resource).searchParams.get("project"));
+  } catch {
+    return undefined;
+  }
+};
+
+const protectedResource = ({ request, query, set }) => {
   Object.assign(set.headers, cors);
   const origin = publicOrigin(request);
+  const project = projectParam(query?.project);
   return {
-    resource: `${origin}/mcp`,
+    resource: project
+      ? `${origin}/mcp?project=${encodeURIComponent(project)}`
+      : `${origin}/mcp`,
     authorization_servers: [origin],
     bearer_methods_supported: ["header"],
     scopes_supported: ["capd", "read"],
   };
 };
+
+const mintedKeys = async () =>
+  (
+    await Promise.all(
+      (
+        await db.smembers("apikeys")
+      ).map(async (id) => {
+        const [name, grant] = await db.hmget(`apikey:${id}`, ["name", "grant"]);
+        return { id, name, grant };
+      }),
+    )
+  ).filter((k) => k.grant);
 
 export const oauthServer = new Elysia({ detail: { hide: true } })
   .use(valkeyRateLimit({ max: 60, duration: 60_000 }))
@@ -167,6 +204,18 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         "invalid_redirect_uri",
         "Send one to ten redirect URIs that use https, a loopback http address or an app scheme.",
       );
+    if (
+      (await incrWithTtl(
+        `oauth:registered:${Math.floor(Date.now() / 3_600_000)}`,
+        3600,
+      )) > NEW_CLIENTS_PER_HOUR
+    )
+      return oauthError(
+        set,
+        "temporarily_unavailable",
+        "Too many apps registered in the last hour. Try again later.",
+        429,
+      );
     const client = {
       client_id: `capc_${randomToken(16)}`,
       client_name: String(body.client_name ?? "An MCP client")
@@ -197,19 +246,13 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         : null;
     if (!redirectUri)
       return errorPage(set, "the redirect address doesn't match the app.");
-    const back = (error, description) =>
-      redirect(
-        withParams(redirectUri, {
-          error,
-          error_description: description,
-          state: query.state,
-        }),
-        302,
-      );
     if (query.response_type !== "code")
-      return back("unsupported_response_type", "Only code is supported.");
+      return errorPage(
+        set,
+        "the app asked for a sign-in type Cap doesn't support.",
+      );
     if (!query.code_challenge || query.code_challenge_method !== "S256")
-      return back("invalid_request", "PKCE with S256 is required.");
+      return errorPage(set, "the app didn't send a PKCE S256 challenge.");
     const id = randomToken(18);
     await writeJson(
       `oauth:req:${id}`,
@@ -220,6 +263,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         challenge: String(query.code_challenge).slice(0, 128),
         state: query.state ? String(query.state).slice(0, 500) : undefined,
         readOnly: /(^|\s)read(\s|$)/.test(query.scope ?? ""),
+        project: resourceProject(query.resource),
       },
       REQUEST_TTL,
     );
@@ -245,19 +289,36 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       if (verifier.length < 43 || computed !== code.challenge)
         return oauthError(set, "invalid_grant", "The code verifier is wrong.");
       await db.sadd("oauth:grants", code.grant.id);
-      return issueTokens(code.grant, code.clientId);
+      return issueTokens(code.grant, code.clientId, true);
     }
     if (b.grant_type === "refresh_token") {
+      const spentKey = `oauth:spent:${sha(String(b.refresh_token ?? ""))}`;
       const refresh = await take(
         `oauth:rt:${sha(String(b.refresh_token ?? ""))}`,
       );
-      if (!refresh || (b.client_id && refresh.clientId !== b.client_id))
+      if (!refresh) {
+        const spent = await readJson(spentKey);
+        if (spent && Date.now() - spent.at > REUSE_GRACE_MS) {
+          await db.del(`oauth:grant:${spent.grant}`);
+          await db.srem("oauth:grants", spent.grant);
+        }
+        return oauthError(set, "invalid_grant", "Sign in again.");
+      }
+      await writeJson(
+        spentKey,
+        { grant: refresh.grant, at: Date.now() },
+        SPENT_TTL,
+      );
+      if (b.client_id && refresh.clientId !== b.client_id)
         return oauthError(set, "invalid_grant", "Sign in again.");
       const grant = await readJson(`oauth:grant:${refresh.grant}`);
       if (!grant)
         return oauthError(set, "invalid_grant", "Access was revoked.");
       await db.expire(`oauth:client:${refresh.clientId}`, CLIENT_TTL);
-      return issueTokens(grant, refresh.clientId);
+      return (
+        (await issueTokens(grant, refresh.clientId)) ??
+        oauthError(set, "invalid_grant", "Access was revoked.")
+      );
     }
     return oauthError(
       set,
@@ -282,7 +343,11 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         return {
           clientName: req.clientName,
           redirectTo: u.protocol.startsWith("http") ? u.host : u.protocol,
+          local:
+            !u.protocol.startsWith("http") ||
+            ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname),
           readOnly: req.readOnly,
+          project: req.project ?? null,
         };
       })
       .post(
@@ -313,6 +378,9 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
             siteKeys: body.siteKeys?.length
               ? [...new Set(body.siteKeys)]
               : null,
+            projects: body.projects?.length
+              ? [...new Set(body.projects)]
+              : null,
             created: Date.now(),
             lastUsed: null,
           };
@@ -340,6 +408,9 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
             siteKeys: t.Optional(
               t.Array(t.String({ maxLength: 64 }), { maxItems: 500 }),
             ),
+            projects: t.Optional(
+              t.Array(t.String({ maxLength: 64 }), { maxItems: 500 }),
+            ),
           }),
         },
       )
@@ -350,17 +421,32 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         );
         const gone = ids.filter((_, i) => !grants[i]);
         if (gone.length) await db.srem("oauth:grants", ...gone);
+        const made = await mintedKeys();
         return grants
           .filter(Boolean)
           .sort((a, b) => b.created - a.created)
-          .map(({ id, clientName, access, siteKeys, created, lastUsed }) => ({
-            id,
-            clientName,
-            access,
-            siteKeys: siteKeys ?? null,
-            created,
-            lastUsed,
-          }));
+          .map(
+            ({
+              id,
+              clientName,
+              access,
+              siteKeys,
+              projects,
+              created,
+              lastUsed,
+            }) => ({
+              id,
+              clientName,
+              access,
+              siteKeys: siteKeys ?? null,
+              projects: projects ?? null,
+              created,
+              lastUsed,
+              apiKeys: made
+                .filter((k) => k.grant === id)
+                .map(({ id, name }) => ({ id, name })),
+            }),
+          );
       })
       .get("/grants/:id/log", async ({ params, set }) => {
         if (!(await db.sismember("oauth:grants", params.id))) {
@@ -369,10 +455,31 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         }
         return { calls: await toolLog(params.id) };
       })
-      .delete("/grants/:id", async ({ params }) => {
-        await db.del(`oauth:grant:${params.id}`);
-        await db.del(`oauth:log:${params.id}`);
-        await db.srem("oauth:grants", params.id);
-        return { success: true };
-      }),
+      .delete(
+        "/grants/:id",
+        async ({ params, query }) => {
+          await db.del(`oauth:grant:${params.id}`);
+          await db.del(`oauth:log:${params.id}`);
+          await db.srem("oauth:grants", params.id);
+          const made = (await mintedKeys()).filter(
+            (k) => k.grant === params.id,
+          );
+          if (query.apiKeys === "delete")
+            for (const { id } of made) {
+              await db.del(`apikey:${id}`);
+              await db.srem("apikeys", id);
+            }
+          return {
+            success: true,
+            apiKeys: query.apiKeys === "delete" ? 0 : made.length,
+          };
+        },
+        {
+          query: t.Object({
+            apiKeys: t.Optional(
+              t.Union([t.Literal("keep"), t.Literal("delete")]),
+            ),
+          }),
+        },
+      ),
   );

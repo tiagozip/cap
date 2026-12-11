@@ -1,37 +1,37 @@
 ---
 title: Cap vs Anubis
-description: "Cap vs Anubis: Anubis deters scrapers site-wide, Cap is a self-hosted, open-source CAPTCHA for forms and logins using proof-of-work. When to pick each one."
+description: "How Cap and Anubis, two proof-of-work bot defenses, compare for protecting whole sites from scrapers and for protecting forms and logins."
 ---
 
 # Cap vs Anubis
 
-Anubis is a proof-of-work scraper deterrent, popular in self-hosted communities for blocking AI training crawlers and aggressive scrapers at the edge. It and Cap share the proof-of-work core, but they're aimed at different problems.
+Anubis is a proof-of-work scraper deterrent that self-hosters often put in front of their sites to keep out AI training crawlers and aggressive scrapers. Cap uses proof of work too. Cap's widget protects single actions like forms and signups, and [Cap Gate](../gate/index.md) protects whole sites.
 
-## Quick verdict
+## Summary
 
-Use **Anubis** when you want to gate an entire site or path against bots and scrapers at the reverse-proxy level, usually because crawlers are eating your bandwidth. Use **Cap** when you want to gate a specific *action* (a form submission, an API call, an account creation) and let normal browsing continue freely.
+Both can put a proof-of-work check in front of a whole site or path. Only Cap also protects a single action, like a form submission, an API call or an account signup, while people browse the rest of the site without a check.
 
-## Where Anubis makes sense
+## Anubis use cases
 
-- You want to put a PoW wall in front of an entire site or sub-path.
-- The threat model is mass scraping or bot-driven request floods at the edge.
-- You're comfortable making every visitor solve a small challenge before any page loads.
+- You want a proof-of-work check in front of a whole site or path, and nothing else.
+- Your problem is mass scraping or floods of bot requests.
+- You already run Anubis and it does what you need.
 
-## Where Cap is the better choice
+## Differences
 
-- **Per-action protection, not per-pageview.** Cap protects forms, signups, contact pages, and API endpoints, exactly where abuse converts to cost. Visitors browse normally.
-- **Difficulty is per-action.** Anubis's challenge has to be small enough not to hurt every page load, which limits how high you can crank it. Cap is configured per-action, so difficulty can be set higher on signup or login forms without hurting browsing.
-- **Two verification layers.** Cap layers [instrumentation challenges](../instrumentation.md) on top of PoW, so even bots that bring GPU-acceleration to the proof-of-work step still have to fake a real browser environment.
-- **Self-hosted server with a dashboard.** Cap ships analytics, multi-site-key management, and a reCAPTCHA-compatible siteverify endpoint out of the box.
-- **Widget UX.** Cap is meant to be visible to humans on a form: there is a checkbox, progress indicator, and brand surface. Anubis is a transparent gate.
+- **Forms and whole sites.** Cap's widget protects forms, signups, contact pages and API endpoints. [Cap Gate](../gate/index.md) runs as a reverse proxy, as middleware or on Cloudflare Workers and puts a verification page in front of a whole site.
+- **Difficulty per action.** A check in front of every page load has to stay small enough not to slow down browsing. With the widget, you can set a higher difficulty on signup or login forms without affecting the rest of the site.
+- **Two checks.** Cap adds [instrumentation challenges](../instrumentation.md) on top of the proof of work, so a bot that solves the proof of work quickly still has to run in something that looks like a real browser.
+- **A server with a dashboard.** capd has analytics, several site keys and a `/siteverify` endpoint that takes the same fields as reCAPTCHA's.
+- **A visible widget.** On a form, Cap's widget shows a checkbox and solve progress. Anubis shows its own interstitial page before the site loads.
 
-## They can coexist
+## Using both
 
-If you're already running Anubis in front of a site for crawler protection, you can still use Cap on individual high-value forms and API endpoints inside that site. The two solve different problems and don't conflict.
+If you already run Anubis in front of a site, you can still put Cap's widget on the forms and API endpoints inside it. The two don't conflict.
 
 ## See also
 
-- [Live demo](../demo.md): try Cap in your browser
-- [How Cap detects bots](../effectiveness.md): proof-of-work + instrumentation
-- [All alternatives](../alternatives.md): full feature matrix
-- [Open-source CAPTCHA options](../open-source-captcha.md): Cap, ALTCHA, mCAPTCHA and Anubis compared
+- [Live demo](../demo.md)
+- [How Cap detects bots](../effectiveness.md)
+- [All alternatives](../alternatives.md)
+- [Open-source CAPTCHA options](../open-source-captcha.md)

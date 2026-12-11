@@ -202,10 +202,15 @@ async function evaluateBehavior(policy, trace, payload, opts, bound) {
   if (pre.digest && typeof opts.behaviorReplayCheck === "function") {
     const ttlMs = Math.max(60_000, (payload.exp ?? Date.now()) - Date.now());
     let replayed = false;
+    let unchecked = false;
     try {
       replayed = (await opts.behaviorReplayCheck(pre.digest, ttlMs)) === true;
-    } catch {}
+    } catch {
+      unchecked = true;
+    }
     if (replayed) pre = analyzeBehavior(trace, { ...ctx, replayed: true });
+    if (unchecked)
+      pre = { ...pre, flags: [...pre.flags, "bh_replay_unchecked"] };
   }
   const evidence = (
     trace && !validateTrace(trace) ? agentFromTrace(trace) : []
@@ -437,6 +442,9 @@ export async function validateChallenge(secret, body, opts = {}) {
   let riskFlags = [];
   let bound = null;
   let trace = null;
+  let traits = null;
+  let touch = false;
+  let zone = null;
   if (payload.ei) {
     const instrMeta = decryptGcm(payload.ei, secret);
     if (!instrMeta) return fail("instr_corrupted", { instr_error: true });
@@ -466,6 +474,9 @@ export async function validateChallenge(secret, body, opts = {}) {
       if (r.riskFlags?.length) riskFlags = [...riskFlags, ...r.riskFlags];
       if (r.agent) bound = r.agent;
       trace = r.trace ?? null;
+      traits = r.traits ?? null;
+      touch = r.touch === true;
+      zone = r.zone ?? null;
     } else {
       return fail("instr_missing", { instr_error: true });
     }
@@ -503,6 +514,8 @@ export async function validateChallenge(secret, body, opts = {}) {
       riskFlags,
       ...(behavior && { behavior }),
       ...(agent && { agent }),
+      ...(traits && { traits, touch }),
+      ...(zone && { zone }),
     };
   }
 
@@ -519,6 +532,8 @@ export async function validateChallenge(secret, body, opts = {}) {
     riskFlags,
     ...(behavior && { behavior }),
     ...(agent && { agent }),
+    ...(traits && { traits, touch }),
+    ...(zone && { zone }),
   };
 }
 
@@ -626,6 +641,9 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
   let riskFlags = [];
   let bound = null;
   let trace = null;
+  let traits = null;
+  let touch = false;
+  let zone = null;
 
   if (!Array.isArray(solutions) || solutions.length !== expected.length)
     return fail("invalid_solutions");
@@ -697,6 +715,9 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     if (r.riskFlags?.length) riskFlags = [...riskFlags, ...r.riskFlags];
     if (r.agent) bound = r.agent;
     trace = r.trace ?? null;
+    traits = r.traits ?? null;
+    touch = r.touch === true;
+    zone = r.zone ?? null;
   }
 
   let behavior;
@@ -731,6 +752,8 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       riskFlags,
       ...(behavior && { behavior }),
       ...(agent && { agent }),
+      ...(traits && { traits, touch }),
+      ...(zone && { zone }),
     };
   }
 
@@ -747,5 +770,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     riskFlags,
     ...(behavior && { behavior }),
     ...(agent && { agent }),
+    ...(traits && { traits, touch }),
+    ...(zone && { zone }),
   };
 }

@@ -7,10 +7,11 @@ import {
   PopoverTrigger,
 } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
+import { navigate } from "../../lib/state.svelte.js";
 import SwitchTrigger from "./SwitchTrigger.svelte";
 
 let {
-  keys,
+  projects,
   current,
   open = $bindable(false),
   hint = false,
@@ -44,13 +45,18 @@ const hits = (name) => {
 };
 
 const matched = $derived(
-  keys
+  projects
     .map((k, i) => ({
       k,
       i,
       hit:
         hits(k.name) ??
-        (needle && k.siteKey.toLowerCase().startsWith(needle)
+        (needle &&
+        k.keys.some(
+          (x) =>
+            x.siteKey.toLowerCase().startsWith(needle) ||
+            x.name?.toLowerCase().includes(needle),
+        )
           ? { rank: 3, at: [] }
           : null),
     }))
@@ -75,7 +81,7 @@ $effect(() => {
   query = "";
   active = Math.max(
     0,
-    keys.findIndex((k) => k.siteKey === current?.siteKey),
+    projects.findIndex((k) => k.id === current?.id),
   );
 });
 
@@ -95,7 +101,7 @@ const href = (k) => `#/keys/${k.siteKey}/${tab}`;
 const pick = (k) => {
   if (!k) return;
   open = false;
-  if (k.siteKey !== current?.siteKey) onpick(k);
+  if (k.id !== current?.id) onpick(k);
 };
 
 const keydown = (e) => {
@@ -142,7 +148,7 @@ const keydown = (e) => {
   >
     <label class="ks-search">
       <Icon name="search" size={16} class="shrink-0 text-faint-foreground" />
-      <span class="sr-only">Find a site key</span>
+      <span class="sr-only">Find a project or key</span>
       <input
         bind:value={query}
         type="text"
@@ -162,10 +168,10 @@ const keydown = (e) => {
       bind:this={list}
       id="{uid}-list"
       role="listbox"
-      aria-label="Site keys"
+      aria-label="Projects"
       class="ks-list"
     >
-      {#each matched as { k, hit }, i (k.siteKey)}
+      {#each matched as { k, hit }, i (k.id)}
         {@const dir = k.difference?.direction}
         {@const pct = Math.round(Math.abs(Number(k.difference?.value) || 0))}
         <a
@@ -184,27 +190,28 @@ const keydown = (e) => {
           }}
         >
           <span class="ks-mark">
-            {#if k.siteKey === current?.siteKey}<Icon name="check" size={16} /><span class="sr-only">Current key, </span>{/if}
+            {#if k.id === current?.id}<Icon name="check" size={16} /><span class="sr-only">Current key, </span>{/if}
           </span>
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="flex items-baseline gap-2">
               <span class="min-w-0 flex-1 truncate" class:dim={hit?.at.length}>{#each segments(k.name, hit?.at ?? []) as seg, j (j)}{#if seg.on}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
-              {#if k.secretOutdated}<span class="shrink-0 text-xs text-destructive">Reset secret</span>{/if}
+              {#if k.secretOutdated}<span class="shrink-0 text-xs text-destructive">Secret outdated</span>{/if}
             </span>
             <span class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-              {#if k.solvesLast24h && dir && pct}
-                <span class={dir === "up" ? "text-success" : "text-destructive"}><span class="sr-only">{dir === "up" ? "Up" : "Down"} </span>{dir === "up" ? "+" : "−"}{pct}%</span>
-              {/if}
-              {#if k.solvesLast24h}
-                <span class="truncate"><Odometer value={k.solvesLast24h} format={compact} /> solves in 24h</span>
+              {#if k.keys.length > 1}
+                <span class="truncate">{k.keys.length} keys, {#if k.solvesLast24h}<Odometer value={k.solvesLast24h} format={compact} /> solves{:else}no solves{/if} in 24h</span>
               {:else}
-                <span class="truncate">No solves in 24h</span>
+                {#if k.solvesLast24h}
+                  <span class="truncate"><Odometer value={k.solvesLast24h} format={compact} /> solves in 24h{#if dir && pct}, <span class={dir === "up" ? "text-success" : "text-destructive"}>{dir === "up" ? "up" : "down"} {pct}%</span>{/if}</span>
+                {:else}
+                  <span class="truncate">No solves in 24h</span>
+                {/if}
               {/if}
             </span>
           </span>
         </a>
       {:else}
-        <p class="ks-empty" role="status">No keys match “{query.trim()}”</p>
+        <p class="ks-empty" role="status">Nothing matches “{query.trim()}”</p>
       {/each}
     </div>
 

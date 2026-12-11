@@ -2,16 +2,19 @@
 import Odometer from "../../components/cap/Odometer.svelte";
 import { catalog } from "../../lib/catalog.svelte.js";
 import { compact } from "../../lib/format.js";
+import { accountsOn } from "../../views/keyTabs.js";
+import AccountImpact from "./AccountImpact.svelte";
 import {
   compileRule,
   estimate,
+  isListField,
   listIdsOf,
   loadLists,
   loadSample,
   stageOf,
 } from "./impact.js";
 
-let { rule, siteKey, ready = true, ahead = [] } = $props();
+let { rule, siteKey, ready = true, ahead = [], behind = [] } = $props();
 
 const VERBS = {
   block: "Would have blocked",
@@ -37,7 +40,7 @@ let failed = $state(false);
 
 $effect(() => {
   const type = stage;
-  if (samples[type]) return;
+  if (type === "account" || samples[type]) return;
   failed = false;
   loadSample(siteKey, type).then(
     (s) => {
@@ -118,7 +121,7 @@ const skippedText = $derived(
       (compiled?.skipped ?? []).map((c) =>
         c.field === "header"
           ? `the ${c.header || "request"} header`
-          : c.field === "list"
+          : isListField(c.field)
             ? "the list"
             : (catalog.fields[c.field]?.label ?? c.field).toLowerCase(),
       ),
@@ -135,6 +138,11 @@ const shortHour = (ms) =>
   new Date(ms).toLocaleTimeString([], { hour: "numeric" });
 </script>
 
+{#if stage === "account"}
+  {#if accountsOn(siteKey)}
+    <AccountImpact {rule} {siteKey} {ready} {ahead} {behind} />
+  {/if}
+{:else}
 <section class="flex flex-col gap-2.5 rounded-xl bg-muted/60 p-3.5 shadow-[inset_0_0_0_1px_var(--border)]" aria-labelledby="ruleImpactTitle" aria-live="polite" aria-busy={!sample && !failed}>
   <div class="flex items-baseline justify-between gap-3">
     <h3 id="ruleImpactTitle" class="text-xs text-muted-foreground">Last 24 hours</h3>
@@ -215,3 +223,4 @@ const shortHour = (ms) =>
     {/if}
   {/if}
 </section>
+{/if}

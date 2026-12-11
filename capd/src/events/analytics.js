@@ -36,8 +36,8 @@ export async function expandRange(siteKey, { range, from, to }) {
 
 export function resolveRange({ range = "24h", from, to, bucket: forced } = {}) {
   const now = Date.now();
-  const f0 = Number(from);
-  const t0 = Number(to);
+  const f0 = Math.trunc(Number(from));
+  const t0 = Math.trunc(Number(to));
   if (from != null && to && Number.isFinite(f0) && Number.isFinite(t0)) {
     const days = getPublicSettings().retentionDays;
     const f = forced || !days ? f0 : Math.max(f0, now - days * DAY);
@@ -208,6 +208,22 @@ export async function topDimensions(
     ),
   );
   return Object.fromEntries(wanted.map((d, i) => [d, results[i]]));
+}
+
+export async function accountOverview(
+  siteKey,
+  { range, from, to, filters = [], q } = {},
+) {
+  const queries = getQueries();
+  if (!queries.accounts) return null;
+  const r = resolveRange({ range, from, to });
+  return {
+    range: { from: r.from, to: r.to, bucket: r.bucket },
+    ...(await queries.accounts(
+      { siteKey, from: r.from, to: r.to, filters, q },
+      r.bucket,
+    )),
+  };
 }
 
 export async function insights(

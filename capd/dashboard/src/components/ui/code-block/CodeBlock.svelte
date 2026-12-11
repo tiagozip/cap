@@ -1,4 +1,5 @@
 <script>
+import { highlight } from "../../../lib/highlight.js";
 import { cn } from "../../../lib/utils.js";
 import CopyCheck from "../copy-check/CopyCheck.svelte";
 import { createReceipt } from "../copy-check/receipt.svelte.js";
@@ -25,6 +26,7 @@ const action =
 const copied = createReceipt();
 const downloaded = createReceipt();
 const source = $derived(code.replace(/\n$/, ""));
+const shown = $derived(html ?? highlight(source));
 const lineCount = $derived(
   (html ?? source).replace(/\n$/, "").split("\n").length,
 );
@@ -95,7 +97,7 @@ const save = () => {
       </div>
     {/if}
     <pre data-code-scroll class="min-w-0 flex-1 overflow-x-auto py-2.5 pr-4 pl-2.5 font-code text-[13px] leading-6"><code class="block w-max font-code"
-        >{#if html}{@html html}{:else}{source}{/if}</code
+        >{@html shown}</code
       ></pre>
   </div>
 </figure>

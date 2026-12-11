@@ -6,6 +6,8 @@ export const KIND_LABELS = {
   country: "Country",
   ua: "User agent",
   visitor: "Visitor",
+  account: "Account",
+  email_domain: "Email domain",
 };
 
 export const COUNT_LABELS = {
@@ -16,6 +18,8 @@ export const COUNT_LABELS = {
   country: ["country", "countries"],
   ua: ["user agent", "user agents"],
   visitor: ["visitor", "visitors"],
+  account: ["account", "accounts"],
+  email_domain: ["email domain", "email domains"],
 };
 
 export const KIND_ORDER = [
@@ -26,7 +30,12 @@ export const KIND_ORDER = [
   "country",
   "ua",
   "visitor",
+  "account",
+  "email_domain",
 ];
+
+const DOMAIN =
+  /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 
@@ -101,18 +110,37 @@ function check(kind, raw) {
     return /^[0-9a-f]{16}$/.test(v)
       ? { value: v }
       : { error: "Visitor IDs are 16 hex characters" };
+  if (kind === "account") {
+    const id = v.toLowerCase();
+    return /^[0-9a-f]{16}$/.test(id)
+      ? { value: id }
+      : { error: "Account hashes are 16 hex characters" };
+  }
+  if (kind === "email_domain") {
+    const d = v.toLowerCase().replace(/^.*@/, "").replace(/\.$/, "");
+    return DOMAIN.test(d)
+      ? { value: d }
+      : { error: "Use a domain like example.com" };
+  }
   return { error: "Unknown type" };
 }
 
 function guess(v) {
-  const m = v.match(/^(ip|cidr|asn|org|country|ua|visitor):(.+)$/i);
-  if (m) return [m[1].toLowerCase(), m[2]];
+  const m = v.match(
+    /^(ip|cidr|asn|org|country|ua|visitor|account|email_domain|domain):(.+)$/i,
+  );
+  if (m) {
+    const kind = m[1].toLowerCase();
+    return [kind === "domain" ? "email_domain" : kind, m[2]];
+  }
+  if (v.startsWith("@")) return ["email_domain", v];
   if (/^[0-9a-f:.]+\/\d+$/i.test(v)) return ["cidr", v];
   if (/^[\d.]+$/.test(v) && v.includes(".")) return ["ip", v];
   if (/^[0-9a-f:.]+$/i.test(v) && v.split(":").length > 2) return ["ip", v];
   if (/^(AS)?\d+$/i.test(v)) return ["asn", v];
   if (/^[A-Za-z]{2}$/.test(v)) return ["country", v];
   if (/^[0-9a-f]{16}$/.test(v)) return ["visitor", v];
+  if (/^[^\s/@]+\.[a-z][a-z0-9-]+$/i.test(v)) return ["email_domain", v];
   return ["ua", v];
 }
 
@@ -251,6 +279,10 @@ export function entryMatcher(query) {
   if (ip) return ip;
   const [kind, value] = guess(q);
   const res = check(kind, value);
+  if (kind === "visitor" && res.value) {
+    const keys = [`visitor:${res.value}`, `account:${res.value}`];
+    return (item) => keys.includes(keyOf(item));
+  }
   if (kind !== "ua" && res.value) {
     const k = `${kind}:${res.value}`;
     return (item) => keyOf(item) === k;

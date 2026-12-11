@@ -1,17 +1,82 @@
-const readMethods = new Set(["GET", "HEAD"]);
+import { keysOf, scopeOf } from "./account/scope.js";
 
-export const scopeGuard = ({ scope, request, params, set, route }) => {
+const readMethods = new Set(["GET", "HEAD"]);
+export const readPosts = new Set([
+  "/server/keys/:siteKey/accounts/lookup",
+  "/server/keys/:siteKey/explore",
+  "/server/keys/:siteKey/rules/preview",
+  "/server/keys/:siteKey/rules/backtest",
+  "/server/keys/:siteKey/query",
+  "/server/keys/:siteKey/act",
+]);
+
+const ownWrites = new Set(["/server/keys/:siteKey/config"]);
+
+const projectReads =
+  /^\/server\/keys\/:siteKey\/(accounts|users|devices|ips|entities|entity-lists|lists|rules\/backtest|act|signals|review|clusters|blocks|metrics|feeds|connectors|custom-signals|signal-weights|explore\/schema|query\/schema|blocked-ips|audit|rules\/revisions)(\/|$)/;
+
+const listFiltered = new Set([
+  "/server/keys/:siteKey/explore",
+  "/server/keys/:siteKey/query",
+]);
+
+const usesList = (n) =>
+  Array.isArray(n)
+    ? n.some(usesList)
+    : !!n &&
+      typeof n === "object" &&
+      (n.field === "list" || Object.values(n).some(usesList));
+
+const coversProject = async (scope, siteKey) =>
+  (await keysOf(await scopeOf(siteKey))).every((k) =>
+    scope.siteKeys.includes(k),
+  );
+
+export const scopeGuard = async ({
+  scope,
+  request,
+  params,
+  set,
+  route,
+  body,
+}) => {
   if (!scope) return;
-  if (scope.readonly && !readMethods.has(request.method)) {
+  const reads =
+    readMethods.has(request.method) ||
+    (request.method === "POST" && readPosts.has(route));
+  if (scope.readonly && !reads) {
     set.status = 403;
     return { success: false, error: "Forbidden. This API key is read-only." };
   }
   if (!scope.siteKeys) return;
   if (params?.siteKey) {
-    if (scope.siteKeys.includes(params.siteKey)) return;
-  } else if (readMethods.has(request.method) && route === "/server/keys") {
-    return;
+    if (!scope.siteKeys.includes(params.siteKey)) return refuse(set);
+    const writes =
+      !reads || (route === "/server/keys/:siteKey/act" && body?.confirmToken);
+    if (ownWrites.has(route)) return;
+    if (
+      !writes &&
+      !projectReads.test(route) &&
+      !(listFiltered.has(route) && usesList(body))
+    )
+      return;
+    if (await coversProject(scope, params.siteKey)) return;
+    set.status = 403;
+    return {
+      success: false,
+      error:
+        "Forbidden. This API key is not scoped to every key in this project.",
+    };
   }
+  if (
+    readMethods.has(request.method) &&
+    (route === "/server/keys" || route === "/server/projects")
+  )
+    return;
+  return refuse(set);
+};
+
+const refuse = (set) => {
   set.status = 403;
   return {
     success: false,

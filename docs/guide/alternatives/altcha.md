@@ -1,44 +1,44 @@
 ---
 title: Cap vs Altcha
-description: "Cap vs Altcha: two open-source, self-hosted proof-of-work CAPTCHAs compared. See how Cap adds instrumentation challenges, a widget, and a managed dashboard."
+description: "How Cap and Altcha, two open-source, self-hosted proof-of-work CAPTCHAs, differ in features, widget size and what you have to run."
 ---
 
 # Cap vs Altcha
 
-Altcha is the closest project in spirit to Cap: open-source, proof-of-work, no fingerprinting, no third-party dependency. Both are good choices. The differences come down to features and operational shape.
+Altcha is the project closest to Cap. Both are open source, use proof of work, don't fingerprint visitors and don't depend on a third party. They differ in features and in what you have to run.
 
-Altcha also has a commercial product called **Altcha Sentinel** that layers ML-based threat detection on top of the open-source widget. The comparison below is mostly between Cap and the open-source Altcha widget; if you're considering Sentinel, you're comparing a paid license, from €99 a month, to a free open-source project, which is a different decision.
+Altcha also sells **Altcha Sentinel**, which adds machine-learning threat detection on top of the open-source widget and starts at €99 a month. This comparison is mostly between Cap and the open-source Altcha widget.
 
-## Quick verdict
+## Summary
 
-If you want a minimal, library-style PoW CAPTCHA you can drop into a Node project and forget about, the open-source Altcha is great. If you want a turn-key self-hosted service with a dashboard, multi-site-key support, instrumentation challenges layered on top of PoW, and a UI that progress-tracks the solve (without paying for Sentinel), Cap is the better fit.
+The open-source Altcha suits you if you want a small proof-of-work library inside your own backend. Cap suits you if you want a self-hosted service with a dashboard, several site keys, instrumentation challenges on top of the proof of work and a widget that shows solve progress, without paying for Sentinel.
 
-## Where Altcha makes sense
+## Altcha use cases
 
-- You want a tiny, library-only integration with no separate service to run.
-- You don't need a second verification layer beyond proof-of-work, or you're willing to pay for Sentinel to get ML-based detection.
-- You're already integrated with Altcha and the migration cost outweighs the differences below.
+- You want a library-only integration with no separate service to run.
+- You don't need a second check beyond proof of work, or you're willing to pay for Sentinel's detection.
+- You're already integrated with Altcha, and the migration would cost more than the differences below are worth to you.
 
-## Where Cap is the better choice
+## Differences
 
-- **Two independent verification layers, free.** Cap runs proof-of-work *and* dynamic JavaScript [instrumentation challenges](../instrumentation.md) in parallel, both included. Defeating one doesn't defeat the other. The open-source Altcha is PoW only; the second layer (ML-based) requires paying for Sentinel.
-- **Self-hosted server with dashboard, free.** Cap ships a one-Docker-container deployment with a web dashboard, multi-site-key management, analytics, and a reCAPTCHA-compatible siteverify endpoint. Altcha's open-source side leaves you to wire those yourself; the all-in-one experience is Sentinel-only.
-- **Adaptive difficulty, free.** Cap's rules can give visitors who ask too often, or who come from networks, countries or lists you pick, a [puzzle up to 10x harder](../capd/index.md#adaptive-difficulty). The open-source Altcha gives every visitor the same difficulty, and its adaptive challenges need Altcha Cloud or Sentinel.
-- **Smaller widget.** Cap is ~20 KB. Altcha is ~34 KB gzipped.
-- **Progress tracking.** Cap's widget reports solve progress to the user as a percentage, meaningful UX feedback during the small wait.
-- **Floating and invisible modes.** Cap can hide entirely or float over a button until form submit. Altcha's display modes are simpler.
-- **Customizable look.** Cap exposes CSS variables for colors, size, position, and icons. Altcha's customization is more limited.
+- **Two checks, both free.** Cap runs proof of work and [instrumentation challenges](../instrumentation.md), which are generated JavaScript programs that check for a real browser, at the same time. A bot that solves one still has to pass the other. The open-source Altcha has only proof of work, and its second layer is part of Sentinel.
+- **A server with a dashboard, free.** capd runs in one Docker container next to Valkey. It has a web dashboard, several site keys, analytics and a `/siteverify` endpoint that takes the same fields as reCAPTCHA's. With the open-source Altcha you build those parts yourself, and the all-in-one version is Sentinel.
+- **Adaptive difficulty, free.** Cap's rules can give visitors who ask too often, or who come from networks, countries or lists you pick, a [puzzle up to 10 times harder](../capd/index.md#adaptive-difficulty). The open-source Altcha gives every visitor the same difficulty, and its adaptive challenges need Altcha Cloud or Sentinel.
+- **Widget size.** Cap's widget script is about 20 KB gzipped. Altcha 3.8.0's widget is about 37 KB gzipped.
+- **Progress.** Cap's widget shows solve progress as a percentage.
+- **Floating and invisible modes.** Cap can hide the widget entirely, or float it over a button until the form is submitted. Altcha's display modes are simpler.
+- **Customization.** Cap has CSS variables for colors, size, position and icons. Altcha has fewer options.
 
-## Where they're similar
+## Similarities
 
-- Both are open-source (Cap is Apache-2.0, Altcha's widget is MIT) with no telemetry.
-- Both run client-side proof-of-work to make abuse expensive.
-- Both work without any third-party network round-trip when self-hosted.
-- Both are GDPR/CCPA-friendly by design.
+- Both are open source. Cap is licensed under Apache 2.0, and Altcha's widget under MIT.
+- Both run proof of work in the browser to make abuse expensive.
+- Both work without a third-party request when you host them yourself.
+- Both are designed for GDPR and CCPA compliance.
 
 ## See also
 
-- [Live demo](../demo.md): try Cap in your browser
-- [How Cap detects bots](../effectiveness.md): proof-of-work + instrumentation
-- [All alternatives](../alternatives.md): full feature matrix
-- [Open-source CAPTCHA options](../open-source-captcha.md): Cap, ALTCHA, mCAPTCHA and Anubis compared
+- [Live demo](../demo.md)
+- [How Cap detects bots](../effectiveness.md)
+- [All alternatives](../alternatives.md)
+- [Open-source CAPTCHA options](../open-source-captcha.md)

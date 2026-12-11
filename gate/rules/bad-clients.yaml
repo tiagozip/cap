@@ -1,0 +1,10 @@
+- name: headless-browsers
+  user_agent_regex: HeadlessChrome|HeadlessChromium|PhantomJS|(?i:lightpanda)
+  action: CHALLENGE
+- name: domain-fronting
+  action: CHALLENGE
+  expression:
+    all:
+      - '"X-Tls-Sni-Name" in headers'
+      - 'headers["X-Tls-Sni-Name"] != ""'
+      - 'headers["X-Tls-Sni-Name"] != host'

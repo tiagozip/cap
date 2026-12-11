@@ -1,0 +1,10 @@
+bots:
+  - name: headless
+    user_agent_regex: HeadlessChrome
+    action: DENY
+  - name: curl
+    user_agent_regex: ^curl/
+    action: ALLOW
+  - name: browsers
+    user_agent_regex: Mozilla
+    action: CHALLENGE

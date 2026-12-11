@@ -16,9 +16,17 @@ const PRIVATE_V4 = [
   "240.0.0.0/4",
 ].map(parseCidr);
 
-const PRIVATE_V6 = ["::/127", "fc00::/7", "fe80::/10", "ff00::/8"].map(
-  parseCidr,
-);
+const PRIVATE_V6 = [
+  "::/127",
+  "64:ff9b:1::/48",
+  "100::/64",
+  "2001::/32",
+  "fc00::/7",
+  "fe80::/10",
+  "ff00::/8",
+].map(parseCidr);
+
+const SIX_TO_FOUR = parseCidr("2002::/16");
 
 const EMBEDS_V4 = ["::ffff:0:0/96", "::/96", "64:ff9b::/96"].map(parseCidr);
 
@@ -60,6 +68,8 @@ export function isPrivateAddress(raw) {
   if (family !== 6) return true;
   const v6 = dottedToHex(ip);
   if (PRIVATE_V6.some((c) => ipInCidr(v6, c))) return true;
+  if (ipInCidr(v6, SIX_TO_FOUR))
+    return isPrivateAddress([...ipv6ToBytes(v6).slice(2, 6)].join("."));
   const v4 = embeddedIpv4(ip);
   return v4 ? isPrivateAddress(v4) : false;
 }

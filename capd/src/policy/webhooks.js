@@ -1,8 +1,17 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { db } from "#db";
-import { defer, later } from "#platform";
+import { defer, later, runtime } from "#platform";
+import {
+  SECOND_FACTORS,
+  SEND_EVENTS,
+  SENSITIVE_EVENTS,
+  splitAction,
+} from "../account/policy.js";
+import { keysOf, scopeOf } from "../account/scope.js";
 import { getQueries, onEvent } from "../events/index.js";
+import { openFields, sealFields } from "../secret-box.js";
 import { isLocalHostname, resolvePublicAddress } from "./address.js";
+import { onListChange } from "./lists.js";
 import { getRules } from "./rules.js";
 import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
 import {
@@ -32,15 +41,64 @@ export const WEBHOOK_TRIGGERS = [
   "agent",
   "rule",
   "reason",
+  "account_failed",
+  "account_challenge",
+  "account_stepup",
+  "account_attack",
+  "account_sensitive",
+  "account_sms_fraud",
+  "account_send_held",
+  "account_proof",
+  "entity_blocked",
+  "entity_unblocked",
+  "entity_challenged",
+  "config_changed",
 ];
+
+export const ENTITY_TRIGGERS = {
+  block: "entity_blocked",
+  unblock: "entity_unblocked",
+  challenge: "entity_challenged",
+};
+
+const ENTITY_CHUNK = 100;
+
+export const ACCOUNT_FAIL_REASONS = [
+  "bad_password",
+  "unknown_account",
+  "locked",
+  "mfa_failed",
+  "other",
+];
+
+const ATTACK_FLAGS = new Set([
+  "account:site_under_attack",
+  "account:site_stuffing",
+  "account:network_many_accounts",
+  "account:network_unknown_accounts",
+  "account:password_spray",
+  "account:ip_many_accounts",
+]);
+
+const PROOF_FACTORS = [...SECOND_FACTORS, "email"];
+
+const COOLDOWNS = {
+  account_attack: ["attack", "cap.account_attack"],
+  account_sms_fraud: ["sms_fraud", "cap.account_sms_fraud"],
+  account_send_held: ["send_held", "cap.account_send_held"],
+};
+
+const COOLDOWN_SECONDS = 900;
 
 export const INSTANCE_TRIGGERS = [
   "login",
   "login_failed",
   "keys",
+  "list_items",
   "access",
   "settings",
   "automation",
+  "config_changed",
   "update",
   "security",
 ];
@@ -67,6 +125,9 @@ const RATE_PER_SEC = 50;
 const RETRIES = [1_000, 5_000, 30_000];
 const CACHE_TTL = 5_000;
 const PAUSE_AFTER = 20;
+const SEALED_FIELDS = ["secret", "headers", "config"];
+const PAUSE_OUTAGE_MS = 10 * 60_000;
+const DROP_LOG_MS = 1_000;
 const DIGEST_KEEP = 50;
 const RESERVED_HEADERS = new Set([
   "host",
@@ -84,22 +145,59 @@ const queues = new Map();
 const digests = new Map();
 const names = new Map();
 
-const allowPrivate = () => process.env.WEBHOOK_ALLOW_PRIVATE === "true";
+export const allowPrivate = () => process.env.WEBHOOK_ALLOW_PRIVATE === "true";
 
-export async function getWebhooks(siteKey) {
-  const hit = cache.get(siteKey);
-  if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.hooks;
-  let hooks = [];
+async function readHooks(scope) {
   try {
-    hooks = JSON.parse((await db.get(`webhooks:${siteKey}`)) || "[]");
-  } catch {}
-  cache.set(siteKey, { hooks, ts: Date.now() });
+    return JSON.parse((await db.get(`webhooks:${scope}`)) || "[]").map((h) =>
+      openFields(String(scope), h),
+    );
+  } catch {
+    return [];
+  }
+}
+
+const projectOf = (scope) =>
+  scope === INSTANCE ? INSTANCE : scopeOf(String(scope));
+
+export async function getWebhooks(scope) {
+  const pid = await projectOf(scope);
+  const hit = cache.get(pid);
+  if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.hooks;
+  let hooks;
+  if (pid === INSTANCE) hooks = await readHooks(pid);
+  else {
+    const keys = [pid, ...(await keysOf(pid)).filter((k) => k !== pid)];
+    const stored = await Promise.all(keys.map(readHooks));
+    hooks = keys.flatMap((k, i) =>
+      stored[i].map((h) =>
+        k === pid && Array.isArray(h.keys) ? h : { ...h, keys: [k] },
+      ),
+    );
+  }
+  cache.set(pid, { hooks, ts: Date.now() });
   return hooks;
+}
+
+export const coversKey = (hook, siteKey) =>
+  !hook.keys?.length || hook.keys.includes(siteKey);
+
+export async function cleanHookKeys(scope, input) {
+  if (scope === INSTANCE || !Array.isArray(input)) return [];
+  const keys = await keysOf(await scopeOf(scope));
+  return [...new Set(input.map(String))].filter((k) => keys.includes(k));
 }
 
 const serviceOf = (hook) => hook.service ?? "generic";
 
-export const publicWebhook = ({ secret, config, headers, ...hook }) => {
+export const publicWebhook = ({
+  secret,
+  config = {},
+  headers,
+  sealed,
+  enabledBefore,
+  ...hook
+}) => {
   const service = serviceOf(hook);
   const generic = service === "generic";
   return {
@@ -110,7 +208,7 @@ export const publicWebhook = ({ secret, config, headers, ...hook }) => {
       : serviceLabel(service, config),
     ...(generic
       ? {
-          secretHint: `${secret.slice(0, 8)}…`,
+          secretHint: secret ? `${secret.slice(0, 8)}…` : null,
           headers: (headers ?? []).map(({ name }) => ({ name, value: "" })),
         }
       : publicServiceConfig(service, config)),
@@ -118,7 +216,7 @@ export const publicWebhook = ({ secret, config, headers, ...hook }) => {
   };
 };
 
-function cleanHeaders(input, previous = []) {
+export function cleanHeaders(input, previous = []) {
   const out = [];
   for (const h of Array.isArray(input) ? input : []) {
     const name = String(h?.name ?? "").trim();
@@ -183,6 +281,21 @@ function cleanFilters(input, triggers) {
       "AI agents",
       (v) => AGENT_IDS.has(v) || /^[a-z0-9][a-z0-9-]{0,63}$/.test(v),
     ],
+    accountReasons: [
+      "account_failed",
+      "failure reasons",
+      (v) => ACCOUNT_FAIL_REASONS.includes(v),
+    ],
+    sensitiveEvents: [
+      "account_sensitive",
+      "sensitive changes",
+      (v) => SENSITIVE_EVENTS.includes(v),
+    ],
+    proofFactors: [
+      "account_proof",
+      "factors",
+      (v) => PROOF_FACTORS.includes(v),
+    ],
   };
   const filters = {};
   for (const [key, [trigger, label, test]] of Object.entries(spec)) {
@@ -197,6 +310,8 @@ function cleanFilters(input, triggers) {
       return { error: "Pick a risk score between 0.05 and 1", field: "score" };
     filters.score = Math.round(score * 100) / 100;
   }
+  if (triggers.includes("account_sensitive") && input?.sensitiveChallenged)
+    filters.sensitiveChallenged = true;
   const countries = cleanList(
     input?.countries?.map?.((c) => String(c).toUpperCase()) ?? input?.countries,
     (v) => /^[A-Z]{2}$/.test(v),
@@ -220,6 +335,12 @@ export function validateWebhook(input, current, scope) {
   );
   if (!triggers.length) return { error: "Pick at least one trigger" };
   const digest = instance ? 0 : Number(input.digest ?? current?.digest ?? 0);
+  if (digest && runtime === "cloudflare-workers")
+    return {
+      error:
+        "Summaries need a long-running server, so on Cloudflare Workers a webhook can only send each event.",
+      field: "digest",
+    };
   if (!WEBHOOK_DIGESTS.includes(digest))
     return { error: "Pick how often to send" };
   const min = digest ? Number(input.min ?? current?.min ?? 0) : 0;
@@ -244,10 +365,11 @@ export function validateWebhook(input, current, scope) {
   if (service === "generic") {
     const { url, error } = checkUrl(input.url);
     if (error) return { error, field: "url" };
-    const headers = cleanHeaders(
-      input.headers ?? (same ? current.headers : []),
-      same ? current.headers : [],
-    );
+    const kept =
+      same && current.url && new URL(current.url).origin === url.origin
+        ? current.headers
+        : [];
+    const headers = cleanHeaders(input.headers ?? kept, kept);
     if (headers.error) return { error: headers.error, field: "headers" };
     return { hook: { ...hook, url: url.toString(), headers: headers.headers } };
   }
@@ -257,11 +379,25 @@ export function validateWebhook(input, current, scope) {
         ...input.config,
       }
     : input.config;
-  const { config, error, field } = cleanServiceConfig(
-    service,
-    merged,
-    same ? current.config : {},
-  );
+  const origins = (c) =>
+    serviceUrls(service, c)
+      .map((raw) => {
+        try {
+          return new URL(raw).origin;
+        } catch {
+          return "";
+        }
+      })
+      .sort()
+      .join(" ");
+  let checked = cleanServiceConfig(service, merged, same ? current.config : {});
+  if (
+    same &&
+    !checked.error &&
+    origins(checked.config) !== origins(current.config)
+  )
+    checked = cleanServiceConfig(service, merged, {});
+  const { config, error, field } = checked;
   if (error) return { error, field };
   for (const raw of serviceUrls(service, config)) {
     const checked = checkUrl(raw);
@@ -270,11 +406,19 @@ export function validateWebhook(input, current, scope) {
   return { hook: { ...hook, url: "", config } };
 }
 
-export async function saveWebhooks(siteKey, hooks) {
-  if (hooks.length > MAX_WEBHOOKS) return false;
-  const previous = await getWebhooks(siteKey);
-  await db.set(`webhooks:${siteKey}`, JSON.stringify(hooks));
-  cache.delete(siteKey);
+export async function saveWebhooks(scope, hooks) {
+  const pid = await projectOf(scope);
+  const previous = await getWebhooks(pid);
+  if (hooks.length > MAX_WEBHOOKS && hooks.length > previous.length)
+    return false;
+  await db.set(
+    `webhooks:${pid}`,
+    JSON.stringify(hooks.map((h) => sealFields(String(pid), h, SEALED_FIELDS))),
+  );
+  if (pid !== INSTANCE)
+    for (const k of await keysOf(pid))
+      if (k !== pid) await db.del(`webhooks:${k}`);
+  cache.delete(pid);
   for (const old of previous) {
     const next = hooks.find((h) => h.id === old.id);
     if (!next) {
@@ -289,46 +433,100 @@ export const newWebhookSecret = () =>
   `whsec_${randomBytes(24).toString("base64url")}`;
 export const newWebhookId = () => `wh_${randomBytes(6).toString("hex")}`;
 
-export function matches(hook, event) {
-  if (!hook.enabled) return false;
+const isAccount = (event) => event.type === "account" && !!event.action;
+
+function hit(hook, event, t) {
+  const f = hook.filters ?? {};
+  const any = (list, v) => !list?.length || list.includes(v);
+  if (t === "all") return true;
+  if (t === "challenge") return event.type === "challenge";
+  if (t === "solve") return event.type === "redeem" && event.outcome === "pass";
+  if (t === "siteverify") return event.type === "siteverify";
+  if (t === "siteverify_fail")
+    return event.type === "siteverify" && event.outcome !== "pass";
+  if (t === "block") return event.outcome === "block";
+  if (t === "fail") return event.outcome === "fail";
+  if (t === "limit") return event.outcome === "limit";
+  if (t === "score")
+    return typeof event.score === "number" && event.score >= (f.score ?? 0.75);
+  if (t === "reason")
+    return (
+      !!event.reason && (!f.reasons?.length || f.reasons.includes(event.reason))
+    );
+  if (t === "flagged")
+    return (
+      event.type === "redeem" &&
+      event.outcome === "pass" &&
+      event.flags?.length > 0 &&
+      (!f.flags?.length || event.flags.some((x) => f.flags.includes(x)))
+    );
+  if (t === "agent") return !!event.agent && any(f.agents, event.agent);
+  if (t === "rule") return !!event.rule && any(f.rules, event.rule);
+  if (!isAccount(event)) return false;
+  const { event: name, step, detail: reason } = splitAction(event.action);
+  const held =
+    event.outcome === "challenge" ||
+    !!event.flags?.some((x) => x.startsWith("account_observe:"));
+  if (t === "account_failed")
+    return step === "failed" && any(f.accountReasons, reason || "other");
+  if (t === "account_challenge") return step === "attempt" && held;
+  if (t === "account_stepup") return step === "stepup";
+  if (t === "account_attack")
+    return (
+      step === "attempt" && !!event.flags?.some((x) => ATTACK_FLAGS.has(x))
+    );
+  if (t === "account_sensitive")
+    return (
+      step === "attempt" &&
+      SENSITIVE_EVENTS.includes(name) &&
+      any(f.sensitiveEvents, name) &&
+      (!f.sensitiveChallenged || held)
+    );
+  if (t === "account_sms_fraud")
+    return !!event.flags?.includes("account:sms_toll_fraud");
+  if (t === "account_send_held")
+    return step === "attempt" && SEND_EVENTS.includes(name) && held;
+  if (t === "account_proof")
+    return (
+      (step === "trusted" || !!event.flags?.includes("account:proof")) &&
+      (!f.proofFactors?.length ||
+        !!event.flags?.some(
+          (x) => x.startsWith("factor:") && f.proofFactors.includes(x.slice(7)),
+        ))
+    );
+  return false;
+}
+
+export function matchedTriggers(hook, event) {
+  if (!hook.enabled) return [];
   const f = hook.filters ?? {};
   if (f.countries?.length) {
     const listed = f.countries.includes(event.country);
-    if (listed === !!f.exceptCountries) return false;
+    if (listed === !!f.exceptCountries) return [];
   }
-  const any = (list, v) => !list?.length || list.includes(v);
-  return hook.triggers.some((t) => {
-    if (t === "all") return true;
-    if (t === "challenge") return event.type === "challenge";
-    if (t === "solve")
-      return event.type === "redeem" && event.outcome === "pass";
-    if (t === "siteverify") return event.type === "siteverify";
-    if (t === "siteverify_fail")
-      return event.type === "siteverify" && event.outcome !== "pass";
-    if (t === "block") return event.outcome === "block";
-    if (t === "fail") return event.outcome === "fail";
-    if (t === "limit") return event.outcome === "limit";
-    if (t === "score")
-      return (
-        typeof event.score === "number" && event.score >= (f.score ?? 0.75)
-      );
-    if (t === "reason")
-      return (
-        !!event.reason &&
-        (!f.reasons?.length || f.reasons.includes(event.reason))
-      );
-    if (t === "flagged")
-      return (
-        event.type === "redeem" &&
-        event.outcome === "pass" &&
-        event.flags?.length > 0 &&
-        (!f.flags?.length || event.flags.some((x) => f.flags.includes(x)))
-      );
-    if (t === "agent") return !!event.agent && any(f.agents, event.agent);
-    if (t === "rule") return !!event.rule && any(f.rules, event.rule);
-    return false;
-  });
+  const covered = !event.site_key || coversKey(hook, event.site_key);
+  return hook.triggers.filter(
+    (t) => (covered || t.startsWith("account_")) && hit(hook, event, t),
+  );
 }
+
+export const matches = (hook, event) => matchedTriggers(hook, event).length > 0;
+
+const cooldownOpen = async (hook, siteKey, name) =>
+  (await db
+    .send("SET", [
+      `webhook:${hook.id}:${name}:${await scopeOf(siteKey)}`,
+      "1",
+      "EX",
+      String(COOLDOWN_SECONDS),
+      "NX",
+    ])
+    .catch(() => null)) === "OK";
+
+const accountLabel = async (siteKey, account) =>
+  account
+    ? db.get(`acl:${await scopeOf(siteKey)}:${account}`).catch(() => null)
+    : null;
 
 export function sign(secret, timestamp, body) {
   return createHmac("sha256", secret)
@@ -351,14 +549,30 @@ export async function deliveryLog(hookId) {
     (await db.send("LRANGE", [`webhook:${hookId}:log`, "0", "49"])) ?? [];
   return rows.map((r) => {
     const entry = JSON.parse(r);
-    return { ...entry, error: entry.ok ? null : failureText(entry.status) };
+    return {
+      ...entry,
+      error: entry.ok
+        ? null
+        : entry.dropped
+          ? `Skipped ${entry.dropped.toLocaleString("en")} ${entry.dropped === 1 ? "delivery" : "deliveries"} because the queue was full`
+          : failureText(entry.status),
+    };
   });
 }
 
-async function pinnedFetch(rawUrl, init) {
+export async function pinnedFetch(rawUrl, init) {
   const url = new URL(rawUrl);
   if (allowPrivate()) return fetch(url, init);
-  const address = await resolvePublicAddress(url.hostname);
+  const signal = init?.signal;
+  signal?.throwIfAborted();
+  let stop;
+  const address = await Promise.race([
+    resolvePublicAddress(url.hostname),
+    new Promise((_, reject) => {
+      stop = () => reject(signal.reason);
+      signal?.addEventListener("abort", stop, { once: true });
+    }),
+  ]).finally(() => signal?.removeEventListener("abort", stop));
   if (!address) throw new Error("blocked");
   if (address.unresolved) return fetch(url, init);
   const target = new URL(url);
@@ -463,17 +677,27 @@ export async function deliver(hook, payload, attempt = 0) {
   return { ok, status, error };
 }
 
-async function settle(hook, payload, ok) {
+export async function settle(hook, payload, ok, status) {
   const key = `webhook:${hook.id}:fails`;
+  const since = `webhook:${hook.id}:failing`;
   if (ok) {
-    await db.del(key).catch(() => {});
+    await db.del(key, since).catch(() => {});
     return;
   }
+  if (status === 429) return;
   const fails = Number(await db.send("INCR", [key]).catch(() => 0));
   await db.send("EXPIRE", [key, String(86400)]).catch(() => {});
+  await db
+    .send("SET", [since, String(Date.now()), "NX", "EX", "86400"])
+    .catch(() => {});
   if (fails < PAUSE_AFTER) return;
-  await db.del(key).catch(() => {});
+  if (status === 0 || status >= 500) {
+    const first = Number(await db.get(since).catch(() => 0)) || Date.now();
+    if (Date.now() - first < PAUSE_OUTAGE_MS) return;
+  }
+  await db.del(key, since).catch(() => {});
   const siteKey = hook.siteKey ?? payload.site_key;
+  cache.delete(await projectOf(siteKey));
   const hooks = await getWebhooks(siteKey);
   if (!hooks.some((h) => h.id === hook.id && h.enabled)) return;
   await saveWebhooks(
@@ -535,8 +759,9 @@ function pump(q) {
           !ok && (status === 0 || status === 429 || status >= 500);
         if (retryable && attempt < RETRIES.length)
           retry(hook, payload, attempt);
-        else return settle(hook, payload, ok);
+        else return settle(hook, payload, ok, status);
       })
+      .catch((e) => console.error("[cap] webhook delivery failed:", e))
       .finally(() => {
         q.running--;
         pump(q);
@@ -564,10 +789,29 @@ export async function notifyInstance(event) {
   return sent;
 }
 
-function enqueue(hook, payload) {
+export function enqueue(hook, payload) {
   const q = queueFor(hook);
-  if (q.items.length >= QUEUE_MAX) {
+  if (
+    q.items.length >= (payload.type === "cap.event" ? QUEUE_MAX : QUEUE_MAX * 2)
+  ) {
     q.dropped++;
+    if (q.logging) return;
+    q.logging = true;
+    later(() => {
+      const dropped = q.dropped;
+      q.dropped = 0;
+      q.logging = false;
+      logDelivery(hook.id, {
+        at: Date.now(),
+        ms: 0,
+        status: 0,
+        ok: false,
+        attempt: 0,
+        event: null,
+        dropped,
+        kind: payload.type,
+      }).catch(() => {});
+    }, DROP_LOG_MS);
     return;
   }
   q.items.push({ payload, attempt: 0 });
@@ -588,6 +832,9 @@ const slim = (e) => ({
   city: e.city,
   asn_org: e.asn_org,
   origin: e.origin,
+  account: e.account,
+  account_label: e.account_label,
+  action: e.action,
 });
 
 function collect(hook, event) {
@@ -618,15 +865,57 @@ function collect(hook, event) {
   if (d.events.length < DIGEST_KEEP) d.events.push(slim(event));
 }
 
-export async function resendEvent(siteKey, hook, eventId) {
-  const event = await getQueries()
-    ?.get(siteKey, eventId)
-    .catch(() => null);
-  if (!event) return null;
-  return deliver(hook, { type: "cap.event", site_key: siteKey, event });
+export async function resendEvent(scope, hook, eventId) {
+  for (const siteKey of await keysOf(await scopeOf(scope))) {
+    const event = await getQueries()
+      ?.get(siteKey, eventId)
+      .catch(() => null);
+    if (event)
+      return deliver(hook, { type: "cap.event", site_key: siteKey, event });
+  }
+  return null;
 }
 
+const ACCOUNT_SAMPLES = {
+  account_sensitive: {
+    action: "email_change:attempt",
+    reason: "sensitive_unproven",
+    flags: ["account:sensitive_unproven"],
+  },
+  account_sms_fraud: {
+    action: "otp_request:stepup_refused",
+    outcome: "block",
+    reason: "sms_toll_fraud",
+    flags: ["account:sms_toll_fraud", "factor:sms"],
+  },
+  account_send_held: {
+    action: "magic_link_request:attempt",
+    reason: "account_many_sends",
+    flags: ["account:account_many_sends", "method:magic_link"],
+  },
+  account_proof: {
+    action: "login:succeeded",
+    outcome: "pass",
+    reason: "",
+    flags: ["method:password", "factor:totp", "account:proof"],
+  },
+};
+
 export function testPayload(siteKey, hook) {
+  if (hook.triggers.every((t) => t === "config_changed"))
+    return {
+      type: "cap.config_changed",
+      test: true,
+      at: Date.now(),
+      summary: "Dashboard changed 2 rules",
+      change: {
+        kind: "rules",
+        summary: "changed 2 rules",
+        count: 2,
+        actor: { type: "dashboard", name: "Dashboard" },
+        ...(siteKey !== INSTANCE && { siteKey }),
+      },
+    };
   if (
     siteKey === INSTANCE &&
     !hook.triggers.every((t) => NOTICE_TRIGGERS.includes(t))
@@ -662,6 +951,52 @@ export function testPayload(siteKey, hook) {
           ]
         : [],
     };
+  if (hook.triggers.every((t) => t.startsWith("entity_"))) {
+    const trigger = hook.triggers[0];
+    const action = Object.keys(ENTITY_TRIGGERS).find(
+      (a) => ENTITY_TRIGGERS[a] === trigger,
+    );
+    return {
+      type: "cap.entity",
+      test: true,
+      site_key: siteKey,
+      trigger,
+      at: Date.now(),
+      entities: [
+        {
+          siteKey,
+          action,
+          kind: "user",
+          value: "0123456789abcdef",
+          label: "test@example.com",
+          expiresAt: null,
+          note: "Test entry",
+          by: "dashboard",
+        },
+      ],
+    };
+  }
+  if (hook.triggers.every((t) => t.startsWith("account_")))
+    return {
+      type: "cap.test",
+      site_key: siteKey,
+      event: {
+        id: "test",
+        ts: Date.now(),
+        site_key: siteKey,
+        type: "account",
+        outcome: "challenge",
+        action: "login:failed:bad_password",
+        reason: "bad_password",
+        account: "0123456789abcdef",
+        account_label: "Test account",
+        ip: "203.0.113.7",
+        country: "US",
+        asn_org: "Example Hosting",
+        flags: ["account:account_many_failures"],
+        ...ACCOUNT_SAMPLES[hook.triggers.find((t) => ACCOUNT_SAMPLES[t])],
+      },
+    };
   return {
     type: "cap.test",
     site_key: siteKey,
@@ -693,18 +1028,117 @@ export async function notifyUpdates({ current, latest, advisories }) {
   return sent;
 }
 
+const LIST_ITEMS_SHOWN = 20;
+
+export const actorLabel = (a) =>
+  !a
+    ? "Cap"
+    : a.type === "mcp"
+      ? `MCP app ${a.name || ""}`.trim()
+      : a.type === "api"
+        ? `API key ${a.name || a.id || ""}`.trim()
+        : a.type === "feed"
+          ? `Ban feed ${a.name || ""}`.trim()
+          : a.type === "sync"
+            ? "Your site's sync"
+            : a.name || "Dashboard";
+
+export async function notifyConfigChange(entry) {
+  const targets = [INSTANCE, ...(entry.siteKey ? [entry.siteKey] : [])];
+  const payload = {
+    type: "cap.config_changed",
+    at: entry.at,
+    summary: `${actorLabel(entry.actor)} ${entry.summary}`,
+    change: entry,
+  };
+  let sent = 0;
+  for (const scope of targets) {
+    const hooks = await getWebhooks(scope).catch(() => []);
+    for (const hook of hooks) {
+      if (!hook.enabled || !hook.triggers.includes("config_changed")) continue;
+      if (scope !== INSTANCE && !coversKey(hook, scope)) continue;
+      enqueue({ ...hook, siteKey: scope }, payload);
+      sent++;
+    }
+  }
+  return sent;
+}
+
+export async function notifyListChange({ id, action, items }) {
+  const name = (await db.hget(`list:${id}`, "name").catch(() => "")) || id;
+  const n = items.length;
+  const what = `${n} ${n === 1 ? "entry" : "entries"}`;
+  return notifyInstance({
+    trigger: "list_items",
+    action,
+    summary:
+      action === "created"
+        ? `Added ${what} to the list "${name}"`
+        : `Removed ${what} from the list "${name}"`,
+    list: { id, name },
+    items: items.slice(0, LIST_ITEMS_SHOWN),
+    count: n,
+  });
+}
+
+export async function notifyEntities(siteKey, changes) {
+  const wanted = changes.filter(
+    (c) => c.by !== "sync" && ENTITY_TRIGGERS[c.action],
+  );
+  if (!wanted.length) return 0;
+  const hooks = (await getWebhooks(siteKey).catch(() => [])).filter(
+    (h) => h.enabled,
+  );
+  let sent = 0;
+  for (const [action, trigger] of Object.entries(ENTITY_TRIGGERS)) {
+    const rows = wanted
+      .filter((c) => c.action === action)
+      .map((c) => ({ siteKey, ...c }));
+    if (!rows.length) continue;
+    for (const hook of hooks.filter((h) => h.triggers.includes(trigger))) {
+      for (let i = 0; i < rows.length; i += ENTITY_CHUNK) {
+        enqueue(hook, {
+          type: "cap.entity",
+          site_key: siteKey,
+          trigger,
+          at: Date.now(),
+          entities: rows.slice(i, i + ENTITY_CHUNK),
+        });
+        sent++;
+      }
+    }
+  }
+  return sent;
+}
+
 export function startWebhooks() {
+  onListChange((change) => {
+    defer(notifyListChange(change).catch(() => {}));
+  });
   onEvent((event) => {
+    if (event.type === "gate") return;
     const queued = getWebhooks(event.site_key)
-      .then((hooks) => {
-        for (const hook of hooks) {
-          if (!matches(hook, event)) continue;
-          if (hook.digest) collect(hook, event);
+      .then(async (hooks) => {
+        const wanted = hooks
+          .map((hook) => [hook, matchedTriggers(hook, event)])
+          .filter(([, hits]) => hits.length);
+        if (!wanted.length) return;
+        const label = isAccount(event)
+          ? await accountLabel(event.site_key, event.account)
+          : null;
+        const full = label ? { ...event, account_label: label } : event;
+        for (const [hook, hits] of wanted) {
+          const cooled = hits.every((t) => COOLDOWNS[t])
+            ? COOLDOWNS[hits[0]]
+            : null;
+          if (cooled && !(await cooldownOpen(hook, event.site_key, cooled[0])))
+            continue;
+          if (hook.digest && !cooled) collect(hook, full);
           else
             enqueue(hook, {
-              type: "cap.event",
+              type: cooled?.[1] ?? "cap.event",
               site_key: event.site_key,
-              event,
+              event: full,
             });
         }
       })

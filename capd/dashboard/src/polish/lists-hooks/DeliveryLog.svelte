@@ -5,7 +5,6 @@ import {
   Segmented,
   Spinner,
   Table,
-  Tag,
 } from "../../components/cap/index.js";
 import {
   TableBody,
@@ -107,16 +106,16 @@ const stats = $derived.by(() => {
               </TableCell>
               <TableCell class="max-w-40 max-sm:hidden">
                 {#if d.kind === "cap.test" || d.event === "test"}
-                  <Tag>Test</Tag>
+                  <span class="text-xs text-muted-foreground">Test message</span>
                 {:else if d.kind === "cap.digest"}
                   <span class="text-xs text-muted-foreground tabular-nums">Summary of {nf.format(d.count ?? 0)}</span>
                 {:else if d.kind === "cap.update" || d.kind === "cap.security"}
-                  <Tag>{d.kind === "cap.security" ? "Security notice" : "Update"}</Tag>
+                  <span class="text-xs text-muted-foreground">{d.kind === "cap.security" ? "Security notice" : "Update"}</span>
                 {:else if d.event}
                   {#if onevent}
                     <button
                       type="button"
-                      class="block max-w-full cursor-pointer truncate rounded-sm font-mono text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                      class="block max-w-full cursor-pointer truncate rounded-sm font-mono text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline"
                       title="Open event {d.event}"
                       onclick={() => onevent(d.event)}
                     >{d.event}</button>
@@ -153,7 +152,7 @@ const stats = $derived.by(() => {
     </div>
   </div>
 {:else}
-  <Empty class="py-2" title="Nothing sent yet">
+  <Empty art="webhooks" class="py-4" title="Nothing sent yet">
     Send a test to check that your server answers.
     {#snippet action()}
       <Button size="sm" disabled={testing} onclick={ontest}>

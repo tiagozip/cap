@@ -17,6 +17,7 @@ import {
 import { api, liveEvents, qs } from "../../lib/api.js";
 import { reasonLabel } from "../../lib/catalog.svelte.js";
 import { latency } from "../../lib/format.js";
+import { highlight } from "../../lib/highlight.js";
 import { app, navigate, openEvents } from "../../lib/state.svelte.js";
 import { undoable } from "../../lib/ui.svelte.js";
 import {
@@ -30,7 +31,6 @@ import {
   widgetFiles,
   widgetScript,
 } from "../../views/integration/embed.svelte.js";
-import { highlight } from "../../views/integration/highlight.js";
 import {
   FRAMEWORKS,
   frameworkComponent,
@@ -352,7 +352,7 @@ $effect(() => {
       <div class="flex flex-col gap-1 px-5 pt-5">
         <div class="flex items-center justify-between gap-4">
           <h2 id="onboardTitle" class="text-base font-semibold">Set up this key</h2>
-          <Button variant="ghost" size="sm" class="-my-0.5 -mr-2.5 text-muted-foreground focus-visible:text-foreground [@media(hover:hover)]:hover:text-foreground" onclick={skip}>Skip setup</Button>
+          <Button size="sm" class="-my-0.5" onclick={skip}>Skip setup</Button>
         </div>
         <p class="text-sm text-pretty text-muted-foreground">Each step ticks off as soon as Cap sees it.</p>
       </div>
@@ -368,7 +368,7 @@ $effect(() => {
               aria-hidden="true"
             >
               {#if active}
-                <span class="spinner absolute inset-0 rounded-full border-2 border-foreground/15 border-t-foreground"></span>
+                <span class="absolute inset-0 rounded-full border-2 border-foreground"></span>
               {/if}
               {#if isDone}
                 {@render tick(14, !seenDone?.[i])}
@@ -491,18 +491,6 @@ $effect(() => {
 {/if}
 
 <style>
-  @media (prefers-reduced-motion: no-preference) {
-    .spinner {
-      animation: spin 1.6s linear infinite;
-    }
-  }
-
-  @keyframes spin {
-    to {
-      rotate: 360deg;
-    }
-  }
-
   .tick {
     display: block;
     overflow: visible;

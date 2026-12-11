@@ -10,7 +10,7 @@ const csvCell = (v) => {
   if (v == null) return "";
   const s = Array.isArray(v) ? v.join(" ") : String(v);
   const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  return /[",;\t\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
 const HEADER = ["time", ...COLUMN_NAMES.filter((c) => c !== "site_key")];

@@ -353,7 +353,7 @@ const ticks = $derived.by(() => {
           {#each SETS as s, j (s.id)}
             {#if r.parts[j]}
               <li class="flex items-center gap-2 text-muted-foreground">
-                <span class="size-2 shrink-0 rounded-full" style:background={s.color}></span>
+                <span class="size-2 shrink-0 rounded-[2px]" style:background={s.color}></span>
                 {s.label}
                 <span class="ml-auto font-medium text-foreground tabular-nums">{r.parts[j].toLocaleString()}</span>
               </li>
@@ -373,6 +373,15 @@ const ticks = $derived.by(() => {
       {/each}
     </div>
   </div>
+
+  <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
+    {#each SETS.filter((set) => rows.some((r) => r.parts[SETS.indexOf(set)])) as s (s.id)}
+      <li class="flex items-center gap-1.5">
+        <span class="size-2 shrink-0 rounded-[2px]" style:background={s.color}></span>
+        {s.label}
+      </li>
+    {/each}
+  </ul>
 
 </figure>
 

@@ -1,0 +1,3 @@
+- name: ai-training-crawlers
+  user_agent_regex: GPTBot|ClaudeBot|anthropic-ai|Claude-Web|CCBot|Bytespider|meta-externalagent|Meta-ExternalAgent|FacebookBot|Amazonbot|PerplexityBot|cohere-ai|cohere-training-data-crawler|Diffbot|ImagesiftBot|Omgilibot|omgili|Timpibot|YouBot|AI2Bot|Ai2Bot-Dolma|img2dataset|FirecrawlAgent|PanguBot|Kangaroo Bot|Cotoyogi|Webzio-Extended|ICC-Crawler|TikTokSpider|VelenPublicWebCrawler
+  action: CHALLENGE

@@ -79,10 +79,7 @@ onMount(() => {
   <span class="sr-only" role="status">{saved ? "Saved" : ""}</span>
   {#if dirty && !saving && !busy}
     <span class="pending flex items-center gap-3">
-      <span class="flex items-center gap-2 text-sm text-muted-foreground {compact ? 'sr-only' : 'max-sm:sr-only'}">
-        <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
-        Unsaved changes
-      </span>
+      <span class="text-sm text-muted-foreground {compact ? 'sr-only' : 'max-sm:sr-only'}">Unsaved changes</span>
       {#if ondiscard}
         <Button variant="ghost" onclick={ondiscard}>Discard</Button>
       {/if}
