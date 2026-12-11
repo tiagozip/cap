@@ -60,7 +60,9 @@ const refresh = async (env) => {
           categories: bot.categories,
           signatureAgentUrl: bot.signatureAgentUrl ?? null,
         };
-      } catch {}
+      } catch {
+        details[slug] = { ...details[slug], at: now };
+      }
     }),
   );
 
@@ -114,7 +116,9 @@ const refresh = async (env) => {
     env.FEED.put("details", JSON.stringify(details)),
     env.FEED.put("keys", JSON.stringify(keys)),
     env.FEED.put("ranges", JSON.stringify(ranges)),
-    feed.bots.length > 100 && env.FEED.put("feed", JSON.stringify(feed)),
+    [...slugs].every((slug) => details[slug]) &&
+      feed.bots.length > 100 &&
+      env.FEED.put("feed", JSON.stringify(feed)),
   ]);
 };
 
