@@ -277,6 +277,18 @@ const release = () => {
           </ul>
         {/if}
 
+        <ul class="flex flex-col gap-3.5 border-t border-border pt-5">
+          {#each [["bot", "Catch new bots", "Releases add detections for new solvers, scrapers and automated browsers."], ["shield", "Close security holes", "Each release patches flaws that could let bots past the captcha or into this dashboard."], ["activity", "Keep solves quick", "Widget and server updates tune challenges so real visitors wait less."], ["package", "Get new features", "Dashboard tools, rules and integrations land in every release."]] as [icon, head, body] (icon)}
+            <li class="flex gap-3">
+              <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true"><Icon name={icon} size={16} /></span>
+              <span class="flex flex-col gap-0.5">
+                <span class="text-sm font-medium">{head}</span>
+                <span class="text-[13px] text-pretty text-muted-foreground">{body}</span>
+              </span>
+            </li>
+          {/each}
+        </ul>
+
         <div class="flex flex-col gap-4 border-t border-border pt-5">
           <div class="flex min-h-8 items-center justify-between gap-4">
             <label for="usage-interval" class="text-sm font-medium">How often</label>
@@ -304,6 +316,20 @@ const release = () => {
               />
             </span>
           </div>
+          <div class="flex min-h-8 items-center justify-between gap-4">
+            <label for="error-reports" class="text-sm font-medium {status.enabled ? '' : 'text-muted-foreground'}">Send crash reports</label>
+            <span class="flex w-36 shrink-0 justify-end">
+              <Switch
+                id="error-reports"
+                checked={status.errorReports}
+                disabled={saving || !status.enabled || status.errorReportsLockedByEnv}
+                onchange={(errorReports) => save({ errorReports })}
+              />
+            </span>
+          </div>
+          {#if status.errorReportsLockedByEnv && status.enabled}
+            <p class="-mt-2 text-sm text-pretty text-muted-foreground">Turned off by CAP_ERROR_REPORTS in this server's environment.</p>
+          {/if}
           <div class="flex min-h-8 items-center justify-between gap-4">
             <span class="text-sm font-medium {status.enabled ? '' : 'text-muted-foreground'}">
               {noticeHooks ? `Also sent to ${noticeHooks} ${noticeHooks === 1 ? "webhook" : "webhooks"}` : "Send them to a webhook too"}

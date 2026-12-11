@@ -31,6 +31,8 @@ capd reads these from the container's environment. With the compose files, put t
 | `CAP_SETTINGS_FILE` | Empty | Path to a [settings file](#settings-file) that capd applies every time it starts. |
 | `CAP_UPDATE_CHECK` | On | Set to `0`, `false`, `off` or `no` to turn off [update checks](#update-checks). |
 | `CAP_UPDATE_CHECK_URL` | `https://updates.trycap.dev/v1/ping` | Where update checks are sent. |
+| `CAP_ERROR_REPORTS` | On | Set to `0`, `false`, `off` or `no` to turn off [crash reports](#crash-reports). |
+| `CAP_ERROR_REPORTS_URL` | `https://updates.trycap.dev/v1/errors` | Where crash reports are sent. |
 
 The compose files read two more variables that capd itself doesn't use:
 
@@ -254,6 +256,24 @@ The fields are:
 | `vars` | Whether capd runs in Docker, which analytics storage it uses, and which of 14 features are in use, such as rules, webhooks, proxy sign-in or the MCP server. |
 
 capd never sends IP addresses, hostnames, site keys, key names, secrets, settings values or anything about your visitors. The update server doesn't store the address the report came from.
+
+### Crash reports
+
+When capd hits an unexpected error, such as a failed rule evaluation or a request that ends in a 500, it queues a crash report and sends it with the next hourly check. Each report holds the error type, the error message with strings, numbers, paths, URLs and emails replaced by placeholders, the capd source files and line numbers in the stack trace, how many times it happened, and an `od` that groups repeats of the same error. Stack frames outside capd's `src` folder keep only the package name, so your file paths never leave the server. capd queues at most 25 different errors at a time.
+
+```json
+{
+  "od": "5821ff595485920f",
+  "name": "TypeError",
+  "code": null,
+  "where": "rules",
+  "message": "undefined is not an object (evaluating <str>)",
+  "frames": [{ "fn": "evaluate", "file": "policy/rules.js", "line": 120 }],
+  "count": 3
+}
+```
+
+To stop sending them, turn off **Send crash reports** in the same dialog or set `CAP_ERROR_REPORTS=0`. Turning off update checks also turns off crash reports.
 
 ### Check frequency
 

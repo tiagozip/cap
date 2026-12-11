@@ -33,6 +33,7 @@ export const settingsSchemas = {
   updateCheck: t.Object({
     enabled: t.Optional(t.Boolean()),
     sidebar: t.Optional(t.Boolean()),
+    errorReports: t.Optional(t.Boolean()),
     interval: t.Optional(
       t.Union([
         t.Literal("daily"),
