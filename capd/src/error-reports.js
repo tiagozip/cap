@@ -14,7 +14,7 @@ const PKG = /node_modules\/((?:@[\w.-]+\/)?[\w.-]+)\//;
 
 const falsy = (v) => /^(0|false|off|no)$/i.test(String(v ?? "").trim());
 export const errorReportsEnvDisabled = () =>
-  falsy(process.env.CAP_ERROR_REPORTS) || falsy(process.env.CAP_UPDATE_CHECK);
+  falsy(process.env.CAP_UPDATE_CHECK);
 
 export const redact = (message) =>
   String(message ?? "")

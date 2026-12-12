@@ -44,6 +44,7 @@ import valkeyRateLimit from "./ratelimit.js";
 import { endSessionsOnKeyChange, resealStored } from "./reseal.js";
 import { reviewRoutes } from "./review-routes.js";
 import { server } from "./server.js";
+import { loadServerSettings } from "./server-settings.js";
 import {
   checkCorsOrigin,
   corsTarget,
@@ -62,6 +63,7 @@ import { siteverifyServer } from "./siteverify.js";
 import { startUpdateCheck } from "./update-check.js";
 
 export async function startup() {
+  await loadServerSettings();
   await initEvents();
   await migrateLegacyBlocks().catch((e) =>
     console.warn("[cap] blocklist migration:", e.message),

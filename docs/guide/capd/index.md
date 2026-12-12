@@ -94,8 +94,6 @@ Pull the new image and recreate the containers:
 docker compose pull && docker compose up -d
 ```
 
-capd checks for new versions and security advisories once a day by default and shows a notice in the dashboard when one applies to you. You can see [what it sends and how to turn it off](./options.md#update-checks).
-
 ## Analytics storage {#analytics-storage}
 
 capd records an event for every challenge, solve, failure and block, and builds the **Events** page, the country and network breakdowns and insights from them. The `ANALYTICS` environment variable picks where they go. Verification, rules and webhooks work in every mode.
@@ -111,7 +109,7 @@ capd records an event for every challenge, solve, failure and block, and builds 
 <Tabs labels="DuckDB, ClickHouse compose file, Your own ClickHouse, Totals only">
 <template #duckdb>
 
-The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads by default, and `DUCKDB_MEMORY_LIMIT` and `DUCKDB_THREADS` change those limits.
+The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads, which you can change under **Instance settings > Data and storage**.
 
 </template>
 <template #clickhouse-compose-file>

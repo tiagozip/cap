@@ -1,6 +1,7 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { clickhouseConfig } from "../config.js";
+import { getServerSettings } from "../server-settings.js";
 import { createClickhouseStore } from "./clickhouse.js";
 import { createOffStore, createRedisStore } from "./counters.js";
 
@@ -85,12 +86,15 @@ export async function recoverWal(path) {
   return true;
 }
 
-const duckdbOptions = (env = process.env) => {
-  const dir = env.DATA_DIR || join(import.meta.dir, "..", "..", "data");
+const duckdbOptions = () => {
+  const { duckdbMemoryLimit, duckdbThreads } = getServerSettings();
   return {
-    path: env.DUCKDB_PATH || join(dir, "events.duckdb"),
-    memoryLimit: env.DUCKDB_MEMORY_LIMIT || "256MB",
-    threads: Math.max(1, Math.trunc(Number(env.DUCKDB_THREADS)) || 2),
+    path: join(
+      process.env.DATA_DIR || join(import.meta.dir, "..", "..", "data"),
+      "events.duckdb",
+    ),
+    memoryLimit: duckdbMemoryLimit,
+    threads: duckdbThreads,
   };
 };
 

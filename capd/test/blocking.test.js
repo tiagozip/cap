@@ -21,10 +21,11 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `blocking-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-blocking-${process.pid}-${Date.now()}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-blocking-${process.pid}-${Date.now()}`;
 
   const events = await import("../src/events/index.js");
   await events.initEvents();
+  const { saveServerSettings } = await import("../src/server-settings.js");
   const { auth } = await import("../src/auth.js");
   const { server } = await import("../src/server.js");
   const { policyRoutes } = await import("../src/policy-routes.js");
@@ -534,7 +535,7 @@ if (!redisAvailable) {
 
   describe("entity webhooks", () => {
     test("send blocks and unblocks, but not synced ones", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       const received = [];
       const hook = Bun.serve({
         port: 0,
@@ -575,7 +576,7 @@ if (!redisAvailable) {
       await Bun.sleep(100);
       hook.stop(true);
       await webhooks.saveWebhooks(SK, []);
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
       expect(received.map((p) => p.trigger)).toEqual([
         "entity_blocked",
         "entity_unblocked",

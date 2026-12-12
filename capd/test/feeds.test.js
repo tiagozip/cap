@@ -22,9 +22,10 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `feeds-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-feeds-${process.pid}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-feeds-${process.pid}`;
 
   await (await import("../src/events/index.js")).initEvents();
+  const { saveServerSettings } = await import("../src/server-settings.js");
   const { auth } = await import("../src/auth.js");
   const { server } = await import("../src/server.js");
   const { feedRoutes } = await import("../src/feed-routes.js");
@@ -104,7 +105,7 @@ if (!redisAvailable) {
   const entryState = async (...entries) => blockState(siteKey, entries);
 
   afterAll(async () => {
-    delete process.env.WEBHOOK_ALLOW_PRIVATE;
+    await saveServerSettings({ webhookAllowPrivate: false });
     origin.stop(true);
     const keys = await db.send("KEYS", ["*"]);
     if (keys?.length) await db.send("DEL", keys);
@@ -297,7 +298,7 @@ if (!redisAvailable) {
       Array.from({ length: count }, (_, i) => `198.18.0.${from + i}`);
 
     test("only saved feeds run", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       serve("9.9.9.8");
       expect(await runFeed(siteKey, feed, { force: true })).toEqual({
         skipped: true,
@@ -307,7 +308,7 @@ if (!redisAvailable) {
     });
 
     test("the fetcher refuses private addresses unless allowed", async () => {
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
       serve("9.9.9.9");
       const { status } = await runFeed(siteKey, feed, { force: true });
       expect(status.ok).toBe(false);
@@ -316,7 +317,7 @@ if (!redisAvailable) {
     });
 
     test("adds, removes and leaves other entries alone", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       await applyBlocks(siteKey, {
         action: "block",
         targets: [{ kind: "ip", value: "3.3.3.3" }],
@@ -466,7 +467,7 @@ if (!redisAvailable) {
 
   describe("routes", () => {
     test("create, list, run, edit and delete", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       serve("5.5.5.5\n6.6.6.6\n");
       const created = await call("POST", `/server/keys/${siteKey}/feeds`, {
         auth: admin,
@@ -550,7 +551,7 @@ if (!redisAvailable) {
     });
 
     test("rejects private URLs and needs auth", async () => {
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
       const r = await call("POST", `/server/keys/${siteKey}/feeds`, {
         auth: admin,
         body: {
@@ -576,7 +577,7 @@ if (!redisAvailable) {
 
   describe("accounts", () => {
     test("erasing an account takes it off lists and out of feed records", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       const { resolveIdentity } = await import("../src/account/identity.js");
       const { eraseAccount } = await import("../src/account/privacy.js");
       const people = {

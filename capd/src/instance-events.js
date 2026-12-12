@@ -94,6 +94,7 @@ const CHANGES = {
     "access",
     () => "Changed the sign-in proxy settings",
   ],
+  "PUT /settings/server": ["settings", () => "Changed the network settings"],
   "POST /settings/proxy-auth/secret": [
     "access",
     () => "Reset the sign-in proxy secret",

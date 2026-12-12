@@ -24,10 +24,12 @@ if (!redisAvailable) {
 } else {
   process.env.REDIS_URL = REDIS_URL;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
-  process.env.DUCKDB_PATH = join(
+  process.env.DATA_DIR = join(
     tmpdir(),
-    `cap-events-${process.pid}-${Date.now()}.duckdb`,
+    `cap-events-${process.pid}-${Date.now()}`,
   );
+
+  const { saveServerSettings } = await import("../src/server-settings.js");
 
   const { capServer, invalidateKeyCache } = await import("../src/cap.js");
   const { siteverifyServer } = await import("../src/siteverify.js");
@@ -712,7 +714,7 @@ if (!redisAvailable) {
 
   describe("webhooks", () => {
     test("delivers signed events for blocks", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       const received = [];
       const server = Bun.serve({
         port: 0,
@@ -762,11 +764,11 @@ if (!redisAvailable) {
       await saveRules(SITE_KEY, []);
       await webhooks.saveWebhooks(SITE_KEY, []);
       await db.del("webhook:wh_test:log");
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
     });
 
     test("refuses private targets and hides the reason", async () => {
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
       let hits = 0;
       const server = Bun.serve({
         port: 0,
@@ -824,7 +826,7 @@ if (!redisAvailable) {
     });
 
     test("retries drop a hook that was deleted or moved", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       const received = [];
       let fail = true;
       const server = Bun.serve({
@@ -863,7 +865,7 @@ if (!redisAvailable) {
       expect(received.slice(before).filter((p) => p === "/old")).toEqual([]);
       await webhooks.saveWebhooks(SITE_KEY, []);
       await db.del("webhook:wh_retry:log");
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
     });
 
     test("saved secrets stay with the host they were saved for", () => {
@@ -1166,7 +1168,7 @@ if (!redisAvailable) {
     });
 
     test("SMS fraud and send-held alerts send once per cooldown without raw identifiers", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       const received = [];
       const server = Bun.serve({
         port: 0,
@@ -1229,11 +1231,11 @@ if (!redisAvailable) {
         `webhook:wh_acct:sms_fraud:${SITE_KEY}`,
         `webhook:wh_acct:send_held:${SITE_KEY}`,
       );
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
     });
 
     test("services, digests, auto-pause, resend and update notices", async () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
       const received = [];
       let status = 200;
       const server = Bun.serve({
@@ -1476,7 +1478,7 @@ if (!redisAvailable) {
       await webhooks.saveWebhooks(SITE_KEY, []);
       for (const id of ["wh_mm", "wh_gen", "wh_up"])
         await db.del(`webhook:${id}:log`);
-      delete process.env.WEBHOOK_ALLOW_PRIVATE;
+      await saveServerSettings({ webhookAllowPrivate: false });
     });
   });
 

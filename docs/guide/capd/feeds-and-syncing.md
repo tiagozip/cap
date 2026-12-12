@@ -238,7 +238,7 @@ The big drop check stops an error page served with a `200` from clearing the lis
 
 The feeds table shows each feed's last run and any error. On [Cloudflare Workers](./workers.md), a feed runs at most every 30 minutes by default, whatever its **Check** setting.
 
-Feed URLs must use https and can't hold a username or password. Cap also refuses private, loopback and link-local addresses unless you set `WEBHOOK_ALLOW_PRIVATE=true`, which allows them and plain http for local development.
+Feed URLs must use https and can't hold a username or password. Cap also refuses private, loopback and link-local addresses unless you turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Network**, which also allows plain http.
 
 ### Feed ownership
 

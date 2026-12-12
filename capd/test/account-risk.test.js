@@ -385,7 +385,7 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `acct-risk-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890abcdef1234";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-acct-risk-${process.pid}-${Date.now()}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-acct-risk-${process.pid}-${Date.now()}`;
 
   const { Elysia } = await import("elysia");
   const events = await import("../src/events/index.js");

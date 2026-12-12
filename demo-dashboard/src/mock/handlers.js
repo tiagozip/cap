@@ -2400,6 +2400,18 @@ for (const [base, scopeOf] of [
   );
 }
 
+let serverSettings = {
+  webBotAuthHosts: [],
+  webhookAllowPrivate: false,
+  duckdbMemoryLimit: "256MB",
+  duckdbThreads: 2,
+};
+route("GET", "/settings/server", () => serverSettings);
+route("PUT", "/settings/server", ({ body }) => {
+  serverSettings = { ...serverSettings, ...body };
+  return { success: true, settings: serverSettings };
+});
+
 route("GET", "/settings/analytics", () => ({
   settings: { anonymizeDays: 60, ...state.settings.analytics },
   status: storageStatus(),

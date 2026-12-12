@@ -17,6 +17,7 @@ import Transfer from "../../polish/instance-settings/Transfer.svelte";
 import Appearance from "./Appearance.svelte";
 import History from "./History.svelte";
 import Location from "./Location.svelte";
+import Network from "./Network.svelte";
 import Protection from "./Protection.svelte";
 import ProxySignIn from "./ProxySignIn.svelte";
 import ServerWebhooks from "./ServerWebhooks.svelte";
@@ -69,6 +70,7 @@ const SECTIONS = [
       ["Keep events for", "retention delete old days"],
       ["Visitor IP addresses", "privacy gdpr anonymize shorten"],
       ["Record every challenge shown", "logging log challenges"],
+      ["DuckDB memory and threads", "duckdb memory limit threads cpu ram"],
     ],
   },
   {
@@ -95,6 +97,21 @@ const SECTIONS = [
       [
         "Webhooks",
         "notifications alerts discord slack telegram sign-in login mcp changes audit",
+      ],
+    ],
+  },
+  {
+    id: "network",
+    title: "Network",
+    view: Network,
+    items: [
+      [
+        "Hostnames for signed AI agents",
+        "web bot auth signature agents hosts domains",
+      ],
+      [
+        "Let webhooks and feeds reach private addresses",
+        "private loopback lan localhost n8n ssrf",
       ],
     ],
   },

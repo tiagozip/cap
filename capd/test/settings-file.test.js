@@ -36,7 +36,7 @@ if (!redisAvailable) {
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
   process.env.CAP_UPDATE_CHECK = "false";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-settings-${process.pid}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-settings-${process.pid}`;
 
   await (await import("../src/events/index.js")).initEvents();
   const { auth } = await import("../src/auth.js");

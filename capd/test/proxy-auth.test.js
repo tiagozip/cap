@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RedisClient } from "bun";
 
 const REDIS_URL =
@@ -22,7 +22,7 @@ try {
 describe.skipIf(!redisAvailable)("proxy sign-in", () => {
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   const base = `http://127.0.0.1:${port}`;
-  const eventsDb = join(tmpdir(), `cap-proxy-${process.pid}.duckdb`);
+  const eventsDb = join(tmpdir(), `cap-proxy-${process.pid}`, "events.duckdb");
   let proc;
   let session;
   let secret;
@@ -55,10 +55,10 @@ describe.skipIf(!redisAvailable)("proxy sign-in", () => {
         ...process.env,
         REDIS_URL,
         REDIS_PREFIX: PREFIX,
-        SERVER_PORT: String(port),
+        PORT: String(port),
         SERVER_HOSTNAME: "127.0.0.1",
         ADMIN_KEY,
-        DUCKDB_PATH: eventsDb,
+        DATA_DIR: dirname(eventsDb),
         HIDE_RATELIMIT_IP_WARNING: "true",
       },
       stdout: "pipe",

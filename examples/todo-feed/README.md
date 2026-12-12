@@ -4,7 +4,7 @@ A small Bun todo app that signs people in through Cap and publishes its banned a
 
 ## Run it
 
-You need a capd with account checks turned on for the key's project, in enforce mode. Feeds must use https, so for a local run start capd with `WEBHOOK_ALLOW_PRIVATE=true`.
+You need a capd with account checks turned on for the key's project, in enforce mode. Feeds must use https, so for a local run turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Network**.
 
 1. Create a site key and note its secret.
 2. In the project's settings, add a feed with the URL `http://localhost:3002/feed.txt`, format "One entry per line", entries "Users" and action "Block". Copy the signing secret Cap shows once.

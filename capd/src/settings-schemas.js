@@ -30,6 +30,18 @@ export const settingsSchemas = {
     widget: t.Optional(t.String({ maxLength: 40 })),
     wasm: t.Optional(t.String({ maxLength: 40 })),
   }),
+  server: t.Object({
+    webBotAuthHosts: t.Optional(
+      t.Array(t.String({ minLength: 1, maxLength: 253 }), { maxItems: 50 }),
+    ),
+    webhookAllowPrivate: t.Optional(t.Boolean()),
+    duckdbMemoryLimit: t.Optional(
+      t.String({
+        pattern: "^[0-9]+(\\.[0-9]+)?\\s*(KB|MB|GB|TB|KiB|MiB|GiB|TiB)$",
+      }),
+    ),
+    duckdbThreads: t.Optional(t.Integer({ minimum: 1, maximum: 64 })),
+  }),
   updateCheck: t.Object({
     enabled: t.Optional(t.Boolean()),
     sidebar: t.Optional(t.Boolean()),

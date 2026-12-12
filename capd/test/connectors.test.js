@@ -18,8 +18,9 @@ if (!redisAvailable) {
   process.env.REDIS_URL = REDIS_URL;
   process.env.REDIS_PREFIX = `conn-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
-  const allowPrivate = process.env.WEBHOOK_ALLOW_PRIVATE;
-  process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+
+  const { saveServerSettings } = await import("../src/server-settings.js");
+  await saveServerSettings({ webhookAllowPrivate: true });
 
   const {
     connectorStatus,
@@ -84,8 +85,7 @@ if (!redisAvailable) {
   });
 
   afterAll(async () => {
-    if (allowPrivate === undefined) delete process.env.WEBHOOK_ALLOW_PRIVATE;
-    else process.env.WEBHOOK_ALLOW_PRIVATE = allowPrivate;
+    await saveServerSettings({ webhookAllowPrivate: false });
     globalThis.fetch = realFetch;
     hook?.stop(true);
     const keys = await db.send("KEYS", [`*${scope}*`]);
@@ -126,8 +126,8 @@ if (!redisAvailable) {
       ).toContain("URL");
     });
 
-    test("webhook URLs must be public https unless private ones are allowed", () => {
-      process.env.WEBHOOK_ALLOW_PRIVATE = "false";
+    test("webhook URLs must be public https unless private ones are allowed", async () => {
+      await saveServerSettings({ webhookAllowPrivate: false });
       expect(
         validateConnector(scope, "webhook", {
           options: { url: "http://example.com/x" },
@@ -138,7 +138,7 @@ if (!redisAvailable) {
           options: { url: "https://127.0.0.1/x" },
         }).error,
       ).toContain("private");
-      process.env.WEBHOOK_ALLOW_PRIVATE = "true";
+      await saveServerSettings({ webhookAllowPrivate: true });
     });
 
     test("events, thresholds and timeouts are checked", () => {

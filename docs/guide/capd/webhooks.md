@@ -184,7 +184,7 @@ Account conditions need [account checks](./accounts.md) on the key. Their messag
 | New capd versions | A newer release is out |
 | Security advisories | A published advisory affects the capd you run |
 
-The last two conditions need [update checks](./options.md#update-checks) on. **Add webhook** in the **Updates** dialog under **Instance settings > About** opens a server webhook with both ticked.
+The last two conditions need update checks on. **Add webhook** in the **Updates** dialog under **Instance settings > About** opens a server webhook with both ticked.
 
 ## Summaries
 
@@ -228,7 +228,7 @@ Click a webhook's last delivery, or **Show deliveries** in its menu, to see the 
 
 ## Private addresses
 
-By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, set `WEBHOOK_ALLOW_PRIVATE=true` in [capd's environment](./options.md#environment-variables).
+By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Network**.
 
 Webhook secrets, service tokens and header values are encrypted with `ADMIN_KEY`. To keep them when you change it, follow the steps to [change the admin key](./index.md#change-the-admin-key).
 

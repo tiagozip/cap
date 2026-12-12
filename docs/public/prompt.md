@@ -135,8 +135,6 @@ Environment variables:
 | `VALKEY_URL` | `redis://localhost:6379` | Valkey connection string. Redis works too. Use `rediss://` for TLS, with `VALKEY_TLS_CA`, `VALKEY_TLS_CERT` and `VALKEY_TLS_KEY` as needed. |
 | `CLICKHOUSE_URL` | unset | Stores events in ClickHouse, for example `http://cap:password@clickhouse:8123/cap`. |
 | `ANALYTICS` | DuckDB, or ClickHouse when `CLICKHOUSE_URL` is set | `duckdb`, `clickhouse`, `redis` for hourly totals in Valkey that every Cap container shares, or `off`. Verification, rules and webhooks work in every mode. |
-| `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | `256MB`, `2` | DuckDB limits. |
-| `WEBHOOK_ALLOW_PRIVATE` | unset | `true` lets webhooks post to private and loopback addresses. |
 | `CAP_UPDATE_CHECK` | on | `0` turns off the daily update check. |
 | `CAP_SETTINGS_FILE` | unset | Path to a settings file that capd applies at every start. |
 

@@ -19,7 +19,7 @@ if (!redisAvailable) {
 } else {
   process.env.REDIS_URL = REDIS_URL;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-insight-${process.pid}-${Date.now()}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-insight-${process.pid}-${Date.now()}`;
 
   const events = await import("../src/events/index.js");
   await events.initEvents();

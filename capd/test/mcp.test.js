@@ -22,7 +22,7 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `mcp-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-mcp-${process.pid}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-mcp-${process.pid}`;
 
   await (await import("../src/events/index.js")).initEvents();
   const { auth } = await import("../src/auth.js");

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RedisClient } from "bun";
 
 const REDIS_URL =
@@ -44,19 +44,22 @@ const clearPrefix = async (prefix) => {
 
 const startServer = async ({ prefix = PREFIX, env = {} } = {}) => {
   const port = 20_000 + Math.floor(Math.random() * 20_000);
-  const eventsDb = join(tmpdir(), `cap-sec-${process.pid}-${port}.duckdb`);
+  const eventsDb = join(
+    tmpdir(),
+    `cap-sec-${process.pid}-${port}`,
+    "events.duckdb",
+  );
   const proc = Bun.spawn(["bun", "src/index.js"], {
     cwd: CAPD,
     env: {
       ...process.env,
       REDIS_URL,
       REDIS_PREFIX: prefix,
-      SERVER_PORT: String(port),
+      PORT: String(port),
       SERVER_HOSTNAME: "127.0.0.1",
       ADMIN_KEY: "security-test-admin-key-0123456789abcdef",
-      DUCKDB_PATH: eventsDb,
+      DATA_DIR: dirname(eventsDb),
       HIDE_RATELIMIT_IP_WARNING: "true",
-      WEBHOOK_ALLOW_PRIVATE: "",
       ...env,
     },
     stdout: "pipe",

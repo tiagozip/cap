@@ -3,6 +3,7 @@ import { getSchemaValidator } from "elysia";
 import { db } from "#db";
 import { loadAssetSettings, saveAssetSettings } from "./assets.js";
 import { updateSettings } from "./events/index.js";
+import { saveServerSettings } from "./server-settings.js";
 import {
   setCorsDefault,
   setFiltering,
@@ -53,6 +54,7 @@ const appliers = {
     if (r.error) throw new Error(`assets: ${r.error}`);
   },
   updateCheck: setUpdateCheck,
+  server: saveServerSettings,
 };
 
 export function readSettingsFile(path) {

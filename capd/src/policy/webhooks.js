@@ -10,6 +10,7 @@ import {
 import { keysOf, scopeOf } from "../account/scope.js";
 import { getQueries, onEvent } from "../events/index.js";
 import { openFields, sealFields } from "../secret-box.js";
+import { getServerSettings } from "../server-settings.js";
 import { isLocalHostname, resolvePublicAddress } from "./address.js";
 import { onListChange } from "./lists.js";
 import { getRules } from "./rules.js";
@@ -145,7 +146,7 @@ const queues = new Map();
 const digests = new Map();
 const names = new Map();
 
-export const allowPrivate = () => process.env.WEBHOOK_ALLOW_PRIVATE === "true";
+export const allowPrivate = () => getServerSettings().webhookAllowPrivate;
 
 async function readHooks(scope) {
   try {

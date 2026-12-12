@@ -18,7 +18,7 @@ if (!redisAvailable) {
 } else {
   process.env.REDIS_URL = REDIS_URL;
   process.env.REDIS_PREFIX = `review-history-test-${process.pid}:`;
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-review-history-${process.pid}-${Date.now()}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-review-history-${process.pid}-${Date.now()}`;
 
   const { db } = await import("../src/db.js");
   const review = await import("../src/account/review.js");

@@ -37,7 +37,7 @@ LABEL org.opencontainers.image.version="${CAPD_VERSION}" \
   org.opencontainers.image.licenses="Apache-2.0"
 
 ENV NODE_ENV=production \
-  SERVER_PORT=3000 \
+  PORT=3000 \
   DATA_DIR=/usr/src/app/data
 
 COPY --chown=bun:bun capd/package.json ./
@@ -55,6 +55,6 @@ VOLUME ["/usr/src/app/data"]
 EXPOSE 3000/tcp
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.SERVER_PORT || 3000}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PORT || 3000}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
 ENTRYPOINT ["bun", "run", "./src/index.js"]

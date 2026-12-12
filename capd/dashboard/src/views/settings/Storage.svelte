@@ -46,6 +46,8 @@ let stored = $state(structuredClone(samples.storage.form));
 let ready = $state(false);
 let customRetention = $state(false);
 let saving = $state(false);
+let duck = $state({ duckdbMemoryLimit: "256MB", duckdbThreads: 2 });
+let duckStored = $state({ duckdbMemoryLimit: "256MB", duckdbThreads: 2 });
 let error = $state("");
 
 const counters = $derived(status.backend === "redis");
@@ -76,6 +78,14 @@ const load = async () => {
     logChallenges: !!s.logChallenges,
   };
   stored = { ...form };
+  const server = await api("GET", "/settings/server");
+  if (server?.duckdbMemoryLimit) {
+    duckStored = {
+      duckdbMemoryLimit: server.duckdbMemoryLimit,
+      duckdbThreads: server.duckdbThreads,
+    };
+    duck = { ...duckStored };
+  }
   customRetention = !RETENTION.includes(s.retentionDays);
   ready = true;
 };
@@ -96,12 +106,15 @@ const dirty = $derived(
   Number(form.retentionDays) !== stored.retentionDays ||
     form.anonymizeDays !== stored.anonymizeDays ||
     form.ipMode !== stored.ipMode ||
-    form.logChallenges !== stored.logChallenges,
+    form.logChallenges !== stored.logChallenges ||
+    duck.duckdbMemoryLimit.trim() !== duckStored.duckdbMemoryLimit ||
+    Number(duck.duckdbThreads) !== duckStored.duckdbThreads,
 );
 
 const discard = () => {
   error = "";
   form = { ...stored };
+  duck = { ...duckStored };
   customRetention = !RETENTION.includes(stored.retentionDays);
 };
 
@@ -117,7 +130,39 @@ const save = async () => {
     document.getElementById("retention-custom")?.focus();
     return false;
   }
+  const memory = duck.duckdbMemoryLimit
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "");
+  const threads = Number(duck.duckdbThreads);
+  if (status.backend === "duckdb") {
+    if (!/^\d+(\.\d+)?(KB|MB|GB|TB)$/.test(memory)) {
+      error = "Write the memory limit like 256MB or 2GB.";
+      document.getElementById("duckdb-memory")?.focus();
+      return false;
+    }
+    if (!Number.isInteger(threads) || threads < 1 || threads > 64) {
+      error = "Use between 1 and 64 threads.";
+      document.getElementById("duckdb-threads")?.focus();
+      return false;
+    }
+  }
   saving = true;
+  if (
+    status.backend === "duckdb" &&
+    (memory !== duckStored.duckdbMemoryLimit ||
+      threads !== duckStored.duckdbThreads)
+  ) {
+    const r = await api("PUT", "/settings/server", {
+      duckdbMemoryLimit: memory,
+      duckdbThreads: threads,
+    });
+    if (!r?.success) {
+      saving = false;
+      error = r?.error || "Couldn't save the DuckDB limits";
+      return false;
+    }
+  }
   const res = await api("PUT", "/settings/analytics", {
     retentionDays: keep,
     anonymizeDays: form.anonymizeDays,
@@ -241,6 +286,17 @@ const save = async () => {
       <Row label="Record every challenge shown" for="log-challenges" help="When off, only solves, blocks and rate limits are kept.">
         <Switch id="log-challenges" bind:checked={form.logChallenges} />
       </Row>
+
+      {#if status.backend === "duckdb"}
+        <Row label="DuckDB memory and threads" for="duckdb-memory" help="Applies the next time Cap starts.">
+          <div class="flex items-center gap-2">
+            <Input id="duckdb-memory" class="max-w-28" bind:value={duck.duckdbMemoryLimit} invalid={!!error} />
+            <label for="duckdb-threads" class="sr-only">DuckDB threads</label>
+            <Input id="duckdb-threads" class="max-w-20" type="number" inputmode="numeric" min="1" max="64" bind:value={duck.duckdbThreads} invalid={!!error} />
+            <span class="text-sm text-muted-foreground">threads</span>
+          </div>
+        </Row>
+      {/if}
 
       <SaveBar {dirty} {saving} {error} label="Save storage settings" onsave={save} ondiscard={discard} />
     {/if}

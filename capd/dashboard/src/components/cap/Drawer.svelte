@@ -1,5 +1,6 @@
 <script>
 import { MediaQuery } from "svelte/reactivity";
+import Icon from "../Icon.svelte";
 import {
   Sheet,
   SheetContent,
@@ -7,7 +8,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "../ui/index.js";
-import Icon from "../Icon.svelte";
 
 let {
   open = $bindable(false),
@@ -38,13 +38,15 @@ const toPane = (node) => {
   return () => node.remove();
 };
 
-const escape = (ev) => {
+const closeOnEscape = (ev) => {
   if (
     !inPane ||
     !open ||
     ev.key !== "Escape" ||
     ev.defaultPrevented ||
-    document.querySelector("[role=dialog][data-state=open], [role=menu][data-state=open], [role=listbox]")
+    document.querySelector(
+      "[role=dialog][data-state=open], [role=menu][data-state=open], [role=listbox]",
+    )
   )
     return;
   ev.preventDefault();
@@ -52,7 +54,7 @@ const escape = (ev) => {
 };
 </script>
 
-<svelte:window onkeydown={escape} />
+<svelte:window onkeydown={closeOnEscape} />
 
 {#snippet head(Title, Description)}
   {#if lead}{@render lead()}{/if}
