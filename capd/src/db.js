@@ -1,18 +1,83 @@
 import { RedisClient } from "bun";
-import { valkeyOptions, valkeyUrl } from "./config.js";
+import {
+  sentinelTarget,
+  valkeyOptions,
+  valkeySentinels,
+  valkeyUrl,
+} from "./config.js";
 
 const redisUrl = valkeyUrl();
-const clientOptions = valkeyOptions();
+const sentinels = valkeySentinels();
+const clientOptions = {
+  ...valkeyOptions(),
+  ...(sentinels && { autoReconnect: false, enableOfflineQueue: false }),
+};
 const prefix = process.env.REDIS_PREFIX || "";
+const hidden = (url) => url.replace(/\/\/[^@/]*@/, "//");
 
-let client = new RedisClient(redisUrl, clientOptions);
+const sentinelUrl = ({ host, port }) => {
+  const url = new URL(redisUrl);
+  url.username = encodeURIComponent(sentinels.username);
+  url.password = encodeURIComponent(sentinels.password);
+  url.pathname = "";
+  return sentinelTarget(url, host.replace(/^\[|\]$/g, ""), port);
+};
+
+async function masterUrl() {
+  if (!sentinels) return redisUrl;
+  for (const sentinel of sentinels.hosts) {
+    const probe = new RedisClient(sentinelUrl(sentinel), {
+      ...clientOptions,
+      connectionTimeout: 2000,
+      autoReconnect: false,
+    });
+    try {
+      await probe.connect();
+      const addr = await probe.send("SENTINEL", [
+        "GET-MASTER-ADDR-BY-NAME",
+        sentinels.master,
+      ]);
+      if (Array.isArray(addr) && addr.length === 2)
+        return sentinelTarget(redisUrl, String(addr[0]), Number(addr[1]));
+    } catch {
+    } finally {
+      probe.close();
+    }
+  }
+  throw new Error(
+    `None of the sentinels in VALKEY_SENTINELS know a master named ${sentinels.master}.`,
+  );
+}
+
+async function connect(options = clientOptions) {
+  const url = await masterUrl();
+  const next = new RedisClient(url, options);
+  try {
+    await next.connect();
+    await next.send("PING", []);
+    if (sentinels) {
+      const [role] = await next.send("ROLE", []);
+      if (role !== "master")
+        throw new Error(`${hidden(url)} answered as ${role}, not master`);
+    }
+  } catch (e) {
+    next.close();
+    e.capUrl = url;
+    throw e;
+  }
+  return next;
+}
+
+let client;
 let reconnecting = null;
 
 try {
-  await client.send("PING", []);
+  client = await connect();
 } catch (e) {
   console.error(
-    `[cap] Couldn't reach Valkey at ${redisUrl.replace(/\/\/[^@/]*@/, "//")}. Set VALKEY_URL to your Valkey server, for example redis://valkey:6379.`,
+    sentinels
+      ? `[cap] Couldn't reach the Valkey master through VALKEY_SENTINELS (${e.message}). Check the sentinel addresses and VALKEY_SENTINEL_MASTER.`
+      : `[cap] Couldn't reach Valkey at ${hidden(redisUrl)}. Set VALKEY_URL to your Valkey server, for example redis://valkey:6379.`,
   );
   throw e;
 }
@@ -22,18 +87,18 @@ const CONNECTION_ERRORS = new Set([
   "ERR_REDIS_CONNECTION_TIMEOUT",
 ]);
 
+const lostConnection = (error) =>
+  CONNECTION_ERRORS.has(error?.code) ||
+  (!!sentinels && /^READONLY\b/.test(error?.message ?? ""));
+
 const reconnect = () => {
   reconnecting ??= (async () => {
     console.error("[cap] Valkey connection lost, reconnecting");
     for (let delay = 500; ; delay = Math.min(delay * 2, 15000)) {
-      const next = new RedisClient(redisUrl, {
-        ...clientOptions,
-        connectionTimeout: 3000,
-      });
+      let next;
       try {
-        await next.send("PING", []);
+        next = await connect({ ...clientOptions, connectionTimeout: 3000 });
       } catch {
-        next.close();
         await Bun.sleep(delay);
         continue;
       }
@@ -54,12 +119,12 @@ async function withReconnect(run) {
   try {
     return await run();
   } catch (error) {
-    if (!CONNECTION_ERRORS.has(error?.code)) throw error;
+    if (!lostConnection(error)) throw error;
     await Promise.race([reconnect(), Bun.sleep(4000)]);
     try {
       return await run();
     } catch (retryError) {
-      if (CONNECTION_ERRORS.has(retryError?.code)) reconnect();
+      if (lostConnection(retryError)) reconnect();
       throw retryError;
     }
   }

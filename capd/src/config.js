@@ -48,6 +48,38 @@ export function clickhouseConfig(env = process.env) {
 export const valkeyUrl = (env = process.env) =>
   env.VALKEY_URL || env.REDIS_URL || "redis://localhost:6379";
 
+export function valkeySentinels(env = process.env) {
+  const raw = env.VALKEY_SENTINELS?.trim();
+  if (!raw) return null;
+  const hosts = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(entry);
+      if (!match)
+        throw new Error(
+          `VALKEY_SENTINELS has an entry Cap can't read: ${entry}. Use host:port pairs separated by commas, for example sentinel-1:26379,sentinel-2:26379.`,
+        );
+      return { host: match[1], port: Number(match[2] || 26379) };
+    });
+  if (!hosts.length) return null;
+  return {
+    hosts,
+    master: env.VALKEY_SENTINEL_MASTER?.trim() || "mymaster",
+    username: env.VALKEY_SENTINEL_USERNAME || "",
+    password: env.VALKEY_SENTINEL_PASSWORD || "",
+  };
+}
+
+export function sentinelTarget(url, host, port) {
+  const next = new URL(url);
+  next.hostname =
+    host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  next.port = String(port);
+  return next.toString();
+}
+
 export function valkeyOptions(env = process.env) {
   const files = {
     ca: env.VALKEY_TLS_CA,
