@@ -4,25 +4,25 @@ description: "The capd admin API for account protection: insights, users, device
 
 # Account API
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
 The dashboard's **Accounts** pages use these admin routes, and so can your scripts and agents. Send an admin session or an [API key](./options.md#api) as `Authorization: Bot <api key>`.
 
-Every route apart from the CSV exports is also an operation on capd's [MCP server](./options.md#mcp-server), named in the last column of each table. Agents run them with the `run_operation` tool, and the profile routes are also behind the `lookup_profile` tool.
+Every route apart from the CSV exports is also an operation on capd's [MCP server](./options.md#mcp-server), which agents run with the `run_operation` tool. Each table names the operation in its last column, and the profile routes also have their own `lookup_profile` tool.
 
-These routes read and manage account data. The routes your own server calls with the site key's secret are separate: [siteverify with `account`](./account-siteverify.md), [`/report`](./account-events.md), [`/trust` and `/stepup`](./account-stepup.md) and [`/accounts/sync`](./accounts.md#sync-your-users). On an analytics backend that doesn't keep account events, the routes that read them answer 501.
+These routes read and manage account data, and they are separate from the routes your own server calls with the site key's secret: [siteverify with `account`](./account-siteverify.md), [`/report`](./account-events.md), [`/trust` and `/stepup`](./account-stepup.md) and [`/accounts/sync`](./accounts.md#sync-your-users). On an analytics backend that doesn't keep account events, the routes that read them answer 501.
 
 ## Time ranges
 
-Routes that read a range take `range` as `1h`, `24h`, `7d`, `30d`, `90d`, `1y` or `all`, or `from` and `to` as Unix times in milliseconds. The default depends on the route and is listed below. Each response echoes the `from` and `to` it used in `range`, and routes with a time series add the `bucket` size in milliseconds.
+Routes that read a range take `range` as `1h`, `24h`, `7d`, `30d`, `90d`, `1y` or `all`, or `from` and `to` as Unix times in milliseconds, and each table below lists the route's default. Each response echoes the `from` and `to` it used in `range`, and routes with a time series add the `bucket` size in milliseconds.
 
-Every comparison with "the previous period" uses a period of the same length that ends where the range starts.
+When a route compares against the previous period, that period has the same length as the range and ends where the range starts.
 
 ## Scores in responses
 
-siteverify and `/report` give scores from 0 to 1. The admin routes give them from 0 to 100, which is what the dashboard shows. A table row has one set of scores, the latest event's:
+siteverify and `/report` give scores from 0 to 1, while the admin routes give them from 0 to 100 to match the dashboard. A table row has one set of scores, taken from its latest event:
 
 ```json
 { "ato": 72, "abuse": 10, "bot": 8 }
@@ -38,7 +38,7 @@ A profile has the latest and the highest score in the range for each:
 }
 ```
 
-A score is `null` when no event in the range had one. capd works them out from [scores and signals](./account-signals.md). A user, device or IP is risky when the larger of its latest takeover and abuse scores reaches the project's `riskyScore`, 70 by default.
+capd works out each score from [scores and signals](./account-signals.md), and a score is `null` when no event in the range had one. A user, device or IP counts as risky when the larger of its latest takeover and abuse scores reaches the project's `riskyScore`, which is 70 by default.
 
 Lists in responses come as `{ "id": "l_8f2a", "name": "Blocked devices" }`, and only include entries that haven't expired.
 
@@ -49,7 +49,7 @@ Lists in responses come as `{ "id": "l_8f2a", "name": "Blocked devices" }`, and 
 | `GET /server/keys/<site key>/accounts/insight` | 24h | `get_account_insight` |
 | `GET /server/keys/<site key>/accounts/overview` | 24h | `get_account_activity` |
 
-`accounts/insight` takes `event`, which is `login` or `signup`, `login` by default. It answers with these fields:
+`accounts/insight` takes `event` as `login`, the default, or `signup`, and answers with these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -62,7 +62,7 @@ Lists in responses come as `{ "id": "l_8f2a", "name": "Blocked devices" }`, and 
 | `methods` | Login methods |
 | `attack` | The logins Cap flagged with `site_under_attack` or `site_stuffing`: `n` in the range, `previous`, `now` for the last 15 minutes, `last` for the latest one and a `series` |
 
-`accounts/overview` takes the same `f` filters and `q` search as the events list. It answers with these fields:
+`accounts/overview` takes the same `f` filters and `q` search as the events list and answers with these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -105,7 +105,7 @@ The integration check says which parts of the account flow capd has seen from th
 | `checks` | One entry per part of the integration, with `id`, `status`, `title` and, when it isn't `ok`, a `fix` |
 | `prompt` | Setup instructions for a coding agent, the same as the **Account integration** card |
 
-`status` is `ok`, `missing`, `warning`, `recommended`, `waiting` or `info`. The check ids are `siteverify`, `device`, `report`, `report_coverage`, `fail_reasons`, `unknown_accounts`, `context`, `last_active`, `created`, `factors`, `methods`, `sends`, `sensitive`, `profiles`, `network`, `stepup`, `sms`, `trust` and `mode`. The route answers 404 for a site key capd doesn't know.
+`status` is `ok`, `missing`, `warning`, `recommended`, `waiting` or `info`, and the check ids are `siteverify`, `device`, `report`, `report_coverage`, `fail_reasons`, `unknown_accounts`, `context`, `last_active`, `created`, `factors`, `methods`, `sends`, `sensitive`, `profiles`, `network`, `stepup`, `sms`, `trust` and `mode`. The route answers 404 for a site key capd doesn't know.
 
 ## Users, devices and IPs
 
@@ -115,7 +115,7 @@ The integration check says which parts of the account flow capd has seen from th
 | `GET /server/keys/<site key>/entities/<kind>/export` | 7d | none |
 | `GET /server/keys/<site key>/entity-lists` | | `list_entity_lists` |
 
-`kind` is `user`, `device` or `ip`. The list takes:
+`kind` is `user`, `device` or `ip`, and the list takes these parameters:
 
 | Parameter | Meaning |
 | --- | --- |
@@ -157,11 +157,11 @@ The integration check says which parts of the account flow capd has seen from th
 }
 ```
 
-`v` is the account hash, the pawprint or the IP. `people` holds up to 3 accounts seen on the row, most frequent first, and `labels` maps the accounts in the page to the labels your site synced. `signals` has signal names as they are and built-in reasons with their `account:` prefix.
+`v` is the account hash for a user, the address for an IP, and for a device its pawprint, the device hash the widget builds. `people` holds up to 3 accounts seen on the row, most frequent first, and `labels` maps the accounts in the page to the labels your site synced. `signals` lists signal names unchanged and built-in reasons with an `account:` prefix.
 
-The export takes the same parameters apart from `page` and `limit`, and returns up to 5,000 rows as CSV. It shares a limit of 6 requests a minute with the event export.
+The export takes the same parameters apart from `page` and `limit` and returns up to 5,000 rows as CSV, with a limit of 6 requests a minute that it shares with the event export.
 
-`entity-lists` returns the operator lists that hold users, devices or IPs, each with `id`, `name`, the `kind` it mostly holds, `count` and `counts` per kind. Lists that only hold other kinds of entries are left out.
+`entity-lists` returns the operator lists that hold at least one user, device or IP, each with `id`, `name`, the `kind` it mostly holds, `count` and `counts` per kind.
 
 ## Profiles
 
@@ -171,7 +171,7 @@ The export takes the same parameters apart from `page` and `limit`, and returns 
 | `GET /server/keys/<site key>/devices/<pawprint>` | 30d | `get_device` |
 | `GET /server/keys/<site key>/ips/<ip>` | 30d | `get_ip_profile` |
 
-All three answer 404 when capd has no events for them in the range. A user profile still answers when capd holds the account from a sync or earlier logins. They take:
+All three answer 404 when capd has no events for them in the range, except that a user profile still answers when capd holds the account from a sync or earlier logins. They take these parameters:
 
 | Parameter | Meaning |
 | --- | --- |
@@ -194,9 +194,9 @@ A user profile also has:
 - `takeover`: when any event in the range had a takeover score at or above `riskyScore`, a summary of those events with attempts, challenges, denials, failures, successes, how many times the owner proved themselves since, and the countries, networks, devices, accounts and IPs involved
 - `facets`: event counts by name, outcome and status, for the filters
 
-A device profile has `device` with its browser, operating system, platform and first and last seen, plus `explain`, `takeover` and `facets` like a user's. `accounts` lists the users seen on it with their latest scores, their lists, an `outcome` of `denied`, `challenged`, `failed`, `succeeded` or `checked`, and `trusted` when the account proved itself from this device. `trustedBy` lists those accounts, and `multipleAccounts` is true when more than one account used it.
+A device profile has `device` with its browser, operating system, platform and first and last seen, plus `explain`, `takeover` and `facets` like a user's. `accounts` lists the users seen on it with their latest scores, their lists, an `outcome` of `denied`, `challenged`, `failed`, `succeeded` or `checked`, and `trusted` when the account proved itself from this device. `trustedBy` lists the accounts that trust it, and `multipleAccounts` is true when more than one account used it.
 
-An IP profile has `network` with the ASN, organization, country, city and the lists the network is on, and `intel` with its `kinds` from `datacenter`, `tor`, `vpn` and `proxy`. `intel.residential` is true when none of them apply and the IP has a known network. `accounts` lists the users seen on it with their scores, outcome and whether they trust its network, `sharedByUsers` is true when more than one did, and `signals` counts each signal and reason that fired on it.
+An IP profile has `network` with the ASN, organization, country, city and the lists the network is on, and `intel` with its `kinds` from `datacenter`, `tor`, `vpn` and `proxy`, plus `residential`, which is true when none of those apply and the IP has a known network. `accounts` lists the users seen on it with their scores, outcome and whether they trust its network, `sharedByUsers` is true when more than one did, and `signals` counts each signal and reason that fired on it.
 
 ## Signals
 
@@ -233,9 +233,9 @@ An IP profile has `network` with the ASN, organization, country, city and the li
 }
 ```
 
-`kind` is `signal` for a signal and `account` for a built-in reason. `adds` names the signal a reason also turns on, such as `credential_stuffing` for `site_stuffing`. The categories are `device`, `network`, `behavior`, `email`, `history` and `custom`, the last for signals you define yourself. `series` has one count per bucket from `range.start`.
+`kind` is `signal` for a signal and `account` for a built-in reason, and `adds` names the signal a reason also turns on, such as `credential_stuffing` for `site_stuffing`. The categories are `device`, `network`, `behavior`, `email`, `history` and `custom`, the last for signals you define yourself. `series` has one count per bucket from `range.start`.
 
-`signals/<name>` takes a signal name such as `datacenter_ip` or a reason such as `site_stuffing`, and the same `cursor`, `limit` and `only` as a profile. It answers 404 for a name capd doesn't know. With `only=events` it answers `id` and `events` alone. Otherwise it has the `flag`, `id`, `kind`, `category`, `name`, `description`, `weights` and `adds` fields from the list, but not the list's counts, and adds:
+`signals/<name>` takes a signal name such as `datacenter_ip` or a reason such as `site_stuffing`, plus the same `cursor`, `limit` and `only` as a profile, and it answers 404 for a name capd doesn't know. With `only=events` the response holds only `id` and `events`. Otherwise it has the `flag`, `id`, `kind`, `category`, `name`, `description`, `weights` and `adds` fields from the list without the list's counts, and adds:
 
 - `tunable`, and for a built-in signal whose weights you can change, `defaults` and `override`
 - `range`: `from`, `to` and `bucket`
@@ -273,9 +273,9 @@ The ids are `fingerprint`, `stytch`, `seon`, `verisoul`, `ipqs`, `maxmind`, `ipi
 }
 ```
 
-`secret` is `set` or `null`, and capd never returns the key. `status` counts today's lookups.
+`secret` is `set` or `null` because capd never returns the key, and `status` counts today's lookups.
 
-The `PUT` body takes `enabled`, `secret`, `options` and `events`. Leave `secret` out to keep the stored key, or send an empty string to remove it. `events` is `all` or a list of [event types](./account-events.md#events), such as `["signup"]`: `login`, `signup`, `password_reset`, `transaction`, `logout`, `challenge`, `custom`, `magic_link_request`, `otp_request`, `password_reset_request`, `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` and `oauth_link`. The options depend on the connector:
+The `PUT` body takes `enabled`, `secret`, `options` and `events`. Leave `secret` out to keep the stored key, or send an empty string to remove it. `events` is `all` or a list such as `["signup"]` drawn from these [event types](./account-events.md#events): `login`, `signup`, `password_reset`, `transaction`, `logout`, `challenge`, `custom`, `magic_link_request`, `otp_request`, `password_reset_request`, `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` and `oauth_link`. The options depend on the connector:
 
 | Option | Connectors | Meaning |
 | --- | --- | --- |
@@ -285,11 +285,11 @@ The `PUT` body takes `enabled`, `secret`, `options` and `events`. Leave `secret`
 | `url`, `email` | `webhook` | Where to send events, and whether to include the email address |
 | `timeout` | all | How long to wait, from 200 to 1,000 ms |
 
-The test route runs one lookup with the stored key, or with a `secret` and `options` in the body without saving them. It looks up `ip`, `email` or `device_token` from the body, and device connectors need a real `device_token` from a page load. See [connectors](./account-rules.md#connectors) for what each one adds.
+The test route runs one lookup of the `ip`, `email` or `device_token` in the body, with the stored key or with a `secret` and `options` from the body that it doesn't save. Device connectors need a real `device_token` from a page load. See [connectors](./account-rules.md#connectors) for what each one adds.
 
 ## Lists
 
-Lists are shared by every key on the server. Entries can be [several kinds](./account-rules.md#lists).
+Every key on the server shares the same lists, and their entries can be [several kinds](./account-rules.md#lists).
 
 | Route | What it does | MCP operation |
 | --- | --- | --- |
@@ -306,7 +306,7 @@ Lists are shared by every key on the server. Entries can be [several kinds](./ac
 | `GET /server/keys/<site key>/lists/<id>` | A page of one list's entries for this key, newest first | `get_key_list` |
 | `POST /server/lists/disposable` | Creates or refreshes the disposable email domains list | `refresh_disposable_domains` |
 
-An entry is `{ "kind": "visitor", "value": "9c1f0e4b7a2d3e58", "ttl": 86400, "note": "Signup farm" }`. `ttl` is in seconds and `note` is up to 200 characters. Both are optional. To change an entry, `PATCH` takes the same `kind` and `value`, plus `ttl` in seconds from now or `expires` as a Unix time in milliseconds. `0` in either one clears the expiry, and an empty `note` clears the note. Entries that aren't on the list come back in `missing`.
+An entry is `{ "kind": "visitor", "value": "9c1f0e4b7a2d3e58", "ttl": 86400, "note": "Signup farm" }`, where the optional `ttl` is in seconds and the optional `note` is up to 200 characters. To change an entry, `PATCH` takes the same `kind` and `value` plus either `ttl` in seconds from now or `expires` as a Unix time in milliseconds. `0` in either one clears the expiry, and an empty `note` clears the note. Entries that aren't on the list come back in `missing`.
 
 ## Single accounts
 
@@ -324,4 +324,4 @@ An entry is `{ "kind": "visitor", "value": "9c1f0e4b7a2d3e58", "ttl": 86400, "no
 | `GET /server/keys/<site key>/users/<account hash>/export` | Everything capd holds about the account, for an access request | `export_account_data` |
 | `DELETE /server/keys/<site key>/users/<account hash>` | Erases everything capd holds about the account, events included | `delete_account_data` |
 
-`DELETE .../trust` takes `kind` as `network`, `browser` or `all`, and `value`. A network's value is `asn:country`, such as `64500:PT`, and a browser's comes from the trust list. Revoking trust never locks the account. Its next login from there gets checked like any other and may be asked for a code.
+`DELETE .../trust` takes `kind` as `network`, `browser` or `all`, and a `value`, which is `asn:country` for a network, such as `64500:PT`, and the value from the trust list for a browser. Revoking trust never locks the account, so its next login from that network or browser gets checked like any other and may be asked for a code.

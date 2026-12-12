@@ -4,26 +4,24 @@ description: "How capd account checks protect logins and signups, the steps to a
 
 # Accounts
 
-::: warning Experimental beta
+::: warning Beta feature
 Account protection is an experimental beta. It's off for every project until you turn on **Account protection** in the project's settings, and its fields, signals and API may change between releases.
 :::
 
-Account checks let capd watch logins, signups and password resets per account. When an attack hits your logins, capd makes the puzzle harder for the networks the attack comes from, and when one account is under attack it tells your server to ask for an email code. The defaults are permissive, so an attacker who targets one account can't lock its owner out, and you can make any check stricter with [rules](./account-rules.md).
+Account checks let capd watch logins, signups and password resets per account. When an attack hits your logins, capd makes the puzzle harder for the networks the attack comes from, and when one account is under attack it tells your server to ask for an email code. The defaults are permissive, so an attacker who targets one account can't lock its owner out, and you can make any check stricter with [rules](./account-rules.md). The Workers build doesn't support account checks yet.
 
 <DocShot src="/shots/accounts-overview" alt="The Accounts insights page with a credential stuffing attack on logins" />
-
-Workers don't currently support accounts.
 
 ## Integration overview
 
 1. The widget solves a puzzle in your login form.
-2. Your server sends the token and the account to siteverify. capd answers with a verdict and the signals behind it.
-3. After you check the password, your server reports whether the login worked. If capd wants more proof, the report includes a one-time code for you to email.
+2. Your server sends the token and the account to siteverify, and capd answers with a verdict and the signals behind it.
+3. After you check the password, your server reports whether the login worked, and if capd wants more proof, its answer includes a one-time code for you to email.
 4. Your server checks the code the person types back.
 
-capd never sees passwords and doesn't store identifiers in readable form. It counts and matches accounts by a keyed hash of the identifier, and keeps one readable label per account for the dashboard, which you choose when you [sync your users](#sync-your-users).
+capd never sees passwords, and it counts and matches accounts by a keyed hash of the identifier instead of storing the identifier in readable form. The only readable value it keeps is one label per account for the dashboard, which you choose when you [sync your users](#sync-your-users).
 
-New keys start in observe mode. capd records what its built-in checks would have asked for and answers `allow`, which lets you compare its verdicts with what really happened before they reach anyone. [Your own rules and sensitive changes](#what-acts-in-observe-mode) give real verdicts even in observe mode. You switch the built-in checks to real verdicts when you [go live](#go-live).
+New keys start in observe mode, where the built-in checks answer `allow` and capd records what they would have asked for, so you can compare its verdicts with what really happened before they reach anyone. When those verdicts look right, you [go live](#go-live) and the built-in checks start giving real verdicts. [Your own rules and sensitive changes](#what-acts-in-observe-mode) give real verdicts even in observe mode.
 
 ## Coding agent setup {#let-a-coding-agent-do-it}
 
@@ -50,7 +48,7 @@ form.addEventListener("submit", async (e) => {
 - A plain HTML form needs no code, because the widget puts the token in a hidden `cap-token` field.
 - Without a widget on the page, `new Cap({ apiEndpoint })` has the same `solve()`.
 
-The widget stores nothing in the visitor's browser. capd recognizes a browser by the `device` ID your server sends, or by Cap's own [pawprint](./account-signals.md#device-pawprints) when you send none. Only a `device` ID can make a browser trusted.
+The widget stores nothing in the visitor's browser. capd recognizes a browser by the `device` ID your server sends or, when you send none, by its own device hash, called a [pawprint](./account-signals.md#device-pawprints). Only a `device` ID can make a browser trusted.
 
 ## Siteverify with an account {#check-the-token-with-the-account}
 
@@ -78,7 +76,7 @@ const { success, account } = await res.json();
 
 `identifier` is the email, username or phone number exactly as the person typed it. Fill `id`, `lastActive`, `createdAt` and `factors` when the account exists, and leave them out when it doesn't. `lastActive` matters most, because a session can stay signed in for months and only your site knows when the user was last around.
 
-`remoteip` is the IP that sent the login to your server. Without it, capd only knows the IP that solved the puzzle, and can't notice an attacker who solves through a clean proxy and logs in from somewhere else.
+`remoteip` is the IP that sent the login to your server. Without it, capd only knows the IP that solved the puzzle and can't notice an attacker who solves through a clean proxy and logs in from somewhere else.
 
 The answer has an `account` object. Read `account.verdict`, which is `allow`, `challenge` or `deny`:
 
@@ -117,13 +115,13 @@ const res = await fetch(`https://cap.example.com/${siteKey}/report`, {
 const { account } = await res.json();
 ```
 
-Send `unknown_account` when the account doesn't exist and `bad_password` when it does. capd uses unknown accounts to spot credential stuffing.
+Send `unknown_account` when the account doesn't exist and `bad_password` when it does, because capd counts logins to unknown accounts to spot credential stuffing, an attack that replays username and password pairs leaked from other sites.
 
-A successful report answers with the same `account` object as siteverify, worked out again with the result. When the verdict is `challenge` and `suggest` is `email_code`, the answer also carries `account.stepup` with a code to email. The other [events](./account-events.md), such as signups, sign-in links and password changes, work the same way.
+A successful report answers with the same `account` object as siteverify, recalculated with the login result, and when the verdict is `challenge` with `suggest` set to `email_code`, it also carries `account.stepup` with a code to email. Signups, sign-in links, password changes and the other [events](./account-events.md) are reported the same way.
 
 ## Step-up codes
 
-When the verdict is `challenge`, hold the session and ask for more proof. If `suggest` is `email_code`, email `stepup.code` to the account's address with your own mailer, along with a link to your site that carries `stepup.link`. Keep `stepup.id` in the pending session.
+A step-up is an extra check you ask for when capd isn't sure the person is the account's owner. When the verdict is `challenge`, hold the session instead of signing the person in. If `suggest` is `email_code`, email `stepup.code` to the account's address with your own mailer, along with a link to your site that carries `stepup.link`, and keep `stepup.id` in the pending session.
 
 When the person types the code back, check it with capd:
 
@@ -142,9 +140,9 @@ If `suggest` is `passkey`, `totp` or another factor your site runs itself, check
 
 ## User sync {#sync-your-users}
 
-Until you sync your users, capd only knows the identifier someone typed. It can't tell that `jane`, `jane@example.com` and user 8812 are the same person, and an attacker who spreads guesses across the username and the email splits the counts in two. It also only learns `lastActive`, `createdAt` and the account's factors when you send them with a login.
+Until you sync your users, capd only knows the identifier someone typed, so it can't tell that `jane`, `jane@example.com` and user 8812 are the same person, and an attacker who spreads guesses across the username and the email splits the counts in two. It also only learns `lastActive`, `createdAt` and the account's factors when you send them with a login.
 
-`POST /<site key>/accounts/sync` fixes both. Send your users in batches of up to 1,000, with the same secret as siteverify:
+`POST /<site key>/accounts/sync` fixes both. It takes users in batches of up to 1,000, with the same secret as siteverify:
 
 ```js
 await fetch("https://cap.example.com/<site key>/accounts/sync", {
@@ -179,11 +177,11 @@ The answer counts what worked and lists what didn't, by position in your `accoun
 
 The errors are `missing_id`, `unknown_factor`, `invalid_avatar` and `invalid_name`.
 
-Run the sync once for existing users. After that, call it for one user when they sign up, change their email, username or phone, add or remove a factor, or are deleted. To erase a deleted user from capd, send `{ "id": "8812", "deleted": true }` in `accounts`. A nightly batch for `lastActive` is enough, and there's a ready script to [sync users on a schedule](./account-recipes.md#sync-users-on-a-schedule).
+Run the sync once for your existing users, then call it for one user whenever they sign up, change their email, username or phone, add or remove a factor, or are deleted. To erase a deleted user from capd, send `{ "id": "8812", "deleted": true }` in `accounts`. For `lastActive`, a nightly batch is enough, and there's a ready script to [sync users on a schedule](./account-recipes.md#sync-users-on-a-schedule).
 
 ### Aliases
 
-Only `id` is required. Once synced, a login with any of the user's emails, usernames or phones counts against one account. `id` is matched exactly as you send it, so `Bob` and `bob` are two users.
+An alias is an email, username or phone that points at a synced account, and a login with any of a user's aliases counts against that one account. Only `id` is required, and capd matches it exactly as you send it, so `Bob` and `bob` are two users.
 
 - When a sync sends any of `emails`, `usernames` or `phones`, every alias missing from it stops pointing at the account, so always send all three together. A sync without any of the three keeps the aliases.
 - An email that already points at another account only moves to this one when the sync says `emailVerified: true`, so someone who signs up with another person's email can't take over that person's history.
@@ -191,7 +189,7 @@ Only `id` is required. Once synced, a login with any of the user's emails, usern
 
 ### User display fields
 
-capd stores `label`, `name` and `avatar` in readable form and hashes the `id`, emails, usernames and phones. The dashboard shows these three wherever a user appears:
+capd hashes the `id`, emails, usernames and phones, and stores only `label`, `name` and `avatar` in readable form so the dashboard can show them wherever a user appears:
 
 | Field | What it is | Limit |
 | --- | --- | --- |
@@ -199,23 +197,23 @@ capd stores `label`, `name` and `avatar` in readable form and hashes the `id`, e
 | `name` | The display name, shown above the label | 120 characters |
 | `avatar` | An https URL to the user's picture. The dashboard loads it straight from your URL, so it has to work without a login | 512 characters |
 
-Send `null` to clear `name` or `avatar`. When you don't send `label`, capd uses the account's first email, username or phone. For an account that doesn't exist, it keeps a masked label such as `j•••@example.com`, since what people type is sometimes a password in the wrong field.
+Send `null` to clear `name` or `avatar`. Without a `label`, capd uses the account's first email, username or phone, and for an account that doesn't exist it keeps a masked label such as `j•••@example.com`, since what people type is sometimes a password in the wrong field.
 
 Each of `emails`, `usernames` and `phones` takes up to 16 entries, and `factors` takes up to 8.
 
 ## Enforce mode {#go-live}
 
-Watch the **Accounts** pages for a few days in observe mode. When the verdicts capd would have given look right, turn on **Act on account checks** in **Project settings**, under **Accounts**. From then on capd answers with real verdicts and makes puzzles harder for attacking networks. The other switches are in the [account settings](./account-settings.md).
+Watch the **Accounts** pages for a few days in observe mode, and when the verdicts capd would have given look right, turn on **Act on account checks** in **Project settings**, under **Accounts**. From then on capd answers with real verdicts and makes puzzles harder for attacking networks. The other switches are in the [account settings](./account-settings.md).
 
 ### Observe mode exceptions {#what-acts-in-observe-mode}
 
-Your own rules and the sensitive changes ticked under **Ask for proof on these changes** give real verdicts in observe mode. All six sensitive changes are ticked by default.
+A sensitive change is a password, email, phone or two-factor change, an account recovery or a newly linked sign-in. Your own rules and the sensitive changes ticked under **Ask for proof on these changes** give real verdicts in observe mode, and all six are ticked by default.
 
-Before you skip your own code check on a sensitive change, check that `proven` is `true`. capd also answers `allow` when account checks are off, so `allow` alone doesn't mean the browser proved anything.
+Check that `proven` is `true` before you skip your own code check on a sensitive change, because capd also answers `allow` when account checks are off, and `allow` alone doesn't mean the browser proved anything.
 
 ## Dashboard pages
 
-Each key has an **Accounts** section in the dashboard. Its pages share one time range, the past 7 days by default. A user, device or IP is risky when its latest takeover or abuse score reaches the project's risky score, 70 by default.
+Each key has an **Accounts** section in the dashboard whose pages share one time range, the past 7 days by default. A user, device or IP counts as risky when its latest takeover or abuse score reaches the project's risky score, 70 by default.
 
 | Page | What it shows |
 | --- | --- |

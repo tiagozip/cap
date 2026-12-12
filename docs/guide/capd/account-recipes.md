@@ -4,8 +4,8 @@ description: "Copy-paste recipes for capd account checks: password logins in Rea
 
 # Account recipes
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
 These recipes show the Cap calls for common login flows, with as little framework code around them as possible. Each field is described in [siteverify account fields](./account-siteverify.md), and a complete app you can run is in [`examples/account-login`](https://github.com/tiagozip/cap/tree/main/examples/account-login) in the repository.
@@ -22,7 +22,7 @@ These recipes show the Cap calls for common login flows, with as little framewor
 | [Recovery](#recovery) | `recovery` | | |
 | [User sync](#sync-users-on-a-schedule) | | | `accounts` on `/accounts/sync` |
 
-Every server recipe uses a small `cap()` helper and `profileOf()`, which adds the existing user's fields to `account`. `db`, `sendEmail`, `createSession` and the other lowercase helpers stand for your own code.
+Every server recipe uses a small `cap()` helper that posts to capd with your secret, and `profileOf()`, which adds the existing user's fields to `account`. `db`, `sendEmail`, `createSession` and the other lowercase helpers stand for your own code.
 
 ::: details The `cap()` and `profileOf()` helpers
 
@@ -145,13 +145,13 @@ app.post("/login", async (req, res) => {
 :::
 
 - A failed report answers without `account`, so the handler falls back to siteverify's verdict.
-- When `account.stepupError` is set instead of `stepup`, capd refused to make another code. Tell the person to use the one they already have.
+- When `account.stepupError` is set instead of `stepup`, capd refused to make another code, so tell the person to use the one they already have.
 - `startStepup` in the Express version sends `account.stepup` the same way as the Next.js handler.
 - React 19 and later pass `ref` and events to the custom element.
 
 ### Step-up verification
 
-This route checks the code the person typed. For your own factors, check them yourself and call `/trust` instead, as in [TOTP](#totp).
+A step-up is the extra code capd asks for when it answers `challenge`. This route checks the code the person typed, and for factors you run yourself, such as [TOTP](#totp), you check the code yourself and call `/trust` instead.
 
 ```js
 export async function POST(request) {
@@ -224,7 +224,7 @@ When a password login gets `challenge` with `passkey` first in `methods`, run th
 
 ## OAuth and OIDC
 
-Solve the widget before the redirect and keep the token in a short-lived cookie. In the callback, send siteverify the provider's email with `method: "oauth"` and `provider`, then report with the ID token's `amr` claim.
+Solve the widget before the redirect and keep the token in a short-lived cookie. In the callback, send siteverify the provider's email with `method: "oauth"` and `provider`, then report with the ID token's `amr` claim, which lists the ways the provider authenticated the user.
 
 ::: code-group
 
@@ -288,7 +288,7 @@ export const { handlers, auth } = NextAuth({
 
 :::
 
-- An `amr` with a second factor, such as `mfa` or `hwk`, proves the owner. One with only `pwd` proves nothing, because the provider only checked a password.
+- An `amr` with a second factor, such as `mfa` or `hwk`, proves the owner, while one with only `pwd` proves nothing.
 - Use `method: "sso"` for a company identity provider such as Okta, with its short name as `provider`.
 - In Auth.js, returning `false` from `signIn` stops the sign-in.
 
@@ -313,7 +313,7 @@ app.post("/magic", async (req, res) => {
 
 ## SMS codes with Twilio
 
-Check the request with `otp_request`, then let capd make the code. Twilio only delivers it.
+Check the request with `otp_request`, then let capd make the code and use Twilio only to deliver it.
 
 ```js
 import twilio from "twilio";
@@ -341,12 +341,12 @@ app.post("/sms/send", async (req, res) => {
 ```
 
 - Check the code with `cap("stepup/verify", { id: req.session.stepupId, code, account: { id: req.session.userId } })`.
-- `/stepup` refuses with `sms_toll_fraud` or `too_many_codes` and status 429 when the IP, the network or the account asks for too many texts. Offer an email code or another factor then, never a retry.
-- When a password login gets `challenge` with `sms_code`, the report already carries the code in `account.stepup`. Call `/stepup` only when the person asks for a new one, within 15 minutes of siteverify.
+- `/stepup` refuses with `sms_toll_fraud` or `too_many_codes` and status 429 when the IP, the network or the account asks for too many texts, so offer an email code or another factor instead of a retry.
+- When a password login gets `challenge` with `sms_code`, the report already carries the code in `account.stepup`, so call `/stepup` only when the person asks for a new one, within 15 minutes of siteverify.
 
 ## TOTP
 
-When the account has an authenticator app, capd lists `totp` before email and SMS and makes no code. Check the code yourself, then call `/trust` with the login's token.
+TOTP is the rotating code from an authenticator app. When the account has one, capd lists `totp` before email and SMS and makes no code of its own, so check the code yourself and then call `/trust` with the login's token.
 
 ```js
 import * as OTPAuth from "otpauth";
@@ -370,7 +370,7 @@ app.post("/stepup/totp", async (req, res) => {
 
 ## Sensitive changes
 
-Put the widget on the form and send the change as its event, with the signed-in user's email. Skip the code only when the answer has `proven: true`.
+A sensitive change is an edit to the account's email, password, phone, second factor or linked logins. Put the widget on the form, send the change as its event with the signed-in user's email, and skip the code only when the answer has `proven: true`.
 
 ```js
 app.post("/settings/email", requireSession, async (req, res) => {
@@ -397,7 +397,7 @@ app.post("/settings/email", requireSession, async (req, res) => {
 
 ## Recovery
 
-`recovery` is a sensitive event. The person isn't signed in, so siteverify gets the email they type, and you email them the code that comes back.
+`recovery` is a sensitive event for a person who can't sign in, so siteverify gets the email they type, and you email them the code that comes back.
 
 ```js
 app.post("/recover", async (req, res) => {
@@ -415,7 +415,7 @@ app.post("/recover", async (req, res) => {
 });
 ```
 
-Let the person reset their password or second factor once the code checks out with `/stepup/verify`, with `account` passed too, or when `proven` was `true`. Check `proven`, not `verdict`, because capd answers `allow` without proof in these cases:
+Let the person reset their password or second factor once `/stepup/verify` accepts the code, with `account` passed too, or when `proven` was `true`. Check `proven`, not `verdict`, because capd answers `allow` without proof in these cases:
 
 - account checks are off
 - `recovery` isn't ticked in **Ask for proof on these changes**
@@ -425,7 +425,7 @@ A forgotten password form works like a login with `event: "password_reset"`.
 
 ## Scheduled user sync {#sync-users-on-a-schedule}
 
-Run this once as a backfill, then every night from cron. It sends users that changed since the last run in batches of 1,000, and erases deleted ones from capd.
+A user sync copies your user table into capd so its checks know each account's emails, factors and activity. Run this script once as a backfill and then nightly from cron. Each run sends the users that changed since the last run in batches of 1,000 and erases deleted users from capd.
 
 ::: code-group
 

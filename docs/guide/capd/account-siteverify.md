@@ -4,15 +4,15 @@ description: "Every field of the account object you send to capd's siteverify, t
 
 # Siteverify fields
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
 Add an `account` object to a siteverify call, and capd answers with a verdict for that account. For the call itself, see [check the token with the account](./accounts.md#check-the-token-with-the-account). The same `account` object works on `/report`, `/stepup` and the privacy routes.
 
 ## Account fields
 
-Only `identifier` is needed. The other fields make the checks more accurate or describe the event.
+Only `identifier` is required, and the other fields make the checks more accurate or describe the event.
 
 | Field | Meaning |
 | --- | --- |
@@ -41,7 +41,7 @@ capd answers `verdict: "challenge"` with an `error` when it doesn't know an `eve
 
 ### Castle-compatible fields
 
-capd also takes the fields of Castle's risk API, so an existing Castle integration works without a rewrite.
+capd also takes the fields of Castle's risk API, a commercial account fraud service, so an existing Castle integration works without a rewrite.
 
 | Field | Meaning |
 | --- | --- |
@@ -60,13 +60,11 @@ Don't send these as `device`, since anyone can reproduce or fake them:
 - the `device.pawprint` from a siteverify answer
 - a browser fingerprint such as a FingerprintJS `visitorId`, which belongs in `fingerprint`
 
-Without `device`, capd falls back to its own [pawprint](./account-signals.md#device-pawprints).
+Without `device`, capd falls back to its own device hash, called a [pawprint](./account-signals.md#device-pawprints).
 
 ## Password spray detection
 
-A password spray tries one common password on many accounts. To let capd spot it without seeing the password, compute an HMAC-SHA256 of the typed password, keyed with a secret only your server knows, and send the first 4 hex characters as `password_tag`.
-
-Send the tag on siteverify. A report without the `response` token needs the tag in `account` again. 4 hex characters match thousands of passwords, so the tag doesn't reveal the password.
+Password spraying is an attack that attempts to steal accounts by testing one common password on many accounts. To let capd privately detect these, compute an HMAC-SHA256 of the typed password, keyed with a secret only your server knows, and send the first 4 hex characters as `password_tag` on siteverify.
 
 ## Account response
 
@@ -121,7 +119,7 @@ siteverify adds an `account` object to its answer:
 
 `challenge` means ask for more proof before you let the person in. `methods` lists what they can do, and `suggest` is the first of them.
 
-`deny` means refuse. Only your own rules and an [email check](./account-signals.md#email-checks) set to Block return `deny`. By default, capd's other built-in checks don't deny, so an attacker can't lock a targeted user out of their own account.
+`deny` means refuse. Only your own rules and an [email check](./account-signals.md#email-checks) set to Block return `deny`, so by default an attacker can't lock a targeted user out of their own account.
 
 Act on the verdict only [after the password check](./accounts.md#check-the-token-with-the-account), with the same error for a wrong password whatever the verdict says.
 
@@ -141,4 +139,4 @@ capd answers every siteverify, even when the account check can't run:
 | The check takes over 1.5 seconds | `allow` with `error: "assessment_timeout"`, or `challenge` for a sensitive change |
 | The check fails inside capd | `allow` with an `error`, or `challenge` for a sensitive change |
 
-An outage on capd's side never blocks your logins. To answer `challenge` for every event when the check times out, turn on [**Ask for a code when account checks time out**](./account-settings.md#when-account-checks-are-slow).
+An outage on capd's side doesn't block your logins unless you want it to. To answer `challenge` for every event when the check times out, turn on [**Ask for a code when account checks time out**](./account-settings.md#when-account-checks-are-slow).

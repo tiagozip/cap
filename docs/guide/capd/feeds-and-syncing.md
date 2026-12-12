@@ -4,7 +4,7 @@ description: "Keep a project's block, challenge and allow lists in step with you
 
 # Syncing
 
-::: warning Experimental beta
+::: warning Beta feature
 User, email and device entries and the sync API belong to account protection, an experimental beta that is off for each project until you turn on **Account protection** in its settings.
 :::
 
@@ -18,7 +18,7 @@ Each project has three lists:
 | Challenge list | Makes siteverify ask your site for a step-up code |
 | Allow list | Lets it skip the other account rules, through the "Allow accounts marked safe" rule |
 
-An entry can be a user, an email, a device, an IP or an IP range, and sits on one list at a time. Blocking an account you had marked safe moves it to the block list.
+An entry is a user, an email, a device, an IP or an IP range, and it sits on one list at a time, so blocking an account you had marked safe moves it to the block list.
 
 All three ways to keep the lists in step live in the project's **Settings**, under **Feeds and syncing**:
 
@@ -30,7 +30,7 @@ All three ways to keep the lists in step live in the project's **Settings**, und
 
 ## Sync API
 
-Your backend sends `POST /<site key>/sync` with the key's secret, the same one siteverify takes. The full URL is in the **Push endpoint** row under **Feeds and syncing**. This request blocks a user for a day, marks another user safe and removes an IP:
+Your backend sends `POST /<site key>/sync` with the same secret that siteverify takes, to the URL shown in the **Push endpoint** row under **Feeds and syncing**. This request blocks a user for a day, marks another user safe and removes an IP:
 
 ::: code-group
 
@@ -86,7 +86,7 @@ Each event names an action and at least one of `user`, `ip` or `device`:
 | `unblock` | Removes the entry from all three lists |
 | `unallow` | Removes the entry from the allow list only |
 
-Sync only changes and removes entries that sync added. An entry from the dashboard, an API key or a feed stays, and the event shows up in `errors`, so a leaked secret can't undo blocks you made yourself.
+Sync only changes and removes entries that sync added, so a leaked secret can't undo blocks you made yourself. An event that targets an entry from the dashboard, an API key or a feed leaves it in place and shows up in `errors`.
 
 ### Limits
 
@@ -114,7 +114,7 @@ A project webhook can tell your site when the project's lists change, so a ban y
 | Unblocked | An entry is removed with unblock |
 | Asked for a code | An entry goes on the challenge list |
 
-Allow list changes don't send anything. Click **Add mirror webhook** in **Feeds and syncing** to open the [webhook dialog](./webhooks.md#add-a-webhook) with the three conditions picked. Changes from the sync API aren't sent, so a site that both pushes and mirrors doesn't get its own bans back.
+Click **Add mirror webhook** in **Feeds and syncing** to open the [webhook dialog](./webhooks.md#add-a-webhook) with the three conditions picked. Allow list changes and changes from the sync API don't send anything, so a site that both pushes and mirrors doesn't get its own bans back.
 
 The body looks like this:
 
@@ -141,11 +141,11 @@ The body looks like this:
 
 `trigger` is `entity_blocked`, `entity_unblocked` or `entity_challenged`. `kind` is `user`, `device`, `ip` or `cidr`, and an email arrives as the `user` it resolves to. For users, `value` is the account hash and `label` is the name you synced, if any. `by` is one of the [entry sources](#entry-sources).
 
-One request carries up to 100 entities. Mirror webhooks are signed like any other webhook, so [check the `cap-signature` header](./webhooks.md#verify-signatures) before you trust one.
+One request carries up to 100 entities and is signed like any other webhook, so [check the `cap-signature` header](./webhooks.md#verify-signatures) before you trust it.
 
 ## Feeds
 
-A feed is an https URL on your site that lists users, emails, devices or IPs. Cap fetches it on a schedule, adds new entries and removes the ones that left the feed.
+A feed is an https URL on your site that lists users, emails, devices or IPs, which Cap fetches on a schedule to add new entries and remove the ones that left the feed.
 
 ### Feed setup
 
@@ -161,11 +161,11 @@ A feed is an https URL on your site that lists users, emails, devices or IPs. Ca
 | Check | Every 5 minutes to every week, by default every hour |
 | Extra headers | Up to 10 request headers |
 
-A project can have up to 10 feeds. Cap fetches a new feed right away, then on its schedule.
+A project can have up to 10 feeds, and Cap fetches a new feed right away and then on its schedule.
 
 ### Feed signatures {#check-the-signature}
 
-A feed is your site's ban list, so don't serve it to anyone who asks. Every fetch carries a `cap-signature: t=<unix seconds>,v1=<hex>` header. `v1` is the hex HMAC-SHA256 of `<t>.GET <url>`, keyed with the feed's whole secret, where `<url>` is the feed URL as saved. Check the header before you return the list, and answer `401` if it doesn't match:
+A feed is your site's ban list, so check the signature on every fetch before you return it. Each fetch carries a `cap-signature: t=<unix seconds>,v1=<hex>` header, where `v1` is the hex HMAC-SHA256 of `<t>.GET <url>` keyed with the feed's whole secret, and `<url>` is the feed URL as saved. Answer `401` when it doesn't match:
 
 ```js
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -190,7 +190,7 @@ app.get("/cap/bans.txt", (req, res) => {
 
 Use the fixed URL rather than rebuilding it from the request, because a proxy in front of your app can change the host or scheme.
 
-**Rotate secret** in the feed's menu makes a new secret and shows it once. Cap signs with it from the next fetch, so update your server right after you rotate. Feed secrets and header values are encrypted with `ADMIN_KEY`, so follow the steps to [change the admin key](./index.md#change-the-admin-key) when you change it.
+**Rotate secret** in the feed's menu makes a new secret and shows it once, and Cap signs with it from the next fetch, so update your server right after you rotate. Feed secrets and header values are encrypted with `ADMIN_KEY`, so follow the steps to [change the admin key](./index.md#change-the-admin-key) when you change it.
 
 ### Formats
 
@@ -234,11 +234,11 @@ If your feed sends an `ETag`, a `304` answer keeps the current entries. A run fa
 | Bad JSON | Doesn't parse, or doesn't hold a list |
 | Big drop | The run would remove more than half the entries of a feed that owns 20 or more |
 
-The big drop check stops an error page served with a `200` from clearing the list. If the shorter list is right, click **Run now** in the feed's menu to accept it.
+The big drop check stops an error page served with a `200` from clearing the list, and when the shorter list is right, clicking **Run now** in the feed's menu accepts it.
 
 The feeds table shows each feed's last run and any error. On [Cloudflare Workers](./workers.md), a feed runs at most every 30 minutes by default, whatever its **Check** setting.
 
-Feed URLs must use https and can't hold a username or password. By default Cap refuses private, loopback and link-local addresses. `WEBHOOK_ALLOW_PRIVATE=true` allows them, and plain http, for local development.
+Feed URLs must use https and can't hold a username or password. Cap also refuses private, loopback and link-local addresses unless you set `WEBHOOK_ALLOW_PRIVATE=true`, which allows them and plain http for local development.
 
 ### Feed ownership
 
@@ -264,4 +264,4 @@ Every entry records who added it. Mirror webhooks send it as `by`, and the dashb
 
 ## Admin API
 
-The admin API manages feeds under `/server/keys/:siteKey/feeds` and accepts 60 requests a minute. Your server documents every route at `/swagger`. Responses never include the secret after creation, or any header value. To keep a saved header when you edit a feed, send its name with an empty value. Edits, deletes and runs answer `409` while the feed is running.
+The admin API manages feeds under `/server/keys/:siteKey/feeds` accepts 60 requests a minute and documents every route at `/swagger` on your server. Responses never include a header value, or the secret after creation, so to keep a saved header when you edit a feed, send its name with an empty value. Edits, deletes and runs answer `409` while the feed is running.
