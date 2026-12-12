@@ -13,7 +13,11 @@ const FIELDS = {
     (v) => `${(v / 1000).toLocaleString()} seconds`,
   ],
   corsOrigins: ["Allowed websites", "cfgCorsEnabled"],
-  blockNonBrowserUA: ["Block non-browsers", "cfgBlockNonBrowserUA", onOff],
+  blockNonBrowserUA: [
+    "Block non-browsers",
+    "cfgBlockNonBrowserUA",
+    (v) => (v === null ? "Server default" : onOff(v)),
+  ],
   requiredHeaders: ["Required headers", "cfgRequiredHeadersEnabled"],
   protocol: [
     "Puzzle type",

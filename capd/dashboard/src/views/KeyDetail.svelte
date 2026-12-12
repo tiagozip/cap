@@ -1,7 +1,7 @@
 <script>
 import { onMount } from "svelte";
 import { Button, Empty } from "../components/cap/index.js";
-import { app } from "../lib/state.svelte.js";
+import { app, pageHref } from "../lib/state.svelte.js";
 import BlockHost from "./accounts/BlockHost.svelte";
 import { loadCustomSignals } from "./accounts/custom-signals.js";
 import {
@@ -32,6 +32,7 @@ const VIEWS = {
   protection: () => import("./protection/Protection.svelte"),
   configuration: () => import("./config/Configuration.svelte"),
   project: () => import("./config/Configuration.svelte"),
+  "account-settings": () => import("./config/Configuration.svelte"),
   audit: () => import("./audit/Audit.svelte"),
 };
 
@@ -66,7 +67,7 @@ $effect.pre(() => {
   history.replaceState(
     null,
     "",
-    `#/keys/${app.route.siteKey}/${to.tab}?show=${to.hash}`,
+    pageHref(`/keys/${app.route.siteKey}/${to.tab}?show=${to.hash}`),
   );
   app.route = { ...app.route, tab: to.tab };
 });

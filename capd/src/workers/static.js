@@ -12,15 +12,15 @@ const pagePolicy = (nonce) =>
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    `connect-src 'self' ${WIDGET_CDN}`,
+    `connect-src 'self' ${WIDGET_CDN} https://tiles.openfreemap.org`,
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",
-    "base-uri 'none'",
+    "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
   ].join("; ");
 
-export const servePage = async (name, set, page) => {
+export const servePage = async (name, set, page, base) => {
   set.headers["content-type"] = "text/html; charset=utf-8";
   set.headers["cache-control"] = "no-cache";
   set.headers["x-content-type-options"] = "nosniff";
@@ -38,7 +38,7 @@ export const servePage = async (name, set, page) => {
     .replaceAll("<script", `<script nonce="${nonce}"`)
     .replace(
       "<head>",
-      `<head><script nonce="${nonce}">window.CAP_SCRIPT_NONCE=${JSON.stringify(nonce)}${page ? `;window.CAP_PAGE=${JSON.stringify(page).replaceAll("<", "\\u003c")}` : ""}</script>${page?.preload ? `<link rel="preload" as="image" href="${page.preload}" fetchpriority="high">` : ""}`,
+      `<head>${base ? `<base href="${base}">` : ""}<script nonce="${nonce}">window.CAP_SCRIPT_NONCE=${JSON.stringify(nonce)}${page ? `;window.CAP_PAGE=${JSON.stringify(page).replaceAll("<", "\\u003c")}` : ""}</script>${page?.preload ? `<link rel="preload" as="image" href="${page.preload}" fetchpriority="high">` : ""}`,
     );
 };
 

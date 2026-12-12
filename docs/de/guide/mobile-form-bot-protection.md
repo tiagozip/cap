@@ -48,7 +48,7 @@ Ein ehrlicher Kompromiss: Proof-of-Work kostet CPU-Zeit, und schwache Handys lö
 
 ## Wie das Feld auf Mobilgeräten abschneidet
 
-- **reCAPTCHA v2 / hCaptcha:** Bildraster sind das mobile Worst-Case-Erlebnis, und beide fallen darauf zurück. reCAPTCHAs Client wiegt zudem über 500 KB. [Cap vs. reCAPTCHA →](./alternatives/recaptcha.md) · [Cap vs. hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha:** Bildraster sind das mobile Worst-Case-Erlebnis, und beide fallen darauf zurück. reCAPTCHAs Client wiegt zudem über 500 KB. [Cap vs. reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs. hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3:** unsichtbar, aber score-basiert, und die schwachen mobilen Signale (NAT, Webviews) drücken die Scores, ohne Einspruchsmöglichkeit.
 - **Turnstile:** unsichtbar und leicht, aber fingerprint-getrieben; Privatsphäre-Funktionen in mobilem Safari und Webviews sind bekannte Fehlerquellen, und du kannst das Urteil nicht übersteuern. [Cap vs. Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha:** PoW wie Cap, mechanisch also mobil in Ordnung, aber gehostet, nach Quote bepreist und nur PoW. [Cap vs. FriendlyCaptcha →](./alternatives/friendlycaptcha.md)

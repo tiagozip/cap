@@ -9,7 +9,14 @@ export function normalizeOrigin(value) {
     ? val
     : `${local ? "http" : "https"}://${val}`;
   try {
-    const parsed = new URL(withScheme);
+    const url = new URL(withScheme.replaceAll("*", "capwildcard0"));
+    const parsed = {
+      protocol: url.protocol,
+      username: url.username,
+      password: url.password,
+      hostname: url.hostname.replaceAll("capwildcard0", "*"),
+      origin: url.origin.replaceAll("capwildcard0", "*"),
+    };
     if (
       !["http:", "https:"].includes(parsed.protocol) ||
       parsed.username ||

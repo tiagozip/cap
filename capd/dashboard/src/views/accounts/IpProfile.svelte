@@ -13,7 +13,7 @@ import Icon from "../../components/Icon.svelte";
 import { api, qs } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import ActivityChart from "./ActivityChart.svelte";
 import Avatar from "./Avatar.svelte";
 import BlockActions from "./BlockActions.svelte";
@@ -105,7 +105,7 @@ let allUsers = $state(false);
 let allSignals = $state(false);
 </script>
 
-<PageHeader title={ip} back={{ href: `#/keys/${siteKey}/ips`, label: "All IPs" }}>
+<PageHeader title={ip} back={{ href: pageHref(`/keys/${siteKey}/ips`), label: "All IPs" }}>
   {#snippet actions()}
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
     <Menu width="w-64">
@@ -201,7 +201,7 @@ let allSignals = $state(false);
             <EntityList size={data.devices.length} empty="No devices in this range. Devices show up once the widget runs on the login page.">
               {#each data.devices as d (d.fp)}
                 {@const lists = d.lists.filter((l) => !isKeyList(siteKey, l.id)).map((l) => l.name).join(", ")}
-                <EntityRow href="#/keys/{siteKey}/devices/{d.fp}" primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={[d.failed && `${compact(d.failed)} failed`, lists && `on ${lists}`, "score on this IP"].filter(Boolean).join(", ")} meta={ago(d.last)} unit="events" count={d.n} scores={d.scores}>
+                <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={[d.failed && `${compact(d.failed)} failed`, lists && `on ${lists}`, "score on this IP"].filter(Boolean).join(", ")} meta={ago(d.last)} unit="events" count={d.n} scores={d.scores}>
                   {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                 </EntityRow>
               {/each}
@@ -215,7 +215,7 @@ let allSignals = $state(false);
               {#each allUsers ? data.accounts : data.accounts.slice(0, 12) as a (a.account)}
                 {@const [word, tone] = OUTCOMES[a.outcome] ?? OUTCOMES.checked}
                 {@const lists = a.lists.filter((l) => !isKeyList(siteKey, l.id)).map((l) => l.name).join(", ")}
-                <EntityRow href="#/keys/{siteKey}/users/{a.account}" primary={userName(a.label, a.account, a.name)} title="{userName(a.label, a.account, a.name)}, {a.account}" scores={a.scores}>
+                <EntityRow href={pageHref(`/keys/${siteKey}/users/${a.account}`)} primary={userName(a.label, a.account, a.name)} title="{userName(a.label, a.account, a.name)}, {a.account}" scores={a.scores}>
                   {#snippet lead()}<Avatar text={a.label} account={a.account} src={a.avatar} />{/snippet}
                   {#snippet sub()}<span class={tone}>{word}</span>, {ago(a.last)}{#if a.trusted}, trusts this network{/if}{#if lists}, on {lists}{/if}{/snippet}
                 </EntityRow>

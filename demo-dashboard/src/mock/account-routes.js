@@ -42,7 +42,7 @@ import {
   stepOf,
   THRESHOLD,
 } from "./accounts.js";
-import { resolveRange } from "./analytics.js";
+import { listEvents, parseFilters, resolveRange } from "./analytics.js";
 import { DAY, HOUR, h2 } from "./model.js";
 
 const LIST_PREFIX = { user: "account", device: "visitor", ip: "ip" };
@@ -1473,7 +1473,46 @@ export function accountRoutes({
       const list = within(sk, r).filter((e) => e.ip === ip);
       if (query.get("only") === "events")
         return { events: profileEvents(sk, list, query) };
-      if (!list.length) return fail("IP not found");
+      if (!list.length) {
+        const feed = listEvents(sk, {
+          range: query.get("range") ?? "30d",
+          filters: parseFilters([`ip:${ip}`]),
+          limit: 200,
+        }).events;
+        if (!feed.length) return fail("IP not found");
+        const e = feed[0];
+        return {
+          ip,
+          range: { from: r.from, to: r.to, bucket: r.bucket },
+          network: {
+            asn: e.asn ?? null,
+            org: e.asn_org ?? null,
+            country: e.country ?? null,
+            city: e.city ?? null,
+            lists: [],
+          },
+          intel: { kinds: [], residential: !!e.asn },
+          scores: scoreTotals([]),
+          explain: explainOf([]),
+          totals: {
+            events: feed.length,
+            accounts: 0,
+            devices: new Set(feed.map((x) => x.fp).filter(Boolean)).size,
+            first: feed.at(-1).ts,
+            last: e.ts,
+          },
+          accounts: [],
+          sharedByUsers: false,
+          devices: [],
+          signals: [],
+          countries: placeRows([]),
+          locations: locations([]),
+          lists: listsOf("ip", ip),
+          block: blockOf("ip", ip),
+          activity: activity([], r),
+          events: profileEvents(sk, [], query),
+        };
+      }
       const info = accountData().ipInfo.get(ip) ?? {};
       return {
         ip,

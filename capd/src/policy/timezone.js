@@ -25,6 +25,18 @@ function offsetOf(zone, now) {
   return offset;
 }
 
+export function cleanZone(zone) {
+  if (typeof zone !== "string" || zone.length > 64) return "";
+  if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(zone))
+    return "";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return "";
+  }
+}
+
 export function zoneMismatch(zone, country, now = Date.now()) {
   if (typeof zone !== "string" || zone.length > 64 || !country) return false;
   if (/^(Etc\/)?(UTC|GMT|UCT|Universal|Zulu)/i.test(zone)) return false;

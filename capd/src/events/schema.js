@@ -35,6 +35,7 @@ export const COLUMNS = [
   ["risk_ato", "nint"],
   ["risk_abuse", "nint"],
   ["path", "string"],
+  ["tz", "string"],
 ];
 
 export const COLUMN_NAMES = COLUMNS.map(([name]) => name);
@@ -105,6 +106,7 @@ const MAX_LEN = {
   asn_org: 128,
   rule: 64,
   path: 255,
+  tz: 64,
 };
 
 export function normalizeEvent(raw) {

@@ -21,7 +21,7 @@ import {
 } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import AccountListDialog from "./AccountListDialog.svelte";
 import { applyBlocks, openBlock } from "./blocking.svelte.js";
 import { clusterName, clusterTargets, linkText } from "./clusters.js";
@@ -266,7 +266,7 @@ const cell = "w-16 shrink-0 text-end text-[13px] tabular-nums";
       <EntityList size={rows.length} class="[&>li>span.flex>.truncate]:whitespace-normal [&>li>span.flex>.truncate]:[overflow-wrap:anywhere] [&>li]:py-2.5 [&>li>span>a]:min-h-6 [&>li>span>a]:leading-5">
         {#each rows as c (c.id)}
           {@const name = clusterName(c)}
-          <EntityRow href="#/keys/{sk}/clusters/{c.id}" primary={name} title={name}>
+          <EntityRow href={pageHref(`/keys/${sk}/clusters/${c.id}`)} primary={name} title={name}>
             {#snippet lead()}
               <Checkbox label="Select {name}" disabled={loading} checked={selected.has(c.id)} onchange={(on) => (on ? selected.add(c.id) : selected.delete(c.id))} />
               <span class="grid size-6 shrink-0 place-items-center rounded-md bg-foreground/8 text-muted-foreground @max-[520px]:hidden" aria-hidden="true"><Icon name="affiliate" size={13} /></span>

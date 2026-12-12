@@ -13,7 +13,7 @@ import { accountPeople } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName } from "../../lib/geo.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import { app, navigate, pageHref } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import AccountListDialog from "./AccountListDialog.svelte";
 import AccountToolbar from "./AccountToolbar.svelte";
@@ -313,7 +313,7 @@ const erase = async () => {
 let allDevices = $state(false);
 </script>
 
-<PageHeader {title} back={{ href: `#/keys/${siteKey}/users`, label: "All users" }}>
+<PageHeader {title} back={{ href: pageHref(`/keys/${siteKey}/users`), label: "All users" }}>
   {#snippet actions()}
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
   {/snippet}
@@ -399,7 +399,7 @@ let allDevices = $state(false);
             <EntityList size={profile.linked.devices.length} more={allDevices ? 0 : profile.linked.devices.length - 8} onmore={() => (allDevices = true)} empty="No devices in this range.">
               {#each allDevices ? profile.linked.devices : profile.linked.devices.slice(0, 8) as d (d.fp)}
                 {@const lists = d.lists.filter((l) => !isKeyList(siteKey, l.id)).map((l) => l.name).join(", ")}
-                <EntityRow href="#/keys/{siteKey}/devices/{d.fp}" primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={[ago(d.last), d.trusted && "trusted", lists && `on ${lists}`].filter(Boolean).join(", ")} scores={d.scores}>
+                <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={[ago(d.last), d.trusted && "trusted", lists && `on ${lists}`].filter(Boolean).join(", ")} scores={d.scores}>
                   {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                   {#snippet end()}
                     <Menu width="w-48">
@@ -443,7 +443,7 @@ let allDevices = $state(false);
                 {#each profile.trust.browsers as b (b.id)}
                   {@const device = profile.linked.devices.find((d) => d.fp === b.fp)}
                   {@const label = b.fp ? pawName(b.fp) : "Unknown browser"}
-                  <EntityRow href={b.fp ? `#/keys/${siteKey}/devices/${b.fp}` : null} primary={label} title={b.fp ? `Pawprint ${b.fp}` : `Browser ${b.id}`} secondary={device ? deviceName(device) : "Browser"} meta={b.at ? ago(b.at) : null}>
+                  <EntityRow href={b.fp ? pageHref(`/keys/${siteKey}/devices/${b.fp}`) : null} primary={label} title={b.fp ? `Pawprint ${b.fp}` : `Browser ${b.id}`} secondary={device ? deviceName(device) : "Browser"} meta={b.at ? ago(b.at) : null}>
                     {#snippet end()}<Button size="sm" variant="ghost" onclick={() => revokeOne("browser", b, label)} aria-label="Revoke {label}">Revoke</Button>{/snippet}
                   </EntityRow>
                 {/each}

@@ -48,7 +48,7 @@ faq:
 
 ## 各方案在移动端的表现
 
-- **reCAPTCHA v2 / hCaptcha：** 图片网格是移动端最糟糕的体验，而两者都会回退到它。reCAPTCHA 的客户端还重达 500 KB 以上。[Cap vs reCAPTCHA →](./alternatives/recaptcha.md) · [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha：** 图片网格是移动端最糟糕的体验，而两者都会回退到它。reCAPTCHA 的客户端还重达 500 KB 以上。[Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3：** 隐形，但基于评分，而移动端薄弱的信号（NAT、WebView）会拉低分数且无处申诉。
 - **Turnstile：** 隐形且轻量，但由指纹驱动；移动版 Safari 和 WebView 中的隐私功能是众所周知的报错来源，而且你无法推翻它的裁决。[Cap vs Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha：** 和 Cap 一样是 PoW，机制上在移动端没有问题，但它是托管服务、按配额计费，且只有 PoW。[Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)

@@ -1,5 +1,5 @@
 import { api } from "../../lib/api.js";
-import { navigate } from "../../lib/state.svelte.js";
+import { navigate, pageHref, pageQuery } from "../../lib/state.svelte.js";
 
 export const KIND_TABS = { user: "users", device: "devices", ip: "ips" };
 export const LIST_KINDS = { user: "account", device: "visitor", ip: "ip" };
@@ -26,13 +26,12 @@ export async function loadEntityLists(siteKey) {
   entityLists.loaded = true;
 }
 
-export const hashList = () =>
-  new URLSearchParams(location.hash.split("?")[1] ?? "").get("list") ?? "";
+export const hashList = () => pageQuery().get("list") ?? "";
 
 export function setListFilter(siteKey, tab, id) {
   entityLists.filter = id;
   const q = id ? `?list=${encodeURIComponent(id)}` : "";
-  history.replaceState(null, "", `#/keys/${siteKey}/${tab}${q}`);
+  history.replaceState(null, "", pageHref(`/keys/${siteKey}/${tab}${q}`));
 }
 
 export function openList(siteKey, list) {

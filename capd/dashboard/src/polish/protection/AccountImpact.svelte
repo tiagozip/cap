@@ -3,6 +3,7 @@ import { Segmented } from "../../components/cap/index.js";
 import Odometer from "../../components/cap/Odometer.svelte";
 import { api } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import Avatar from "../../views/accounts/Avatar.svelte";
 import { userName } from "../../views/accounts/profile.js";
 
@@ -162,7 +163,7 @@ const signed = (n) =>
         <ul class="-mx-1 flex flex-col">
           {#each data.samples.users.slice(0, 5) as u (u.account)}
             <li>
-              <a href="#/keys/{siteKey}/users/{u.account}" class="trail flex min-w-0 items-center gap-2 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover">
+              <a href={pageHref(`/keys/${siteKey}/users/${u.account}`)} class="trail flex min-w-0 items-center gap-2 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover">
                 <Avatar text={u.label} account={u.account} />
                 <span class="min-w-0 flex-1 truncate text-[13px]" title="{userName(u.label, u.account)}, {u.account}">{userName(u.label, u.account)}</span>
                 <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{compact(u.n)} {u.n === 1 ? "event" : "events"} {WORDS[u.from]} to {WORDS[u.to]}, {ago(u.last)}</span>

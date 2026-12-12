@@ -330,7 +330,7 @@ async function load(withGeo = false, quiet = false) {
   share = data;
   updated = Date.now();
   now = updated;
-  document.title = `${data.name} · Cap stats`;
+  document.title = `${data.name} – Cap stats`;
 }
 
 const download = () => {

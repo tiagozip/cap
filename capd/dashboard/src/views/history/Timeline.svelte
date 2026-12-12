@@ -12,7 +12,7 @@ import { fullFmt, timeFmt } from "../../lib/format.js";
 import Detail from "./Detail.svelte";
 import { actorDetail, actorName, dayLabel, hasDetail } from "./history.js";
 
-let { id = "history", description } = $props();
+let { id = "history", title = "Changes", description } = $props();
 
 const kinds = [
   ["", "All changes"],
@@ -95,7 +95,7 @@ const toggle = (eid) => {
 };
 </script>
 
-<Group {id} title="History" {description} flush>
+<Group {id} {title} {description} flush>
   {#snippet action()}
     <div class="flex items-center gap-2">
       <label class="sr-only" for="{id}-kind">Kind of change</label>
@@ -105,7 +105,7 @@ const toggle = (eid) => {
     </div>
   {/snippet}
   {#if entries === null}
-    <p class="px-5 py-5 text-sm text-muted-foreground" role="status">Loading history</p>
+    <p class="px-5 py-5 text-sm text-muted-foreground" role="status">Loading changes</p>
   {:else if error && !entries.length}
     <div class="flex flex-wrap items-center gap-3 px-5 py-5" role="alert">
       <p class="text-sm text-destructive">{error}</p>
@@ -117,7 +117,7 @@ const toggle = (eid) => {
       {#snippet action()}{#if kind || actor}<Button size="sm" onclick={() => { kind = ""; actor = ""; }}>Clear filters</Button>{/if}{/snippet}
     </Empty>
   {:else}
-    <div class="flex flex-col gap-5 px-5 pb-4">
+    <div class="flex flex-col gap-5 px-5 py-4">
       {#each days as day (day.label)}
         <section aria-label={day.label}>
           <h3 class="pb-1 text-xs font-medium text-muted-foreground">{day.label}</h3>

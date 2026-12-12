@@ -13,7 +13,7 @@ import { api, qs } from "../../lib/api.js";
 import { reasonLabel } from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import { app, go, navigate, pageHref } from "../../lib/state.svelte.js";
 import AccountsScene from "../../polish/first-run/AccountsScene.svelte";
 import TrafficChart from "../activity/TrafficChart.svelte";
 import { signalName } from "../explore/fields.js";
@@ -104,7 +104,7 @@ let retries = $state(0);
 
 const within = (filters) => drill([...filters, `range:${range}`]);
 const openRisky = (kind) => {
-  location.hash = `#/keys/${siteKey}/${kind}?preset=risky`;
+  go(`/keys/${siteKey}/${kind}?preset=risky`);
 };
 
 $effect(() => {
@@ -390,7 +390,7 @@ const topList = $derived(lists.find((l) => l.id === topTab) ?? lists[0]);
 const pickList = ([f]) => {
   if (f.startsWith("flag:")) {
     const v = f.slice(5);
-    location.hash = `#/keys/${siteKey}/signals/${v.slice(v.indexOf(":") + 1)}`;
+    go(`/keys/${siteKey}/signals/${v.slice(v.indexOf(":") + 1)}`);
     return;
   }
   within(["type:account", ...(f === "reason:" ? [] : [f])]);
@@ -398,11 +398,11 @@ const pickList = ([f]) => {
 </script>
 
 {#snippet usersAside()}
-  <a href="#/keys/{siteKey}/users?preset=risky" class="inline-flex h-8 items-center rounded-md px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">All risky users</a>
+  <a href={pageHref(`/keys/${siteKey}/users?preset=risky`)} class="inline-flex h-8 items-center rounded-md px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">All risky users</a>
 {/snippet}
 
 {#snippet devicesAside()}
-  <a href="#/keys/{siteKey}/devices?preset=risky" class="inline-flex h-8 items-center rounded-md px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">All risky devices</a>
+  <a href={pageHref(`/keys/${siteKey}/devices?preset=risky`)} class="inline-flex h-8 items-center rounded-md px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">All risky devices</a>
 {/snippet}
 
 {#snippet loadFailed(what)}
@@ -551,7 +551,7 @@ const pickList = ([f]) => {
           {:else if risk}
             <EntityList size={riskUsers.length} more={riskUsers.length-userLimit} onmore={() => userLimit+=5} empty="No user reached a score of {risk.threshold} in {rangeInfo.long}.">
               {#each shownUsers as u (u.account)}
-                <EntityRow href="#/keys/{siteKey}/users/{u.account}" primary={userName(u.label, u.account, u.name)} title="{userName(u.label, u.account, u.name)}, {u.account}" meta="{compact(u.n)} {u.n === 1 ? 'event' : 'events'}" scores={sameScore(shownUsers) ? null : scoresOf(u)}>
+                <EntityRow href={pageHref(`/keys/${siteKey}/users/${u.account}`)} primary={userName(u.label, u.account, u.name)} title="{userName(u.label, u.account, u.name)}, {u.account}" meta="{compact(u.n)} {u.n === 1 ? 'event' : 'events'}" scores={sameScore(shownUsers) ? null : scoresOf(u)}>
                   {#snippet lead()}<Avatar text={u.label} account={u.account} src={u.avatar} />{/snippet}
                   {#snippet sub()}{`${u.devices} ${u.devices === 1 ? "device" : "devices"}, `}{@render outcome(u)}{/snippet}
                 </EntityRow>
@@ -568,7 +568,7 @@ const pickList = ([f]) => {
           {:else if risk}
             <EntityList size={riskDevices.length} more={riskDevices.length-deviceLimit} onmore={() => deviceLimit+=4} empty="No device reached a score of {risk.threshold} in {rangeInfo.long}.">
               {#each shownDevices as d (d.fp)}
-                <EntityRow href="#/keys/{siteKey}/devices/{d.fp}" primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" scores={scoresOf(d)}>
+                <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" scores={scoresOf(d)}>
                   {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                   {#snippet sub()}<span class={d.accounts > 1 ? "text-warning" : ""}>{d.accounts} {d.accounts === 1 ? "user" : "users"}</span>{`, ${compact(d.n)} ${d.n === 1 ? "event" : "events"}`}{/snippet}
                 </EntityRow>

@@ -572,9 +572,9 @@ const mapOf = (ins) => {
 {/snippet}
 
 {#snippet risingSkeleton()}
-  <span class="flex flex-wrap gap-2">
-    {#each Array(6) as _, k (k)}
-      <span class="flex h-8 items-center gap-2 rounded-lg border border-border px-2.5"><Bone height="1rem" width="1rem" radius="4px" /><Bone height="0.625rem" width="{4 + ((k * 3) % 5)}rem" radius="4px" /></span>
+  <span class="flex flex-col gap-4 py-1">
+    {#each Array(5) as _, k (k)}
+      <span class="flex items-center gap-3"><Bone height="1rem" width="1rem" radius="4px" /><span class="flex flex-1 flex-col gap-1.5"><Bone height="0.625rem" width="{6 + ((k * 3) % 5)}rem" radius="4px" /><Bone height="0.5rem" width="5rem" radius="4px" /></span><Bone height="0.625rem" width="2rem" radius="4px" /></span>
     {/each}
   </span>
 {/snippet}
@@ -670,19 +670,6 @@ const mapOf = (ins) => {
     </div>
   </Card>
 
-  <InsightCard title="Rising this week">
-    {#snippet aside()}<span class="pe-2 text-sm text-muted-foreground">Last 7 days against the 7 before</span>{/snippet}
-    {#if rising?.failed}
-      <p class="text-sm text-muted-foreground">Could not load this week's changes.</p>
-    {:else if rising?.young || (retention && retention < 14)}
-      <p class="text-sm text-muted-foreground">{rising?.young ? "Cap needs two full weeks of events to compare." : `Cap keeps ${retention} days of events, which is too short to compare two weeks.`}</p>
-    {:else}
-      <Skeleton data={rising} skeleton={risingSkeleton} label="Loading changes">
-        {#snippet children(p)}{#await moversView then { default: Movers }}<Movers now={p.now} before={p.before} totals={p.totals} href={(f) => keyHref("events", [...f, "range:7d"])} />{/await}{/snippet}
-      </Skeleton>
-    {/if}
-  </InsightCard>
-
   <div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
     <InsightCard title="Where traffic comes from" class="lg:col-span-2 {loading && insights ? 'opacity-60' : ''}">
       {#snippet tabs()}
@@ -721,6 +708,17 @@ const mapOf = (ins) => {
         {/snippet}
       </Skeleton>
     </InsightCard>
+    <InsightCard title="Changes from last week">
+      {#if rising?.failed}
+        <p class="text-sm text-muted-foreground">Could not load this week's changes.</p>
+      {:else if rising?.young || (retention && retention < 14)}
+        <p class="text-sm text-muted-foreground">{rising?.young ? "Cap needs two full weeks of events to compare." : `Cap keeps ${retention} days of events, which is too short to compare two weeks.`}</p>
+      {:else}
+        <Skeleton data={rising} skeleton={risingSkeleton} label="Loading changes">
+          {#snippet children(p)}{#await moversView then { default: Movers }}<Movers now={p.now} before={p.before} totals={p.totals} href={(f) => keyHref("events", [...f, "range:7d"])} />{/await}{/snippet}
+        </Skeleton>
+      {/if}
+    </InsightCard>
     <Breakdown visible={7} tabs={tabs.threats} stale={loading && !!top} href={link} />
     <Breakdown tabs={tabs.locations} stale={loading && !!top} href={link} onpeek={(field, v) => (peek = field === "country" ? v : null)} />
     <Breakdown tabs={tabs.clients} stale={loading && !!top} href={link} />
@@ -741,7 +739,7 @@ const mapOf = (ins) => {
         {/snippet}
       </Skeleton>
     </InsightCard>
-    <InsightCard title="Browsers behind many addresses" class="lg:col-span-2 xl:col-span-3 {loading && insights ? 'opacity-60' : ''}">
+    <InsightCard title="Browsers behind many addresses" class="xl:col-span-2 {loading && insights ? 'opacity-60' : ''}">
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading browsers">
         {#snippet children(i)}{#await sharedView then { default: SharedClients }}<SharedClients rows={i.shared} href={link} />{/await}{/snippet}
       </Skeleton>

@@ -1,18 +1,23 @@
 <script>
+import { untrack } from "svelte";
 import {
   Button,
   Checkbox,
   Group,
+  Icon,
   Input,
   Row,
+  Segmented,
   Select,
   Switch,
 } from "../../components/cap/index.js";
+import { Collapsible, CollapsibleContent } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
 import { SENSITIVE_EVENT_NAMES } from "../../lib/catalog.svelte.js";
-import { ACCOUNT_LIMITS } from "./form.js";
+import EmailChecks from "../protection/EmailChecks.svelte";
+import { ACCOUNT_LIMITS, CODE_LIMIT_FIELDS } from "./form.js";
 
-let { form = $bindable(), errors = {} } = $props();
+let { form = $bindable(), errors = {}, page = "project" } = $props();
 let supported = $state(true);
 api("GET", "/about").then((r) => {
   supported = r?.runtime !== "cloudflare-workers";
@@ -294,73 +299,123 @@ const NOUNS = {
 };
 
 const fieldsOf = (row) => row.parts.filter((_, i) => i % 2 === 0);
+const isDefault = (k) => Number(form.accountLimits[k]) === ACCOUNT_LIMITS[k][0];
+const baseOf = (k) =>
+  THRESHOLD_FIELDS.includes(k) && level !== "custom"
+    ? presetValue(k, level)
+    : ACCOUNT_LIMITS[k][0];
 const changed = (row) =>
-  fieldsOf(row).some(
-    (k) => Number(form.accountLimits[k]) !== ACCOUNT_LIMITS[k][0],
-  );
+  fieldsOf(row).some((k) => Number(form.accountLimits[k]) !== baseOf(k));
 const reset = (row) => {
   for (const k of fieldsOf(row)) form.accountLimits[k] = ACCOUNT_LIMITS[k][0];
 };
+
+const THRESHOLD_FIELDS = Object.keys(ACCOUNT_LIMITS).filter(
+  (k) => !CODE_LIMIT_FIELDS.includes(k),
+);
+const SCORES = ["takeoverScore", "abuseScore", "riskyScore"];
+const POINTS = ["fastSolveBot", "agentBot", "verifiedAgentBot"];
+const LEVELS = {
+  relaxed: "Fewer codes for real people. Attacks get twice the attempts.",
+  balanced: "Cap's defaults.",
+  strict: "Steps in after half the attempts. Real people see more codes.",
+};
+const presetValue = (k, level) => {
+  const [d, min, max] = ACCOUNT_LIMITS[k];
+  if (level === "balanced") return d;
+  const up = level === "relaxed";
+  const v = SCORES.includes(k)
+    ? d + (up ? 10 : -10)
+    : POINTS.includes(k)
+      ? Math.round(d * (up ? 0.5 : 1.5))
+      : Math.round(up ? d * 2 : d / 2);
+  return Math.min(max, Math.max(min, v));
+};
+const level = $derived(
+  Object.keys(LEVELS).find((l) =>
+    THRESHOLD_FIELDS.every(
+      (k) => Number(form.accountLimits[k]) === presetValue(k, l),
+    ),
+  ) ?? "custom",
+);
+const setLevel = (l) => {
+  for (const k of THRESHOLD_FIELDS) form.accountLimits[k] = presetValue(k, l);
+};
+const tuned = $derived(
+  level === "custom" ? THRESHOLD_FIELDS.filter((k) => !isDefault(k)).length : 0,
+);
+const limitsChanged = $derived(
+  CODE_LIMIT_FIELDS.filter((k) => !isDefault(k)).length,
+);
+const hasError = (fields) => fields.some((k) => errors[`account.${k}`]);
+let tuneOpen = $state(untrack(() => level === "custom"));
+let limitsOpen = $state(false);
+const tuneShown = $derived(tuneOpen || hasError(THRESHOLD_FIELDS));
+const limitsShown = $derived(limitsOpen || hasError(CODE_LIMIT_FIELDS));
 </script>
 
 {#if supported}
-<div id="sec-accounts" class="scroll-mt-20">
-<Group id="cfgAccounts" title="Accounts">
+{#if page === "project"}
+<div id="sec-features" class="scroll-mt-20">
+<Group id="cfgFeatures" title="Features">
   <Row
     label="Account protection"
     for="cfgAccountEnabled"
     tag="Experimental beta"
-    help="Catches account takeovers and fake signups. It's experimental and may change."
+    help="Catches account takeovers and fake signups."
   >
     <Switch id="cfgAccountEnabled" bind:checked={form.accountEnabled} />
   </Row>
-  {#if form.accountEnabled}
-    <Row
-      label="Act on account checks"
-      for="cfgAccountEnforce"
-      help="When off, Cap only records what it would do."
-    >
-      <Switch id="cfgAccountEnforce" bind:checked={form.accountEnforce} />
-    </Row>
-    <Row
-      label="Longest puzzle"
-      for="cfgAccountMaxFactor"
-      help="For networks that fail many logins."
-    >
-      <Select
-        id="cfgAccountMaxFactor"
-        class="w-full md:w-48"
-        options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, n === 1 ? "The normal puzzle" : `${n}x the normal puzzle`])}
-        bind:value={form.accountMaxFactor}
-      />
-    </Row>
-    <Row
-      label="Slow down attacks on the whole site"
-      for="cfgAccountSitePressure"
-      help="Longer puzzles for everyone while most logins fail."
-    >
-      <Switch id="cfgAccountSitePressure" bind:checked={form.accountSitePressure} />
-    </Row>
-    {@render proof()}
-  {/if}
 </Group>
 </div>
-{#if form.accountEnabled}
-<div id="sec-limits" class="scroll-mt-20">
-<Group id="cfgAccountLimits" title="Code limits">
-    {#each LIMIT_ROWS as row (row.id)}
-      {@render limit(row)}
-    {/each}
-    <Row
-      label="Refuse texts to premium-rate numbers"
-      for="cfgAccountRefusePaid"
-      help="These numbers bill you per text. Off, Cap only flags them."
-    >
-      <Switch id="cfgAccountRefusePaid" bind:checked={form.accountRefusePaid} />
-    </Row>
+{:else}
+<div id="sec-mode" class="scroll-mt-20">
+<Group id="cfgAccounts" title="Checks">
+  <Row
+    label="Act on account checks"
+    for="cfgAccountEnforce"
+    help="When off, Cap only records what it would do."
+  >
+    <Switch id="cfgAccountEnforce" bind:checked={form.accountEnforce} />
+  </Row>
+  <Row label="Sensitivity" help={LEVELS[level] ?? "Some thresholds below differ from every preset."}>
+    <Segmented
+      class="self-start md:self-auto"
+      label="Sensitivity"
+      bind:value={() => level, (l) => setLevel(l)}
+      options={[
+        ["relaxed", "Relaxed"],
+        ["balanced", "Balanced"],
+        ["strict", "Strict"],
+        ...(level === "custom" ? [["custom", "Custom"]] : []),
+      ]}
+    />
+  </Row>
+  <Row
+    label="Longest puzzle"
+    for="cfgAccountMaxFactor"
+    help="For networks that fail many logins."
+  >
+    <Select
+      id="cfgAccountMaxFactor"
+      class="w-full md:w-48"
+      options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, n === 1 ? "The normal puzzle" : `${n}x the normal puzzle`])}
+      bind:value={form.accountMaxFactor}
+    />
+  </Row>
+  <Row
+    label="Slow down attacks on the whole site"
+    for="cfgAccountSitePressure"
+    help="Longer puzzles for everyone while most logins fail."
+  >
+    <Switch id="cfgAccountSitePressure" bind:checked={form.accountSitePressure} />
+  </Row>
+  {@render disclosure("sec-thresholds", tuneShown, () => (tuneOpen = !tuneOpen), "Fine-tune thresholds", tuned ? `${tuned} changed` : "")}
 </Group>
 </div>
-<div id="sec-thresholds" class="flex scroll-mt-20 flex-col gap-6">
+<Collapsible open={tuneShown} class="contents">
+<CollapsibleContent id="sec-thresholds" class="scroll-mt-20">
+<div class="flex flex-col gap-6">
 {#each CHECK_GROUPS as group (group.id)}
 <Group id="cfg-{group.id}" title={group.title}>
   {#each group.rows as row (row.id)}
@@ -369,8 +424,53 @@ const reset = (row) => {
 </Group>
 {/each}
 </div>
+</CollapsibleContent>
+</Collapsible>
+<div id="sec-email" class="scroll-mt-20">
+<Group id="cfgEmailChecks" title="Email checks">
+  <EmailChecks />
+</Group>
+</div>
+<div id="sec-proof" class="scroll-mt-20">
+<Group id="cfgAccountProof" title="Sensitive changes">
+  {@render proof()}
+</Group>
+</div>
+<div id="sec-limits" class="scroll-mt-20">
+<Group id="cfgAccountLimits" title="Code limits">
+  <Row
+    label="Refuse texts to premium-rate numbers"
+    for="cfgAccountRefusePaid"
+    help="These numbers bill you per text. Off, Cap only flags them."
+  >
+    <Switch id="cfgAccountRefusePaid" bind:checked={form.accountRefusePaid} />
+  </Row>
+  {#if limitsShown}
+    {#each LIMIT_ROWS as row (row.id)}
+      {@render limit(row)}
+    {/each}
+  {/if}
+  {@render disclosure(undefined, limitsShown, () => (limitsOpen = !limitsOpen), "Sending limits", limitsChanged ? `${limitsChanged} changed` : "")}
+</Group>
+</div>
 {/if}
 {/if}
+
+{#snippet disclosure(controls, open, toggle, label, note)}
+  <div class="py-3">
+    <button
+      type="button"
+      class="flex cursor-pointer items-center gap-1.5 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      aria-expanded={open}
+      aria-controls={controls}
+      onclick={toggle}
+    >
+      <Icon name="right" size={12} class="transition-[rotate] duration-150 motion-reduce:transition-none {open ? 'rotate-90' : ''}" />
+      {label}
+      {#if note}<span class="text-faint-foreground tabular-nums">{note}</span>{/if}
+    </button>
+  </div>
+{/snippet}
 
 {#snippet limit(row)}
   {@const error = fieldsOf(row).map((k) => errors[`account.${k}`]).find(Boolean)}
@@ -413,10 +513,10 @@ const reset = (row) => {
       label="Ask for proof on these changes"
       help="Untrusted browsers need a code first."
     >
-      <fieldset class="grid w-full gap-x-6 gap-y-2.5 sm:grid-cols-2 md:max-w-sm">
+      <fieldset class="grid w-full grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-6 gap-y-2.5 md:max-w-sm">
         <legend class="sr-only">Sensitive changes</legend>
         {#each Object.entries(SENSITIVE_EVENT_NAMES) as [id, name] (id)}
-          <label class="flex cursor-pointer items-center gap-2.5 text-sm">
+          <label class="flex min-w-0 cursor-pointer items-center gap-2.5 text-sm">
             <Checkbox
               label={name}
               bind:checked={
@@ -427,7 +527,7 @@ const reset = (row) => {
                     : form.accountSensitive.filter((x) => x !== id))
               }
             />
-            <span class="whitespace-nowrap">{name}</span>
+            <span class="min-w-0">{name}</span>
           </label>
         {/each}
       </fieldset>

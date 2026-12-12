@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
 } from "../../components/ui/index.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import { copy } from "../../lib/ui.svelte.js";
 import { openBlock } from "../accounts/blocking.svelte.js";
 import { FIELD_LABELS, lowerLabel } from "./fields.js";
@@ -56,7 +57,7 @@ const name = $derived(
     >
       <MenuLabel><span class="block truncate" title={target.text}>{target.text}</span></MenuLabel>
       {#if profile}
-        <MenuItem icon="user" href="#/keys/{siteKey}/{profile[0]}/{encodeURIComponent(target.value)}">{profile[1]}</MenuItem>
+        <MenuItem icon="user" href={pageHref(`/keys/${siteKey}/${profile[0]}/${encodeURIComponent(target.value)}`)}>{profile[1]}</MenuItem>
         <MenuSeparator />
       {/if}
       {#if onshow}

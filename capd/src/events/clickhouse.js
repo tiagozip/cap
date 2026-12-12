@@ -142,6 +142,7 @@ export function createClickhouseStore({
         risk_ato Nullable(UInt8),
         risk_abuse Nullable(UInt8),
         path String,
+        tz LowCardinality(String),
         INDEX ip_idx ip TYPE bloom_filter GRANULARITY 4,
         INDEX id_idx id TYPE bloom_filter GRANULARITY 4
       ) ENGINE = MergeTree
@@ -149,7 +150,7 @@ export function createClickhouseStore({
       ORDER BY (site_key, ts)
       ${ttl(retentionDays)}`);
       await request(
-        "ALTER TABLE events ADD COLUMN IF NOT EXISTS city LowCardinality(String), ADD COLUMN IF NOT EXISTS lat Nullable(Float32), ADD COLUMN IF NOT EXISTS lon Nullable(Float32), ADD COLUMN IF NOT EXISTS account String, ADD COLUMN IF NOT EXISTS action LowCardinality(String), ADD COLUMN IF NOT EXISTS risk_ato Nullable(UInt8), ADD COLUMN IF NOT EXISTS risk_abuse Nullable(UInt8), ADD COLUMN IF NOT EXISTS path String",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS city LowCardinality(String), ADD COLUMN IF NOT EXISTS lat Nullable(Float32), ADD COLUMN IF NOT EXISTS lon Nullable(Float32), ADD COLUMN IF NOT EXISTS account String, ADD COLUMN IF NOT EXISTS action LowCardinality(String), ADD COLUMN IF NOT EXISTS risk_ato Nullable(UInt8), ADD COLUMN IF NOT EXISTS risk_abuse Nullable(UInt8), ADD COLUMN IF NOT EXISTS path String, ADD COLUMN IF NOT EXISTS tz LowCardinality(String)",
       );
       await request(`CREATE TABLE IF NOT EXISTS rollup (
         site_key LowCardinality(String),

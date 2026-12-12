@@ -176,7 +176,7 @@ A browser update can change one of the traits behind a pawprint, which gives the
 
 ## Email checks
 
-The **Email checks** card on a key's **Protection** page gives each class of address one action: **Off**, **Flag** to add its signal to the scores, **Ask for a code**, or **Block**. The actions apply to signups, and also to logins when **Also check logins** is on. In observe mode, capd records Ask for a code and Block but answers `allow`.
+**Email checks** under **Accounts > Settings** gives each class of address one action: **Off**, **Flag** to add its signal to the scores, **Ask for a code**, or **Block**. The actions apply to signups, and also to logins when **Also check logins** is on. In observe mode, capd records Ask for a code and Block but answers `allow`.
 
 | Class | Matches | Default |
 | --- | --- | --- |

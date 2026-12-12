@@ -3,6 +3,7 @@ import { Button } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { Card } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
+import { go } from "../../lib/state.svelte.js";
 import { signalName } from "../explore/fields.js";
 import { drill } from "./profile.js";
 
@@ -107,7 +108,7 @@ const takeover = $derived.by(() => {
           `flag:${lead.v}`,
           `range:${range}`,
         ]);
-      location.hash = `#/keys/${siteKey}/users?preset=risky`;
+      go(`/keys/${siteKey}/users?preset=risky`);
     },
   };
 });

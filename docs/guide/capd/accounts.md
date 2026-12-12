@@ -203,7 +203,7 @@ Each of `emails`, `usernames` and `phones` takes up to 16 entries, and `factors`
 
 ## Enforce mode {#go-live}
 
-Watch the **Accounts** pages for a few days in observe mode, and when the verdicts capd would have given look right, turn on **Act on account checks** in **Project settings**, under **Accounts**. From then on capd answers with real verdicts and makes puzzles harder for attacking networks. The other switches are in the [account settings](./account-settings.md).
+Watch the **Accounts** pages for a few days in observe mode, and when the verdicts capd would have given look right, turn on **Act on account checks** under **Accounts > Settings**. From then on capd answers with real verdicts and makes puzzles harder for attacking networks. The other switches are in the [account settings](./account-settings.md).
 
 ### Observe mode exceptions {#what-acts-in-observe-mode}
 

@@ -15,7 +15,7 @@ import { SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, go, pageHref } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import { ruleDraft } from "../rules/draft.svelte.js";
 import { ACTION_LABELS } from "../rules/rules.js";
@@ -110,7 +110,7 @@ const createRule = () => {
         : { field: "flag", op: "has", value: data.flag },
     ],
   };
-  location.hash = `#/keys/${siteKey}/rules`;
+  go(`/keys/${siteKey}/rules`);
 };
 
 const blockAll = (entity) =>
@@ -166,13 +166,13 @@ async function removeCustom() {
   if (!res?.success) return toast(res?.error || "Couldn't delete it", "error");
   toast("Signal deleted");
   await loadCustomSignals(siteKey);
-  location.hash = `#/keys/${siteKey}/signals`;
+  go(`/keys/${siteKey}/signals`);
 }
 
 const rangeLong = $derived(RANGES.find((r) => r.id === range)?.long);
 const rangeFilter = $derived(`range:${range}`);
 const explore = () => drill([`flag:${data.flag}`, rangeFilter]);
-const signalHref = (s) => `#/keys/${siteKey}/signals/${s.id}`;
+const signalHref = (s) => pageHref(`/keys/${siteKey}/signals/${s.id}`);
 const SHOWN = 8;
 let whoTab = $state("users");
 let whoAll = $state(false);
@@ -351,7 +351,7 @@ const userOutcomes = $derived(
 const deviceRings = $derived(ringsVary(data?.devices ?? []));
 </script>
 
-<PageHeader title={data?.name ?? "Signal"} back={{ href: `#/keys/${siteKey}/signals`, label: "All signals" }}>
+<PageHeader title={data?.name ?? "Signal"} back={{ href: pageHref(`/keys/${siteKey}/signals`), label: "All signals" }}>
   {#snippet meta()}
     {#if data?.override?.off || custom?.enabled === false}<span class="text-muted-foreground max-sm:hidden" role="status">Turned off</span>{/if}
   {/snippet}
@@ -389,7 +389,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
   {#if missing}
     <Empty art="signals" title="Cap doesn't have this signal">
       "{name}" isn't a signal or account reason Cap knows about.
-      {#snippet action()}<Button href="#/keys/{siteKey}/signals">Show all signals</Button>{/snippet}
+      {#snippet action()}<Button href={pageHref(`/keys/${siteKey}/signals`)}>Show all signals</Button>{/snippet}
     </Empty>
   {:else if failed && !data}
     <Empty art="offline" title="Couldn't load this signal">
@@ -437,7 +437,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
                   <EntityList size={whoRows.length} empty="These events didn't name a user.">
                     {#each whoRows as u (u.account)}
                       {@const [word, tone] = outcome(u)}
-                      <EntityRow href="#/keys/{siteKey}/users/{u.account}" primary={userName(u.label, u.account)} title="{userName(u.label, u.account)}, {u.account}" scores={userRings ? u.scores : null}>
+                      <EntityRow href={pageHref(`/keys/${siteKey}/users/${u.account}`)} primary={userName(u.label, u.account)} title="{userName(u.label, u.account)}, {u.account}" scores={userRings ? u.scores : null}>
                         {#snippet lead()}<Avatar text={u.label} account={u.account} />{/snippet}
                         {#snippet end()}
                           {#if userOutcomes}<span class="w-28 shrink-0 text-end text-xs whitespace-nowrap max-sm:w-auto {tone}">{word}</span>{/if}
@@ -450,7 +450,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
                 {:else if whoTab === "devices"}
                   <EntityList size={whoRows.length} empty="These events didn't carry a pawprint.">
                     {#each whoRows as d (d.fp)}
-                      <EntityRow href="#/keys/{siteKey}/devices/{d.fp}" primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary="{compact(d.users)} {d.users === 1 ? 'user' : 'users'}, {ago(d.last)}" meta="{nf.format(d.n)} {d.n === 1 ? 'event' : 'events'}" scores={deviceRings ? d.scores : null}>
+                      <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary="{compact(d.users)} {d.users === 1 ? 'user' : 'users'}, {ago(d.last)}" meta="{nf.format(d.n)} {d.n === 1 ? 'event' : 'events'}" scores={deviceRings ? d.scores : null}>
                         {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                       </EntityRow>
                     {/each}
@@ -518,7 +518,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
                   {#if data.policies.using.length}
                     <EntityList size={data.policies.using.length}>
                       {#each data.policies.using as p (p.id)}
-                        <EntityRow href="#/keys/{siteKey}/rules" primary={p.name} title={p.name} secondary="{ACTION_LABELS[p.action] ?? p.action}{p.enabled ? '' : ', turned off'}" meta={p.events ? `matched ${compact(p.events)}` : "no matches"} />
+                        <EntityRow href={pageHref(`/keys/${siteKey}/rules`)} primary={p.name} title={p.name} secondary="{ACTION_LABELS[p.action] ?? p.action}{p.enabled ? '' : ', turned off'}" meta={p.events ? `matched ${compact(p.events)}` : "no matches"} />
                       {/each}
                     </EntityList>
                     <Button size="sm" class="mt-2 self-start sm:hidden" onclick={createRule}>Create a rule</Button>

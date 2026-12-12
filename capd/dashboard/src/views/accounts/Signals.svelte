@@ -11,7 +11,7 @@ import {
 import { SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import RuleSpark from "../../polish/protection/RuleSpark.svelte";
 import CustomSignalEditor from "./CustomSignalEditor.svelte";
@@ -153,7 +153,7 @@ async function create(draft) {
   return res;
 }
 
-const href = (s) => `#/keys/${sk}/signals/${s.id}`;
+const href = (s) => pageHref(`/keys/${sk}/signals/${s.id}`);
 const delta = (s) => {
   if (!s.previous) return "new";
   if (!s.events || s.events > s.previous * 10)

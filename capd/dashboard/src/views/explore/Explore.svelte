@@ -31,7 +31,13 @@ import { accountLabels, wantLabels } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
 import { samples } from "../../lib/samples.js";
-import { app, navigate, setQuery, toQuery } from "../../lib/state.svelte.js";
+import {
+  app,
+  navigate,
+  pageHref,
+  setQuery,
+  toQuery,
+} from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import AccountListDialog from "../accounts/AccountListDialog.svelte";
 import { applyBlocks, openBlock } from "../accounts/blocking.svelte.js";
@@ -1100,7 +1106,7 @@ const emptyText = $derived(
         {nf.format(page * PAGE + 1)} to {nf.format(page * PAGE + data.rows.length)} of {nf.format(data.total)}{data.by === "none" ? "" : ` ${lowerLabel(GROUPS[data.by].label)}, sorted by ${SORT_TEXT[sort] ?? "most events"}`}
       </span>
       {#if data.by !== "none" && DIRECTORY[data.by]}
-        <a href="#/keys/{sk}/{DIRECTORY[data.by]}" class="rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Browse every {lowerLabel(GROUPS[data.by].one)}</a>
+        <a href={pageHref(`/keys/${sk}/${DIRECTORY[data.by]}`)} class="rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Browse every {lowerLabel(GROUPS[data.by].one)}</a>
       {/if}
       <Pagination class="mx-0 w-auto">
         <PaginationContent>

@@ -18,7 +18,7 @@ import { contextFields, recordEvent } from "./events/index.js";
 import { ipKinds } from "./ipintel.js";
 import { evaluateRules, getRules } from "./policy/rules.js";
 import { applySignalPolicy } from "./policy/signals.js";
-import { zoneMismatch } from "./policy/timezone.js";
+import { cleanZone, zoneMismatch } from "./policy/timezone.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { getServerSettings } from "./server-settings.js";
 import { getFiltering, getRatelimit } from "./settings-cache.js";
@@ -591,6 +591,7 @@ export const capServer = new Elysia({
           ).join("")
         : "";
 
+      ctx.tz = cleanZone(result.zone);
       const behavior = result.behavior;
       const agent = behavior?.agent ?? result.agent;
       const base = {

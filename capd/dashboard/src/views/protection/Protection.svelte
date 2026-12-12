@@ -40,9 +40,7 @@ import { loadSample } from "../../polish/protection/impact.js";
 import { policyDiff } from "../../polish/protection/policy.js";
 import BlockRules from "../config/BlockRules.svelte";
 import { PRESETS, presetOf } from "../config/presets.js";
-import { accountsOn } from "../keyTabs.js";
 import Rules from "../rules/Rules.svelte";
-import EmailChecks from "./EmailChecks.svelte";
 
 const key = app.key;
 
@@ -216,25 +214,31 @@ const matches = (...texts) => {
   const q = checkQuery.trim().toLowerCase();
   return !q || texts.some((t) => t?.toLowerCase().includes(q));
 };
-let show = $state("all");
+const signalRelevant = (s) =>
+  !!seen?.[s.id] || s.id in saved.signals || s.id in form.signals;
+const agentRelevant = (id) =>
+  !!agentSeen[id] || id in saved.agentActions || id in form.agentActions;
+const seenCount = $derived(
+  seen
+    ? signals.filter(signalRelevant).length +
+        catalog.agents.filter(([id]) => agentRelevant(id)).length
+    : null,
+);
+let picked = $state(null);
+const show = $derived(picked ?? (seenCount ? "fired" : "all"));
 const shownSignals = $derived(
   signals.filter(
-    (s) => (show === "all" || seen?.[s.id]) && matches(s.text, s.group, s.id),
+    (s) =>
+      (show === "all" || !!checkQuery.trim() || signalRelevant(s)) &&
+      matches(s.text, s.group, s.id),
   ),
 );
 const shownAgents = $derived(
   catalog.agents.filter(
     ([id, name, about]) =>
-      (show === "all" || agentSeen[id]) &&
+      (show === "all" || !!checkQuery.trim() || agentRelevant(id)) &&
       matches(id, name, about, "AI agents"),
   ),
-);
-
-const seenCount = $derived(
-  seen
-    ? signals.filter((s) => seen[s.id]).length +
-        catalog.agents.filter(([id]) => agentSeen[id]).length
-    : null,
 );
 
 const ROWS = [
@@ -482,19 +486,6 @@ let blockCount = $state(null);
     <CardContent class="px-0"><BlockRules bind:this={blockView} bind:count={blockCount} /></CardContent>
   </Card>
 
-  {#if accountsOn(app.key.siteKey)}
-    <Card variant="layered" class="cap-card">
-      <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
-        <span class="flex min-w-0 items-center gap-1.5 text-sm">
-          <span class="font-semibold">Email checks</span>
-        </span>
-        <span class="flex flex-wrap items-center gap-2">
-
-        </span>
-      </div>
-      <CardContent class="px-0"><EmailChecks /></CardContent>
-    </Card>
-  {/if}
 
   <Card variant="layered" class="cap-card">
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
@@ -507,10 +498,10 @@ let blockCount = $state(null);
           size="sm"
           label="Which checks to show"
           options={[
-            ["all", "All"],
-            ["fired", `Fired this week, ${seenCount}`],
+            ["fired", `Fired or changed, ${seenCount}`],
+            ["all", `All, ${signals.length + catalog.agents.length}`],
           ]}
-          bind:value={show}
+          bind:value={() => show, (v) => (picked = v)}
         />
       {/if}
       <InputGroup class="w-full sm:w-56">

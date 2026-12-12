@@ -25,7 +25,7 @@ import {
 import { api, qs } from "../../lib/api.js";
 import { ago, compact, fullFmt, until } from "../../lib/format.js";
 import { countryName } from "../../lib/geo.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import { app, go, navigate, pageHref } from "../../lib/state.svelte.js";
 import { confirm, toast, undoable } from "../../lib/ui.svelte.js";
 import { KIND_LABELS } from "../../polish/lists-hooks/entries.js";
 import { ruleDraft } from "../rules/draft.svelte.js";
@@ -155,7 +155,7 @@ const addRule = () => {
       },
     ],
   };
-  location.hash = `#/keys/${sk}/protection`;
+  go(`/keys/${sk}/protection`);
 };
 
 const nameOf = (row) => {
@@ -168,11 +168,11 @@ const nameOf = (row) => {
 
 const href = (row) =>
   row.entity === "user"
-    ? `#/keys/${sk}/users/${row.value}`
+    ? pageHref(`/keys/${sk}/users/${row.value}`)
     : row.entity === "device"
-      ? `#/keys/${sk}/devices/${row.value}`
+      ? pageHref(`/keys/${sk}/devices/${row.value}`)
       : row.entity === "ip"
-        ? `#/keys/${sk}/ips/${encodeURIComponent(row.value)}`
+        ? pageHref(`/keys/${sk}/ips/${encodeURIComponent(row.value)}`)
         : null;
 
 const detailOf = (row) => {
@@ -433,7 +433,7 @@ const stats = $derived.by(() => {
 });
 </script>
 
-<PageHeader title={data?.name ?? "List"} back={{ href: `#/keys/${sk}/lists`, label: "All lists" }}>
+<PageHeader title={data?.name ?? "List"} back={{ href: pageHref(`/keys/${sk}/lists`), label: "All lists" }}>
   {#snippet actions()}
     <RangePicker value={range} ranges={RANGES} onchange={(r) => { range = r; page = 1; }} />
     {#if data}
@@ -444,7 +444,7 @@ const stats = $derived.by(() => {
         {/snippet}
         <MenuItem icon="edit" onselect={() => (editingList = true)}>Edit name and description</MenuItem>
         {#if entity}<MenuItem icon="list" onselect={openBulk}>Paste many entries</MenuItem>{/if}
-        <MenuItem icon="search" href="#/keys/{sk}/{entity ? `${data.holds === 'user' ? 'users' : data.holds === 'device' ? 'devices' : 'ips'}?list=${encodeURIComponent(id)}` : 'events'}">{entity ? `Show in ${holdsLabel(data.holds)}` : "Open events"}</MenuItem>
+        <MenuItem icon="search" href={pageHref(`/keys/${sk}/${entity ? `${data.holds === 'user' ? 'users' : data.holds === 'device' ? 'devices' : 'ips'}?list=${encodeURIComponent(id)}` : 'events'}`)}>{entity ? `Show in ${holdsLabel(data.holds)}` : "Open events"}</MenuItem>
         <MenuSeparator />
         <MenuItem icon="trash" danger onselect={deleteList}>Delete list</MenuItem>
       </Menu>
@@ -480,7 +480,7 @@ const stats = $derived.by(() => {
   {#if missing}
     <Empty art="lists" title="This list doesn't exist">
       Someone may have deleted it, or it belongs to another key.
-      {#snippet action()}<Button size="sm" href="#/keys/{sk}/lists">Show all lists</Button>{/snippet}
+      {#snippet action()}<Button size="sm" href={pageHref(`/keys/${sk}/lists`)}>Show all lists</Button>{/snippet}
     </Empty>
   {:else if error && !data}
     <Empty art="offline" title="Couldn't load this list">
@@ -595,7 +595,7 @@ const stats = $derived.by(() => {
             {/if}
             <EntityList size={data.rules.length} empty="No rule on this key uses it yet." class={sameEffect ? "-mt-2" : ""}>
               {#each data.rules as r (r.id)}
-                <EntityRow href="#/keys/{sk}/protection" primary={r.name} title={r.name} secondary={[sameEffect ? "" : ruleEffect(r).replace(/^./, (c) => c.toUpperCase()), r.enabled ? "" : "turned off"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} />
+                <EntityRow href={pageHref(`/keys/${sk}/protection`)} primary={r.name} title={r.name} secondary={[sameEffect ? "" : ruleEffect(r).replace(/^./, (c) => c.toUpperCase()), r.enabled ? "" : "turned off"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} />
               {/each}
             </EntityList>
           </Section>

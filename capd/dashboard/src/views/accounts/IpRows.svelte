@@ -1,7 +1,7 @@
 <script>
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import EntityList from "./entity/EntityList.svelte";
 import EntityRow from "./entity/EntityRow.svelte";
 import { plural } from "./profile.js";
@@ -33,7 +33,7 @@ const shared = $derived(shown.length > 1 ? one(placeOf) : null);
   {#each shown as ip (ip.ip)}
     {@const lists = ip.lists?.map((l) => l.name).join(", ")}
     {@const second = [!shared && placeOf(ip), ip.failed && `${compact(ip.failed)} failed`, lists && `on ${lists}`].filter(Boolean).join(", ")}
-    <EntityRow href="#/keys/{app.key.siteKey}/ips/{encodeURIComponent(ip.ip)}" primary={ip.ip} title="Open {ip.ip}" secondary={second} meta={`${plural(ip.n, "event")}, ${ago(ip.last)}`}>
+    <EntityRow href={pageHref(`/keys/${app.key.siteKey}/ips/${encodeURIComponent(ip.ip)}`)} primary={ip.ip} title="Open {ip.ip}" secondary={second} meta={`${plural(ip.n, "event")}, ${ago(ip.last)}`}>
       {#snippet lead()}
         {#if !shared}<span class="grid w-4 shrink-0 place-items-center">{#if flagUrl(ip.country)}<img src={flagUrl(ip.country)} alt="" width="16" height="12" class="h-3 w-4 rounded-[2px] object-cover" />{/if}</span>{/if}
       {/snippet}

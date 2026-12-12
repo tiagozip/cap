@@ -13,15 +13,20 @@ import {
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
-import { ago } from "../../lib/format.js";
-import { app, loadKeys, navigate } from "../../lib/state.svelte.js";
+import {
+  app,
+  loadKeys,
+  pageHref,
+  pageQuery,
+  swap,
+} from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
 import { describe } from "../../polish/key-settings/changes.js";
 import { drafts } from "../../polish/key-settings/drafts.js";
 import SaveBar from "../../polish/key-settings/SaveBar.svelte";
 import PeopleTabs from "../accounts/PeopleTabs.svelte";
 import Integration from "../integration/Integration.svelte";
-import { accountsOn, PROJECT_SETTINGS_TABS } from "../keyTabs.js";
+import { PROJECT_SETTINGS_TABS } from "../keyTabs.js";
 import Webhooks from "../rules/Webhooks.svelte";
 import Accounts from "./Accounts.svelte";
 import Advanced from "./Advanced.svelte";
@@ -43,9 +48,6 @@ import Sync from "./Sync.svelte";
 import WidgetDemo from "./WidgetDemo.svelte";
 
 const siteKey = app.key.siteKey;
-const gateSeen = $derived(
-  app.keys.find((k) => k.siteKey === siteKey)?.gateSeen,
-);
 let form = $state(drafts.get(siteKey) ?? formFrom(app.key));
 drafts.delete(siteKey);
 let errors = $state({});
@@ -239,6 +241,7 @@ async function persist(wipe) {
   toast("Settings saved");
 }
 const projectPage = $derived(app.route.tab === "project");
+const accountPage = $derived(app.route.tab === "account-settings");
 
 const accountRest = (f) =>
   JSON.stringify(
@@ -255,66 +258,75 @@ const thresholdsDirty = $derived(
     .some(limitDirty),
 );
 
-const accountsSaved = $derived(
-  app.key.config.account?.enabled === true || accountsOn(app.key.siteKey),
-);
-
 const sections = $derived(
-  projectPage
+  accountPage
     ? [
-        { id: "project", label: "Project" },
         {
-          id: "accounts",
-          label: "Accounts",
+          id: "mode",
+          label: "Checks",
+          dot:
+            thresholdsDirty ||
+            ["enforce", "maxFactor", "sitePressure"].some(
+              (k) => k in (changes.account ?? {}),
+            ),
+        },
+        { id: "email", label: "Email checks" },
+        {
+          id: "proof",
+          label: "Sensitive changes",
           dot: accountRest(form) !== accountRest(baseline),
         },
-        ...(form.accountEnabled
-          ? [
-              { id: "limits", label: "Code limits", dot: limitsDirty },
-              {
-                id: "thresholds",
-                label: "Check thresholds",
-                dot: thresholdsDirty,
-              },
-            ]
-          : []),
-        ...(accountsSaved ? [{ id: "connectors", label: "Connectors" }] : []),
-        { id: "webhooks", label: "Webhooks" },
-        { id: "sync", label: "Feeds and syncing" },
-        { id: "danger", label: "Danger zone" },
+        { id: "limits", label: "Code limits", dot: limitsDirty },
+        { id: "connectors", label: "Connectors" },
       ]
-    : [
-        { id: "install", label: "Install" },
-        { id: "general", label: "General", dot: "name" in changes },
-        {
-          id: "access",
-          label: "Access",
-          dot: ACCESS_FIELDS.some((k) => k in changes),
-        },
-        {
-          id: "puzzle",
-          label: "Puzzle",
-          dot: PUZZLE_FIELDS.some((k) => k in changes),
-        },
-        { id: "share-links", label: "Share links" },
-        { id: "danger", label: "Danger zone" },
-      ],
+    : projectPage
+      ? [
+          { id: "project", label: "Project" },
+          {
+            id: "features",
+            label: "Features",
+            dot: form.accountEnabled !== baseline.accountEnabled,
+          },
+          { id: "webhooks", label: "Webhooks" },
+          { id: "sync", label: "Feeds and syncing" },
+          { id: "danger", label: "Danger zone" },
+        ]
+      : [
+          { id: "install", label: "Install" },
+          { id: "general", label: "General", dot: "name" in changes },
+          {
+            id: "access",
+            label: "Access",
+            dot: ACCESS_FIELDS.some((k) => k in changes),
+          },
+          {
+            id: "puzzle",
+            label: "Puzzle",
+            dot: PUZZLE_FIELDS.some((k) => k in changes),
+          },
+          { id: "share-links", label: "Share links" },
+          { id: "danger", label: "Danger zone" },
+        ],
 );
 
-const sectionHref = (id) => `#/keys/${siteKey}/${app.route.tab}?section=${id}`;
+const sectionPath = (id) => `/keys/${siteKey}/${app.route.tab}?section=${id}`;
+const sectionHref = (id) => pageHref(sectionPath(id));
 
-const sectionInHash = () =>
-  new URLSearchParams(location.hash.split("?")[1]).get("section") ?? "";
+const sectionInHash = () => pageQuery().get("section") ?? "";
 let section = $state(sectionInHash());
 $effect.pre(() => {
   if (!sections.some((s) => s.id === section)) section = sections[0].id;
 });
 
+$effect(() => {
+  const next = new URLSearchParams(app.route.query).get("section");
+  if (next && next !== untrack(() => section)) show(next);
+});
+
 let jumping = 0;
 function show(id, smooth = true) {
   section = id;
-  const hash = sectionHref(id);
-  if (location.hash !== hash) history.replaceState(null, "", hash);
+  swap(sectionPath(id));
   const el = document.getElementById(`sec-${id}`);
   if (!el) return;
   jumping = Date.now();
@@ -362,7 +374,7 @@ $effect(() => {
 });
 </script>
 
-<PageHeader title={projectPage ? "Project settings" : "Settings"} />
+<PageHeader title={projectPage ? "Project settings" : accountPage ? "Account settings" : "Settings"} />
 {#if projectPage}<PeopleTabs tabs={PROJECT_SETTINGS_TABS} label="Project settings" />{/if}
 
 <Dialog
@@ -386,7 +398,22 @@ $effect(() => {
   onselect={show}
 />
 <div class="flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-6">
-  {#if !projectPage}
+  {#if accountPage}
+  <form
+    class="flex flex-col gap-6"
+    novalidate
+    onsubmit={(e) => {
+      e.preventDefault();
+      save();
+    }}
+  >
+    <Accounts bind:form {errors} page="accounts" />
+  </form>
+
+  <div id="sec-connectors" class="scroll-mt-20">
+    <Connectors />
+  </div>
+  {:else if !projectPage}
   <div id="sec-install" class="scroll-mt-20">
     <Integration onreset={() => show("danger")} />
   </div>
@@ -437,21 +464,6 @@ $effect(() => {
           Open demo
         </Button>
       </Row>
-      <Row
-        label="Cap Gate"
-        help={gateSeen
-          ? `Connected. Last report ${ago(gateSeen)}.`
-          : "Run Cap Gate with this key's endpoint and secret to see what it blocks here."}
-      >
-        {#if gateSeen}
-          <Button onclick={() => navigate({ view: "key", siteKey, tab: "gate" })}>Open Gate stats</Button>
-        {:else}
-          <Button href="https://trycap.dev/guide/gate/#capd-integration" target="_blank" rel="noopener">
-            Read the setup guide
-            <Icon name="external" size={13} />
-          </Button>
-        {/if}
-      </Row>
     </Group>
     </div>
 
@@ -487,12 +499,6 @@ $effect(() => {
     <Accounts bind:form {errors} />
   </form>
 
-  {#if accountsSaved}
-    <div id="sec-connectors" class="scroll-mt-20">
-      <Connectors />
-    </div>
-  {/if}
-
   {#if hooks}
     <div id="sec-webhooks" class="scroll-mt-20">
       <Webhooks siteKey={app.key.siteKey} bind:hooks onchange={loadHooks} />
@@ -512,10 +518,6 @@ $effect(() => {
 <WidgetDemo bind:open={demoOpen} {dirty} onsave={save} />
 
 <svelte:window
-  onhashchange={() => {
-    const next = sectionInHash();
-    if (next && next !== section) show(next);
-  }}
   onkeydown={(e) => {
     if (e.key !== "s" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
     if (!dirty || document.querySelector("[role=dialog]")) return;

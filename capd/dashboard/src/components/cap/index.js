@@ -17,6 +17,7 @@ export { default as Empty } from "./Empty.svelte";
 export { default as Field } from "./Field.svelte";
 export { default as Group } from "./Group.svelte";
 export { default as Input } from "./Input.svelte";
+export { default as LinkTabs } from "./LinkTabs.svelte";
 export { default as Menu } from "./Menu.svelte";
 export { default as MenuItem } from "./MenuItem.svelte";
 export { default as MenuLabel } from "./MenuLabel.svelte";

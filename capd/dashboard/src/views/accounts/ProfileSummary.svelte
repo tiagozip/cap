@@ -5,6 +5,7 @@ import { accountLabels, wantLabels } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { countryName } from "../../lib/geo.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import { lowerLabel, signalName } from "../explore/fields.js";
 import { blockOf } from "./blocking.svelte.js";
 import EntityHeader from "./entity/EntityHeader.svelte";
@@ -99,9 +100,10 @@ $effect(() => {
     );
 });
 
-const deviceHref = (fp) => `#/keys/${siteKey}/devices/${fp}`;
-const userHref = (a) => `#/keys/${siteKey}/users/${a}`;
-const ipHref = (ip) => `#/keys/${siteKey}/ips/${encodeURIComponent(ip)}`;
+const deviceHref = (fp) => pageHref(`/keys/${siteKey}/devices/${fp}`);
+const userHref = (a) => pageHref(`/keys/${siteKey}/users/${a}`);
+const ipHref = (ip) =>
+  pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(ip)}`);
 
 const placeOf = (countries) => {
   if (!countries?.length) return null;
@@ -305,7 +307,7 @@ const facts = $derived.by(() => {
       [
         {
           text: plural(cluster.size - 1, "other account"),
-          href: `#/keys/${siteKey}/clusters/${cluster.id}`,
+          href: pageHref(`/keys/${siteKey}/clusters/${cluster.id}`),
         },
       ],
     ]);

@@ -2,6 +2,7 @@
 import { pawName } from "../../../../src/policy/pawname.js";
 import {
   Button,
+  Checkbox,
   Dialog,
   Field,
   Icon,
@@ -169,7 +170,7 @@ async function add() {
   {@const already = row?.lists?.some((x) => x.id === list.id)}
   <li>
     <label class="trail flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color] duration-100 {already ? 'text-muted-foreground' : 'cursor-pointer [@media(hover:hover)]:hover:bg-muted'}">
-      <input type="checkbox" class="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default" checked={on || already} disabled={already} onchange={() => toggle(v, row)} />
+      <Checkbox label={holds === "device" ? pawName(v) : label(v)} checked={on || already} disabled={already} onchange={() => toggle(v, row)} />
       {#if holds === "user"}<Avatar text={names[v]} account={v} />{/if}
       <span class="flex min-w-0 flex-1 flex-col">
         <span class="truncate {holds === 'user' && names[v] ? '' : 'tabular-nums'}">{holds === "device" ? pawName(v) : label(v)}</span>

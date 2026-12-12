@@ -4,7 +4,7 @@ import { Button, Empty, Icon, Select } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
 import { flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref, pageQuery } from "../../lib/state.svelte.js";
 import { undoable } from "../../lib/ui.svelte.js";
 import Avatar from "./Avatar.svelte";
 import EntityList from "./entity/EntityList.svelte";
@@ -52,11 +52,7 @@ $effect(() => {
 });
 
 onMount(() => {
-  if (
-    new URLSearchParams(location.hash.split("?")[1] ?? "").get("show") !==
-    "metrics"
-  )
-    return;
+  if (pageQuery().get("show") !== "metrics") return;
   requestAnimationFrame(() => root?.scrollIntoView({ block: "start" }));
 });
 
@@ -64,11 +60,11 @@ const refreshFields = () => loadCatalog().then(() => loadMetricFields(sk));
 
 const href = (m, v) =>
   m.per === "account"
-    ? `#/keys/${sk}/users/${v.value}`
+    ? pageHref(`/keys/${sk}/users/${v.value}`)
     : m.per === "fp"
-      ? `#/keys/${sk}/devices/${v.value}`
+      ? pageHref(`/keys/${sk}/devices/${v.value}`)
       : m.per === "ip"
-        ? `#/keys/${sk}/ips/${encodeURIComponent(v.value)}`
+        ? pageHref(`/keys/${sk}/ips/${encodeURIComponent(v.value)}`)
         : null;
 
 const valueText = (m, v) => {
@@ -141,7 +137,7 @@ const current = $derived(
       {#if metricSentence(m).toLowerCase().replace(" over ", " in ") !== m.name.toLowerCase()}<p class="mb-3 text-xs text-pretty text-muted-foreground">{metricSentence(m)}</p>{/if}
       {#if m.rules.length}
         <p class="mb-2 text-xs text-pretty text-muted-foreground">
-          Used by {#each m.rules as r, i (r.id)}{i ? ", " : ""}<a href="#/keys/{sk}/protection" class="outline-none focus-visible:underline [@media(hover:hover)]:hover:underline {r.enabled ? 'text-foreground' : ''}" title={r.enabled ? undefined : "This rule is turned off"}>{r.name}</a>{/each}
+          Used by {#each m.rules as r, i (r.id)}{i ? ", " : ""}<a href={pageHref(`/keys/${sk}/protection`)} class="outline-none focus-visible:underline [@media(hover:hover)]:hover:underline {r.enabled ? 'text-foreground' : ''}" title={r.enabled ? undefined : "This rule is turned off"}>{r.name}</a>{/each}
         </p>
       {/if}
       <div class="flex items-center justify-between gap-3 border-b border-border py-1.5 text-xs text-muted-foreground" aria-hidden="true"><span>Top {FIELD_NAMES[m.per]?.[1] ?? m.per}</span><span>Count</span></div>

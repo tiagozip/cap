@@ -4,13 +4,14 @@ import {
   Button,
   Group,
   Icon,
+  LinkTabs,
   PageHeader,
   SectionNav,
   Skeleton,
 } from "../../components/cap/index.js";
 import { api, signOut } from "../../lib/api.js";
 import { samples } from "../../lib/samples.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref, swap } from "../../lib/state.svelte.js";
 import { unsaved } from "../../polish/instance-settings/dirty.svelte.js";
 import SettingsSearch from "../../polish/instance-settings/SettingsSearch.svelte";
 import Transfer from "../../polish/instance-settings/Transfer.svelte";
@@ -32,6 +33,7 @@ let { section } = $props();
 const SECTIONS = [
   {
     id: "security",
+    nav: "protection",
     title: "Default protection",
     text: "Keys can override these.",
     view: Protection,
@@ -49,7 +51,15 @@ const SECTIONS = [
     ],
   },
   {
+    id: "lists",
+    nav: "protection",
+    title: "Shared lists",
+    view: SharedLists,
+    items: [["Shared lists", "ip list allowlist blocklist cidr networks"]],
+  },
+  {
     id: "ipdata",
+    nav: "data",
     title: "Visitor location",
     view: Location,
     items: [
@@ -63,6 +73,7 @@ const SECTIONS = [
   },
   {
     id: "analytics",
+    nav: "data",
     title: "Data and storage",
     view: Storage,
     items: [
@@ -74,22 +85,8 @@ const SECTIONS = [
     ],
   },
   {
-    id: "widget",
-    title: "Widget files",
-    view: WidgetFiles,
-    items: [
-      ["Serve widget files from this server", "jsdelivr cdn self-host assets"],
-      ["Versions", "widget version wasm webassembly"],
-    ],
-  },
-  {
-    id: "lists",
-    title: "Shared lists",
-    view: SharedLists,
-    items: [["Shared lists", "ip list allowlist blocklist cidr networks"]],
-  },
-  {
     id: "webhooks",
+    nav: "webhooks",
     title: "Webhooks",
     view: ServerWebhooks,
     bare: true,
@@ -102,6 +99,7 @@ const SECTIONS = [
   },
   {
     id: "network",
+    nav: "network",
     title: "Network",
     view: Network,
     items: [
@@ -116,7 +114,18 @@ const SECTIONS = [
     ],
   },
   {
+    id: "widget",
+    nav: "network",
+    title: "Widget files",
+    view: WidgetFiles,
+    items: [
+      ["Serve widget files from this server", "jsdelivr cdn self-host assets"],
+      ["Versions", "widget version wasm webassembly"],
+    ],
+  },
+  {
     id: "proxy",
+    nav: "signin",
     title: "Proxy sign-in",
     view: ProxySignIn,
     items: [
@@ -126,24 +135,14 @@ const SECTIONS = [
   },
   {
     id: "sessions",
+    nav: "signin",
     title: "Sign-in sessions",
     view: Sessions,
     items: [["Sign-in sessions", "log out sign out browsers devices"]],
   },
   {
-    id: "history",
-    title: "History",
-    view: History,
-    bare: true,
-    items: [
-      [
-        "History",
-        "audit log changes who changed activity revisions api keys mcp",
-      ],
-    ],
-  },
-  {
     id: "appearance",
+    nav: "general",
     title: "Appearance",
     view: Appearance,
     items: [
@@ -153,16 +152,32 @@ const SECTIONS = [
   },
   {
     id: "transfer",
+    nav: "general",
     title: "Backup",
     view: Transfer,
     items: [["Settings file", "export import backup json migrate copy"]],
   },
   {
     id: "about",
+    nav: "general",
     title: "About",
     items: [["About", "version bun updates upgrade release"]],
   },
 ];
+
+const NAV = [
+  ["protection", "Protection"],
+  ["data", "Data and location"],
+  ["webhooks", "Webhooks"],
+  ["network", "Network"],
+  ["signin", "Sign-in"],
+  ["general", "General"],
+].map(([id, label]) => {
+  const parts = SECTIONS.filter((s) => s.nav === id);
+  return { id, label, first: parts[0].id, parts: parts.map((p) => p.id) };
+});
+const navOf = (id) => SECTIONS.find((s) => s.id === id)?.nav ?? NAV[0].id;
+const auditPage = $derived(section === "audit" || section === "history");
 
 let about = $state(null);
 let current = $state(
@@ -177,8 +192,7 @@ let flashTimer = null;
 let jumping = 0;
 const show = (id, smooth = true) => {
   current = id;
-  if (location.hash !== `#/settings/${id}`)
-    history.replaceState(null, "", `#/settings/${id}`);
+  swap(`/settings/${id}`);
   const el = document.getElementById(`settings-${id}`);
   if (!el) return;
   jumping = Date.now();
@@ -218,8 +232,7 @@ $effect(() => {
         .sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
       if (!top) return;
       current = top.target.id.slice(9);
-      if (location.hash !== `#/settings/${current}`)
-        history.replaceState(null, "", `#/settings/${current}`);
+      swap(`/settings/${current}`);
     },
     { rootMargin: "-64px 0px -60% 0px" },
   );
@@ -232,8 +245,7 @@ $effect(() => {
 
 const jump = async (id, label) => {
   current = id;
-  if (location.hash !== `#/settings/${id}`)
-    history.replaceState(null, "", `#/settings/${id}`);
+  swap(`/settings/${id}`);
   jumping = Date.now();
   await tick();
   const box = document.getElementById(`settings-${id}`);
@@ -294,6 +306,19 @@ onDestroy(() => clearTimeout(flashTimer));
 
 <PageHeader title="Instance settings" />
 
+<LinkTabs
+  label="Instance settings"
+  items={[
+    { href: pageHref("/settings"), label: "Settings", current: !auditPage },
+    { href: pageHref("/settings/audit"), label: "Audit log", current: auditPage },
+  ]}
+/>
+
+{#if auditPage}
+<div class="max-w-4xl px-4 pt-5 pb-12 md:px-5">
+  <History />
+</div>
+{:else}
 <div id="settingsBody" class="relative flex items-start gap-10 px-4 pt-5 pb-12 max-lg:flex-col max-lg:gap-5 md:px-5">
   {#if flash}
     {#key flash.key}
@@ -306,9 +331,9 @@ onDestroy(() => clearTimeout(flashTimer));
   {/if}
   <SectionNav
     label="Settings sections"
-    items={SECTIONS.map((s) => ({ id: s.id, label: s.title, dot: unsaved.has(s.id) }))}
-    bind:current={() => current, show}
-    href={(id) => `#/settings/${id}`}
+    items={NAV.map((n) => ({ id: n.id, label: n.label, dot: n.parts.some((id) => unsaved.has(id)) }))}
+    bind:current={() => navOf(current), (id) => show(NAV.find((n) => n.id === id).first)}
+    href={(id) => pageHref(`/settings/${NAV.find((n) => n.id === id).first}`)}
   >
     {#snippet wrap(links)}
       <SettingsSearch sections={SECTIONS} onpick={jump}>
@@ -347,6 +372,7 @@ onDestroy(() => clearTimeout(flashTimer));
     {/each}
   </div>
 </div>
+{/if}
 
 <style>
   @media (prefers-reduced-motion: no-preference) {

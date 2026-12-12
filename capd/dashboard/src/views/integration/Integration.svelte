@@ -11,6 +11,8 @@ import {
   Segmented,
 } from "../../components/cap/index.js";
 import {
+  Collapsible,
+  CollapsibleContent,
   CopyCheck,
   createReceipt,
   PasswordEye,
@@ -134,8 +136,8 @@ const envHtml = $derived(
 const STACK_KEY = "cap_server_stack";
 let stack = $state(remember(STACK_KEY, STACKS, "node"));
 let stackSwitched = $state(false);
-let widgetCode = $state(null);
-let serverCode = $state(null);
+let widgetCode = $state(false);
+let serverCode = $state(false);
 const pickStack = (id) => {
   stackSwitched = true;
   try {
@@ -172,7 +174,7 @@ const solveStatus = $derived.by(() => {
     events: ["type:redeem", `-origin:${location.host}`, "range:30d"],
   };
 });
-const widgetShown = $derived(widgetCode ?? solveStatus?.tone !== "done");
+const widgetShown = $derived(widgetCode);
 const verifyStatus = $derived.by(() => {
   if (!live.loaded) return null;
   const v = live.verify;
@@ -195,7 +197,7 @@ const verifyStatus = $derived.by(() => {
     text: `Last check failed ${since(v.ts)}, ${FAILURES[v.reason] ?? "the token was rejected"}`,
   };
 });
-const serverShown = $derived(serverCode ?? verifyStatus?.tone !== "done");
+const serverShown = $derived(serverCode);
 
 const prompt = createReceipt(2000);
 
@@ -352,9 +354,10 @@ let revealArmed = $state(false);
           {/if}
         </div>
         {@render codeToggle(widgetShown, "widget-code", () => (widgetCode = !widgetShown))}
-        {#if widgetShown}
+        <Collapsible open={widgetShown} class="contents">
+          <CollapsibleContent id="widget-code" class="-m-1 p-1">
           {#key framework}
-            <div id="widget-code" class="flex min-w-0 flex-col gap-3 {switched ? 'code-swap' : ''}">
+            <div class="flex min-w-0 flex-col gap-3 {switched ? 'code-swap' : ''}">
               {#if framework === "html"}
                 <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={widget} html={highlight(widget)} />
               {:else}
@@ -363,7 +366,8 @@ let revealArmed = $state(false);
               {/if}
             </div>
           {/key}
-        {/if}
+          </CollapsibleContent>
+        </Collapsible>
       </div>
     </li>
     <li class="step">
@@ -382,8 +386,9 @@ let revealArmed = $state(false);
           {@render status(verifyStatus)}
         </div>
         {@render codeToggle(serverShown, "server-code", () => (serverCode = !serverShown))}
-        {#if serverShown}
-          <div id="server-code" class="flex min-w-0 flex-col gap-3">
+        <Collapsible open={serverShown} class="contents">
+          <CollapsibleContent id="server-code" class="-m-1 p-1">
+          <div class="flex min-w-0 flex-col gap-3">
           {#if !entry.error}
             <CodeBlock
               class="min-w-0"
@@ -426,7 +431,8 @@ let revealArmed = $state(false);
             {/key}
           </div>
           </div>
-        {/if}
+          </CollapsibleContent>
+        </Collapsible>
       </div>
     </li>
   </ol>

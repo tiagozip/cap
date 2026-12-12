@@ -1,3 +1,5 @@
+import { COUNTRY_ZONES } from "../../../capd/src/policy/zones.js";
+
 export const CITIES = {
   US: [
     ["New York", 40.71, -74.01, 8],
@@ -187,7 +189,34 @@ export const cityFor = (country, seed) => {
   let at = ((Math.imul(seed + 1, 2654435761) >>> 0) / 2 ** 32) * total;
   for (const [city, lat, lon, w] of list) {
     at -= w;
-    if (at < 0) return { city, lat, lon };
+    if (at >= 0) continue;
+    const offset = (zone) => {
+      const name =
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: zone,
+          timeZoneName: "longOffset",
+        })
+          .formatToParts(0)
+          .find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+      const [, sign, h = "0", m = "0"] =
+        /GMT([+-])?(\d+)?:?(\d+)?/.exec(name) ?? [];
+      return (sign === "-" ? -1 : 1) * (Number(h) + Number(m) / 60);
+    };
+    const zones = COUNTRY_ZONES[country] ?? [];
+    const named = zones.find((z) =>
+      z.endsWith(`/${city.replaceAll(" ", "_")}`),
+    );
+    const tz =
+      named ??
+      zones.reduce(
+        (best, z) =>
+          best == null ||
+          Math.abs(offset(z) - lon / 15) < Math.abs(offset(best) - lon / 15)
+            ? z
+            : best,
+        null,
+      );
+    return { city, lat, lon, tz };
   }
   return null;
 };

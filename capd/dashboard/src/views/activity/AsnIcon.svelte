@@ -1,7 +1,7 @@
 <script>
 import { Skeleton } from "../../components/cap/index.js";
 
-let { asn } = $props();
+let { asn, size = 18 } = $props();
 
 let src = $state(null);
 let pending = $state(false);
@@ -102,12 +102,12 @@ $effect(() => {
 });
 </script>
 
-<Skeleton class="size-[18px] shrink-0" loading={pending}>
-  <span data-bone="block" class="flex size-[18px] items-center justify-center overflow-hidden rounded-[3px] text-muted-foreground" aria-hidden="true">
+<Skeleton class="shrink-0" style="width:{size}px;height:{size}px" loading={pending}>
+  <span data-bone="block" class="flex items-center justify-center overflow-hidden rounded-[3px] text-muted-foreground" style:width="{size}px" style:height="{size}px" aria-hidden="true">
     {#if src}
-      <img class="size-[18px] rounded-[3px] object-contain" {src} alt="" width="18" height="18" />
+      <img class="rounded-[3px] object-contain" style:width="{size}px" style:height="{size}px" {src} alt="" width={size} height={size} />
     {:else}
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z" /><path d="M2 12h20" /><path d="M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z" /></svg>
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z" /><path d="M2 12h20" /><path d="M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z" /></svg>
     {/if}
   </span>
 </Skeleton>

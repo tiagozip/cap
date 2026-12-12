@@ -26,10 +26,11 @@ const loadWorld = () => {
   import CountryCard from "../../polish/geo/CountryCard.svelte";
   import { countryCentroids, countryName, flagUrl, numericToAlpha2 } from "../../lib/geo.js";
 
-  let { values = {}, color = "var(--chart-3)", diverging = false, describe, onpick, countries, highlight = null, points = [], onpoint } = $props();
+  let { values = {}, color = "var(--chart-3)", diverging = false, describe, onpick, countries, highlight = null, points = [], onpoint, focus = false, controls = true, class: klass = "" } = $props();
 
   const LAT_MIN = -60;
   const LAT_MAX = 85;
+  const worldH = () => size.w / 2.4;
 
   let wrap = $state();
   let canvas = $state();
@@ -47,8 +48,10 @@ const loadWorld = () => {
   let dragged = $state(false);
   const MAX_ZOOM = 8;
   let grow = 1;
+  let pins = $state([]);
+  let focused = false;
 
-  const project = (lat, lon) => [((lon + 180) / 360) * size.w, ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * size.h];
+  const project = (lat, lon) => [((lon + 180) / 360) * size.w, ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * worldH()];
 
   const dots = $derived.by(() => {
     if (!size.w || !size.h) return [];
@@ -65,7 +68,7 @@ const loadWorld = () => {
   const fit = (v) => {
     const { w, h } = size;
     const k = Math.min(MAX_ZOOM, Math.max(1, v.k));
-    return { k, x: Math.min(0, Math.max(w - k * w, v.x)), y: Math.min(0, Math.max(h - k * h, v.y)) };
+    return { k, x: Math.min(0, Math.max(w - k * w, v.x)), y: Math.min(0, Math.max(h - k * worldH(), v.y)) };
   };
 
   function setView(next, animate = true) {
@@ -136,7 +139,7 @@ const loadWorld = () => {
     if (!c || !canvas) return;
     const rect = canvas.getBoundingClientRect();
     const mx = ((c[1] + 180) / 360) * size.w;
-    const my = ((LAT_MAX - c[0]) / (LAT_MAX - LAT_MIN)) * size.h;
+    const my = ((LAT_MAX - c[0]) / (LAT_MAX - LAT_MIN)) * worldH();
     let target = fit(view);
     const sx = target.x + target.k * mx;
     const sy = target.y + target.k * my;
@@ -185,6 +188,7 @@ const loadWorld = () => {
       size = { w: entry.contentRect.width, h: entry.contentRect.height };
       view = { k: 1, x: 0, y: 0 };
       zoom = 1;
+      focused = false;
     });
     if (wrap) ro.observe(wrap);
     const mo = new MutationObserver(() => {
@@ -203,7 +207,7 @@ const loadWorld = () => {
     const { w, h } = size;
     if (!geojson || !w || !h) return [];
     const x = (lon) => ((lon + 180) / 360) * w;
-    const y = (lat) => ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * h;
+    const y = (lat) => ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * worldH();
     const out = [];
     for (const f of geojson.features) {
       if (String(f.id) === "010") continue;
@@ -296,6 +300,10 @@ const loadWorld = () => {
       ctx.lineWidth = 1 / view.k;
       ctx.stroke(shapes[lifted].path);
     }
+    pins = dots
+      .filter((d) => d.label)
+      .map((d) => ({ key: d.key, label: d.label, x: view.x + view.k * d.x, y: view.y + view.k * d.y }))
+      .filter((d) => d.x >= 0 && d.x <= w && d.y >= 0 && d.y <= h);
     if (!dots.length || !grow) return;
     ctx.lineWidth = 1.25 / view.k;
     ctx.strokeStyle = palette.stroke;
@@ -339,6 +347,15 @@ const loadWorld = () => {
       cancelAnimationFrame(frame);
       frame = 0;
     };
+  });
+
+  $effect(() => {
+    const d = dots[0];
+    const { w, h } = size;
+    if (!focus || focused || !d || !w || !h || !shown.length) return;
+    focused = true;
+    const k = typeof focus === "number" ? focus : 3;
+    untrack(() => setView({ k, x: size.w / 2 - k * d.x, y: size.h / 2 - k * d.y }, false));
   });
 
   $effect(() => {
@@ -431,7 +448,7 @@ const loadWorld = () => {
     let found = shapes.find((s) => s.code && ctx.isPointInPath(s.path, px * dpr, py * dpr))?.code;
     if (!found) {
       const lon = ((px - view.x) / view.k / w) * 360 - 180;
-      const lat = LAT_MAX - ((py - view.y) / view.k / size.h) * (LAT_MAX - LAT_MIN);
+      const lat = LAT_MAX - ((py - view.y) / view.k / worldH()) * (LAT_MAX - LAT_MIN);
       let best = 4 / view.k;
       for (const s of shapes) {
         const c = s.code && countryCentroids[s.code];
@@ -452,7 +469,7 @@ const loadWorld = () => {
 {#if failed}
   <p class="py-6 text-center text-sm text-muted-foreground">Couldn't load the map. Switch to the list view instead.</p>
 {:else}
-  <div class="relative mx-auto aspect-[2.4] w-full max-w-[57.6rem]" bind:this={wrap}>
+  <div class="relative mx-auto w-full max-w-[57.6rem] {klass || 'aspect-[2.4]'}" bind:this={wrap}>
     <canvas
       class="absolute inset-0 block size-full rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring {drag && dragged ? 'cursor-grabbing' : hover && onpick ? 'cursor-pointer' : zoom > 1 ? 'cursor-grab' : 'cursor-crosshair'} {zoom > 1 ? 'touch-none' : ''}"
       bind:this={canvas}
@@ -461,6 +478,14 @@ const loadWorld = () => {
       onblur={() => hover?.keyboard && (hover = null)}
       {onkeydown}
     ></canvas>
+    {#each pins as p (p.key)}
+      <span
+        class="pointer-events-none absolute flex -translate-y-1/2 items-center rounded-md bg-popover/90 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-popover-foreground shadow-[0_0_0_1px_var(--border),0_2px_6px_-2px_rgb(0_0_0/0.25)] backdrop-blur-sm"
+        style:left="{p.x + 10}px"
+        style:top="{p.y}px"
+        aria-hidden="true"
+      >{p.label}</span>
+    {/each}
     {#if legend}
       <div class="pointer-events-none absolute bottom-[3%] left-0 hidden items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums sm:flex" aria-hidden="true">
         <span>{legend.min}</span>
@@ -470,7 +495,7 @@ const loadWorld = () => {
         <span>{legend.max}</span>
       </div>
     {/if}
-    <div class="absolute right-0 bottom-[3%] flex flex-col overflow-hidden rounded-md border border-border bg-card/90 backdrop-blur-sm">
+    <div class="absolute right-0 bottom-[3%] flex-col {controls ? 'flex' : 'hidden'} overflow-hidden rounded-md border border-border bg-card/90 backdrop-blur-sm">
       {#each [{ label: "Zoom in", factor: 2, off: zoom >= MAX_ZOOM }, { label: "Zoom out", factor: 0.5, off: zoom <= 1 }] as b (b.label)}
         <button
           type="button"
@@ -490,6 +515,10 @@ const loadWorld = () => {
   </div>
   {#if hover && tipPos}
     <div
+      {@attach (node) => {
+        document.body.append(node);
+        return () => node.remove();
+      }}
       bind:offsetWidth={tipSize.w}
       bind:offsetHeight={tipSize.h}
       class="map-tip pointer-events-none fixed z-50 rounded-lg border border-border/50 bg-popover/85 text-xs text-popover-foreground shadow-xl backdrop-blur-md {rich && !hover.dot ? 'w-60 p-2.5' : 'flex items-center gap-1.5 px-2.5 py-1.5 whitespace-nowrap'}"

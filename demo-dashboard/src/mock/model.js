@@ -1524,6 +1524,7 @@ export function materialize(v, e) {
     os: client ? cohort.os || null : null,
     platform: client ? cohort.platform || null : null,
     origin: cohort.origin || null,
+    tz: client && ev.type === "redeem" ? cohort.tz || null : null,
     lang: client ? cohort.lang || null : null,
     fp: client ? encodeFp(model.k, cohort.i, v.idx) : null,
     protocol: model.protocol,

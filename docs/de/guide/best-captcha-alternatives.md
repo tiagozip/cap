@@ -114,7 +114,7 @@ Googles Platzhirsch, in den Varianten v2 ("Ich bin kein Roboter") und v3 (unsich
 - **Stärken:** allgegenwärtig, vertraut, kostenlos bei moderaten Volumen.
 - **Kompromisse:** schickt Nutzerdaten an Google, Client über 500 KB, die Rätsel von v2 werden für KI immer leichter und für Menschen immer schwerer, v3 bestraft VPN- und Privacy-Browser-Nutzer still, und Enterprise wird pro Assessment abgerechnet.
 
-[Vollständiger Vergleich: Cap vs. reCAPTCHA →](./alternatives/recaptcha.md) · [Migrationsanleitung →](./alternatives/migrate-from-recaptcha.md)
+[Vollständiger Vergleich: Cap vs. reCAPTCHA →](./alternatives/recaptcha.md) / [Migrationsanleitung →](./alternatives/migrate-from-recaptcha.md)
 
 ### Ebenfalls erwähnenswert
 

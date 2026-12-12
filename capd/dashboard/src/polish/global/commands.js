@@ -6,7 +6,7 @@ import {
 } from "../../lib/catalog.svelte.js";
 import { compact, when } from "../../lib/format.js";
 import { countryNames } from "../../lib/geo.js";
-import { app, navigate, openEvents } from "../../lib/state.svelte.js";
+import { app, navigate, openEvents, swap } from "../../lib/state.svelte.js";
 import {
   copy,
   eventPeek,
@@ -29,6 +29,7 @@ import { DOCS } from "./docs.js";
 
 const TAB_ICONS = {
   activity: "dashboard",
+  gate: "globe",
   events: "activity",
   explore: "compass",
   accounts: "bars",
@@ -60,10 +61,10 @@ const SECTIONS = [
   ["proxy", "Proxy sign-in", "login", "sso oidc auth"],
   ["webhooks", "Webhooks", "webhook", "alerts discord slack notifications"],
   ["sessions", "Sign-in sessions", "lock", "devices logout"],
-  ["history", "History", "clock", "audit changes log"],
   ["appearance", "Appearance", "sun", "theme dark light"],
   ["transfer", "Backup", "archive", "export import restore"],
   ["about", "About", "info", "version update"],
+  ["audit", "Audit log", "clock", "history changes who"],
 ];
 
 const OUTCOMES = [
@@ -88,6 +89,7 @@ export function buildCommands() {
   if (key)
     for (const t of KEY_TABS) {
       if (isAccountTab(t.id) && !accountsOn(key.siteKey)) continue;
+      if (t.id === "gate" && !key.gate) continue;
       list.push({
         id: `tab:${t.id}`,
         group: "Go to",
@@ -138,6 +140,7 @@ export function buildCommands() {
     });
     for (const t of KEY_TABS) {
       if (isAccountTab(t.id) && !accountsOn(k.siteKey)) continue;
+      if (t.id === "gate" && !k.gate) continue;
       list.push({
         id: `key:${k.siteKey}:${t.id}`,
         group: "Site keys",
@@ -167,7 +170,7 @@ export function buildCommands() {
           app.route.view === "settings" &&
           document.getElementById(`settings-${id}`);
         if (!el) return navigate({ view: "settings", section: id });
-        history.replaceState(null, "", `#/settings/${id}`);
+        swap(`/settings/${id}`);
         app.route = { view: "settings", section: id };
         el.scrollIntoView({
           block: "start",
@@ -215,15 +218,24 @@ export function buildCommands() {
     ["light", "Use light theme", "sun"],
     ["system", "Match system theme", "brightness"],
   ])
-    if (theme.value !== value)
-      list.push({
-        id: `theme:${value}`,
-        group: "Actions",
-        label,
-        icon,
-        keywords: "appearance mode",
-        run: () => setTheme(value),
-      });
+    list.push({
+      id: `theme:${value}`,
+      current: theme.value === value,
+      group: "Actions",
+      label,
+      icon,
+      keywords: "appearance mode",
+      deep: true,
+      run: () => setTheme(value),
+    });
+  list.push({
+    id: "action:theme",
+    group: "Actions",
+    label: "Change theme",
+    icon: theme.value === "dark" ? "moon" : "sun",
+    keywords: "appearance mode dark light",
+    children: list.filter((c) => c.id.startsWith("theme:")),
+  });
   list.push(
     {
       id: "action:docs",
@@ -255,6 +267,18 @@ export function buildCommands() {
       run: () => signOut({ revoke: true }),
     },
   );
+  const docs = list.find((c) => c.id === "action:docs");
+  docs.children = list.filter((c) => c.group === "Docs");
+  list.find((c) => c.id === "view:settings").children = list.filter(
+    (c) => c.group === "Instance settings",
+  );
+  for (const k of app.keys) {
+    const item = list.find((c) => c.id === `key:${k.siteKey}`);
+    const prefix = `${item.id}:`;
+    item.children = list
+      .filter((c) => c.id.startsWith(prefix))
+      .map((c) => ({ ...c, label: c.label.replace(` in ${k.name}`, "") }));
+  }
   return list;
 }
 

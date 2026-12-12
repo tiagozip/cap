@@ -89,7 +89,7 @@ const settle = (_node, { out = false } = {}) =>
           <button
             {...props}
             type="button"
-            class="trail flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg ps-2 pe-9 text-start text-[14px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-nav-active data-[state=open]:bg-nav-active [@media(hover:hover)]:hover:bg-nav-hover"
+            class="trail flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg border border-border ps-2 pe-9 text-start text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-nav-active data-[state=open]:bg-nav-active [@media(hover:hover)]:hover:bg-nav-hover"
             aria-label="Finish setup, {count} of {done.length} steps done"
           >
             <svg class="shrink-0" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">

@@ -9,11 +9,18 @@ import {
 } from "../../components/cap/index.js";
 import { api, qs } from "../../lib/api.js";
 import { compact } from "../../lib/format.js";
-import { app, openEvents, projectOf } from "../../lib/state.svelte.js";
+import {
+  app,
+  openEvents,
+  pageHref,
+  projectOf,
+} from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 
 const key = app.key;
-const fraudList = `#/keys/${key.siteKey}/lists/frd_${projectOf(key.siteKey)?.id ?? key.siteKey}`;
+const fraudList = pageHref(
+  `/keys/${key.siteKey}/lists/frd_${projectOf(key.siteKey)?.id ?? key.siteKey}`,
+);
 
 const CLASSES = [
   ["disposable", "Temporary", "x7k2@mailinator.com", "challenge"],
@@ -105,7 +112,6 @@ const dirty = $derived(
 );
 const badAllow = $derived(domains(form.allow).find((d) => !DOMAIN.test(d)));
 const badBlock = $derived(domains(form.block).find((d) => !DOMAIN.test(d)));
-const observing = $derived(key.config?.account?.mode !== "enforce");
 
 async function save() {
   if (badAllow || badBlock) {
@@ -134,12 +140,6 @@ async function save() {
 </script>
 
 <div class="flex min-w-0 flex-col">
-  {#if observing}
-    <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-sm text-muted-foreground">
-      <span>Account checks only observe, so Ask for a code and Block don't act yet.</span>
-      <Button size="sm" href="#/keys/{key.siteKey}/project?section=accounts">Turn on account actions</Button>
-    </div>
-  {/if}
   <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border px-4 py-2 text-xs text-muted-foreground sm:grid-cols-[minmax(0,1fr)_6.5rem_9rem]">
     <span>Kind</span>
     <span class="text-right max-sm:hidden">Signups, 7 days</span>
