@@ -395,9 +395,13 @@ if (!redisAvailable) {
   const { siteverifyServer } = await import("../src/siteverify.js");
   const { accountServer } = await import("../src/account/routes.js");
   const { privacyRoutes } = await import("../src/account/privacy-routes.js");
-  const { accountSignals, rememberHistory, distanceKm } = await import(
-    "../src/account/store.js"
-  );
+  const {
+    accountSignals,
+    rememberHistory,
+    distanceKm,
+    seeBrowser,
+    browserPrint,
+  } = await import("../src/account/store.js");
   const { resolveIdentity } = await import("../src/account/identity.js");
   const { evaluateAccount } = await import("../src/account/policy.js");
   const { db } = await import("../src/db.js");
@@ -553,7 +557,7 @@ if (!redisAvailable) {
       expect(scores.account_takeover).toBeLessThanOrEqual(1);
       expect(scores.bot).toBe(0.3);
       expect(typeof v.account.signals).toBe("object");
-      expect(v.account.device.pawprint).toMatch(/^[0-9a-f]{16}$/);
+      expect(v.account.device).toBeUndefined();
       expect(v.account.metrics.account_failures_24h).toBe(0);
       expect(v.account.policy).toBeUndefined();
       const e = last();
@@ -562,8 +566,19 @@ if (!redisAvailable) {
       expect(e.risk_abuse).toBe(Math.round(scores.account_abuse * 100));
       expect(e.score).toBe(scores.bot);
       expect(e.flags).toContain("auth:password");
-      expect(e.fp).toMatch(/^[0-9a-f]{16}$/);
-      expect(v.account.device.pawprint).not.toBe(e.fp);
+      expect(e.fp).toBe("");
+    });
+
+    test("the pawprint siteverify returns is the event's device", async () => {
+      const t = await token(visitor("198.51.100.11"));
+      const v = await verify(t, {
+        event: "$login",
+        user: { id: "u-pawprint", email: "paw@example.com" },
+        authentication_method: { type: "$password" },
+        fingerprint: "visitor-abc",
+      });
+      expect(v.account.device.pawprint).toMatch(/^[0-9a-f]{16}$/);
+      expect(last().fp).toBe(v.account.device.pawprint);
     });
 
     test("an operator rule shows up as the policy and in the rule column", async () => {
@@ -870,6 +885,63 @@ if (!redisAvailable) {
       expect(v.account.scores.account_abuse).toBeGreaterThanOrEqual(0.5);
       expect(last().flags).toContain("email:disposable");
       expect(last().flags).toContain("account:email_disposable");
+    });
+  });
+
+  describe("similar pawprints", () => {
+    const traits = (changes = {}) =>
+      Array.from(
+        { length: 18 },
+        (_, i) => changes[i] ?? `t${i}aa`.slice(0, 4),
+      ).join("");
+    const browser = (fp, fpc, country = "PT") => ({
+      os: "macOS",
+      browser: "Chrome",
+      platform: "Desktop",
+      country,
+      asn: 64500,
+      fp,
+      fpr: fp,
+      fpc,
+    });
+    const seen = async (name) => {
+      const identity = await resolveIdentity(SK, { identifier: name });
+      const old = browser("aaaaaaaaaaaaaaaa", traits());
+      await seeBrowser(
+        SK,
+        identity.account,
+        "ds:faaaaaaaaaaaaaaaa",
+        "macOS/Chrome",
+        Date.now(),
+        browserPrint(old),
+      );
+      return identity;
+    };
+
+    test("two changed traits still count as a seen browser", async () => {
+      const identity = await seen("near.update");
+      const s = await accountSignals(
+        SK,
+        identity,
+        browser("bbbbbbbbbbbbbbbb", traits({ 3: "zzzz", 14: "yyyy" })),
+      );
+      expect(s.account_new_device).toBe(false);
+      expect(s.account_known_device).toBe(false);
+    });
+
+    test("a changed GPU, three changed traits or another country is new", async () => {
+      const identity = await seen("near.miss");
+      for (const ctx of [
+        browser("cccccccccccccccc", traits({ 0: "zzzz" })),
+        browser(
+          "dddddddddddddddd",
+          traits({ 3: "zzzz", 7: "yyyy", 14: "xxxx" }),
+        ),
+        browser("eeeeeeeeeeeeeeee", traits(), "ES"),
+      ])
+        expect(
+          (await accountSignals(SK, identity, ctx)).account_new_device,
+        ).toBe(true);
     });
   });
 

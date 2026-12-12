@@ -16,6 +16,7 @@ import {
   FIELD_LABELS,
   isSignal,
   POLICY,
+  riskLevel,
   scoreTone,
   signalName,
   valueLabel,
@@ -149,7 +150,7 @@ const keys = (ev) => {
   </div>
 {/snippet}
 
-<Drawer bind:open title={e ? eventName(e) : "Event"} description={e ? `${shortFmt.format(new Date(e.ts))}, ${ago(e.ts)}` : ""} titleClass="text-pretty">
+<Drawer bind:open docked title={e ? eventName(e) : "Event"} description={e ? `${shortFmt.format(new Date(e.ts))}, ${ago(e.ts)}` : ""} titleClass="text-pretty">
   {#snippet actions()}
     {#if onstep}
       <Button size="sm" icon variant="ghost" aria-label="Previous event" title="Previous event, K" onclick={() => onstep(-1)}><Icon name="up" size={15} /></Button>
@@ -184,7 +185,10 @@ const keys = (ev) => {
           {#each scores as [label, v, hint] (label)}
             <div class="flex flex-col gap-0.5" title={hint}>
               <dt class="text-xs text-muted-foreground">{label}</dt>
-              <dd class="text-xl tabular-nums {scoreTone(v ?? null)}">{v ?? "None"}</dd>
+              <dd class="flex items-baseline gap-1.5">
+                <span class="text-xl tabular-nums {scoreTone(v ?? null)}">{v ?? "None"}</span>
+                {#if v != null}<span class="text-xs {riskLevel(v)[2]}">{riskLevel(v)[1]}</span>{/if}
+              </dd>
             </div>
           {/each}
         </dl>

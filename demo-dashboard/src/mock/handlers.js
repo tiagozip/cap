@@ -12,6 +12,7 @@ import { ipInCidr, isIp, parseCidr } from "../../../capd/src/policy/ip.js";
 import {
   cleanAgentActions,
   cleanSignalActions,
+  DEFAULT_OFF_SIGNALS,
   KNOWN_AGENTS,
   SIGNAL_GROUPS,
   SIGNED_AGENTS,
@@ -2054,6 +2055,7 @@ route("GET", "/policy/catalog", () => ({
   ops: OPS,
   actions: ACTIONS,
   signals: SIGNAL_GROUPS,
+  defaultOff: [...DEFAULT_OFF_SIGNALS],
   agents: KNOWN_AGENTS,
   signedAgents: [...SIGNED_AGENTS],
   risk,

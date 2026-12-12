@@ -2,6 +2,7 @@ import {
   FILTER_FIELDS,
   TOP_DIMENSIONS,
 } from "../../../capd/src/events/schema.js";
+import { ipKinds } from "../../../capd/src/ipintel.js";
 import {
   cohortsByPrefix,
   DAY,
@@ -1145,6 +1146,7 @@ export function eventDetail(siteKey, id) {
     ) ?? null;
   return {
     event,
+    ipKinds: event.ip ? ipKinds(event) : [],
     related: {
       ip: sameIp.filter((e) => e.id !== event.id),
       visitor,

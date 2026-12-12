@@ -9,6 +9,7 @@ export const catalog = $state({
   ops: {},
   actions: [],
   signals: [],
+  defaultOff: [],
   agents: [],
   signedAgents: [],
   risk: { weights: {}, weakCap: 0.6, threshold: 0.75 },

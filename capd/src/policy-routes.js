@@ -83,6 +83,7 @@ import {
   validateRules,
 } from "./policy/rules.js";
 import {
+  DEFAULT_OFF_SIGNALS,
   KNOWN_AGENTS,
   SIGNAL_GROUPS,
   SIGNED_AGENTS,
@@ -577,6 +578,7 @@ export const policyRoutes = new Elysia({
       ops: OPS,
       actions: ACTIONS,
       signals: SIGNAL_GROUPS,
+      defaultOff: [...DEFAULT_OFF_SIGNALS],
       agents: KNOWN_AGENTS,
       signedAgents: [...SIGNED_AGENTS],
       risk: {

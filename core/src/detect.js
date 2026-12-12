@@ -195,6 +195,7 @@ export function detectAutomation(S, opts = {}) {
   const sc = S.screen || {};
   const ow = Array.isArray(S.outerWH) ? S.outerWH : [];
   const iw = Array.isArray(S.innerWH) ? S.innerWH : [];
+  const appWindow = isPlainObject(S.host) && S.host.dm === true;
   const braveScreen =
     S.mainNav?.brave === true && BRAVE_SCREENS.has(`${sc.width}x${sc.height}`);
   const singleMonitor = S.isExtended === false && !braveScreen;
@@ -206,7 +207,8 @@ export function detectAutomation(S, opts = {}) {
     S.maxTouchPoints > 0 &&
     isNum(sc.width) &&
     sc.width < 600;
-  const exceeds = !mobile && !desktopModePhone && outerTaller && singleMonitor;
+  const exceeds =
+    !mobile && !desktopModePhone && !appWindow && outerTaller && singleMonitor;
   add(
     "window_exceeds_screen",
     !exceeds,
@@ -224,6 +226,7 @@ export function detectAutomation(S, opts = {}) {
   const viewportIsScreen =
     !mobile &&
     !braveScreen &&
+    !appWindow &&
     isNum(iw[0]) &&
     isNum(iw[1]) &&
     iw[0] === sc.width &&
@@ -565,13 +568,17 @@ export function detectAutomation(S, opts = {}) {
   );
 
   const cv = Array.isArray(S.cv) ? S.cv : null;
-  const noisy = cv?.[0] === 0 && isNum(cv[1]) && cv[1] > 64;
+  const pageNoisy = cv?.[0] === 0 && isNum(cv[1]) && cv[1] > 64;
+  const offscreenNoisy = wn?.cn === 0 || mn?.cn === 0;
+  const noisy = pageNoisy || offscreenNoisy;
   add(
     "canvas_noise",
     !noisy,
-    cv
+    cv || wn?.cn === 1 || mn?.cn === 1 || offscreenNoisy
       ? noisy
-        ? "two identical drawings read back differently"
+        ? pageNoisy
+          ? "two identical drawings read back differently"
+          : "two identical offscreen drawings read back differently"
         : "stable"
       : "not measured",
     false,
@@ -753,6 +760,139 @@ export function detectAutomation(S, opts = {}) {
     autoAttrs.length
       ? `on <html>: ${autoAttrs.slice(0, MAX_TAMPER_KEYS).join(", ")}`
       : "ok",
+    false,
+  );
+
+  const nl = S.nl === 1 || S.nl === 0 ? S.nl : null;
+  const urlMeasured = typeof S.urlq === "string";
+  const winDrive = urlMeasured && S.urlq.startsWith("file:");
+  const endingsLie =
+    nl !== null &&
+    ((claimsWindows && nl === 0) || (claimsUnix && !claimsWindows && nl === 1));
+  const driveLie =
+    chromium && !gecko && claimsUnix && !claimsWindows && winDrive;
+  const platformLie = !mobile && (endingsLie || driveLie);
+  add(
+    "os_platform_mismatch",
+    !platformLie,
+    nl === null && !urlMeasured
+      ? "not measured"
+      : platformLie
+        ? driveLie
+          ? "drive-letter URLs resolve like Windows"
+          : `text line endings are ${nl === 1 ? "Windows" : "Linux or macOS"} style`
+        : "consistent",
+    false,
+  );
+
+  const brandList = `${brands} ${typeof mn?.brands === "string" ? mn.brands : ""}`;
+  const claimsChrome = !mobile && /(^|[\s,])Google Chrome\//.test(brandList);
+  const mc = Array.isArray(S.mc) ? S.mc : null;
+  const noH264 = mc?.[0] === 0;
+  const codecPatched = noH264 && mc?.[1] === 1;
+  const noWidevine = S.eme === 0;
+  const buildLie = claimsChrome && (noH264 || noWidevine);
+  add(
+    "chrome_build_mismatch",
+    !buildLie,
+    !claimsChrome
+      ? "not Google Chrome"
+      : !mc && S.eme !== 0 && S.eme !== 1
+        ? "not measured"
+        : buildLie
+          ? [
+              noH264 &&
+                (codecPatched
+                  ? "no H.264, though canPlayType claims it"
+                  : "no H.264"),
+              noWidevine && "no Widevine",
+            ]
+              .filter(Boolean)
+              .join(", ")
+          : "ok",
+    false,
+  );
+
+  const screenLie =
+    !mobile && S.sm === 0 && mn?.brave !== true && mn?.ddg !== true;
+  add(
+    "screen_override",
+    !screenLie,
+    S.sm === 0 || S.sm === 1
+      ? screenLie
+        ? "CSS device size disagrees with screen.width and screen.height"
+        : "consistent"
+      : "not measured",
+    false,
+  );
+
+  const kb =
+    Array.isArray(S.kbd) && S.kbd.every((k) => typeof k === "string")
+      ? S.kbd
+      : null;
+  const lang0 = String(mn?.languages ?? "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const expectedLayout = /^fr-(fr|be|lu|mc)$/.test(lang0)
+    ? "AZERTY"
+    : /^(de(-\w+)?|fr-ch|cs(-cz)?|sk(-sk)?|hu(-hu)?|sl(-si)?|hr(-hr)?)$/.test(
+          lang0,
+        )
+      ? "QWERTZ"
+      : null;
+  const qwerty = kb?.[0] === "q" && kb?.[1] === "z";
+  const keyboardLie = !mobile && chromium && !!expectedLayout && qwerty;
+  add(
+    "keyboard_language_mismatch",
+    !keyboardLie,
+    kb
+      ? keyboardLie
+        ? `languages start with ${lang0}, which expects ${expectedLayout}, but the keyboard is QWERTY`
+        : "consistent"
+      : "not measured",
+    false,
+  );
+
+  const ec =
+    Array.isArray(host?.ec) && host.ec.length === 3 && host.ec.every(isNum)
+      ? host.ec
+      : null;
+  const bn =
+    Array.isArray(S.bhn) && S.bhn.length >= 7 && S.bhn.every(isNum)
+      ? S.bhn
+      : null;
+  const act = isPlainObject(S.bha) ? S.bha : null;
+  const actLie =
+    act?.tr === 1 &&
+    ((act.k === 0 && (ec?.[0] < 1 || ec?.[1] < 1)) ||
+      (act.k === 2 && ec?.[1] < 1) ||
+      (act.k === 1 && ec?.[2] < 1));
+  const countLie = !!ec && !!bn && (ec[0] < bn[6] || ec[2] < bn[5] || actLie);
+  add(
+    "event_counts_mismatch",
+    !countLie,
+    ec && bn
+      ? countLie
+        ? `the trace reports more trusted input than the browser counted (${ec.join("/")} counted)`
+        : "consistent"
+      : "not measured",
+    false,
+  );
+
+  add(
+    "webmcp_testing",
+    S.mct !== true,
+    S.mct === true ? "navigator.modelContextTesting is exposed" : "absent",
+    false,
+  );
+
+  const app =
+    host?.app === "tauri" || host?.app === "electron" ? host.app : null;
+  add(
+    "desktop_app",
+    !app,
+    app ? `${app === "tauri" ? "Tauri" : "Electron"} app` : "browser",
     false,
   );
 

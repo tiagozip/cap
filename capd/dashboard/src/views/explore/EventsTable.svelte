@@ -1,5 +1,6 @@
 <script>
 import { pawName } from "../../../../src/policy/pawname.js";
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import { Checkbox, Table } from "../../components/cap/index.js";
 import ScoreRing from "../../components/cap/ScoreRing.svelte";
 import Icon from "../../components/Icon.svelte";
@@ -333,7 +334,9 @@ const pickFrom = (i, on) => {
     <span class="tabular-nums">{e.solve_ms ? latency(e.solve_ms) : ""}</span>
   {:else if COLUMNS[id]?.field}
     {@const f = COLUMNS[id].field}
-    {#if e[f] != null && e[f] !== ""}
+    {#if f === "agent" && e.agent}
+      <span class="flex min-w-0 items-center gap-2"><AgentIcon id={e.agent} size={14} />{@render filterable(f, e[f], valueLabel(f, e[f]), "max-w-64")}</span>
+    {:else if e[f] != null && e[f] !== ""}
       {@render filterable(f, e[f], valueLabel(f, e[f]), "max-w-64")}
     {/if}
   {/if}

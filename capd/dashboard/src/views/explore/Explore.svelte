@@ -31,7 +31,7 @@ import { accountLabels, wantLabels } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
 import { samples } from "../../lib/samples.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import { app, navigate, setQuery, toQuery } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import AccountListDialog from "../accounts/AccountListDialog.svelte";
 import { applyBlocks, openBlock } from "../accounts/blocking.svelte.js";
@@ -543,40 +543,87 @@ const applyView = (v) => {
   refresh();
 };
 
-const hashQuery = () =>
-  new URLSearchParams(location.hash.split("?").slice(1).join("?"));
+const CHARTS = ["bar", "line", "top", "geo", "heatmap"];
+let written = app.route.query ?? "";
+let synced = $state(false);
 
-const applyQuery = (q) => {
-  const list = q.getAll("f").filter((f) => /^-?[a-z_]+:./.test(f));
-  const named = q.get("range");
-  const from = Number(q.get("from"));
-  const to = Number(q.get("to"));
-  const slice = Number.isFinite(from) && Number.isFinite(to) && to > from;
-  if (!list.length && !named && !slice) return false;
-  viewId = null;
-  savedViews.active = null;
-  const leaves = list.map(leafFromFilter);
-  scope = leaves.some((l) => l.field === "type" && !isScopeLeaf(l))
-    ? "all"
-    : "account";
-  root = {
-    id: uid(),
-    join: "and",
-    items: leaves.filter((l) => !isScopeLeaf(l)),
-  };
-  if (RANGES.some((r) => r.id === named)) range = named;
-  custom = slice ? { from, to } : null;
-  group = "none";
-  history.replaceState(null, "", `#/keys/${sk}/explore`);
-  refresh();
-  return true;
+const parseTree = (raw) => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 };
 
-const viewFromHash = () =>
-  /[?&]view=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1] ?? null;
+const applyQuery = (query) => {
+  const q = new URLSearchParams(query);
+  const v = savedViews.list.find((x) => x.id === q.get("view"));
+  if (v) {
+    if (v.id !== viewId) applyView(v);
+    return;
+  }
+  if (viewId) {
+    columns = [...DEFAULT_COLUMNS];
+    splitField = "outcome";
+  }
+  viewId = null;
+  savedViews.active = null;
+  const leaves = q
+    .getAll("f")
+    .filter((f) => /^-?[a-z_]+:./.test(f))
+    .map(leafFromFilter);
+  const named = q.get("scope");
+  scope = ["all", "account"].includes(named)
+    ? named
+    : leaves.some((l) => l.field === "type" && !isScopeLeaf(l))
+      ? "all"
+      : "account";
+  root = q.has("tree")
+    ? fromTree(parseTree(q.get("tree")))
+    : { id: uid(), join: "and", items: leaves.filter((l) => !isScopeLeaf(l)) };
+  const from = Number(q.get("from"));
+  const to = Number(q.get("to"));
+  custom = from && to > from ? { from, to } : null;
+  range = RANGES.some((r) => r.id === q.get("range"))
+    ? q.get("range")
+    : rangeIn(RANGES);
+  group = GROUPS[q.get("group")] ? q.get("group") : "none";
+  chart = CHARTS.includes(q.get("chart")) ? q.get("chart") : "bar";
+  refresh();
+};
+
+const token = (l) => {
+  if (l.items || l.off || l.value == null || l.value === "") return null;
+  const t = `${l.op === "neq" || l.op === "nin" ? "-" : ""}${l.field}:${[l.value].flat().join(",")}`;
+  const back = leafFromFilter(t);
+  return back.field === l.field &&
+    back.op === l.op &&
+    String(back.value) === String(l.value)
+    ? t
+    : null;
+};
+
+const encodeQuery = () => {
+  if (view && !dirty) return toQuery([["view", view.id]]);
+  const flat = root.join === "and" && !root.off ? root.items.map(token) : null;
+  const entries = flat?.every(Boolean)
+    ? flat.map((t) => ["f", t])
+    : [["tree", JSON.stringify(toTree(root))]];
+  const guess =
+    flat?.every(Boolean) &&
+    root.items.some((l) => l.field === "type" && !isScopeLeaf(l))
+      ? "all"
+      : "account";
+  if (scope !== guess) entries.push(["scope", scope]);
+  if (custom) entries.push(["from", custom.from], ["to", custom.to]);
+  else entries.push(["range", range]);
+  if (group !== "none") entries.push(["group", group]);
+  if (chart !== "bar") entries.push(["chart", chart]);
+  return toQuery(entries);
+};
 
 async function start() {
-  const wanted = savedViews.pending ?? viewFromHash();
+  const wanted = savedViews.pending ?? new URLSearchParams(written).get("view");
   savedViews.pending = null;
   const [s] = await Promise.all([
     api("GET", `/keys/${sk}/explore/schema`),
@@ -592,24 +639,28 @@ async function start() {
   schema = s?.error ? { fields: [], splits: [] } : s;
   const v = wanted && savedViews.list.find((x) => x.id === wanted);
   if (v) applyView(v);
-  else if (!applyQuery(hashQuery())) {
-    savedViews.active = null;
-    load();
-  }
+  else applyQuery(written);
+  synced = true;
 }
 start();
 
-const onHash = () => {
-  if (!location.hash.startsWith(`#/keys/${sk}/explore`)) return;
-  const q = hashQuery();
-  const id = q.get("view");
-  const v = id && savedViews.list.find((x) => x.id === id);
-  if (v) {
-    if (id !== viewId) applyView(v);
-    return;
-  }
-  applyQuery(q);
-};
+$effect(() => {
+  const query = app.route.query ?? "";
+  untrack(() => {
+    if (!synced || query === written || savedViews.pending) return;
+    written = query;
+    applyQuery(query);
+  });
+});
+
+$effect(() => {
+  if (!synced) return;
+  const query = encodeQuery();
+  untrack(() => {
+    written = query;
+    setQuery(query);
+  });
+});
 
 $effect(() => {
   const id = savedViews.pending;
@@ -618,22 +669,6 @@ $effect(() => {
     const v = savedViews.list.find((x) => x.id === id);
     savedViews.pending = null;
     if (v) applyView(v);
-  });
-});
-
-$effect(() => {
-  app.route;
-  untrack(() => {
-    if (!viewId || savedViews.pending || hashQuery().size) return;
-    viewId = null;
-    savedViews.active = null;
-    scope = "account";
-    root = emptyRoot();
-    group = "none";
-    columns = [...DEFAULT_COLUMNS];
-    splitField = "outcome";
-    custom = null;
-    refresh();
   });
 });
 
@@ -689,7 +724,6 @@ async function saveNew(e) {
   viewId = id;
   savedViews.active = id;
   markSaved();
-  history.replaceState(null, "", `#/keys/${sk}/explore?view=${id}`);
 }
 
 const updateView = async () => {
@@ -709,7 +743,6 @@ async function deleteView() {
   if (!ok) return;
   viewId = null;
   savedViews.active = null;
-  history.replaceState(null, "", `#/keys/${sk}/explore`);
 }
 
 const resetAll = () => {
@@ -755,7 +788,6 @@ const emptyText = $derived(
 );
 </script>
 
-<svelte:window onhashchange={onHash} />
 
 {#snippet toolButton(props, prefix, text, icon)}
   <button

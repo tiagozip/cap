@@ -16,7 +16,6 @@ export const app = $state({
     filtering: null,
     ipdb: null,
   },
-  eventsPreset: null,
   createKeyOpen: false,
   createKeyProject: null,
   createProject: false,
@@ -35,15 +34,15 @@ const decodeSegment = (s) => {
 };
 
 const parseHash = () => {
-  const [view, a, b, c] = location.hash
-    .replace(/^#\/?/, "")
-    .split("?")[0]
-    .split("/");
+  const raw = location.hash.replace(/^#\/?/, "");
+  const at = raw.indexOf("?");
+  const [view, a, b, c] = (at < 0 ? raw : raw.slice(0, at)).split("/");
   if (view === "keys" && a)
     return {
       view: "key",
       siteKey: a,
       tab: b || "activity",
+      query: at < 0 ? "" : raw.slice(at + 1),
       ...(c && { id: decodeSegment(c) }),
     };
   if (view === "keys") {
@@ -68,7 +67,7 @@ const parseHash = () => {
 export function navigate(route) {
   const hash =
     route.view === "key"
-      ? `#/keys/${route.siteKey}/${route.tab || "activity"}${route.id ? `/${encodeURIComponent(route.id)}` : ""}`
+      ? `#/keys/${route.siteKey}/${route.tab || "activity"}${route.id ? `/${encodeURIComponent(route.id)}` : ""}${route.query ? `?${route.query}` : ""}`
       : route.view === "settings"
         ? `#/settings${route.section ? `/${route.section}` : ""}`
         : route.view === "api"
@@ -102,9 +101,54 @@ async function applyRoute(route) {
     await loadKey(route.siteKey);
 }
 
-export function openEvents(filters = []) {
-  app.eventsPreset = filters;
-  navigate({ view: "key", siteKey: app.key.siteKey, tab: "events" });
+export const toQuery = (entries) =>
+  new URLSearchParams(entries)
+    .toString()
+    .replaceAll("%3A", ":")
+    .replaceAll("%2C", ",");
+
+export const filterQuery = (filters) =>
+  toQuery(
+    filters.flatMap((f) => {
+      if (f.startsWith("range:")) return [["range", f.slice(6)]];
+      if (!f.startsWith("window:")) return [["f", f]];
+      const [from, to] = f.slice(7).split("-");
+      return [
+        ["from", from],
+        ["to", to],
+      ];
+    }),
+  );
+
+export const hashFilters = (query) => {
+  const q = new URLSearchParams(query);
+  return [
+    ...q.getAll("f"),
+    q.get("range") && `range:${q.get("range")}`,
+    q.get("from") && q.get("to") && `window:${q.get("from")}-${q.get("to")}`,
+  ].filter(Boolean);
+};
+
+export const keyHref = (tab, filters = [], siteKey = app.key?.siteKey) => {
+  const query = filterQuery(filters);
+  return `#/keys/${siteKey}/${tab}${query ? `?${query}` : ""}`;
+};
+
+export function setQuery(query) {
+  const r = app.route;
+  if (r.view !== "key") return;
+  const hash = `#/keys/${r.siteKey}/${r.tab}${r.id ? `/${encodeURIComponent(r.id)}` : ""}${query ? `?${query}` : ""}`;
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+  r.query = query;
+}
+
+export function openEvents(filters = [], siteKey = app.key.siteKey) {
+  navigate({
+    view: "key",
+    siteKey,
+    tab: "events",
+    query: filterQuery(filters),
+  });
 }
 
 export function openAccount(account) {

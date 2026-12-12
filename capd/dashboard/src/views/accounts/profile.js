@@ -1,6 +1,11 @@
 import { accountPeople } from "../../lib/account-labels.svelte.js";
 import { compact, trend } from "../../lib/format.js";
-import { app, navigate, openEvents } from "../../lib/state.svelte.js";
+import {
+  app,
+  filterQuery,
+  navigate,
+  openEvents,
+} from "../../lib/state.svelte.js";
 import { KEY_TABS } from "../keyTabs.js";
 
 export const SCORES = [
@@ -74,18 +79,12 @@ export const openIp = (ip) =>
 
 export const drill = (filters) => {
   if (!KEY_TABS.some((t) => t.id === "explore")) return openEvents(filters);
-  const siteKey = app.key.siteKey;
-  const q = new URLSearchParams();
-  for (const f of filters) {
-    if (f.startsWith("range:")) q.set("range", f.slice(6));
-    else if (f.startsWith("window:")) {
-      const [from, to] = f.slice(7).split("-");
-      q.set("from", from);
-      q.set("to", to);
-    } else q.append("f", f);
-  }
-  navigate({ view: "key", siteKey, tab: "explore" });
-  history.replaceState(null, "", `#/keys/${siteKey}/explore?${q}`);
+  navigate({
+    view: "key",
+    siteKey: app.key.siteKey,
+    tab: "explore",
+    query: filterQuery(filters),
+  });
 };
 
 export const fullDate = (ts) =>

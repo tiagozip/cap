@@ -15,6 +15,7 @@ let {
   tint = "var(--foreground)",
   stale = false,
   onpick,
+  href,
   onpeek,
   visible = 8,
   class: cls = "",
@@ -86,8 +87,10 @@ const ordered = (list) =>
 {#snippet row(r, i)}
   {@const s = share(r)}
   <li>
-    <button
-      type="button"
+    <svelte:element
+      this={href ? "a" : "button"}
+      type={href ? undefined : "button"}
+      href={href?.([`${tab.field}:${r.value}`])}
       class="group relative flex w-full items-center gap-2 rounded-md px-2 text-left min-h-8 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] transition-[scale] duration-150"
       onpointerenter={() => onpeek?.(tab.field, r.value)}
       onpointerleave={() => onpeek?.(tab.field, null)}
@@ -96,7 +99,7 @@ const ordered = (list) =>
       title="Show events where {tab.column.toLowerCase()} is {tab.name(r)}"
       onclick={() => {
         details = false;
-        onpick([`${tab.field}:${r.value}`]);
+        if (!href) onpick([`${tab.field}:${r.value}`]);
       }}
     >
       <span
@@ -116,7 +119,7 @@ const ordered = (list) =>
         </span>
       {/if}
       <span class="relative shrink-0 text-right font-medium tabular-nums w-12">{compact(r.n)}</span>
-    </button>
+    </svelte:element>
   </li>
 {/snippet}
 

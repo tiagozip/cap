@@ -4,6 +4,7 @@ import { db } from "#db";
 import { lookup } from "#ipdb";
 import { runtime } from "#platform";
 import { reportError } from "../error-reports.js";
+import { networkBrowser } from "../events/context.js";
 import { recordEvent } from "../events/index.js";
 import { OLD_SECRET_ERROR } from "../hash-migration.js";
 import { isPrivateAddress, unmapIpv4 } from "../policy/address.js";
@@ -14,7 +15,6 @@ import { deviceTokensOf, runConnectors } from "./connectors.js";
 import { customSignalHits } from "./custom-signals.js";
 import { noteDomainOutcome } from "./email.js";
 import {
-  accountHash,
   identifierKey,
   normalizeIdentifier,
   phoneOf,
@@ -65,6 +65,7 @@ import {
 } from "./stepup.js";
 import {
   accountSignals,
+  browserPrint,
   deviceFamily,
   forgetAccount,
   learnCallingCode,
@@ -130,7 +131,9 @@ export const visitorOf = (record) => {
     lat: c.lat ?? null,
     lon: c.lon ?? null,
     ...(c.lm && { login_ip_mismatch: true }),
-    fp: c.fp ?? "",
+    fp: record?.fr ?? "",
+    fpc: record?.fr ? (record.fc ?? "") : "",
+    nb: networkBrowser(c.ip ?? "", c.ua ?? "", c.lang ?? ""),
     ua: c.ua ?? "",
     browser: c.browser ?? null,
     os: c.os ?? null,
@@ -349,7 +352,15 @@ async function trustVisitor(sk, identity, ctx) {
         net && trustNetwork(sk, owner, net),
         ctx?.device
           ? trustDevice(sk, owner, ctx.device, deviceFamily(ctx))
-          : ctx && seeBrowser(sk, owner, seenField(ctx), deviceFamily(ctx)),
+          : ctx &&
+            seeBrowser(
+              sk,
+              owner,
+              seenField(ctx),
+              deviceFamily(ctx),
+              Date.now(),
+              browserPrint(ctx),
+            ),
       ],
     ),
   );
@@ -580,9 +591,7 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
       overrides: tuned,
       config,
     }),
-    device: ctx?.fp
-      ? (await accountHash(sk, `vfp:${ctx.fp}`)).slice(0, 16)
-      : null,
+    device: ctx?.fp || null,
   };
 }
 
@@ -681,7 +690,10 @@ async function loginVisitor(ctx, remoteip) {
     city: "",
     lat: null,
     lon: null,
+    fp: "",
+    fpc: "",
     fpr: null,
+    nb: networkBrowser(ip, ctx.ua ?? "", ctx.lang ?? ""),
     login_ip_mismatch: true,
   };
 }
@@ -708,11 +720,12 @@ export async function assessSiteverify(
   const ctx = visitor && {
     ...visitor,
     ...(input.device && { device: await siteDevice(sk, input.device) }),
-    ...(input.fingerprint &&
-      !visitor.login_ip_mismatch && {
-        fpr: await siteFingerprint(sk, input.fingerprint, visitor.country),
-      }),
   };
+  if (ctx && input.fingerprint && !visitor.login_ip_mismatch) {
+    ctx.fpr = await siteFingerprint(sk, input.fingerprint, visitor.country);
+    ctx.fp = ctx.fpr;
+    ctx.fpc = "";
+  }
   const [metrics, connectors] = await Promise.all([
     measure(sk, `${input.action}:attempt`, identity, ctx),
     runConnectors(sk, {

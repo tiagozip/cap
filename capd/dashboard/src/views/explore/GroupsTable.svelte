@@ -1,5 +1,6 @@
 <script>
 import { pawName } from "../../../../src/policy/pawname.js";
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import { Checkbox, Icon, Table } from "../../components/cap/index.js";
 import {
   TableBody,
@@ -121,6 +122,7 @@ const pickFrom = (i, on) => {
   <span class="flex min-w-0 items-center gap-2">
     {#if groupBy === "account"}<Avatar text={accountLabels[r.value]} account={r.value} />{/if}
     {#if groupBy === "country"}{@render flag(r.value)}{/if}
+    {#if groupBy === "agent"}<AgentIcon id={r.value} size={14} />{/if}
     <span class="flex min-w-0 flex-col items-start leading-[18px]">
       {#if linked}
         <a

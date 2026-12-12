@@ -24,10 +24,12 @@ import { samples } from "../../lib/samples.js";
 import {
   app,
   hasGeoSource,
+  keyHref,
   navigate,
   openEvents,
 } from "../../lib/state.svelte.js";
 import InsightCard from "../accounts/InsightCard.svelte";
+import { BROWSER_LOGOS, LOGOS } from "../accounts/logos.js";
 import AsnIcon from "./AsnIcon.svelte";
 import Breakdown from "./Breakdown.svelte";
 import MetricTiles from "./MetricTiles.svelte";
@@ -137,8 +139,7 @@ const toggleCompare = () => {
 };
 let data = $state(null);
 let top = $state(null);
-let pair = $state(null);
-let pairing = $state(false);
+let rising = $state(null);
 let insights = $state(null);
 let mapMetric = $state("volume");
 let peek = $state(null);
@@ -197,7 +198,6 @@ const n = (v) => nf.format(v ?? 0);
 async function load() {
   const id = ++seq;
   loading = true;
-  pairing = false;
   const params = qs(where());
   const [overview, dims, extra] = await Promise.all([
     api("GET", `/keys/${siteKey}/analytics${params}`),
@@ -214,27 +214,40 @@ async function load() {
   if (!overview?.error) data = overview;
   if (!dims?.error) top = dims;
   if (!extra?.error) insights = extra;
-  const r = overview?.range;
-  if (!r || !overview.previous?.total || !dims || dims.error || partial) {
-    pair = null;
+}
+
+async function loadRising() {
+  const [week, cur] = await Promise.all([
+    api("GET", `/keys/${siteKey}/analytics${qs({ range: "7d" })}`),
+    api(
+      "GET",
+      `/keys/${siteKey}/analytics/top${qs({ range: "7d", dims: DIMS, limit: 60 })}`,
+    ),
+  ]);
+  const r = week?.range;
+  if (week?.error || cur?.error || !r) {
+    rising = { failed: true };
     return;
   }
-  pairing = true;
+  const s = week.previousSeries ?? [];
+  const first = s.findIndex((b) =>
+    Object.entries(b).some(([k, v]) => k !== "b" && v > 0),
+  );
+  if (!week.previous?.total || first > s.length * 0.1) {
+    rising = { young: true };
+    return;
+  }
   const before = await api(
     "GET",
     `/keys/${siteKey}/analytics/top${qs({ from: r.from - (r.to - r.from), to: r.from, dims: DIMS, limit: 60 })}`,
   );
-  if (id !== seq) return;
-  pairing = false;
-  if (!before || before.error) failed = true;
-  pair =
-    !before || before.error
-      ? null
-      : {
-          now: flat(tabsFor(dims)),
-          before: flat(tabsFor(before)),
-          totals: [overview.summary?.total ?? 0, overview.previous.total ?? 0],
-        };
+  rising = before?.error
+    ? { failed: true }
+    : {
+        now: flat(tabsFor(cur)),
+        before: flat(tabsFor(before)),
+        totals: [week.summary?.total ?? 0, week.previous.total],
+      };
 }
 
 const QUIET = {
@@ -282,11 +295,12 @@ async function pulse() {
   refresh();
 }
 
-const drill = (filters) =>
-  openEvents([
-    ...filters,
-    custom ? `window:${custom.from}-${custom.to}` : `range:${range}`,
-  ]);
+const scoped = (filters) => [
+  ...filters,
+  custom ? `window:${custom.from}-${custom.to}` : `range:${range}`,
+];
+const drill = (filters) => openEvents(scoped(filters));
+const link = (filters) => keyHref("events", scoped(filters));
 
 const setRange = (id) => {
   if (id === range && !custom) return;
@@ -305,6 +319,7 @@ const setCustom = (next) => {
 
 onMount(() => {
   load();
+  loadRising();
   pulse();
   const timer = setInterval(pulse, 30_000);
   const stopLive = liveEvents(siteKey, pulse);
@@ -436,6 +451,7 @@ const tabsFor = (t) => ({
       field: "browser",
       rows: t?.browser,
       name: (r) => r.value,
+      icon: browserIcon,
       risk: true,
       empty: "No browser data in this period",
     },
@@ -537,6 +553,13 @@ const mapOf = (ins) => {
   <span class="flex w-4 shrink-0 justify-center"><OsIcon name={r.value} /></span>
 {/snippet}
 
+{#snippet browserIcon(r)}
+  {@const logo = LOGOS[BROWSER_LOGOS[r.value]]}
+  <span class="flex w-4 shrink-0 justify-center text-muted-foreground" aria-hidden="true">
+    {#if logo}<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d={logo} /></svg>{:else}<Icon name="globe" size={15} />{/if}
+  </span>
+{/snippet}
+
 {#snippet agentIcon(r)}
   <AgentIcon id={r.value} />
 {/snippet}
@@ -548,13 +571,10 @@ const mapOf = (ins) => {
   </div>
 {/snippet}
 
-{#snippet moversSkeleton()}
-  <span class="grid gap-x-6 gap-y-0.5 lg:grid-cols-2">
+{#snippet risingSkeleton()}
+  <span class="flex flex-wrap gap-2">
     {#each Array(6) as _, k (k)}
-      <span class="flex h-10 items-center gap-3 px-2">
-        <span class="flex flex-1 flex-col gap-1.5"><Bone height="0.625rem" width="{40 + ((k * 23) % 35)}%" radius="4px" /><Bone height="0.5rem" width="4rem" radius="4px" /></span>
-        <Bone height="0.625rem" width="3rem" radius="4px" />
-      </span>
+      <span class="flex h-8 items-center gap-2 rounded-lg border border-border px-2.5"><Bone height="1rem" width="1rem" radius="4px" /><Bone height="0.625rem" width="{4 + ((k * 3) % 5)}rem" radius="4px" /></span>
     {/each}
   </span>
 {/snippet}
@@ -568,14 +588,13 @@ const mapOf = (ins) => {
 <PageHeader title="Overview">
   {#snippet actions()}
     {#if live != null}
-      <button
-        type="button"
+      <a
+        href={keyHref("events", ["range:1h"])}
         class="flex h-8 cursor-pointer items-center gap-2 rounded-[calc(var(--radius)-3px)] px-2 text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
         title="Show events from the last hour"
-        onclick={() => openEvents(["range:1h"])}
       >
         <span><Odometer class="font-medium text-foreground" value={live} format={n} /><span class="ms-1 max-sm:hidden">in the last hour</span><span class="ms-1 sm:hidden">in 1h</span></span>
-      </button>
+      </a>
     {/if}
     <RangePicker value={range} ranges={RANGES} {custom} onchange={setRange} oncustom={setCustom} />
   {/snippet}
@@ -641,7 +660,7 @@ const mapOf = (ins) => {
           <Button
             variant="ghost"
             size="sm"
-            onclick={() => drill(METRICS.find((m) => m.id === metric).filters)}
+            href={link(METRICS.find((m) => m.id === metric).filters)}
           >
             {METRICS.find((m) => m.id === metric).view}
             <Icon name="right" size={13} />
@@ -650,6 +669,19 @@ const mapOf = (ins) => {
       </div>
     </div>
   </Card>
+
+  <InsightCard title="Rising this week">
+    {#snippet aside()}<span class="pe-2 text-sm text-muted-foreground">Last 7 days against the 7 before</span>{/snippet}
+    {#if rising?.failed}
+      <p class="text-sm text-muted-foreground">Could not load this week's changes.</p>
+    {:else if rising?.young || (retention && retention < 14)}
+      <p class="text-sm text-muted-foreground">{rising?.young ? "Cap needs two full weeks of events to compare." : `Cap keeps ${retention} days of events, which is too short to compare two weeks.`}</p>
+    {:else}
+      <Skeleton data={rising} skeleton={risingSkeleton} label="Loading changes">
+        {#snippet children(p)}{#await moversView then { default: Movers }}<Movers now={p.now} before={p.before} totals={p.totals} href={(f) => keyHref("events", [...f, "range:7d"])} />{/await}{/snippet}
+      </Skeleton>
+    {/if}
+  </InsightCard>
 
   <div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
     <InsightCard title="Where traffic comes from" class="lg:col-span-2 {loading && insights ? 'opacity-60' : ''}">
@@ -689,44 +721,17 @@ const mapOf = (ins) => {
         {/snippet}
       </Skeleton>
     </InsightCard>
-    <Breakdown visible={7} tabs={tabs.threats} stale={loading && !!top} onpick={drill} />
-    <Breakdown tabs={tabs.locations} stale={loading && !!top} onpick={drill} onpeek={(field, v) => (peek = field === "country" ? v : null)} />
-    <Breakdown tabs={tabs.clients} stale={loading && !!top} onpick={drill} />
-    <InsightCard title="Biggest changes" class="{(loading || pairing) && pair ? 'opacity-60' : ''}">
-      {#snippet aside()}
-        {#if !partial && previous?.total}<span class="text-sm text-muted-foreground">Since the previous {rangeInfo.noun}</span>{/if}
-      {/snippet}
-      <div class="-mx-2 -my-2 flex flex-1 flex-col">
-        {#if summary && (!previous?.total || partial)}
-          <p class="m-auto max-w-xs py-8 text-center text-sm text-balance text-muted-foreground">
-            {partial === "all"
-              ? "All time has no earlier period. Pick a shorter range to compare."
-              : partial === "retention"
-              ? `Cap keeps ${retention} days of events, so the previous ${rangeInfo.noun} is mostly gone. Pick a shorter range.`
-              : partial
-                ? `Cap only recorded part of the previous ${rangeInfo.noun}. Pick a shorter range.`
-                : "No earlier period to compare yet."}
-          </p>
-        {:else}
-          <Skeleton class="skeleton-fill" data={pair} skeleton={moversSkeleton} label="Loading changes">
-            {#snippet children(p)}{#await moversView then { default: Movers }}<Movers single now={p.now} before={p.before} totals={p.totals} onpick={drill} />{/await}{/snippet}
-          </Skeleton>
-        {/if}
-      </div>
-    </InsightCard>
-    <InsightCard title="Browsers behind many addresses" class="lg:col-span-2 {loading && insights ? 'opacity-60' : ''}">
-      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading browsers">
-        {#snippet children(i)}{#await sharedView then { default: SharedClients }}<SharedClients rows={i.shared} onpick={drill} />{/await}{/snippet}
-      </Skeleton>
-    </InsightCard>
-    <InsightCard title={INSIGHTS.find((t) => t.id === insight).label} class="lg:col-span-2 xl:col-span-1 {loading && insights ? 'opacity-60' : ''}">
+    <Breakdown visible={7} tabs={tabs.threats} stale={loading && !!top} href={link} />
+    <Breakdown tabs={tabs.locations} stale={loading && !!top} href={link} onpeek={(field, v) => (peek = field === "country" ? v : null)} />
+    <Breakdown tabs={tabs.clients} stale={loading && !!top} href={link} />
+    <InsightCard title={INSIGHTS.find((t) => t.id === insight).label} class="{loading && insights ? 'opacity-60' : ''}">
       {#snippet tabs()}
         <SlidingTabs tabs={INSIGHTS} bind:value={insight} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
       {/snippet}
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
         {#snippet children(i)}
           {#await panels then { Flow, WeekHeatmap, ScoreChart, SolveChart }}
-            {#if insight === "flow"}<Flow onpick={drill} flow={i.flow} previous={i.previousFlow} />
+            {#if insight === "flow"}<Flow href={link} flow={i.flow} previous={i.previousFlow} />
             {:else if insight === "hours"}
               <SlidingTabs tabs={[{ id: "all", label: "All traffic" }, { id: "bad", label: "Flagged and blocked" }]} bind:value={heatMode} flat pillClass="rounded-md bg-muted" activeTabClass="text-foreground" tabClass="rounded-md px-2.5 py-1 text-sm" class="self-start" />
               <WeekHeatmap hours={i.hours} mode={heatMode} onpick={openEvents} />
@@ -734,6 +739,11 @@ const mapOf = (ins) => {
             {:else}<SolveChart solve={i.solve} />{/if}
           {/await}
         {/snippet}
+      </Skeleton>
+    </InsightCard>
+    <InsightCard title="Browsers behind many addresses" class="lg:col-span-2 xl:col-span-3 {loading && insights ? 'opacity-60' : ''}">
+      <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading browsers">
+        {#snippet children(i)}{#await sharedView then { default: SharedClients }}<SharedClients rows={i.shared} href={link} />{/await}{/snippet}
       </Skeleton>
     </InsightCard>
   </div>

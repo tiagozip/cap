@@ -914,7 +914,19 @@ describe("detectAutomation headless research checks", () => {
       nav: { ...nav(), webdriver: false },
       doc: false,
       cdp: false,
+      ec: [3, 1, 12],
+      dm: false,
     },
+    urlq: "q:/",
+    sm: 1,
+    mct: false,
+    nl: 0,
+    mc: [1, 1],
+    eme: 1,
+    kbd: ["q", "z"],
+    cv: [1, 2000],
+    bhn: [0, 0, 0, 0, 40, 10, 3, 0, 0, 0, 0],
+    bha: { k: 0, tr: 1 },
   });
 
   test("a desktop chrome with every new field passes with no flags", () => {
@@ -1439,5 +1451,180 @@ describe("detectAutomation browser signal checks", () => {
       eventIsTrusted: null,
     });
     expect(detectAutomation(S).pass).toBe(true);
+  });
+});
+
+describe("detectAutomation platform and build checks", () => {
+  const base = () => ({
+    ...chromeHuman(),
+    host: {
+      nav: { ...nav(), webdriver: false },
+      doc: false,
+      cdp: false,
+      ec: [3, 1, 12],
+      dm: false,
+    },
+    urlq: "q:/",
+    sm: 1,
+    mct: false,
+    nl: 0,
+    mc: [1, 1],
+    eme: 1,
+    kbd: ["q", "z"],
+    bhn: [0, 0, 0, 0, 40, 10, 3, 0, 0, 0, 0],
+    bha: { k: 0, tr: 1 },
+  });
+  const flags = (S) => detectAutomation(S).riskFlags;
+  const win = (S) => {
+    S.ua = S.ua.replace(
+      "Macintosh; Intel Mac OS X 10_15_7",
+      "Windows NT 10.0; Win64; x64",
+    );
+    return S;
+  };
+
+  test("the clean fixture raises none of the new flags", () => {
+    const r = detectAutomation(base());
+    expect(r.pass).toBe(true);
+    for (const id of [
+      "os_platform_mismatch",
+      "chrome_build_mismatch",
+      "screen_override",
+      "keyboard_language_mismatch",
+      "event_counts_mismatch",
+      "webmcp_testing",
+      "desktop_app",
+    ])
+      expect(r.riskFlags).not.toContain(id);
+  });
+
+  test("new checks never gate", () => {
+    const S = win(base());
+    Object.assign(S, { nl: 0, eme: 0, sm: 0, mct: true, urlq: "q:/" });
+    S.host.app = "electron";
+    expect(detectAutomation(S).pass).toBe(true);
+  });
+
+  test("Windows with LF native line endings flags", () => {
+    expect(flags(win(base()))).toContain("os_platform_mismatch");
+    expect(flags({ ...win(base()), nl: 1, urlq: "file:///Q:/" })).not.toContain(
+      "os_platform_mismatch",
+    );
+  });
+
+  test("macOS with CRLF native line endings flags", () => {
+    expect(flags({ ...base(), nl: 1 })).toContain("os_platform_mismatch");
+  });
+
+  test("macOS Chromium resolving drive letters like Windows flags", () => {
+    expect(flags({ ...base(), urlq: "file:///Q:/" })).toContain(
+      "os_platform_mismatch",
+    );
+  });
+
+  test("missing platform fields count as not measured", () => {
+    const S = base();
+    delete S.nl;
+    delete S.urlq;
+    const c = detectAutomation(S).checks.find(
+      (x) => x.id === "os_platform_mismatch",
+    );
+    expect(c.passed).toBe(true);
+    expect(c.detail).toBe("not measured");
+  });
+
+  test("Google Chrome without Widevine or H.264 flags", () => {
+    expect(flags({ ...base(), eme: 0 })).toContain("chrome_build_mismatch");
+    expect(flags({ ...base(), mc: [0, 1] })).toContain("chrome_build_mismatch");
+  });
+
+  test("plain Chromium without Widevine is fine", () => {
+    const S = { ...base(), eme: 0, mc: [0, 0] };
+    S.uaData = { mobile: false, brands: ["Chromium/151", "Not.A/Brand/99"] };
+    S.mainNav = nav({ brands: "Chromium/151,Not.A/Brand/99" });
+    S.host.nav.brands = "Chromium/151,Not.A/Brand/99";
+    expect(flags(S)).not.toContain("chrome_build_mismatch");
+  });
+
+  test("an unmeasured Widevine probe never flags", () => {
+    expect(flags({ ...base(), eme: null })).not.toContain(
+      "chrome_build_mismatch",
+    );
+  });
+
+  test("CSS device size disagreeing with screen flags", () => {
+    expect(flags({ ...base(), sm: 0 })).toContain("screen_override");
+  });
+
+  test("Brave's screen farbling does not count as an override", () => {
+    const S = { ...base(), sm: 0 };
+    S.mainNav = nav({ brave: true });
+    expect(flags(S)).not.toContain("screen_override");
+  });
+
+  test("German languages with a QWERTY keyboard flag", () => {
+    const S = base();
+    S.mainNav = nav({ languages: "de-DE,de" });
+    expect(flags(S)).toContain("keyboard_language_mismatch");
+    expect(flags({ ...S, kbd: ["q", "y"] })).not.toContain(
+      "keyboard_language_mismatch",
+    );
+  });
+
+  test("French with AZERTY is fine, English QWERTY is fine", () => {
+    const S = base();
+    S.mainNav = nav({ languages: "fr-FR,fr" });
+    expect(flags({ ...S, kbd: ["a", "w"] })).not.toContain(
+      "keyboard_language_mismatch",
+    );
+    expect(flags(base())).not.toContain("keyboard_language_mismatch");
+  });
+
+  test("a trace with more trusted presses than the browser counted flags", () => {
+    const S = base();
+    S.host.ec = [0, 0, 0];
+    expect(flags(S)).toContain("event_counts_mismatch");
+  });
+
+  test("a trusted click activation with no counted click flags", () => {
+    const S = { ...base(), bhn: [0, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0] };
+    S.host.ec = [1, 0, 0];
+    expect(flags(S)).toContain("event_counts_mismatch");
+  });
+
+  test("browsers without eventCounts are not measured", () => {
+    const S = base();
+    delete S.host.ec;
+    expect(flags(S)).not.toContain("event_counts_mismatch");
+  });
+
+  test("navigator.modelContextTesting flags", () => {
+    expect(flags({ ...base(), mct: true })).toContain("webmcp_testing");
+  });
+
+  test("Tauri and Electron raise desktop_app", () => {
+    const S = base();
+    S.host.app = "tauri";
+    expect(flags(S)).toContain("desktop_app");
+    S.host.app = "electron";
+    expect(flags(S)).toContain("desktop_app");
+  });
+
+  test("an installed app window skips the viewport checks", () => {
+    const S = { ...base(), innerWH: [1920, 1080], outerWH: [1920, 1110] };
+    const before = detectAutomation(S);
+    expect([...before.blockedBy, ...before.riskFlags]).toContain(
+      "viewport_override",
+    );
+    S.host.dm = true;
+    const r = detectAutomation(S);
+    expect(r.blockedBy).not.toContain("viewport_override");
+    expect(r.riskFlags).not.toContain("viewport_override");
+  });
+
+  test("offscreen canvas noise in a worker flags", () => {
+    const S = base();
+    S.workerNav = { ...S.workerNav, cn: 0 };
+    expect(flags(S)).toContain("canvas_noise");
   });
 });

@@ -1,4 +1,5 @@
 <script>
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import { Icon, Menu, MenuItem } from "../../components/cap/index.js";
 import {
   Popover,
@@ -130,6 +131,7 @@ const hasAny = $derived(root.items.length > 0);
           >
             <span class="shrink-0 text-muted-foreground">{name}</span>
             {#if leaf.op !== "exists"}<span class="shrink-0 text-muted-foreground">{opText(leaf)}</span>{/if}
+            {#if leaf.field === "agent" && typeof leaf.value === "string" && leaf.value}<AgentIcon id={leaf.value} size={13} />{/if}
             <span class="value truncate text-foreground">{leaf.op === "exists" ? opText(leaf) : leafText(leaf, labels)}</span>
           </button>
         {/snippet}

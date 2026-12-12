@@ -1,3 +1,4 @@
+import { ipKinds } from "../ipintel.js";
 import { getPublicSettings, getQueries, getStore } from "./index.js";
 import { FILTER_FIELDS, TOP_DIMENSIONS } from "./schema.js";
 
@@ -336,6 +337,7 @@ export async function eventDetail(siteKey, id) {
     ) ?? null;
   return {
     event,
+    ipKinds: event.ip ? ipKinds(event) : [],
     related: {
       ip: sameIp.events.filter((e) => e.id !== event.id),
       visitor: sameVisitor,

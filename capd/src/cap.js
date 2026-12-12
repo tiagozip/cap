@@ -83,7 +83,7 @@ async function velocity(siteKey, ctx, count = true) {
   const minute = Math.floor(Date.now() / 60_000);
   const keys = [
     [`vel:${siteKey}:ip:${ctx.ip}`, "ip_velocity"],
-    [`vel:${siteKey}:v:${ctx.fp}`, "visitor_velocity"],
+    [`vel:${siteKey}:v:${ctx.nb}`, "visitor_velocity"],
   ];
   const out = {};
   await Promise.all(
@@ -561,6 +561,39 @@ export const capServer = new Elysia({
         },
       );
 
+      const randomized = (result.riskFlags ?? []).some((f) =>
+        RANDOMIZED_FLAGS.has(f),
+      );
+      const massProduced =
+        ctx.platform !== "Desktop" ||
+        (result.touch && !/Windows NT/.test(ctx.ua ?? ""));
+      const printScope =
+        result.traits && !randomized ? await scopeOf(params.siteKey) : null;
+      ctx.fp = printScope
+        ? (
+            await accountHash(
+              printScope,
+              `fpr:${result.traits}|${massProduced ? ctx.asn || 0 : ""}|${ctx.country || ""}`,
+            )
+          ).slice(0, 16)
+        : "";
+      ctx.fpc = printScope
+        ? (
+            await Promise.all(
+              JSON.parse(result.traits).map(async (v, i) =>
+                v == null
+                  ? "----"
+                  : (
+                      await accountHash(
+                        printScope,
+                        `fpc:${i}:${JSON.stringify(v)}`,
+                      )
+                    ).slice(0, 4),
+              ),
+            )
+          ).join("")
+        : "";
+
       const behavior = result.behavior;
       const agent = behavior?.agent ?? result.agent;
       const base = {
@@ -811,21 +844,6 @@ export const capServer = new Elysia({
         }
       }
 
-      const randomized = (result.riskFlags ?? []).some((f) =>
-        RANDOMIZED_FLAGS.has(f),
-      );
-      const massProduced =
-        ctx.platform !== "Desktop" ||
-        (result.touch && !/Windows NT/.test(ctx.ua ?? ""));
-      const device =
-        accounts && result.traits && !randomized
-          ? (
-              await accountHash(
-                await scopeOf(params.siteKey),
-                `fpr:${result.traits}|${massProduced ? ctx.asn || 0 : ""}|${ctx.country || ""}`,
-              )
-            ).slice(0, 16)
-          : null;
       const redeemToken = result.token;
       const tokenExpires = result.expires;
       const tokenTtlSecs = Math.ceil(TOKEN_TTL_MS / 1000);
@@ -846,7 +864,7 @@ export const capServer = new Elysia({
         }),
         ...(decision.matched.length && { r: decision.matched }),
         ...(base.solve_ms != null && { t: base.solve_ms }),
-        ...(device && { fr: device }),
+        ...(accounts && ctx.fp && { fr: ctx.fp, fc: ctx.fpc }),
         c: {
           ip: ctx.ip,
           country: ctx.country,
@@ -856,7 +874,6 @@ export const capServer = new Elysia({
           asn: ctx.asn,
           asn_org: ctx.asn_org,
           ...(accounts && {
-            fp: ctx.fp,
             ua: ctx.ua?.slice(0, 512),
             browser: ctx.browser,
             os: ctx.os,

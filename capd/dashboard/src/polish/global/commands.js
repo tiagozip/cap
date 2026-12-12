@@ -1,11 +1,23 @@
-import { signOut } from "../../lib/api.js";
-import { compact } from "../../lib/format.js";
+import { pawName } from "../../../../src/policy/pawname.js";
+import { api, qs, signOut } from "../../lib/api.js";
+import {
+  EVENT_TYPES,
+  OUTCOMES as OUTCOME_LABELS,
+} from "../../lib/catalog.svelte.js";
+import { compact, when } from "../../lib/format.js";
 import { countryNames } from "../../lib/geo.js";
-import { app, navigate } from "../../lib/state.svelte.js";
-import { copy, pageCommands, setTheme, theme } from "../../lib/ui.svelte.js";
+import { app, navigate, openEvents } from "../../lib/state.svelte.js";
+import {
+  copy,
+  eventPeek,
+  pageCommands,
+  setTheme,
+  theme,
+} from "../../lib/ui.svelte.js";
 
 export { pushRecent, readRecent } from "../../lib/ui.svelte.js";
 
+import { deviceName } from "../../views/accounts/profile.js";
 import { FILTER_LABELS, filterValueLabel } from "../../views/events/labels.js";
 import {
   accountsOn,
@@ -13,6 +25,7 @@ import {
   KEY_TABS,
   keyTab,
 } from "../../views/keyTabs.js";
+import { DOCS } from "./docs.js";
 
 const TAB_ICONS = {
   activity: "dashboard",
@@ -65,11 +78,6 @@ const TOKEN = /^-?([a-z_]+):("[^"]*"|\S+)$/i;
 
 const currentKey = () =>
   app.keys.find((k) => k.siteKey === app.key?.siteKey) ?? app.keys[0];
-
-const toEvents = (siteKey, filters) => {
-  app.eventsPreset = filters;
-  navigate({ view: "key", siteKey, tab: "events" });
-};
 
 export function buildCommands() {
   const key = currentKey();
@@ -178,7 +186,7 @@ export function buildCommands() {
         label,
         icon,
         keywords: `events outcome ${id}`,
-        run: () => toEvents(key.siteKey, [`outcome:${id}`]),
+        run: () => openEvents([`outcome:${id}`], key.siteKey),
       });
 
   list.push({
@@ -226,6 +234,17 @@ export function buildCommands() {
       external: true,
       run: () => open("https://trycap.dev/guide/capd/", "_blank", "noopener"),
     },
+    ...DOCS.map(([title, path, section, words]) => ({
+      id: `docs:${path}`,
+      group: "Docs",
+      label: title,
+      hint: section,
+      icon: "book",
+      keywords: `docs ${section} ${words}`,
+      external: true,
+      deep: true,
+      run: () => open(`https://trycap.dev/${path}`, "_blank", "noopener"),
+    })),
     {
       id: "action:signout",
       group: "Actions",
@@ -269,7 +288,7 @@ export function eventCommands(query) {
       dynamic: true,
       siteKey: key.siteKey,
       filters: tokens,
-      run: () => toEvents(key.siteKey, tokens),
+      run: () => openEvents(tokens, key.siteKey),
     });
     return out;
   }
@@ -283,7 +302,7 @@ export function eventCommands(query) {
       dynamic: true,
       siteKey: key.siteKey,
       filters: [`ip:${q}`],
-      run: () => toEvents(key.siteKey, [`ip:${q}`]),
+      run: () => openEvents([`ip:${q}`], key.siteKey),
     });
   if (/^as\d+$/i.test(q))
     out.push({
@@ -295,7 +314,7 @@ export function eventCommands(query) {
       dynamic: true,
       siteKey: key.siteKey,
       filters: [`asn:${q.slice(2)}`],
-      run: () => toEvents(key.siteKey, [`asn:${q.slice(2)}`]),
+      run: () => openEvents([`asn:${q.slice(2)}`], key.siteKey),
     });
   for (const [code, name] of countryMatches(q))
     out.push({
@@ -307,9 +326,89 @@ export function eventCommands(query) {
       dynamic: true,
       siteKey: key.siteKey,
       filters: [`country:${code}`],
-      run: () => toEvents(key.siteKey, [`country:${code}`]),
+      run: () => openEvents([`country:${code}`], key.siteKey),
     });
   return out;
+}
+
+const EVENT_ID =
+  /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
+const ENTITIES = [
+  ["user", "Users", "user"],
+  ["device", "Devices", "monitor"],
+  ["ip", "IPs", "globe"],
+];
+
+export async function remoteCommands(query) {
+  const key = currentKey();
+  const q = query.trim();
+  if (!key || q.length < 2) return [];
+  const sk = key.siteKey;
+  const lookups = [];
+  if (EVENT_ID.test(q))
+    lookups.push(
+      api("GET", `/keys/${sk}/events/${encodeURIComponent(q)}`).then((r) => {
+        const e = r?.event;
+        if (!e) return [];
+        return [
+          {
+            id: `event:${e.id}`,
+            group: "Event",
+            label:
+              `${EVENT_TYPES[e.type] ?? e.type} ${(OUTCOME_LABELS[e.outcome]?.label ?? e.outcome ?? "").toLowerCase()}`.trim(),
+            hint: when(e.ts),
+            icon: OUTCOME_LABELS[e.outcome]?.icon ?? "activity",
+            keywords: e.id,
+            dynamic: true,
+            run: () => {
+              if (app.route.view !== "key" || app.key?.siteKey !== sk)
+                navigate({ view: "key", siteKey: sk, tab: "events" });
+              Object.assign(eventPeek, { id: e.id, siteKey: sk, open: true });
+            },
+          },
+        ];
+      }),
+    );
+  if (accountsOn(sk) && !/\s/.test(q))
+    for (const [kind, group, icon] of ENTITIES)
+      lookups.push(
+        api(
+          "GET",
+          `/keys/${sk}/entities/${kind}${qs({ range: "90d", limit: 4, search: q })}`,
+        ).then((r) =>
+          (r?.rows ?? []).map((row) => ({
+            id: `${kind}:${row.v}`,
+            group,
+            label:
+              kind === "user"
+                ? (r.labels?.[row.v] ?? `User ${row.v.slice(0, 8)}`)
+                : kind === "device"
+                  ? pawName(row.v)
+                  : row.v,
+            hint:
+              kind === "device"
+                ? deviceName(row.latest)
+                : kind === "ip"
+                  ? row.latest?.org || undefined
+                  : row.events
+                    ? `${compact(row.events)} events`
+                    : undefined,
+            icon,
+            keywords: row.v,
+            dynamic: true,
+            run: () =>
+              navigate({
+                view: "key",
+                siteKey: sk,
+                tab: `${kind}s`,
+                id: row.v,
+              }),
+          })),
+        ),
+      );
+  const settled = await Promise.allSettled(lookups);
+  return settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
 }
 
 const isBoundary = (text, i) =>

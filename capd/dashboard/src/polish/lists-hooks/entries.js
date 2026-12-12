@@ -109,7 +109,7 @@ function check(kind, raw) {
   if (kind === "visitor")
     return /^[0-9a-f]{16}$/.test(v)
       ? { value: v }
-      : { error: "Visitor IDs are 16 hex characters" };
+      : { error: "Pawprints are 16 hex characters" };
   if (kind === "account") {
     const id = v.toLowerCase();
     return /^[0-9a-f]{16}$/.test(id)

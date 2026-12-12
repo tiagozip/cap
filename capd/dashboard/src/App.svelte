@@ -11,7 +11,7 @@ import {
   SidebarTrigger,
 } from "./components/ui/index.js";
 import { app, init, navigate } from "./lib/state.svelte.js";
-import { palette, pushRecent } from "./lib/ui.svelte.js";
+import { eventPeek, palette, pushRecent } from "./lib/ui.svelte.js";
 import KeyDetail from "./views/KeyDetail.svelte";
 import { accountsOn, isAccountTab, keyTab } from "./views/keyTabs.js";
 import Sidebar from "./views/shell/Sidebar.svelte";
@@ -41,6 +41,7 @@ const want = (name) => {
 const Consent = () => import("./views/api/Consent.svelte");
 const Palette = () => import("./polish/global/Palette.svelte");
 const Shortcuts = () => import("./polish/global/Shortcuts.svelte");
+const EventPeek = () => import("./views/events/EventDrawer.svelte");
 
 init();
 
@@ -284,7 +285,8 @@ const grab = (e) => {
     {/if}
   </KSidebar>
 
-  <SidebarInset class="min-h-0 overflow-hidden md:peer-data-[variant=inset]:shadow-none">
+  <SidebarInset class="min-h-0 flex-row overflow-hidden md:peer-data-[variant=inset]:shadow-none">
+    <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
     <div id="main" tabindex="-1" bind:this={main} onscroll={sync} class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
     <div class="flex flex-1 flex-col [&>*]:shrink-0">
     {#if loading || screen.startsWith("pending")}
@@ -330,6 +332,8 @@ const grab = (e) => {
         <span class="w-1.5 rounded-full bg-foreground/20 transition-[width,background-color] duration-150 ease-out group-hover:w-2 group-hover:bg-foreground/35 {dragging ? 'w-2 bg-foreground/45' : ''}"></span>
       </div>
     {/if}
+    </div>
+    <div id="detail-pane" class="contents"></div>
     <div class="pointer-events-none absolute inset-0 z-50 hidden rounded-[inherit] shadow-[inset_0_0_0_1px_var(--border)] md:block" aria-hidden="true"></div>
   </SidebarInset>
 </SidebarProvider>
@@ -344,4 +348,18 @@ const grab = (e) => {
 {/if}
 {#if shortcutsMounted}
   {#await Shortcuts() then { default: View }}<View />{/await}
+{/if}
+{#if eventPeek.id}
+  {#await EventPeek() then { default: View }}
+    <View
+      bind:open={eventPeek.open}
+      id={eventPeek.id}
+      siteKey={eventPeek.siteKey}
+      onfilter={(f) => {
+        eventPeek.open = false;
+        app.eventsPreset = [f];
+        navigate({ view: "key", siteKey: eventPeek.siteKey, tab: "events" });
+      }}
+    />
+  {/await}
 {/if}

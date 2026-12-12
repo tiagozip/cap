@@ -58,6 +58,7 @@ if (!process.env.CAP_WORKERD_CHILD) {
   }));
   mock.module(src("update-check.js"), () => ({
     sendUpdateCheck: async () => {},
+    sendPendingErrors: async () => {},
   }));
 
   const { setHeaders } = await import("../src/settings-cache.js");

@@ -30,7 +30,7 @@ export const RULE_FIELDS = {
   platform: { type: "string", stage: "request", label: "Device type" },
   origin: { type: "string", stage: "request", label: "Origin host" },
   lang: { type: "string", stage: "request", label: "Language" },
-  visitor: { type: "string", stage: "request", label: "Visitor ID" },
+  visitor: { type: "string", stage: "result", label: "Pawprint" },
   header: { type: "header", stage: "request", label: "Request header" },
   list: { type: "list", stage: "request", label: "List" },
   ip_velocity: {

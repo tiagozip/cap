@@ -145,11 +145,6 @@ export async function requestContext(request, srv) {
     .trim()
     .slice(0, 16);
 
-  const fp = createHash("sha256")
-    .update(`${salt ?? ""}|${ip}|${ua}|${lang}`)
-    .digest("hex")
-    .slice(0, 16);
-
   return {
     ip,
     ua,
@@ -159,7 +154,7 @@ export async function requestContext(request, srv) {
       asnOrg || (asnNumber(asnRaw) ? `AS${asnNumber(asnRaw)}` : asnRaw || ""),
     origin,
     lang,
-    fp,
+    nb: networkBrowser(ip, ua, lang),
     city: place?.city ? String(place.city).slice(0, 96) : "",
     lat: coord(place?.lat),
     lon: coord(place?.lon),
@@ -167,6 +162,12 @@ export async function requestContext(request, srv) {
     ...parseUA(ua),
   };
 }
+
+export const networkBrowser = (ip, ua, lang) =>
+  createHash("sha256")
+    .update(`${salt ?? ""}|${ip}|${ua}|${lang}`)
+    .digest("hex")
+    .slice(0, 16);
 
 export async function ipContext(ip, ua = "", lang = "") {
   let geo = null;
@@ -182,10 +183,7 @@ export async function ipContext(ip, ua = "", lang = "") {
     city: geo?.city ? String(geo.city).slice(0, 96) : "",
     lat: coord(geo?.lat),
     lon: coord(geo?.lon),
-    fp: createHash("sha256")
-      .update(`${salt ?? ""}|${ip}|${ua}|${lang}`)
-      .digest("hex")
-      .slice(0, 16),
+    nb: networkBrowser(ip, ua, lang),
     ...parseUA(ua),
   };
 }
