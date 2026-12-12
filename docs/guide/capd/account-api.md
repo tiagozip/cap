@@ -259,7 +259,7 @@ An IP profile has `network` with the ASN, organization, country, city and the li
 | `DELETE /server/keys/<site key>/connectors/<id>` | `remove_connector` |
 | `POST /server/keys/<site key>/connectors/<id>/test` | `test_connector` |
 
-The ids are `fingerprint`, `stytch`, `seon`, `verisoul`, `ipqs`, `maxmind`, `ipinfo`, `abuseipdb`, `spur`, `greynoise`, `ipdata`, `proxycheck`, `ipapi_is`, `ip2location`, `ipqs_email`, `kickbox`, `zerobounce`, `neverbounce`, `emailable` and `webhook`. The list answers with the catalog and one entry per connector:
+The ids are `fingerprint`, `stytch`, `seon`, `verisoul`, `ipqs`, `maxmind`, `ipinfo`, `abuseipdb`, `spur`, `greynoise`, `ipdata`, `proxycheck`, `ipapi_is`, `ip2location`, `vpndetection`, `ipqs_email`, `kickbox`, `zerobounce`, `neverbounce`, `emailable` and `webhook`. The list answers with the catalog and one entry per connector:
 
 ```json
 {

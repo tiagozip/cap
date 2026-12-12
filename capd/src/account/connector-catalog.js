@@ -325,6 +325,15 @@ export const CONNECTORS = {
     events: "all",
     threshold: { label: "Fraud score that counts", default: 85 },
   },
+  vpndetection: {
+    name: "VPNDetection",
+    kind: "ip",
+    site: "vpndetection.io",
+    fields: [SECRET()],
+    signals: ["vpn_access", "tor_ip"],
+    values: {},
+    events: "all",
+  },
   ipqs_email: {
     name: "IPQualityScore email",
     kind: "email",

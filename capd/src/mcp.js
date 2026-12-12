@@ -228,7 +228,7 @@ export const CATALOG = {
   ],
   "GET /server/keys/:siteKey/connectors": [
     "list_connectors",
-    "List the outside services a project can check account events with: device intelligence (fingerprint, stytch, seon, verisoul), IP reputation (ipqs, maxmind, ipinfo, abuseipdb, spur, greynoise, ipdata, proxycheck, ipapi_is, ip2location), email reputation (ipqs_email, kickbox, zerobounce, neverbounce, emailable) and webhook for the site's own service. Each shows whether it's on, its events and options, the signals and values it adds, and today's ok and failed lookups with the last error. Keys are never returned.",
+    "List the outside services a project can check account events with: device intelligence (fingerprint, stytch, seon, verisoul), IP reputation (ipqs, maxmind, ipinfo, abuseipdb, spur, greynoise, ipdata, proxycheck, ipapi_is, ip2location, vpndetection), email reputation (ipqs_email, kickbox, zerobounce, neverbounce, emailable) and webhook for the site's own service. Each shows whether it's on, its events and options, the signals and values it adds, and today's ok and failed lookups with the last error. Keys are never returned.",
   ],
   "PUT /server/keys/:siteKey/connectors/:id": [
     "set_connector",
