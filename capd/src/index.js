@@ -1,9 +1,12 @@
 import { db } from "#db";
 import { stopLive } from "#live";
 import { createApp, startup } from "./app.js";
+import { deprecated } from "./config.js";
 import { closeEvents } from "./events/index.js";
 
-const serverPort = process.env.SERVER_PORT || 3000;
+if (process.env.SERVER_PORT && !process.env.PORT)
+  deprecated("SERVER_PORT", "SERVER_PORT is deprecated. Use PORT instead.");
+const serverPort = process.env.PORT || process.env.SERVER_PORT || 3000;
 const serverHostname = process.env.SERVER_HOSTNAME || "0.0.0.0";
 const SHUTDOWN_TIMEOUT_MS = 8_000;
 const MAX_BODY_BYTES = 1024 * 1024;

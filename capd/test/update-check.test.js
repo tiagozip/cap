@@ -48,7 +48,7 @@ if (!redisAvailable) {
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
   process.env.CAP_UPDATE_CHECK_URL = `http://127.0.0.1:${receiver.port}/v1/ping`;
   delete process.env.CAP_UPDATE_CHECK;
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-usage-${process.pid}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-usage-${process.pid}`;
 
   await (await import("../src/events/index.js")).initEvents();
   const { auth } = await import("../src/auth.js");

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RedisClient } from "bun";
 import { clickhouseConfig, parseClickhouseUrl } from "../src/config.js";
 
@@ -109,7 +109,11 @@ describe("server env fallback", () => {
 
   const start = async (env) => {
     const port = 20_000 + Math.floor(Math.random() * 20_000);
-    const eventsDb = join(tmpdir(), `cap-cfg-${process.pid}-${port}.duckdb`);
+    const eventsDb = join(
+      tmpdir(),
+      `cap-cfg-${process.pid}-${port}`,
+      "events.duckdb",
+    );
     const proc = Bun.spawn(["bun", "src/index.js"], {
       cwd: CAPD,
       env: {
@@ -117,10 +121,10 @@ describe("server env fallback", () => {
         HOME: process.env.HOME,
         VALKEY_URL: REDIS_URL,
         REDIS_PREFIX: prefix,
-        SERVER_PORT: String(port),
+        PORT: String(port),
         SERVER_HOSTNAME: "127.0.0.1",
         ADMIN_KEY,
-        DUCKDB_PATH: eventsDb,
+        DATA_DIR: dirname(eventsDb),
         ...env,
       },
       stdout: "pipe",
@@ -181,7 +185,8 @@ describe("server env fallback", () => {
     ENABLE_ASSETS_SERVER: "true",
     WIDGET_VERSION: "latest",
     WASM_VERSION: "0.0.7",
-    CACHE_HOST: "https://mirror.example",
+    WEBHOOK_ALLOW_PRIVATE: "true",
+    DUCKDB_THREADS: "3",
   };
 
   test("old variables seed unsaved settings and warn once each", async () => {
@@ -202,6 +207,11 @@ describe("server env fallback", () => {
       widget: assets.builtWith.widget,
     });
     expect(analytics.status.backend).toBe("duckdb");
+    expect(await server.call("GET", "/server/settings/server")).toMatchObject({
+      webhookAllowPrivate: true,
+      duckdbThreads: 3,
+      duckdbMemoryLimit: "256MB",
+    });
 
     const saved = await server.call("PUT", "/server/settings/analytics", {
       retentionDays: 14,
@@ -213,7 +223,8 @@ describe("server env fallback", () => {
       ["RATELIMIT_IP_HEADER is deprecated", "Settings > Visitor location"],
       ["CORS_ORIGIN is deprecated", "Settings > Default protection"],
       ["WIDGET_VERSION, WASM_VERSION", "Settings > Widget files"],
-      ["CACHE_HOST is no longer read", ""],
+      ["WEBHOOK_ALLOW_PRIVATE is deprecated", "Instance settings"],
+      ["DUCKDB_THREADS is deprecated", "Instance settings"],
     ]) {
       const lines = log.split("\n").filter((l) => l.includes(pattern));
       expect(lines.length).toBe(1);

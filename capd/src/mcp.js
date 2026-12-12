@@ -548,6 +548,10 @@ export const CATALOG = {
     "set_ip_headers",
     "Set which request headers capd trusts for the visitor's IP, country and network.",
   ],
+  "GET /server/settings/server": [
+    "get_server_settings",
+    "Read the signed AI agent hostnames, whether webhooks may reach private addresses and the DuckDB limits.",
+  ],
   "GET /server/settings/proxy-auth": [
     "get_proxy_sign_in",
     "Read the proxy sign-in settings.",
@@ -639,6 +643,7 @@ export const EXCLUDED = new Set([
   "GET /server/api-docs",
   "GET /server/docs",
   "PUT /server/settings/proxy-auth",
+  "PUT /server/settings/server",
   "POST /server/settings/proxy-auth/secret",
   "GET /server/keys/:siteKey/events/export",
   "GET /server/keys/:siteKey/entities/:kind/export",

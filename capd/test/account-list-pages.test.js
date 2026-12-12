@@ -21,7 +21,7 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `acct-list-pages-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-acct-list-pages-${process.pid}-${Date.now()}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-acct-list-pages-${process.pid}-${Date.now()}`;
 
   const events = await import("../src/events/index.js");
   await events.initEvents();

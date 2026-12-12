@@ -421,29 +421,92 @@ const impact = $derived.by(() => {
 const scores = $derived(
   e
     ? [
-        ["Bot", "How likely this came from automation", e.score == null ? null : Math.round(e.score * 100)],
-        ["Takeover", "How likely this is someone taking over the account", e.risk_ato],
-        ["Abuse", "How likely this is fake or abusive account use", e.risk_abuse],
+        [
+          "Bot",
+          "How likely this came from automation",
+          e.score == null ? null : Math.round(e.score * 100),
+        ],
+        [
+          "Takeover",
+          "How likely this is someone taking over the account",
+          e.risk_ato,
+        ],
+        [
+          "Abuse",
+          "How likely this is fake or abusive account use",
+          e.risk_abuse,
+        ],
       ].filter(([, , v]) => v != null)
     : [],
 );
 
 const BEHAVIOR = [
   ["Click source", "Trusted", [["bh_untrusted_activation", "Script"]]],
-  ["Pointer path", "Not flagged", [["bh_linear_path", "Straight line"], ["bh_polynomial_path", "Sampled curve"], ["bh_warp_click", "Jumped"]]],
+  [
+    "Pointer path",
+    "Not flagged",
+    [
+      ["bh_linear_path", "Straight line"],
+      ["bh_polynomial_path", "Sampled curve"],
+      ["bh_warp_click", "Jumped"],
+    ],
+  ],
   ["Click placement", "Not flagged", [["bh_center_hit", "Exact center"]]],
-  ["Reaction time", "Not flagged", [["bh_too_fast", "Under 120 ms"], ["bh_idle_then_act", "Idle, then a jump"]]],
-  ["Press length", "Not flagged", [["bh_instant_press", "Under 8 ms"], ["bh_instant_key", "Under 8 ms"]]],
-  ["Typing rhythm", "Not flagged", [["bh_uniform_typing", "Machine-regular"], ["bh_superhuman_typing", "Superhuman"]]],
-  ["Visibility", "On screen", [["bh_hidden_activation", "Tab hidden"], ["bh_activation_unseen", "Never on screen"]]],
-  ["Scrolling", "Not flagged", [["bh_unexplained_scroll", "No input behind it"]]],
+  [
+    "Reaction time",
+    "Not flagged",
+    [
+      ["bh_too_fast", "Under 120 ms"],
+      ["bh_idle_then_act", "Idle, then a jump"],
+    ],
+  ],
+  [
+    "Press length",
+    "Not flagged",
+    [
+      ["bh_instant_press", "Under 8 ms"],
+      ["bh_instant_key", "Under 8 ms"],
+    ],
+  ],
+  [
+    "Typing rhythm",
+    "Not flagged",
+    [
+      ["bh_uniform_typing", "Machine-regular"],
+      ["bh_superhuman_typing", "Superhuman"],
+    ],
+  ],
+  [
+    "Visibility",
+    "On screen",
+    [
+      ["bh_hidden_activation", "Tab hidden"],
+      ["bh_activation_unseen", "Never on screen"],
+    ],
+  ],
+  [
+    "Scrolling",
+    "Not flagged",
+    [["bh_unexplained_scroll", "No input behind it"]],
+  ],
   ["Touch", "Not flagged", [["bh_touch_geometry", "Synthetic"]]],
-  ["Trace", "Fresh", [["bh_replayed", "Replayed"], ["bh_malformed", "Malformed"], ["bh_missing", "Missing"], ["bh_screen_coords_leak", "Automation path"]]],
+  [
+    "Trace",
+    "Fresh",
+    [
+      ["bh_replayed", "Replayed"],
+      ["bh_malformed", "Malformed"],
+      ["bh_missing", "Missing"],
+      ["bh_screen_coords_leak", "Automation path"],
+    ],
+  ],
 ];
 const behavior = $derived.by(() => {
   if (!e || e.type !== "redeem") return null;
   const flags = new Set(e.flags ?? []);
-  const ran = [...flags].some((f) => f.startsWith("bh_")) || ["report", "block"].includes(app.key?.config?.behavior);
+  const ran =
+    [...flags].some((f) => f.startsWith("bh_")) ||
+    ["report", "block"].includes(app.key?.config?.behavior);
   if (!ran) return null;
   return BEHAVIOR.map(([label, ok, fails]) => {
     const hit = fails.find(([f]) => flags.has(f));
@@ -451,23 +514,63 @@ const behavior = $derived.by(() => {
   });
 });
 
-const RELAYS = { tor: "Tor", vpn: "VPN", proxy: "Proxy", datacenter: "Data center" };
+const RELAYS = {
+  tor: "Tor",
+  vpn: "VPN",
+  proxy: "Proxy",
+  datacenter: "Data center",
+};
 const kinds = $derived(res?.ipKinds ?? []);
 const relay = $derived(kinds.map((k) => RELAYS[k]).filter(Boolean));
-const clockOff = $derived(!!e?.flags?.some((f) => f === "timezone_country_mismatch" || f === "timezone_area_mismatch"));
+const clockOff = $derived(
+  !!e?.flags?.some(
+    (f) => f === "timezone_country_mismatch" || f === "timezone_area_mismatch",
+  ),
+);
 const hops = $derived(
   e
     ? [
-        ["Browser", "monitor", e.browser || "Unknown browser", [e.os, e.lang && filterValueLabel("lang", e.lang)].filter(Boolean).join(", "), false, null],
-        [relay.length ? relay.join(", ") : "Network", relay.length ? "shield" : "globe", e.asn_org || "Unknown network", [e.city, countryName(e.country) || e.country].filter(Boolean).join(", "), relay.length > 0, e.country],
-        ["Your site", "check", e.origin?.replace(/^https?:\/\//, "") || "Cap", e.path || "", false, null],
+        [
+          "Browser",
+          "monitor",
+          e.browser || "Unknown browser",
+          [e.os, e.lang && filterValueLabel("lang", e.lang)]
+            .filter(Boolean)
+            .join(", "),
+          false,
+          null,
+        ],
+        [
+          relay.length ? relay.join(", ") : "Network",
+          relay.length ? "shield" : "globe",
+          e.asn_org || "Unknown network",
+          [e.city, countryName(e.country) || e.country]
+            .filter(Boolean)
+            .join(", "),
+          relay.length > 0,
+          e.country,
+        ],
+        [
+          "Your site",
+          "check",
+          e.origin?.replace(/^https?:\/\//, "") || "Cap",
+          e.path || "",
+          false,
+          null,
+        ],
       ]
     : [],
 );
-const place = $derived(e ? [e.city, countryName(e.country) || e.country].filter(Boolean).join(", ") : "");
+const place = $derived(
+  e
+    ? [e.city, countryName(e.country) || e.country].filter(Boolean).join(", ")
+    : "",
+);
 
 const dots = $derived.by(() => {
-  const seen = (peers ?? []).filter((x) => x?.score != null && x.id !== e?.id).slice(0, 200);
+  const seen = (peers ?? [])
+    .filter((x) => x?.score != null && x.id !== e?.id)
+    .slice(0, 200);
   if (!e || e.score == null || seen.length < 5) return null;
   const hash = (id) => {
     let h = 0;

@@ -32,7 +32,7 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `errors-test-${process.pid}:`;
   process.env.CAP_ERROR_REPORTS_URL = `http://127.0.0.1:${receiver.port}/v1/errors`;
   delete process.env.CAP_UPDATE_CHECK;
-  delete process.env.CAP_ERROR_REPORTS;
+  delete process.env.CAP_UPDATE_CHECK;
 
   const { db } = await import("../src/db.js");
   const {
@@ -123,10 +123,10 @@ if (!redisAvailable) {
       expect(await pendingErrors()).toHaveLength(0);
       expect((await updateCheckStatus()).errorReports).toBe(false);
       await setUpdateCheck({ errorReports: true });
-      process.env.CAP_ERROR_REPORTS = "0";
+      process.env.CAP_UPDATE_CHECK = "0";
       await reportError(new Error("ignored"), "request");
       expect(await pendingErrors()).toHaveLength(0);
-      delete process.env.CAP_ERROR_REPORTS;
+      delete process.env.CAP_UPDATE_CHECK;
     });
 
     test("the update server rejects malformed reports", () => {

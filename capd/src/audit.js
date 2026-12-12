@@ -397,6 +397,7 @@ const CHANGES = {
     (c) => `deleted the API key ${quoted(c.apiKeyName || c.params.id)}`,
   ],
   "PUT /settings/headers": ["settings", () => "changed the location headers"],
+  "PUT /settings/server": ["settings", () => "changed the network settings"],
   "PUT /settings/proxy-auth": [
     "access",
     () => "changed the sign-in proxy settings",

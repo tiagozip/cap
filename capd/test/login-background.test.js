@@ -25,7 +25,7 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `test_login_bg_${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-login-background-0123456789";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = `${tmpdir()}/cap-login-bg-${process.pid}.duckdb`;
+  process.env.DATA_DIR = `${tmpdir()}/cap-login-bg-${process.pid}`;
 
   const { createApp, loadSettingsCaches } = await import("../src/app.js");
   const { db } = await import("../src/db.js");

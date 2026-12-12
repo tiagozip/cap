@@ -1,0 +1,62 @@
+import { db } from "#db";
+import { deprecated } from "./config.js";
+
+const KEY = "settings:server";
+const DEFAULTS = {
+  webBotAuthHosts: [],
+  webhookAllowPrivate: false,
+  duckdbMemoryLimit: "256MB",
+  duckdbThreads: 2,
+};
+const FROM_ENV = [
+  [
+    "WEB_BOT_AUTH_HOSTS",
+    "webBotAuthHosts",
+    (v) =>
+      v
+        .toLowerCase()
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean),
+  ],
+  ["WEBHOOK_ALLOW_PRIVATE", "webhookAllowPrivate", (v) => v === "true"],
+  ["DUCKDB_MEMORY_LIMIT", "duckdbMemoryLimit", (v) => v.trim()],
+  [
+    "DUCKDB_THREADS",
+    "duckdbThreads",
+    (v) => Math.max(1, Math.trunc(Number(v)) || 2),
+  ],
+];
+
+let current = { ...DEFAULTS };
+
+export async function loadServerSettings() {
+  let saved = {};
+  try {
+    saved = JSON.parse((await db.get(KEY)) || "{}");
+  } catch {}
+  const seeded = {};
+  for (const [name, field, parse] of FROM_ENV) {
+    if (!process.env[name]) continue;
+    const kept = saved[field] !== undefined;
+    deprecated(
+      name,
+      kept
+        ? `${name} is deprecated and ignored, because Instance settings already has it. Remove the variable.`
+        : `${name} is deprecated. Cap copied it into Instance settings, so change it there and remove the variable.`,
+    );
+    if (!kept) seeded[field] = parse(process.env[name]);
+  }
+  if (Object.keys(seeded).length)
+    await db.set(KEY, JSON.stringify({ ...saved, ...seeded }));
+  current = { ...DEFAULTS, ...saved, ...seeded };
+  return current;
+}
+
+export const getServerSettings = () => current;
+
+export async function saveServerSettings(patch) {
+  current = { ...current, ...patch };
+  await db.set(KEY, JSON.stringify(current));
+  return current;
+}

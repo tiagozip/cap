@@ -20,6 +20,7 @@ import { evaluateRules, getRules } from "./policy/rules.js";
 import { applySignalPolicy } from "./policy/signals.js";
 import { zoneMismatch } from "./policy/timezone.js";
 import valkeyRateLimit from "./ratelimit.js";
+import { getServerSettings } from "./server-settings.js";
 import { getFiltering, getRatelimit } from "./settings-cache.js";
 
 const quick = (promise, ms = 50) => {
@@ -481,14 +482,10 @@ export const capServer = new Elysia({
       })();
       if (Date.now() - signedHostsAt > 60_000) {
         signedHostsAt = Date.now();
-        signedHosts = new Set(
-          process.env.WEB_BOT_AUTH_HOSTS
-            ? process.env.WEB_BOT_AUTH_HOSTS.toLowerCase()
-                .split(",")
-                .map((h) => h.trim())
-                .filter(Boolean)
-            : await db.smembers("auth:hosts").catch(() => []),
-        );
+        signedHosts = new Set([
+          ...getServerSettings().webBotAuthHosts,
+          ...(await db.smembers("auth:hosts").catch(() => [])),
+        ]);
       }
       const requestHost = (
         request.headers.get("host") || new URL(request.url).host

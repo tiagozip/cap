@@ -46,11 +46,6 @@ const readCache = async () => {
 
 const fromEnv = () => {
   const env = process.env;
-  if (env.CACHE_HOST)
-    deprecated(
-      "CACHE_HOST",
-      `CACHE_HOST is no longer read. Cap downloads widget files from ${ASSET_SOURCE}.`,
-    );
   const names = ["ENABLE_ASSETS_SERVER", "WIDGET_VERSION", "WASM_VERSION"];
   const set = names.filter((n) => env[n]);
   if (!set.length) return null;

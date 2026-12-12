@@ -19,12 +19,12 @@ try {
 if (!redisAvailable) {
   test.skip(`duckdb oom skipped (no redis at ${REDIS_URL})`, () => {});
 } else {
-  const path = `${tmpdir()}/cap-oom-${process.pid}-${Date.now()}.duckdb`;
+  const path = `${tmpdir()}/cap-oom-${process.pid}-${Date.now()}/events.duckdb`;
   process.env.REDIS_URL = REDIS_URL;
   process.env.REDIS_PREFIX = `duckdb-oom-test-${process.pid}:`;
   process.env.ADMIN_KEY ||= "test-admin-key-1234567890";
   process.env.HIDE_RATELIMIT_IP_WARNING = "true";
-  process.env.DUCKDB_PATH = path;
+  process.env.DATA_DIR = path.slice(0, -"/events.duckdb".length);
 
   const events = await import("../src/events/index.js");
   await events.initEvents();

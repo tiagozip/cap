@@ -76,6 +76,7 @@ import {
 } from "./proxy-auth.js";
 import { openSecret, sealSecret } from "./secret-box.js";
 import { hashSecret, isCurrentHash } from "./secret-hash.js";
+import { getServerSettings, saveServerSettings } from "./server-settings.js";
 import {
   invalidateCorsCache,
   LOGIN_BACKGROUND_MAX_BYTES,
@@ -1179,6 +1180,24 @@ export const server = new Elysia({
       body: settingsSchemas.headers,
       detail: { tags: ["Settings"] },
     },
+  )
+  .get("/settings/server", () => getServerSettings(), {
+    detail: { tags: ["Settings"] },
+  })
+  .put(
+    "/settings/server",
+    async ({ body }) => ({
+      success: true,
+      settings: await saveServerSettings({
+        ...body,
+        ...(body.webBotAuthHosts && {
+          webBotAuthHosts: [
+            ...new Set(body.webBotAuthHosts.map((h) => h.trim().toLowerCase())),
+          ].filter(Boolean),
+        }),
+      }),
+    }),
+    { body: settingsSchemas.server, detail: { tags: ["Settings"] } },
   )
   .get(
     "/settings/proxy-auth",

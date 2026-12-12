@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RedisClient } from "bun";
 
 setDefaultTimeout(30_000);
@@ -46,7 +46,11 @@ if (!redisAvailable) {
 
   const start = async (env) => {
     const port = 20_000 + Math.floor(Math.random() * 20_000);
-    const eventsDb = join(tmpdir(), `cap-modes-${process.pid}-${port}.duckdb`);
+    const eventsDb = join(
+      tmpdir(),
+      `cap-modes-${process.pid}-${port}`,
+      "events.duckdb",
+    );
     files.push(eventsDb, `${eventsDb}.wal`);
     const proc = Bun.spawn(["bun", "src/index.js"], {
       cwd: CAPD,
@@ -55,10 +59,10 @@ if (!redisAvailable) {
         HOME: process.env.HOME,
         VALKEY_URL: REDIS_URL,
         REDIS_PREFIX: prefix,
-        SERVER_PORT: String(port),
+        PORT: String(port),
         SERVER_HOSTNAME: "127.0.0.1",
         ADMIN_KEY,
-        DUCKDB_PATH: eventsDb,
+        DATA_DIR: dirname(eventsDb),
         ...env,
       },
       stdout: "pipe",
