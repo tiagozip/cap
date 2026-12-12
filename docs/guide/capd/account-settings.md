@@ -4,11 +4,11 @@ description: "Every account check setting in capd with its default and range, th
 
 # Settings
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
-Account checks have settings for every threshold and limit, and capd keeps account data you can look up, export or erase. All of these settings are per project, under **Project settings** in the dashboard.
+Account checks are the per-account rules capd runs on logins, signups and other account events. Every threshold and limit they use is a per-project setting under **Project settings** in the dashboard, and you can look up, export or erase the account data capd keeps.
 
 ## Account settings
 
@@ -29,21 +29,21 @@ The switches are in the **Accounts** section of **Project settings**:
 
 Under **Ask for proof on these changes** you pick which of the six sensitive events, `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` and `oauth_link`, get the `sensitive_unproven` check. For an event you untick, capd answers `allow` for an unproven browser, and your own rules still see it.
 
-By default, only a trusted browser proves a sensitive change. With **Let a trusted network prove a sensitive change** on, a trusted network is enough even from a new browser. That's weaker, because a residential proxy on the same ISP and country can match the network.
+By default, only a trusted browser proves a sensitive change. Turning on **Let a trusted network prove a sensitive change** lets a trusted network prove it even from a new browser, which is weaker because a residential proxy on the same ISP and country can match the network.
 
 ### Email proof
 
-When **Trust browsers after a magic link or code** is on, a `succeeded` report for a `magic_link` or `email_otp` login proves the owner the same way a passkey does, and capd answers `"trusted": true`. With it on, anyone who gets into a user's mailbox can also prove the account.
+When **Trust browsers after a magic link or code** is on, a `succeeded` report for a `magic_link` or `email_otp` login proves the owner the same way a passkey does, and capd answers `"trusted": true`, which also means anyone who gets into a user's mailbox can prove the account.
 
 ### Slow checks {#when-account-checks-are-slow}
 
 When the account checks take longer than 1.5 seconds, siteverify answers with `error: "assessment_timeout"`. The verdict is `allow`, or `challenge` for a sensitive change, so slow checks can't hold up your logins.
 
-Turn on **Ask for a code when account checks time out** to answer `challenge` for every event instead. An attacker who manages to slow the checks down then gains nothing, but every login is asked for a code while the checks are slow.
+Turn on **Ask for a code when account checks time out** to answer `challenge` for every event instead, so an attacker who slows the checks down gains nothing, at the cost of asking every login for a code while the checks are slow.
 
 ## Code limits
 
-The limits for sign-in links, texts and toll fraud are under **Code limits** in **Project settings**:
+Toll fraud, also called SMS pumping, is an attack that makes your site send texts to numbers that earn the attacker a share of each charge. The limits for sign-in links, texts and toll fraud are under **Code limits** in **Project settings**:
 
 | Setting | Default | Range |
 | --- | --- | --- |
@@ -65,15 +65,15 @@ These limits never stop the owner from getting in:
 
 ### Premium-rate numbers
 
-Premium-rate, shared-cost and personal numbers, such as `+1 900` or the UK's `070`, bill the sender for each text, which makes them a common target of toll fraud. capd flags these texts with `phone_paid_number`. Turn on **Refuse texts to premium-rate numbers** to refuse them as toll fraud instead.
+Premium-rate, shared-cost and personal numbers, such as `+1 900` or the UK's `070`, bill the sender for each text, so they are the usual target of toll fraud. capd flags texts to them with `phone_paid_number`, and turning on **Refuse texts to premium-rate numbers** refuses them as toll fraud instead.
 
 ### Unusual country codes
 
-The toll fraud limits count unusual country calling codes. A country code is unusual when it makes up less than 1% of the accounts that confirmed a text in the last 30 days, or fewer than 10 of them. Texts to usual country codes don't count toward a network's limits, so a busy mobile carrier in your main country never trips them. A new project has no history, so every country code counts as unusual until people confirm codes.
+The toll fraud limits count unusual country calling codes, which are codes that make up less than 1% of the accounts that confirmed a text in the last 30 days, or fewer than 10 of them. Texts to usual country codes don't count toward a network's limits, so a busy mobile carrier in your main country never trips them. A new project has no history, so every country code counts as unusual until people confirm codes.
 
 ## Check thresholds
 
-The counts behind the built-in [reasons and signals](./account-signals.md), the scores that ask for a code, and the bot points are under **Check thresholds** in **Project settings**. Each row has a **Reset** button. capd refuses a value outside its range.
+The counts behind the built-in [reasons and signals](./account-signals.md), the scores that ask for a code, and the bot points are under **Check thresholds** in **Project settings**. Each row has a **Reset** button, and capd refuses a value outside the row's range.
 
 ### Login checks
 
@@ -129,7 +129,7 @@ The dashboard, the review queue and backtests call a user or device risky when i
 
 ## Settings API
 
-All of these settings go in the `account` object of `PUT /server/keys/<site key>/config`. Send a default to reset a field.
+All of these settings go in the `account` object of `PUT /server/keys/<site key>/config`, and sending a field's default resets it.
 
 | Setting | API field |
 | --- | --- |
@@ -168,14 +168,12 @@ The [email checks](./account-signals.md#email-checks) are `account.email` on `PU
 | Counters for an identifier that never logged in | Up to 26 hours |
 
 ::: warning Size Valkey so it never evicts
-Give Valkey enough memory that it never evicts in normal traffic, and alert on `evicted_keys`. An evicted replay guard lets a solved puzzle be used twice. Set Valkey's `maxmemory-policy` to `volatile-ttl`, so that under memory pressure it drops the short counters before trusted browsers.
+Give Valkey enough memory that it never evicts keys in normal traffic, and alert on `evicted_keys`, because an evicted replay guard lets a solved puzzle be used twice. Set Valkey's `maxmemory-policy` to `volatile-ttl` so that under memory pressure it drops the short counters before trusted browsers.
 :::
 
 ## Data requests
 
-In the dashboard, clicking a user opens a drawer where you can erase the account.
-
-Your server can export or erase an account for an access or deletion request with the site key's secret and an `account` with an `identifier`, an `id` or a `user`, the same as siteverify:
+You can erase an account from the drawer that opens when you click a user in the dashboard. For an access or deletion request, your server can export or erase an account with the site key's secret and an `account` that has an `identifier`, an `id` or a `user`, the same as siteverify:
 
 | Route | What it does |
 | --- | --- |

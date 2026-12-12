@@ -4,15 +4,15 @@ description: "The account events capd understands, how sign-in links, codes and 
 
 # Reports
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
 Every siteverify call with an `account` describes one event, such as a login or a password change, and capd treats each kind differently. After your server checks the password, it calls `/report` with the result.
 
 ## Event types {#events}
 
-Send the event as `event` in the `account` object. It defaults to `login`.
+Send the event as `event` in the `account` object, or leave it out for `login`.
 
 | Event | When to send it |
 | --- | --- |
@@ -34,7 +34,7 @@ Send the event as `event` in the `account` object. It defaults to `login`.
 
 ## Sign-in codes
 
-An attacker who knows someone's email can make your site send them hundreds of sign-in links, and with SMS codes you pay for every message. Call siteverify with `magic_link_request` or `otp_request` before you send anything. capd answers `challenge` when the request goes past one of these defaults, each a setting under [code limits](./account-settings.md#code-limits):
+An attacker who knows someone's email can make your site send them hundreds of sign-in links, and with SMS codes you pay for every message. To stop this, call siteverify with `magic_link_request` or `otp_request` before you send anything, and capd answers `challenge` when the request goes past one of these defaults, each a setting under [code limits](./account-settings.md#code-limits):
 
 | Limit | Default |
 | --- | --- |
@@ -46,18 +46,18 @@ An attacker who knows someone's email can make your site send them hundreds of s
 
 The account limit counts each network on its own, so an attacker can't use up the owner's quota. A request from a network the account hasn't used also counts against the account as a whole, but only when the last request was less than 15 minutes ago and the account has had 4 times the hourly limit or 5 times the daily limit from all networks.
 
-When the answer is `challenge`, don't send another message, and tell the person to use the link or code they already have. `methods` lists any passkey, security key, authenticator app or push approval the account has, and `suggest` is the first of them, such as `passkey`. When the account has none, `suggest` is `wait`. Answer the same way whether the account exists or not.
+When the answer is `challenge`, don't send another message, and tell the person to use the link or code they already have, with the same wording whether the account exists or not. `methods` lists any passkey, security key, authenticator app or push approval the account has, and `suggest` is the first of them, such as `passkey`, or `wait` when the account has none.
 
 ## Sensitive changes
 
-`password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` and `oauth_link` are sensitive changes. For these, capd's built-in checks only look at proof and leaked credentials:
+Sensitive changes are the six events that change how someone gets into an account: `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` and `oauth_link`. For these, capd's built-in checks only look at proof and leaked credentials:
 
 - If the browser has passed an email code, an SMS code or your own second factor for the account before, the verdict is `allow` and `proven` is `true`.
 - If not, the verdict is `challenge` with the `sensitive_unproven` reason.
 
 Only a browser your site identifies with `device` can be proven, so send `device` on these forms too.
 
-When capd suggests `email_code` or `sms_code`, the siteverify answer already has a `stepup` code for you to send. For `email_change`, send the code to the old address.
+When capd suggests `email_code` or `sms_code`, the siteverify answer already has a `stepup` code for you to send, and for `email_change` it goes to the old address.
 
 Sensitive changes give [real verdicts in observe mode](./accounts.md#what-acts-in-observe-mode). You can pick which of the six get the check under [account settings](./account-settings.md#sensitive-changes).
 
@@ -94,7 +94,7 @@ The report takes these fields:
 
 A failed or requested report answers `{ "success": true }` and nothing else.
 
-A successful report answers with the same `account` object as siteverify, worked out again with the result. A correct password never makes capd trust anything, because a credential stuffing hit has the correct password too. When the verdict is `challenge` and `suggest` is `email_code` or `sms_code`, the answer also carries `stepup` with a code to [send](./account-stepup.md#send-an-email-code-or-link). When capd can't make the code, the answer has `stepupError`, such as `too_many_codes`, and `retryAfter` in seconds.
+A successful report answers with the same `account` object as siteverify, recalculated with the result. A correct password never makes capd trust anything, because a credential stuffing hit has the correct password too. When the verdict is `challenge` and `suggest` is `email_code` or `sms_code`, the answer also carries `stepup` with a code to [send](./account-stepup.md#send-an-email-code-or-link). When capd can't make the code, the answer has `stepupError`, such as `too_many_codes`, and `retryAfter` in seconds.
 
 ### Owner proof {#reports-that-prove-the-owner}
 
@@ -104,17 +104,15 @@ Some logins prove that the person is the account's owner, and a successful repor
 - an `amr` that has `mfa`, `hwk`, `swk`, `otp`, `sms`, `fpt` or `face`
 - a `factor` from your own `passkey`, `security_key`, `totp`, `push` or `sms` check
 
-capd then answers `allow` and adds `trusted` to its answer. `trusted` is `true` only when the report came with the token within 15 minutes of siteverify, and `false` otherwise, because capd has no browser or network to trust. An OAuth or SSO login whose `amr` only has `pwd` proves nothing, because the provider only checked a password.
+capd then answers `allow` and adds `trusted`, which is `true` only when the report came with the token within 15 minutes of siteverify. Otherwise it's `false`, because capd has no browser or network to trust. An OAuth or SSO login whose `amr` only has `pwd` proves nothing, because the provider only checked a password.
 
 ### Reports without a token
 
-You can send a report without `response`, with `account` the same way as for siteverify. A report without the token, or more than 15 minutes after siteverify, still counts the failure, but not against the visitor's network.
-
-Report each token's outcome once.
+You can send a report without `response` by passing `account` the same way as for siteverify. A report without the token, or one sent more than 15 minutes after siteverify, still counts the failure, but not against the visitor's network. Report each token's outcome only once.
 
 ## Challenge events
 
-When your site asks for its own second factor, you can report the prompt and its result as `challenge` events. Use the token from the login's siteverify. This report says the prompt was shown:
+When your site asks for its own second factor, you can report the prompt and its result as `challenge` events with the token from the login's siteverify. This report says the prompt was shown:
 
 ```js
 await fetch(`https://cap.example.com/${siteKey}/report`, {
@@ -133,7 +131,7 @@ await fetch(`https://cap.example.com/${siteKey}/report`, {
 });
 ```
 
-Send `$succeeded` or `$failed` the same way once the person answers. `requested` is only accepted for `challenge`. A succeeded challenge with a second factor such as `$authenticator`, `$push`, `$security_key`, `$passkey` or `$phone` proves the owner, the same as `/trust`.
+Once the person answers, send `$succeeded` or `$failed` the same way. A succeeded challenge with a second factor such as `$authenticator`, `$push`, `$security_key`, `$passkey` or `$phone` proves the owner the same way `/trust` does. The `requested` status is only accepted for `challenge` events.
 
 ## Authentication methods
 

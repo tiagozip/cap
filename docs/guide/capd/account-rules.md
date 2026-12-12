@@ -4,15 +4,15 @@ description: "Write rules on account fields, keep shared lists of accounts, doma
 
 # Rules
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
-Apart from email checks set to Block, capd's built-in checks never deny. When you want to block, allow or ask for a code on your own terms, write a rule. Rules can read shared lists, and connectors bring in what other fraud services know about an IP, an email or a device.
+A rule tells capd what to do with account events that match conditions you set. Apart from email checks set to Block, capd's built-in checks never deny, so rules are how you block, allow or ask for a code on your own terms. Rules can read shared lists, and connectors add what other fraud services know about an IP, an email or a device.
 
 ## Account rule fields
 
-Rules live on a key's **Protection** page. The **About the account** group in the rule editor has fields for failures in the last day, whether the network is new, and these:
+You write rules on a key's **Protection** page, where the **About the account** group in the rule editor has fields for failures in the last day, whether the network is new, and these:
 
 - the takeover and abuse scores, and the account signals
 - event properties, and the [connector values](#connector-values-in-rules)
@@ -21,15 +21,13 @@ Rules live on a key's **Protection** page. The **About the account** group in th
 - the link and code request counts, the SMS counts per IP and network, and the phone calling code
 - whether the event is a sensitive change
 
-Account rules run during siteverify and report, and can block, allow, flag or ask for a code. They can't make the puzzle harder, because the puzzle is already solved by then.
+Account rules run during siteverify and report, so they can block, allow, flag or ask for a code but can't make the puzzle harder, because the puzzle is already solved by then.
 
-The rule that decided the verdict comes back in the account answer as `policy`, and `rules` lists every rule that matched.
-
-Your rules give [real verdicts in observe mode](./accounts.md#what-acts-in-observe-mode).
+The rule that decided the verdict comes back in the account answer as `policy`, and `rules` lists every rule that matched. Your rules give [real verdicts in observe mode](./accounts.md#what-acts-in-observe-mode).
 
 ## Rule templates
 
-Pick **Start from a template** in a key's rules to see a set of ready rules. A template opens in the rule editor, where you can change the numbers or conditions before you add it. The account templates are:
+Pick **Start from a template** in a key's rules to open a ready rule in the rule editor, where you can change its numbers or conditions before you add it. The account templates are:
 
 | Template | What it does |
 | --- | --- |
@@ -43,21 +41,21 @@ None of the templates block, because a block on a per-account counter lets anyon
 
 ## Lists
 
-Rules check a list during account checks with the **Account, email domain or network list** field. Lists are shared by every key on the server, and a list does nothing until a rule uses it. A list can hold these kinds of entries:
+A list is a named set of accounts, devices, networks or email domains that every key on the server shares. A list does nothing until a rule checks it with the **Account, email domain or network list** field, and it can hold these kinds of entries:
 
 | Kind | Matches |
 | --- | --- |
 | `account` | The 16-character account hash the dashboard shows for each user |
-| `visitor` | A device as the dashboard shows it |
+| `visitor` | A device's [pawprint](./account-signals.md#device-pawprints), which capd knows only once the widget has solved |
 | `ip`, `cidr` | One IP or a range |
 | `asn`, `org` | A network by number or by name |
 | `country` | A two-letter country code |
 | `ua` | Any user agent that contains the text |
 | `email_domain` | The domain after the `@` and every subdomain under it, so `example.com` also matches `mail.example.com` |
 
-When you paste entries as text, write an account as `account:3fa2c1d4e5f60718`, since a bare 16-character hash reads as a device. Write an email domain as a bare domain, `@example.com` or `domain:example.com`. When your site synced a label for an account, the list shows the label next to the hash.
+When you paste entries as text, write an account as `account:3fa2c1d4e5f60718`, since capd reads a bare 16-character hash as a device, and write an email domain as a bare domain, `@example.com` or `domain:example.com`. If your site synced a label for an account, the list shows it next to the hash.
 
-Each entry can carry a note saying why it's there and an expiry. To manage lists from a script, use the [list routes](./account-api.md#lists).
+Each entry can carry a note saying why it's there and an expiry, and you can manage lists from a script with the [list routes](./account-api.md#lists).
 
 ## Disposable email domains
 
@@ -67,11 +65,11 @@ capd keeps about 10,000 throwaway email providers from the [disposable-email-dom
 A refresh replaces the whole list, so any edits you made to it go away. Keep your own domains on a separate list, or under **Blocked domains** in the [email checks](./account-signals.md#email-checks).
 :::
 
-The list can't keep up with temp-mail services that rotate domains, so capd also counts a domain as temporary when its mail server belongs to a known temp-mail service or already handles 3 or more listed domains. Shared mail hosts such as Google, Microsoft, Cloudflare and Mailgun never count.
+The list can't keep up with temp-mail services that rotate domains, so capd also counts a domain as temporary when its mail server belongs to a known temp-mail service or already handles 3 or more listed domains, though shared mail hosts such as Google, Microsoft, Cloudflare and Mailgun never count.
 
 ## Connectors
 
-Connectors check account events with third-party fraud services. Add them per project under **Project settings**, in **Connectors**, or through the [connector routes](./account-api.md#connectors). Each one needs its own API key, which capd stores encrypted with `ADMIN_KEY` and never shows again.
+A connector sends account events to a third-party fraud service and turns its answer into signals and values your rules can use. You add connectors per project under **Project settings**, in **Connectors**, or through the [connector routes](./account-api.md#connectors), and each one needs its own API key, which capd stores encrypted with `ADMIN_KEY` and never shows again.
 
 ### Available connectors
 
@@ -125,7 +123,7 @@ Email connectors look up the address.
 </template>
 <template #webhook>
 
-The webhook connector sends each event to your own service and turns its answer into signals. capd POSTs JSON with `event`, `method`, `account`, `ip`, `country`, `asn`, `fingerprint` and `properties`, plus `email` when you turn that on. With a signing secret, capd adds a `cap-signature` header signed the same way as [normal webhooks](./webhooks.md#normal-webhooks). The URL has to be public and use https.
+The webhook connector sends each event to your own service, which has to be on a public https URL, and turns its answer into signals. capd POSTs JSON with `event`, `method`, `account`, `ip`, `country`, `asn`, `fingerprint` and `properties`, plus `email` when you turn that on, and with a signing secret it adds a `cap-signature` header signed the same way as [normal webhooks](./webhooks.md#normal-webhooks).
 
 Your service answers with JSON like this:
 
@@ -150,7 +148,7 @@ Any answer other than a 2xx with JSON counts as a failed lookup and adds nothing
 
 ### Connector signals
 
-These signals only come from connectors. They raise the scores like capd's own, and you can change their weights or turn them off on the **Signals** page.
+These signals only come from connectors. They raise the scores like capd's own signals, and you can change their weights or turn them off on the **Signals** page.
 
 | Signal | When it fires | Takeover | Abuse |
 | --- | --- | --- | --- |
@@ -186,7 +184,7 @@ The scored connectors add their signal when the score reaches a threshold you ca
 | Timeout | 1 second, settable from 200 ms to 1 second. The whole account check gets 1.5 seconds |
 | Cache | 6 hours for IP answers and 7 days for email answers, per project. Device lookups aren't cached |
 
-A connector that times out, rejects the key or hits its rate limit adds nothing and never blocks anyone. You can see its last error in its settings.
+A connector that times out, rejects the key or hits its rate limit adds nothing and never blocks anyone, and its settings show the last error.
 
 ### Data sent to each service
 

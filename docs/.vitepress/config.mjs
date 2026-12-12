@@ -1138,7 +1138,8 @@ export default withMermaid({
       for (const loc of ["root", ...LOCALES])
         for (const group of mainSidebar(loc))
           for (const item of (group.items ?? []).slice(1).flatMap((i) => [i, ...(i.items ?? [])]))
-            if (item.link) groups.set(item.link.replace(/^\//, "").replace(/\.md$/, ""), group.text);
+            if (item.link && (loc === "root" || item.link.startsWith(`${LOCALE_INFO[loc].prefix}/`)))
+              groups.set(item.link.replace(/^\//, "").replace(/\.md$/, ""), group.text);
       const icons = new Map();
       const iconSvg = (name) => {
         if (!icons.has(name))

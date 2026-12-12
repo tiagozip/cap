@@ -4,11 +4,11 @@ description: "How capd step-up works: which methods it offers, sending and check
 
 # Step-up
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
-When capd answers `challenge`, your site asks the person for more proof before it lets them in. capd can make the email or SMS code for you, and once the person passes, it trusts their browser and network so they aren't asked again.
+Step-up is the extra proof your site asks for when capd answers `challenge`, such as a passkey or a one-time code, before it lets the person in. capd can make the email or SMS code for you, and once the person passes, it trusts their browser and network so they aren't asked again.
 
 ## Step-up methods {#which-methods-capd-offers}
 
@@ -18,13 +18,13 @@ When capd answers `challenge`, your site asks the person for more proof before i
 2. `email_link` and `email_code`
 3. `sms_code`
 
-SMS goes last because an attacker can take over a phone number with a SIM swap. The email methods appear when the account lists `email`, or when you never sent `factors`. If you only sent `mfa: true`, the list starts with `mfa`. Signups always get `verify_email`.
+SMS goes last because an attacker can take over a phone number with a SIM swap. The email methods appear when the account lists `email` or when you never sent `factors`. If you only sent `mfa: true`, the list starts with `mfa`, and signups always get `verify_email`.
 
-`suggest` is the first entry. When it is `email_code` or `sms_code`, the report includes a code for you to send. For any other suggestion, run your own two-factor step and then [call `/trust`](#trust-after-your-own-second-factor). If the account has a factor stronger than email, capd doesn't make a code.
+`suggest` is the first entry in `methods`. When it is `email_code` or `sms_code`, the report includes a code for you to send, and for any other suggestion you run your own two-factor step and then [call `/trust`](#trust-after-your-own-second-factor). capd never makes a code for an account that has a factor stronger than email.
 
 ## Code delivery {#send-an-email-code-or-link}
 
-A report or a sensitive change's siteverify answer carries `account.stepup` when capd wants a code sent. To make a code at any other time, such as to confirm a password reset, call `POST /<site key>/stepup` with `secret` and `response` or `account`. The answer has the same `stepup` object.
+When capd wants a code sent, the report or the siteverify answer for a sensitive change carries it as `account.stepup`. To make a code at any other time, such as to confirm a password reset, call `POST /<site key>/stepup` with `secret` and either `response` or `account`, and the answer carries the same `stepup` object.
 
 <Tabs labels="Email, SMS">
 <template #email>
@@ -61,8 +61,8 @@ const res = await fetch(`https://cap.example.com/${siteKey}/stepup`, {
 const { success, stepup, error } = await res.json();
 ```
 
-- Send `stepup.code` with your own SMS provider. SMS codes have no link.
-- SMS needs `response`, so capd can check the visitor's IP and network. Without it, `/stepup` refuses with `sms_needs_visitor`.
+- SMS codes have no `link`, so send only `stepup.code` with your own SMS provider.
+- SMS needs `response` so capd can check the visitor's IP and network, and without it `/stepup` refuses with `sms_needs_visitor`.
 - There's a full example for [SMS codes with Twilio](./account-recipes.md#sms-codes-with-twilio).
 
 </template>
@@ -95,7 +95,7 @@ A right code or link answers `success: true` and trusts the browser and network 
 | `wrong_account` | The code belongs to a different account from the `account` you sent. |
 | `other_browser` | A link was opened in a browser that isn't the one waiting for it. |
 
-A link only passes in the browser that asked for the code, so someone with a stolen password can't get in when the owner clicks the link. capd compares the step-up `id` you send with the one the link belongs to, so `{ link }` alone fails with `other_browser`. Opened anywhere else, the link stays usable and your page should ask the person to type the code in the original tab.
+A link only passes in the browser that asked for the code, which stops someone with a stolen password from getting in when the owner clicks the link. capd checks this by comparing the step-up `id` you send with the one the link belongs to, so `{ link }` alone fails with `other_browser`. When the link is opened in another browser it stays usable, and your page should ask the person to type the code in the original tab.
 
 ## Code limits
 
@@ -105,7 +105,7 @@ A link only passes in the browser that asked for the code, so someone with a sto
 | Link | | Works once | 10 minutes |
 | From an unproven browser and network, after 20 wrong guesses on the account in a day | 8 | 1 | 10 minutes |
 
-Codes asked for from a trusted browser or network stay at 6 digits and 5 tries, so the owner is never locked out. Let your code field take 8 digits.
+Codes asked for from a trusted browser or network stay at 6 digits and 5 tries so the owner is never locked out, but your code field should still accept 8 digits.
 
 ## Code issuance limits {#how-many-codes-capd-makes}
 
@@ -119,11 +119,11 @@ capd limits how much email an attacker can make you send to a victim:
 | Past any limit | One code every 15 minutes for each network |
 | Past 200 codes a day to untrusted networks | One code every 15 minutes for the whole account, though a network's first code of the day still goes out |
 
-Someone who stole the password can't keep the owner from getting a code. A network the account already trusts never counts toward the untrusted budget. When capd refuses, the answer is `too_many_codes` with `retryAfter` in seconds, or `stepupError` in a report.
+A network the account already trusts never counts toward the untrusted budget, so someone who stole the password can't keep the owner from getting a code. When capd refuses, the answer is `too_many_codes` with `retryAfter` in seconds, or `stepupError` in a report.
 
 ## SMS limits
 
-SMS costs you money, and SMS pumping fraud sends codes to premium numbers an attacker profits from. capd limits SMS codes more than email:
+SMS pumping is a fraud where an attacker makes your site text codes to premium-rate numbers they profit from. Every text costs you money, so capd limits SMS codes more tightly than email:
 
 | Limit | Default |
 | --- | --- |
@@ -134,11 +134,11 @@ SMS costs you money, and SMS pumping fraud sends codes to premium numbers an att
 | A network that asks for texts to many accounts | Refused at 50 accounts with unusual country codes, or 10 unusual country codes, in an hour |
 | Texts to one number range | Refused after 10 numbers in it in an hour. The range is every digit but the last 4 |
 
-A refusal answers `too_many_codes` or `sms_toll_fraud` with status 429. Offer an email code or another factor instead, never a retry. Each limit is a setting, including which [country codes count as unusual](./account-settings.md#unusual-country-codes).
+A refusal answers `too_many_codes` or `sms_toll_fraud` with status 429, and your site should offer an email code or another factor instead of a retry. Each limit is a setting, including which [country codes count as unusual](./account-settings.md#unusual-country-codes).
 
 ## Second factor trust {#trust-after-your-own-second-factor}
 
-When your site checks its own second factor, such as TOTP, a passkey or an SMS code you made yourself, tell capd once the person passes. Call `POST /<site key>/trust` with `secret`, the same `response` token from the login and `factor`, the one they used:
+When your site checks its own second factor, such as TOTP, a passkey or an SMS code you made yourself, tell capd once the person passes by calling `POST /<site key>/trust` with `secret`, the `response` token from the login and the `factor` they used:
 
 ```js
 await fetch(`https://cap.example.com/${siteKey}/trust`, {
@@ -170,8 +170,8 @@ capd only trusts a network or a browser for an account after proof that the pers
 
 A client can't claim trust it doesn't have, and an ID copied into a different browser isn't trusted. A trusted browser still gets `account_many_failures` after 10 failed logins from that browser, so a stolen browser ID can't guess passwords without limit.
 
-To stop trusting them, pick **Forget trusted networks and browsers** in a user's profile, or use the [account API](./account-api.md#single-accounts). Revoking trust never locks the account.
+To stop trusting them, pick **Forget trusted networks and browsers** in a user's profile or use the [account API](./account-api.md#single-accounts). Revoking trust never locks the account.
 
 ## Signup email confirmation
 
-For signups, `verify_email` means the address should be confirmed before the account can do anything that costs you. Send your normal confirmation link and hold the account until it's clicked.
+For signups, `verify_email` means you should confirm the address before the account can do anything that costs you, so send your normal confirmation link and hold the account until the person clicks it.

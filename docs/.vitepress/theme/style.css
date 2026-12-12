@@ -207,7 +207,8 @@ footer {
 .VPNavBar:not(.home),
 .VPNavBar .content-body,
 .VPNavBar.has-sidebar .content,
-.VPNavBar.has-sidebar .title {
+.VPNavBar.has-sidebar .container > .title,
+.VPNavBar.has-sidebar .VPNavBarTitle > .title {
   background: transparent !important;
   backdrop-filter: none !important;
 }
@@ -232,8 +233,8 @@ footer {
   padding: 0 var(--fp);
 }
 
-.VPNavBar .title,
-.VPNavBar.has-sidebar .title {
+.VPNavBar .container > .title,
+.VPNavBarTitle > .title {
   position: static !important;
   width: auto !important;
   padding: 0 !important;
@@ -404,6 +405,12 @@ footer {
 
 .VPMenuLink .link.active {
   color: var(--text);
+}
+
+.VPMenu .items .title {
+  padding: 0 12px;
+  color: var(--text);
+  font-weight: 500;
 }
 
 @media (max-width: 1100px) {

@@ -4,15 +4,15 @@ description: "What capd checks on each account event: the takeover, abuse and bo
 
 # Signals
 
-::: warning Experimental beta
-Account protection is an experimental beta and is off for each project until you turn on **Account protection** in its settings.
+::: warning Beta feature
+Account protection is experimental and currently in beta.
 :::
 
-capd's built-in checks look at each account event. Reasons are the checks that fired, and any reason makes the built-in verdict `challenge`. Signals describe the event, such as a new device or a datacenter IP. Together they make up three scores.
+capd runs built-in checks on every account event, such as a login or a signup, and reports two kinds of results. Reasons are the checks that fired, and any reason makes the built-in verdict `challenge`. Signals describe the event, such as a new device or a datacenter IP, and together with reasons they add up to three risk scores.
 
 ## Risk scores
 
-Every account event gets three scores, each saying how likely something is:
+Every account event gets three scores, each giving the likelihood of one kind of risk:
 
 | Score | What it measures |
 | --- | --- |
@@ -20,23 +20,23 @@ Every account event gets three scores, each saying how likely something is:
 | Abuse | The account is fake or used for fraud, such as signup farms and SMS pumping |
 | Bot | A script sent the event instead of a person |
 
-siteverify and `/report` return them from 0 to 1 as `account_takeover`, `account_abuse` and `bot`. The dashboard and rules use 0 to 100.
+siteverify and `/report` return them from 0 to 1 as `account_takeover`, `account_abuse` and `bot`, while the dashboard and rules use 0 to 100.
 
-By default, a login from an unproven browser is asked for a code at a takeover score of 80, and a signup at an abuse score of 80. Both are [settings](./account-settings.md#check-thresholds). Scores never deny on their own, so to block on one, write a rule on `risk_ato` or `risk_abuse`.
+By default, capd asks for a code on a login from an unproven browser at a takeover score of 80 and on a signup at an abuse score of 80, and both thresholds are [settings](./account-settings.md#check-thresholds). Scores never deny on their own, so to block on one, write a rule on `risk_ato` or `risk_abuse`.
 
 ### Weights
 
 Each reason and signal adds a takeover, abuse and bot weight from 0 to 100, combined so a score never passes 100: a new device at 15 and a new country at 20 give 32, not 35. The **Signals** page shows every weight and lets you change it or turn a signal off.
 
-When a passkey, an `amr` with a second factor or your own `factor` proved the login, the takeover score keeps a quarter of its value.
+When a passkey, an `amr` with a second factor or your own `factor` proved the login, the takeover score drops to a quarter of its value.
 
 ### Bot score
 
-The bot score starts from the widget's interaction score, or 0 without interaction checks. Signals with a bot weight raise it. A solve under 50 ms adds 30 points, an AI agent 60 and a verified AI agent 30, each a [setting](./account-settings.md#check-thresholds).
+The bot score starts from the widget's interaction score, or from 0 without interaction checks, and signals with a bot weight raise it. A solve under 50 ms adds 30 points, an AI agent adds 60 and a verified AI agent adds 30, and each of these numbers is a [setting](./account-settings.md#check-thresholds).
 
 ## Checks per event
 
-Only your own rules and an [email check](#email-checks) set to Block can answer `deny`. Every event gets the leaked credential check, and the others depend on the event:
+Only your own rules and an [email check](#email-checks) set to Block can answer `deny`. Every event gets the leaked credential check, and the other checks depend on the event type:
 
 | Event | Checks |
 | --- | --- |
@@ -50,7 +50,7 @@ Only your own rules and an [email check](#email-checks) set to Block can answer 
 
 ## Reasons
 
-The counts below are the defaults. You can change each one under [check thresholds](./account-settings.md#check-thresholds), and the send and SMS numbers under [code limits](./account-settings.md#code-limits).
+The counts below are the defaults, and you can change each one under [check thresholds](./account-settings.md#check-thresholds), with the send and SMS numbers under [code limits](./account-settings.md#code-limits).
 
 ### Login reasons
 
@@ -70,7 +70,7 @@ The counts below are the defaults. You can change each one under [check threshol
 
 ### Attack reasons
 
-A network is an ASN and a country.
+Attack reasons look at many accounts at once. In these checks, a network means one ASN in one country.
 
 | Reason | When it fires |
 | --- | --- |
@@ -102,15 +102,15 @@ A network is an ASN and a country.
 | `phone_paid_number` | An `sms_otp` request to a premium-rate, shared-cost or personal number |
 | `phone_many_sms` | The phone number already got 5 or more texts in the last hour |
 
-The `account_many_sends` limit counts each network on its own. Requests from a network the account hasn't used also count against the account as a whole, but only while the last request for the account, from any network, was less than 15 minutes ago. That 15-minute window is shared by the whole account, so after 15 quiet minutes a new network can ask again, and someone who only knows the email can't block the owner's reset link.
+The `account_many_sends` limit counts each network on its own. Requests from a network the account hasn't used also count against the whole account, but only while the account's last request from any network was less than 15 minutes ago, so after 15 quiet minutes a new network can ask again and someone who only knows the email can't block the owner's reset link.
 
 ## Signals
 
-Signals use Castle's names and show up in the siteverify answer as `signals`. Each [email check](#email-checks) adds its own signal, such as `disposable_email_domain`, and [connectors](./account-rules.md#connectors) can add more, such as `residential_proxy`.
+Signals use the same names as Castle, a fraud detection service, and show up in the siteverify answer as `signals`. Each [email check](#email-checks) adds its own signal, such as `disposable_email_domain`, and [connectors](./account-rules.md#connectors) can add more, such as `residential_proxy`.
 
 ### Account history
 
-History only grows on successful logins, so failed tries never become the account's normal.
+capd only adds to an account's history on successful logins, so failed tries never count as the account's normal behavior.
 
 | Signal | When it fires |
 | --- | --- |
@@ -163,18 +163,20 @@ The device signals need your own `device` ID, a `fingerprint` you send, or the w
 
 ## Device pawprints
 
-capd tells whether a login comes from a browser the account has used before by these, in order:
+To tell whether a login comes from a browser the account has used before, capd checks these in order:
 
 1. The `device` ID your server sends, the only one that can make a browser trusted
 2. A `fingerprint` you send, such as a FingerprintJS `visitorId`
 3. The pawprint, a device hash the widget builds from its [browser signals](../instrumentation.md#automated-browser-detection)
 4. The IP range, operating system and browser
 
-A pawprint only tells capd it has seen a browser, which skips `new_device_login`. Many phones of one model on one carrier share a pawprint, so it never makes a browser trusted. The dashboard shows each device as a three-word name such as `puffy scarlet mole`.
+A pawprint only tells capd that it has seen a browser before, which is enough to skip `new_device_login`. It never makes a browser trusted, because many phones of one model on one carrier share the same pawprint. The dashboard shows each device as a three-word name such as `puffy scarlet mole`.
+
+A browser update can change one of the traits behind a pawprint, which gives the same browser a new one. When a login's pawprint is new to the account, capd compares its traits with the browsers that account used before, and counts it as seen when the operating system, browser and country match, the graphics card, graphics limits and fonts are unchanged, and no more than 2 other traits differ. capd only compares a pawprint with the account's own browsers, never with other visitors, so a laptop of the same model as the owner's stays a new device.
 
 ## Email checks
 
-The **Email checks** card on a key's **Protection** page gives each class of address one action: **Off**, **Flag** to add its signal to the scores, **Ask for a code**, or **Block**. The actions apply to signups, and to logins too with **Also check logins** on. Observe mode records Ask for a code and Block but answers `allow`.
+The **Email checks** card on a key's **Protection** page gives each class of address one action: **Off**, **Flag** to add its signal to the scores, **Ask for a code**, or **Block**. The actions apply to signups, and also to logins when **Also check logins** is on. In observe mode, capd records Ask for a code and Block but answers `allow`.
 
 | Class | Matches | Default |
 | --- | --- | --- |
@@ -200,12 +202,12 @@ The API fields are under [email checks through the API](./account-settings.md#em
 
 ### Mailbox matching
 
-Two addresses are the same mailbox when they differ only by a plus tag, dots in a Gmail address, or Fastmail subdomain addressing. Yahoo and AOL plus tags don't count. `googlemail.com` counts as `gmail.com`, and `me.com` and `mac.com` as `icloud.com`.
+Two addresses are the same mailbox when they differ only by a plus tag, dots in a Gmail address, or Fastmail subdomain addressing, though Yahoo and AOL plus tags don't count. capd also treats `googlemail.com` as `gmail.com`, and `me.com` and `mac.com` as `icloud.com`.
 
 
 ## IP types
 
-capd has built-in lists of datacenter, Tor, VPN and proxy networks. You can add entries in two optional files in capd's data directory, which capd reloads within 10 minutes of a change:
+capd has built-in lists of datacenter, Tor, VPN and proxy networks, and you can add entries to them in two optional files in capd's data directory, which it reloads within 10 minutes of a change:
 
 | File | Format |
 | --- | --- |
@@ -216,7 +218,7 @@ Lines that start with `#` are comments in both files.
 
 ## Harder puzzles
 
-In enforce mode, capd makes the puzzle harder for visitors from networks that attack your logins.
+In enforce mode, capd multiplies the puzzle's difficulty by a factor for visitors from networks that attack your logins:
 
 | Cause | Factor |
 | --- | --- |
@@ -227,7 +229,7 @@ In enforce mode, capd makes the puzzle harder for visitors from networks that at
 | A [site-wide attack](#site-wide-attacks) | 1.5x or 2x |
 | A rule with the **Harder puzzle** action | The rule's factor |
 
-Consumer VPNs get no penalty. The highest factor wins, up to **Longest puzzle**, 4x by default. capd looks at the share of failures rather than the volume, so a busy office or mobile carrier IP isn't punished for its traffic. In observe mode, capd serves the normal puzzle.
+When several causes apply, the highest factor wins, up to the **Longest puzzle** setting, which is 4x by default. Consumer VPNs get no penalty, and because capd looks at the share of failed logins rather than their volume, a busy office or mobile carrier IP isn't punished for its traffic. In observe mode, capd serves the normal puzzle.
 
 ### Site-wide attacks
 
@@ -236,8 +238,8 @@ capd treats the site as under attack when the last 5 minutes had at least 20 fai
 - 4 times its usual failures, with a failure rate at least 1.5 times the daily rate and 5 points above it
 - 20% or more of logins for accounts that don't exist, and at least 3 times the daily share of them
 
-Every new puzzle on the site is then 1.5 times harder, or 2 times when failures are 10 times the average or 90% or more fail. You can turn this off with **Slow down attacks on the whole site**.
+capd then makes every new puzzle on the site 1.5 times harder, or 2 times when failures are 10 times the average or 90% or more fail, unless you turn off **Slow down attacks on the whole site**.
 
 ### Stale challenges
 
-When the difficulty rises by half or more between issuing a challenge and redeeming it, capd refuses it and the widget fetches a harder one without showing an error. An attacker can't collect cheap challenges before an attack and spend them during it.
+A stale challenge is one whose difficulty rose by half or more between the time capd issued it and the time the widget redeemed it. capd refuses stale challenges and the widget fetches a harder one without showing an error, so an attacker can't collect cheap challenges before an attack and spend them during it.
