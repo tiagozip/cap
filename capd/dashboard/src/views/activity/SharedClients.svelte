@@ -3,7 +3,7 @@ import { pawName } from "../../../../src/policy/pawname.js";
 import { ago, compact } from "../../lib/format.js";
 import { openEvents } from "../../lib/state.svelte.js";
 
-let { rows, onpick = openEvents } = $props();
+let { rows, onpick = openEvents, href } = $props();
 
 const most = $derived(Math.max(1, ...rows.map((r) => r.ips)));
 const bad = (r) => (r.n ? Math.min(1, (r.flagged + r.blocked) / r.n) : 0);
@@ -26,11 +26,13 @@ const percent = (s) => (s && s < 0.01 ? "<1%" : `${Math.round(s * 100)}%`);
         {@const share = bad(r)}
         {@const risky = share >= 0.25}
         <li>
-          <button
-            type="button"
+          <svelte:element
+            this={href ? "a" : "button"}
+            type={href ? undefined : "button"}
+            href={href?.([`fp:${r.fp}`])}
             class="trail grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-md px-2 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_5rem] sm:gap-x-6 [@media(hover:hover)]:hover:bg-nav-hover"
             title="Show events from this browser"
-            onclick={() => onpick([`fp:${r.fp}`])}
+            onclick={href ? undefined : () => onpick([`fp:${r.fp}`])}
           >
             <span class="flex min-w-0 flex-col">
               <span class="truncate">{pawName(r.fp)}</span>
@@ -52,7 +54,7 @@ const percent = (s) => (s && s < 0.01 ? "<1%" : `${Math.round(s * 100)}%`);
               {/if}
             </span>
             <span class="text-end text-muted-foreground tabular-nums max-sm:hidden">{ago(r.last)}</span>
-          </button>
+          </svelte:element>
         </li>
       {/each}
     </ul>

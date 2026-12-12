@@ -1,7 +1,33 @@
 import { describe, expect, test } from "bun:test";
-import { applySignalPolicy, SIGNAL_GROUPS } from "../src/policy/signals.js";
+import {
+  applySignalPolicy,
+  cleanSignalActions,
+  SIGNAL_GROUPS,
+} from "../src/policy/signals.js";
 
 describe("signal policy", () => {
+  test("desktop_app is allowed unless the key flags or blocks it", () => {
+    const r = { riskFlags: ["desktop_app", "screen_override"] };
+    expect(applySignalPolicy({}, r).flags).toEqual(["screen_override"]);
+    const flagged = applySignalPolicy(
+      { signalActions: cleanSignalActions({ desktop_app: "report" }) },
+      r,
+    );
+    expect(flagged.blockedBy).toBeNull();
+    expect(flagged.flags).toContain("desktop_app");
+    expect(
+      applySignalPolicy({ signalActions: { desktop_app: "block" } }, r)
+        .blockedBy,
+    ).toBe("desktop_app");
+  });
+
+  test("cleanSignalActions keeps a non-default action for default-off signals", () => {
+    expect(
+      cleanSignalActions({ desktop_app: "report", screen_override: "report" }),
+    ).toEqual({ desktop_app: "report" });
+    expect(cleanSignalActions({ desktop_app: "off" })).toEqual({});
+  });
+
   test("a legacy widget can't skip a block on interaction flags", () => {
     const legacy = { riskFlags: ["legacy_widget"] };
     expect(applySignalPolicy({}, legacy).blockedBy).toBeNull();

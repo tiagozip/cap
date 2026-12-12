@@ -229,6 +229,16 @@ export const POLICY = {
   limit: ["Rate limited", "font-medium text-violet"],
 };
 
+export const RISK_LEVELS = [
+  [70, "High risk", "text-destructive", "bg-destructive"],
+  [40, "Elevated", "text-warning", "bg-warning"],
+  [20, "Notice", "text-foreground", "bg-muted-foreground"],
+  [0, "Clean", "text-success", "bg-success"],
+];
+
+export const riskLevel = (v) =>
+  v == null ? null : RISK_LEVELS.find(([min]) => v >= min);
+
 export const scoreTone = (v) =>
   v == null
     ? "text-faint-foreground"

@@ -1,4 +1,5 @@
 <script>
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import { accountLabels, wantLabels } from "../../lib/account-labels.svelte.js";
 import { compact } from "../../lib/format.js";
 import { app } from "../../lib/state.svelte.js";
@@ -42,6 +43,7 @@ const label = (v) =>
             onclick={() => onpick?.(field, field === "signal" ? String(r.value).replace(/^signal:/, "") : r.value)}
           >
             <span class="flex min-w-0 items-baseline gap-1.5">
+              {#if field === "agent"}<AgentIcon id={r.value} size={14} class="self-center" />{/if}
               <span class="truncate">{text}</span>
               {#if r.label}<span class="truncate text-xs text-muted-foreground">{r.label}</span>{/if}
             </span>

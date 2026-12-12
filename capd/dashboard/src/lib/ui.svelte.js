@@ -126,6 +126,8 @@ export function setTheme(value) {
 
 export const palette = $state({ open: false, shortcuts: false, used: false });
 
+export const eventPeek = $state({ id: null, siteKey: null, open: false });
+
 const providers = $state([]);
 
 export const pageCommands = () =>

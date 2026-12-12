@@ -1,6 +1,7 @@
 <script>
 import { onMount, tick, untrack } from "svelte";
 import { cubicOut } from "svelte/easing";
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Button,
   Checkbox,
@@ -43,7 +44,13 @@ import {
 import { compact, fullFmt, latency } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { samples } from "../../lib/samples.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import {
+  app,
+  hashFilters,
+  navigate,
+  setQuery,
+  toQuery,
+} from "../../lib/state.svelte.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
 import { scrollToTop } from "../../lib/utils.js";
 import TopView, {
@@ -186,13 +193,13 @@ const splitPreset = (all) => {
   };
 };
 
-const initial = splitPreset(app.eventsPreset ?? []);
-app.eventsPreset = null;
+let written = app.route.query ?? "";
+const initial = splitPreset(hashFilters(written));
 
 let range = $state(initial.range ?? "24h");
 let outcome = $state(initial.outcome);
 let filters = $state(initial.rest);
-let q = $state("");
+let q = $state(new URLSearchParams(written).get("q") ?? "");
 let expanded = $state(new Set());
 let rows = $state([]);
 let cursor = $state(null);
@@ -638,18 +645,38 @@ $effect(() =>
 );
 
 $effect(() => {
-  const preset = app.eventsPreset;
-  if (!preset) return;
-  app.eventsPreset = null;
+  const query = app.route.query ?? "";
   untrack(() => {
-    const next = splitPreset(preset);
+    if (query === written) return;
+    written = query;
+    const next = splitPreset(hashFilters(query));
     outcome = next.outcome;
     filters = next.rest;
-    range = next.range ?? range;
-    q = "";
+    range = next.range ?? "24h";
+    q = new URLSearchParams(query).get("q") ?? "";
     if (next.slice)
       load().then(() => pickBucket(next.slice.from, next.slice.to));
     else load();
+  });
+});
+
+$effect(() => {
+  const query = toQuery([
+    ...filters.map((f) => ["f", f]),
+    ...(outcome === "all" ? [] : [["f", `outcome:${outcome}`]]),
+    ...(q ? [["q", q]] : []),
+    ...(custom
+      ? [
+          ["from", custom.from],
+          ["to", custom.to],
+        ]
+      : range === "24h"
+        ? []
+        : [["range", range]]),
+  ]);
+  untrack(() => {
+    written = query;
+    setQuery(query);
   });
 });
 
@@ -990,7 +1017,9 @@ const rowClick = (id) => (node) => {
     <TableCell class="whitespace-nowrap max-sm:hidden">
       {#if !child}
         <span class="block {decision[1]}">{decision[0]}</span>
-        {#if note}<span class="ev-sub block max-w-44 truncate text-xs text-muted-foreground" title={note}>{note}</span>{/if}
+        {#if note && !g?.timedOut && e.type !== "gate" && !e.rule && e.agent}
+          <span class="ev-sub flex max-w-44 items-center gap-1.5 text-xs text-muted-foreground" title={note}><AgentIcon id={e.agent} size={12} /><span class="truncate">{note}</span></span>
+        {:else if note}<span class="ev-sub block max-w-44 truncate text-xs text-muted-foreground" title={note}>{note}</span>{/if}
       {/if}
     </TableCell>
     <TableCell class="py-1.5! max-md:hidden">{#if score != null && !child}{@render ring(score)}{/if}</TableCell>
@@ -1428,6 +1457,7 @@ const rowClick = (id) => (node) => {
   solve={drawerGroup?.events.length > 1 ? drawerGroup : null}
   timedOut={drawerGroup?.timedOut}
   siteKey={sk}
+  peers={rows}
   onopen={openDrawer}
   onstep={step}
   onfilter={(f) => {

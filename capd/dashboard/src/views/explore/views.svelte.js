@@ -38,6 +38,5 @@ export async function saveViews(siteKey, list) {
 export function openView(siteKey, id) {
   savedViews.pending = id;
   savedViews.active = id;
-  navigate({ view: "key", siteKey, tab: "explore" });
-  history.replaceState(null, "", `#/keys/${siteKey}/explore?view=${id}`);
+  navigate({ view: "key", siteKey, tab: "explore", query: `view=${id}` });
 }

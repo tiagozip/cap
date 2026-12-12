@@ -14,12 +14,11 @@ import {
   createReceipt,
   PasswordEye,
 } from "../../components/ui/index.js";
-import { api, liveEvents, qs } from "../../lib/api.js";
+import { api, qs } from "../../lib/api.js";
 import { reasonLabel } from "../../lib/catalog.svelte.js";
 import { latency } from "../../lib/format.js";
 import { highlight } from "../../lib/highlight.js";
 import { app, navigate, openEvents } from "../../lib/state.svelte.js";
-import { undoable } from "../../lib/ui.svelte.js";
 import {
   currentSecret,
   loadSecret,
@@ -39,22 +38,25 @@ import {
   saveFramework,
 } from "./embeds.js";
 import { aiPrompt } from "./prompt.js";
+import {
+  closeSetup,
+  setup,
+  skipSetup,
+  stepsDone,
+  watchSetup,
+} from "./setup.svelte.js";
 import { LANGS, verifySnippet } from "./verify.js";
 
-const siteKey = app.key.siteKey;
-const store = `cap_onboarded:${siteKey}`;
+let { plain = false, onnavigate } = $props();
 
-let counts = $state(null);
-let hidden = $state(
-  (() => {
-    try {
-      return localStorage.getItem(store) === "1";
-    } catch {
-      return false;
-    }
-  })(),
-);
-let startedDone = $state(null);
+const siteKey = app.key.siteKey;
+
+$effect(() => watchSetup(siteKey, true));
+
+const progress = $derived(setup[siteKey]);
+const counts = $derived(progress?.counts ?? null);
+const hidden = $derived(!!progress?.hidden);
+const startedDone = $derived(progress?.startedDone ?? null);
 let seenDone = $state(null);
 
 loadWidgetFiles();
@@ -115,11 +117,7 @@ const envHtml = $derived(
   `<span class="text-muted-foreground">CAP_SECRET=</span><span class="${shown ? "" : "blur-[5px] select-none"} transition-[filter] duration-200">${shown ? entry.value : "sk-q9Xv2LmT8rWz4KcN7bHd1sYf"}</span>`,
 );
 
-const done = $derived([
-  !!counts && counts.challenges + counts.solved + counts.verified > 0,
-  !!counts && counts.solved + counts.verified > 0,
-  !!counts && counts.verified > 0,
-]);
+const done = $derived(stepsDone(counts));
 const current = $derived(done.indexOf(false));
 const finished = $derived(current === -1);
 
@@ -230,29 +228,29 @@ async function inspect() {
       : null;
 }
 
-let busy = false;
-async function check() {
-  if (busy || document.hidden) return;
-  busy = true;
-  try {
-    const res = await api(
-      "GET",
-      `/keys/${siteKey}/analytics${qs({ range: "90d" })}`,
-    );
-    if (res?.error || res?.storage === "off") return;
-    counts = res.summary;
-    startedDone ??= counts.verified > 0;
-    if (startedDone) remember();
+let inspecting = false;
+$effect(() => {
+  if (!counts) return;
+  untrack(() => {
     seenDone ??= [...done];
-    if (startedDone === false) await inspect();
-  } finally {
-    busy = false;
-  }
-}
+    if (startedDone !== false || inspecting) return;
+    inspecting = true;
+    inspect().finally(() => {
+      inspecting = false;
+    });
+  });
+});
+
+const go = (route) => {
+  onnavigate?.();
+  navigate(route);
+};
+
+const dismiss = () => closeSetup(siteKey);
 
 const review = () => {
   dismiss();
-  navigate({ view: "key", siteKey, tab: "protection" });
+  go({ view: "key", siteKey, tab: "protection" });
 };
 
 const took = $derived.by(() => {
@@ -274,27 +272,7 @@ $effect(() => {
   });
 });
 
-const remember = () => {
-  try {
-    localStorage.setItem(store, "1");
-  } catch {}
-};
-
-const dismiss = () => {
-  hidden = true;
-  remember();
-};
-
-const skip = () => {
-  hidden = true;
-  undoable({
-    message: "Setup skipped for this key",
-    commit: remember,
-    undo: () => {
-      hidden = false;
-    },
-  });
-};
+const skip = () => skipSetup(siteKey);
 
 let stalled = $state(false);
 $effect(() => {
@@ -306,17 +284,6 @@ $effect(() => {
 });
 
 const watching = $derived(!hidden && startedDone !== true && !finished);
-
-$effect(() => {
-  if (!watching) return;
-  untrack(check);
-  const timer = setInterval(check, 5000);
-  const stop = liveEvents(siteKey, check);
-  return () => {
-    clearInterval(timer);
-    stop();
-  };
-});
 </script>
 
 {#if !hidden && startedDone === false}
@@ -325,8 +292,7 @@ $effect(() => {
       <path d="M44 140l52 52L212 76" pathLength="1" stroke="currentColor" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
   {/snippet}
-  <div out:shrink>
-  <Card variant="layered" role="region" aria-labelledby="onboardTitle" class="overflow-hidden">
+  {#snippet body()}
     <p class="sr-only" role="status">{announce}</p>
     {#if finished}
       <div class="flex flex-col items-center gap-4 px-6 py-10 text-center" in:grow>
@@ -339,7 +305,7 @@ $effect(() => {
         <div class="copy flex flex-col gap-1.5">
           <h2 id="onboardTitle" class="text-base font-semibold text-balance">Your first token is verified</h2>
           <p class="max-w-md text-sm text-pretty text-muted-foreground">
-            {took ? `Set up in ${took}.` : "Your form is protected."} The charts below fill in as people use it.
+            {took ? `Set up in ${took}.` : "Your form is protected."} {plain ? "The overview fills in as people use it." : "The charts below fill in as people use it."}
           </p>
         </div>
         <div class="cta flex flex-wrap justify-center gap-2">
@@ -386,7 +352,10 @@ $effect(() => {
               {#if active && problemText}
                 <div class="problem flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-pretty text-foreground" role="status" in:reveal out:collapse>
                   <Icon name="info" size={15} class="mt-0.5 shrink-0 text-warning" />
-                  <span class="min-w-0 flex-1">{problemText} <button type="button" class="rounded-sm font-medium underline underline-offset-2 transition-colors duration-150 [@media(hover:hover)]:hover:text-warning" onclick={() => openEvents([`type:${problem.event.type}`, `outcome:${problem.event.outcome}`])}>See events</button></span>
+                  <span class="min-w-0 flex-1">{problemText} <button type="button" class="rounded-sm font-medium underline underline-offset-2 transition-colors duration-150 [@media(hover:hover)]:hover:text-warning" onclick={() => {
+                    onnavigate?.();
+                    openEvents([`type:${problem.event.type}`, `outcome:${problem.event.outcome}`]);
+                  }}>See events</button></span>
                 </div>
               {/if}
               {#if active}
@@ -442,7 +411,7 @@ $effect(() => {
                     {/if}
                   </p>
                   {#if app.key?.secretOutdated || entry.error}
-                    <Button size="sm" class="self-start" onclick={() => navigate({ view: "key", siteKey, tab: "configuration" })}>Get the secret key</Button>
+                    <Button size="sm" class="self-start" onclick={() => go({ view: "key", siteKey, tab: "configuration" })}>Get the secret key</Button>
                   {:else}
                     <CodeBlock
                       class="min-w-0"
@@ -486,7 +455,15 @@ $effect(() => {
       </ol>
       </div>
     {/if}
-  </Card>
+  {/snippet}
+  <div out:shrink>
+    {#if plain}
+      <div role="region" aria-labelledby="onboardTitle">{@render body()}</div>
+    {:else}
+      <Card id="setup-checklist" tabindex="-1" variant="layered" role="region" aria-labelledby="onboardTitle" class="scroll-mt-20 overflow-hidden outline-none">
+        {@render body()}
+      </Card>
+    {/if}
   </div>
 {/if}
 

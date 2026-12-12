@@ -30,7 +30,17 @@ export const AGENT_ARTIFACTS = {
   codex: {
     agent: "codex",
     confidence: "medium",
-    detail: "Codex agent overlay in the page",
+    detail: "Codex agent overlay or locator runtime in the page",
+  },
+  chrome_mcp: {
+    agent: "chrome-mcp",
+    confidence: "medium",
+    detail: "Chrome MCP element map or picker in the page",
+  },
+  zcode: {
+    agent: "zcode",
+    confidence: "medium",
+    detail: "ZCode browser locator runtime in the page",
   },
   browserflow: {
     agent: "browserflow",

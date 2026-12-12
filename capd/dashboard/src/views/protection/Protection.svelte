@@ -206,6 +206,7 @@ const signals = $derived(
       id,
       text,
       strength,
+      def: catalog.defaultOff?.includes(id) ? "off" : "report",
       group: g.label,
       requires: g.requires,
     })),
@@ -551,7 +552,7 @@ let blockCount = $state(null);
                 <TableCell class="text-right whitespace-nowrap max-sm:hidden">{@render seenLink(counts[s.id], `flag:${s.id}`)}</TableCell>
                 <TableCell>
                   <span class="flex items-center gap-2">
-                  {@render changedDot((form.signals[s.id] ?? "report") !== (saved.signals[s.id] ?? "report"))}
+                  {@render changedDot((form.signals[s.id] ?? s.def) !== (saved.signals[s.id] ?? s.def))}
                   <Select
                     size="sm"
                     class="w-32 sm:w-36"
@@ -561,8 +562,8 @@ let blockCount = $state(null);
                       ["report", "Flag"],
                       ["block", "Block"],
                     ]}
-                    bind:value={() => form.signals[s.id] ?? "report", (v) => {
-                      if (v === "report") delete form.signals[s.id];
+                    bind:value={() => form.signals[s.id] ?? s.def, (v) => {
+                      if (v === s.def) delete form.signals[s.id];
                       else form.signals[s.id] = v;
                     }}
                   />

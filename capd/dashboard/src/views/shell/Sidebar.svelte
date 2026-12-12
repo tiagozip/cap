@@ -19,6 +19,7 @@ import {
 import { compact } from "../../lib/format.js";
 import { watchKeyCounts } from "../../lib/live-keys.svelte.js";
 import { app, navigate, projectOf } from "../../lib/state.svelte.js";
+import SetupEntry from "../../polish/first-run/SetupEntry.svelte";
 import SwitchTrigger from "../../polish/shell/SwitchTrigger.svelte";
 import { loadViews, openView, savedViews } from "../explore/views.svelte.js";
 import {
@@ -379,6 +380,7 @@ const go = (e, route) => {
 
   <SidebarGroup class="mt-auto p-0">
     <UpdateNotice />
+    <SetupEntry />
     <SidebarMenu class="relative gap-px">
       <SidebarMenuItem>
         <SidebarMenuButton

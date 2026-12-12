@@ -9,6 +9,7 @@ import { accountHash, getPepper, paidNumber, phoneHash } from "./identity.js";
 import { accountConfig, refusedNumber } from "./policy.js";
 import { networksOf } from "./reputation.js";
 import {
+  browserPrint,
   deviceFamily,
   learnCallingCode,
   networkOf,
@@ -193,6 +194,8 @@ export async function issueStepup(
     deviceFamily(ctx),
     "r",
     seenField(ctx) ?? "",
+    "x",
+    browserPrint(ctx),
     "c",
     channel,
     "q",
@@ -245,7 +248,14 @@ async function passed(sk, id, record) {
     if (record.n) await trustNetwork(sk, owner, record.n);
     if (record.d) await trustDevice(sk, owner, record.d, record.f ?? "");
     else if (record.r?.startsWith("dn:") || record.r?.startsWith("ds:"))
-      await seeBrowser(sk, owner, record.r, record.f ?? "");
+      await seeBrowser(
+        sk,
+        owner,
+        record.r,
+        record.f ?? "",
+        Date.now(),
+        record.x ?? "",
+      );
   }
   return {
     success: true,

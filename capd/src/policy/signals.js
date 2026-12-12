@@ -82,6 +82,35 @@ export const SIGNAL_GROUPS = [
       ],
       ["webgpu_mismatch", "WebGL and WebGPU report different GPU vendors"],
       ["voices_missing", "Google Chrome without its built-in Google voices"],
+      [
+        "chrome_build_mismatch",
+        "Claims Google Chrome but lacks H.264 or Widevine, as in Chromium builds",
+        "weak",
+      ],
+      [
+        "os_platform_mismatch",
+        "Line endings or drive-letter URLs don't match the claimed OS",
+      ],
+      [
+        "screen_override",
+        "CSS device size doesn't match the screen size, as with DevTools emulation",
+        "weak",
+      ],
+      [
+        "keyboard_language_mismatch",
+        "A QWERTY keyboard with a language that expects AZERTY or QWERTZ",
+        "weak",
+      ],
+      [
+        "event_counts_mismatch",
+        "The interaction trace has more trusted input than the browser counted",
+      ],
+      [
+        "webmcp_testing",
+        "navigator.modelContextTesting is on, a flag used to test AI agents",
+        "weak",
+      ],
+      ["desktop_app", "Running inside a Tauri or Electron app", "weak"],
       ["os_fonts_mismatch", "The system fonts don't match the claimed OS"],
       [
         "html_automation_attr",
@@ -211,6 +240,8 @@ export const KNOWN_AGENTS = [
   ["claude-desktop", "Claude (desktop app browser)"],
   ["chatgpt-agent", "ChatGPT (agent)"],
   ["codex", "ChatGPT (Codex)"],
+  ["zcode", "ZCode (browser)"],
+  ["chrome-mcp", "Chrome MCP (extension)"],
   ["chatgpt-user", "ChatGPT (browser fetch)"],
   ["google-agent", "Google (agent)"],
   ["google-antigravity", "Google (Antigravity)"],
@@ -266,6 +297,9 @@ export const KNOWN_AGENTS = [
 ];
 
 const SIGNAL_ACTIONS = new Set(["off", "report", "block"]);
+export const DEFAULT_OFF_SIGNALS = new Set(["desktop_app"]);
+export const signalAction = (actions, flag) =>
+  actions?.[flag] ?? (DEFAULT_OFF_SIGNALS.has(flag) ? "off" : "report");
 const AGENT_ACTIONS = new Set(["allow", "report", "block"]);
 
 export function cleanSignalActions(input) {
@@ -274,7 +308,7 @@ export function cleanSignalActions(input) {
     if (
       /^[a-z0-9_:-]{1,48}$/.test(k) &&
       SIGNAL_ACTIONS.has(v) &&
-      v !== "report"
+      v !== (DEFAULT_OFF_SIGNALS.has(k) ? "off" : "report")
     )
       out[k] = v;
   }
@@ -314,7 +348,7 @@ export function applySignalPolicy(config, result) {
   const flags = [];
   let blockedBy = null;
   for (const flag of result.riskFlags ?? []) {
-    const action = actions[flag];
+    const action = signalAction(actions, flag);
     if (action === "off") continue;
     if (action === "block" && !blockedBy) blockedBy = flag;
     flags.push(flag);

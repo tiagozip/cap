@@ -275,10 +275,10 @@ export async function recordAttempt(
           CAPS.device,
         ),
       );
-  if (login && !dks.length && ctx?.fp)
+  if (login && !dks.length && ctx?.nb)
     tasks.push(
       addMember(
-        `acnb:${sk}:${ctx.fp}:${day}`,
+        `acnb:${sk}:${ctx.nb}:${day}`,
         identity.ident,
         2 * 86_400,
         CAPS.device,
@@ -411,6 +411,7 @@ export async function recordOutcome(
           seenField(ctx),
           deviceFamily(ctx),
           now,
+          browserPrint(ctx),
         ),
       );
     if (ctx?.fpr && !ctx.device)
@@ -564,11 +565,47 @@ export const seenField = (ctx) => {
   return rangeField(ctx);
 };
 
-export async function seeBrowser(sk, account, field, family, now = Date.now()) {
+export const browserPrint = (ctx) =>
+  ctx?.fpc && seenField(ctx)?.startsWith("ds:f")
+    ? `${ctx.country ?? ""}|${ctx.fpc}`
+    : "";
+
+const ANCHOR_TRAITS = [0, 5, 8];
+const TRAIT_SLACK = 2;
+
+const nearPrint = (value, ctx) => {
+  const [, family, country, print] = value.split("|");
+  if (!print || family !== deviceFamily(ctx) || country !== (ctx.country ?? ""))
+    return false;
+  const traits = (p) => p.match(/.{4}/g) ?? [];
+  const mine = traits(ctx.fpc);
+  const theirs = traits(print);
+  if (mine.length !== theirs.length) return false;
+  let misses = 0;
+  for (let i = 0; i < mine.length; i++) {
+    if (mine[i] === theirs[i]) continue;
+    if (ANCHOR_TRAITS.includes(i)) return false;
+    misses++;
+  }
+  return misses <= TRAIT_SLACK;
+};
+
+export async function seeBrowser(
+  sk,
+  account,
+  field,
+  family,
+  now = Date.now(),
+  print = "",
+) {
   if (!field) return;
   const key = `acct:${sk}:${account}`;
   const prefix = field.slice(0, 3);
-  await db.send("HSET", [key, field, `${now}|${family}`]);
+  await db.send("HSET", [
+    key,
+    field,
+    `${now}|${family}${print ? `|${print}` : ""}`,
+  ]);
   await keepAccount(sk, account, now);
   const seen = Object.entries(await hgetall(key))
     .filter(([f]) => f.startsWith(prefix))
@@ -909,10 +946,10 @@ export async function accountSignals(
     networkStats(sk, ctx, now).catch(() => ({})),
     id && netSendKeys.length ? db.mget(...netSendKeys) : [],
     id ? db.get(`acrl:${sk}:${id}`) : null,
-    !dks.length && ctx?.fp
+    !dks.length && ctx?.nb
       ? members(
-          `acnb:${sk}:${ctx.fp}:${day}`,
-          `acnb:${sk}:${ctx.fp}:${day - 1}`,
+          `acnb:${sk}:${ctx.nb}:${day}`,
+          `acnb:${sk}:${ctx.nb}:${day - 1}`,
         )
       : new Set(),
   ]);
@@ -922,8 +959,16 @@ export async function accountSignals(
   const knownNetwork = !!net && known.includes(`n:${net}`);
   const hasDevices = Object.keys(record).some((f) => f.startsWith("d:"));
   const seenAt = seenField(ctx);
-  const seenDevice =
+  const exactDevice =
     !!seenAt && record[seenAt]?.split("|")[1] === deviceFamily(ctx);
+  const similarDevice =
+    !exactDevice &&
+    !!seenAt?.startsWith("ds:f") &&
+    !!ctx?.fpc &&
+    Object.entries(record).some(
+      ([f, v]) => f.startsWith("ds:f") && nearPrint(v, ctx),
+    );
+  const seenDevice = exactDevice || similarDevice;
   const hasSeen = Object.keys(record).some(
     (f) => f.startsWith("ds:") || f.startsWith("dn:"),
   );
@@ -989,7 +1034,7 @@ export async function accountSignals(
     ),
     network_browser_accounts_24h:
       [...browserAccounts].filter((h) => h !== id).length +
-      (!dks.length && ctx?.fp ? 1 : 0),
+      (!dks.length && ctx?.nb ? 1 : 0),
     account_mfa: profile?.mfa ?? (record.mfa ? record.mfa === "1" : null),
     account_factors: factors,
     account_factor_count: factors?.length ?? 0,

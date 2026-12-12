@@ -8,9 +8,11 @@ import { palette } from "../../lib/ui.svelte.js";
 import {
   buildCommands,
   eventCommands,
+  fuzzy,
   pushRecent,
   rank,
   readRecent,
+  remoteCommands,
 } from "./commands.js";
 
 const GROUP_ORDER = [
@@ -32,6 +34,30 @@ let recent = $state(readRecent());
 let pointer = null;
 const counts = $state({});
 const asked = new Set();
+let remote = $state({ q: "", items: [] });
+let seq = 0;
+
+$effect(() => {
+  const q = query.trim();
+  if (!palette.open || q.length < 2) {
+    seq++;
+    return;
+  }
+  const my = ++seq;
+  const t = setTimeout(() => {
+    remoteCommands(q).then((items) => {
+      if (my === seq)
+        remote = {
+          q,
+          items: items.map((c) => ({
+            ...c,
+            hits: fuzzy(q, c.label)?.hits ?? [],
+          })),
+        };
+    });
+  }, 200);
+  return () => clearTimeout(t);
+});
 
 const all = $derived(palette.open ? buildCommands() : []);
 
@@ -59,17 +85,26 @@ const groups = $derived.by(() => {
   const dynamic = eventCommands(q);
   const buckets = new Map();
   for (const c of ranked) {
+    const docs = c.group === "Docs";
+    if (docs && c.score < 40) continue;
     if (!buckets.has(c.group)) buckets.set(c.group, []);
     const b = buckets.get(c.group);
-    if (b.length < 6) b.push(c);
+    if (b.length < (docs ? 4 : 6)) b.push(c);
   }
   const out = [...buckets]
     .map(([name, items]) => ({ name, items, top: items[0].score }))
     .sort((a, b) => b.top - a.top);
-  if (dynamic.length) {
-    const strong = out[0]?.top > 120;
-    out.splice(strong ? 1 : 0, 0, { name: "Search events", items: dynamic });
+  const strong = out[0]?.top > 120;
+  const found = new Map();
+  for (const c of remote.q === q ? remote.items : []) {
+    if (!found.has(c.group)) found.set(c.group, []);
+    found.get(c.group).push(c);
   }
+  const extra = [
+    ...(dynamic.length ? [{ name: "Search events", items: dynamic }] : []),
+    ...[...found].map(([name, items]) => ({ name, items })),
+  ];
+  out.splice(strong ? 1 : 0, 0, ...extra);
   return out;
 });
 
@@ -215,7 +250,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
       }}
     >
       <Dialog.Title class="sr-only">Command menu</Dialog.Title>
-      <Dialog.Description class="sr-only">Search for keys, pages, settings and actions. Use the arrow keys to move and Enter to open.</Dialog.Description>
+      <Dialog.Description class="sr-only">Search for keys, pages, settings, actions, users, devices, IPs, events and docs. Use the arrow keys to move and Enter to open.</Dialog.Description>
       <div class="flex h-13 shrink-0 items-center gap-3 border-b border-border ps-4 pe-3">
         <Icon name="search" size={18} class="shrink-0 text-muted-foreground" />
         <input
@@ -223,7 +258,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
           bind:value={query}
           onkeydown={keydown}
           class="h-full min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-faint-foreground"
-          placeholder="Search keys, settings, events or actions"
+          placeholder="Search pages, users, events or docs"
           type="text"
           aria-label="Search"
           role="combobox"

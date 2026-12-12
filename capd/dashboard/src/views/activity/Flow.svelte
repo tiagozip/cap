@@ -8,6 +8,7 @@ let {
   previous = null,
   grow = false,
   onpick = openEvents,
+  href,
   steps: make,
   empty = "No challenges in this period.",
 } = $props();
@@ -156,14 +157,16 @@ const focus = (step, key) => {
       {@const pts = shift(i)}
       <li class="flex flex-col gap-1.5">
         <div class="flex items-baseline gap-2 text-sm">
-          <button
-            type="button"
+          <svelte:element
+            this={href ? "a" : "button"}
+            type={href ? undefined : "button"}
+            href={href?.(s.filters)}
             class="-mx-1 cursor-pointer rounded-md px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring {i ? 'text-foreground' : 'text-muted-foreground'} [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground"
-            onclick={() => onpick(s.filters)}
+            onclick={href ? undefined : () => onpick(s.filters)}
             {...focus(i, -1)}
           >
             {s.label}
-          </button>
+          </svelte:element>
           {#if pts}
             <span class="ms-auto text-xs tabular-nums text-muted-foreground" title="Change in share since the previous period">
               {pts > 0 ? "+" : "−"}{Math.abs(pts)} {Math.abs(pts) === 1 ? "pt" : "pts"} vs previous
@@ -190,11 +193,11 @@ const focus = (step, key) => {
               {#if d.n > 0}
                 <li>
                   {#if d.filters}
-                    <button type="button" class="-mx-1 flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" onclick={() => onpick(d.filters)} {...focus(i, k)}>
+                    <svelte:element this={href ? "a" : "button"} type={href ? undefined : "button"} href={href?.(d.filters)} class="-mx-1 flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" onclick={href ? undefined : () => onpick(d.filters)} {...focus(i, k)}>
                       <span class="size-2 shrink-0 rounded-[2px]" style:background={d.color} aria-hidden="true"></span>
                       {d.label}
                       <span class="text-foreground tabular-nums">{compact(d.n)}</span>
-                    </button>
+                    </svelte:element>
                   {:else}
                     <span class="flex h-6 items-center gap-1.5 text-xs text-muted-foreground" {...focus(i, k)}>
                       <span class="size-2 shrink-0 rounded-[2px]" style:background={d.color} aria-hidden="true"></span>

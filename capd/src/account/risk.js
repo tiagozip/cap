@@ -35,6 +35,10 @@ const SPOOF_FLAGS = new Set([
   "native_tamper",
   "engine_mismatch",
   "os_mismatch",
+  "os_platform_mismatch",
+  "chrome_build_mismatch",
+  "keyboard_language_mismatch",
+  "event_counts_mismatch",
   "arch_mismatch",
   "libc_mismatch",
   "editing_mismatch",
@@ -49,7 +53,11 @@ const SPOOF_FLAGS = new Set([
   "timezone_override",
 ]);
 
-const EMULATED_FLAGS = new Set(["viewport_override", "window_exceeds_screen"]);
+const EMULATED_FLAGS = new Set([
+  "viewport_override",
+  "window_exceeds_screen",
+  "screen_override",
+]);
 const MISSING_FLAGS = new Set(["bh_missing", "probe_incomplete"]);
 
 const any = (flags, set) => flags.some((f) => set.has(f));
