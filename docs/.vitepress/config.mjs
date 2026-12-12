@@ -14,6 +14,7 @@ const LOCALE_INFO = {
   de: { lang: "de-DE", label: "Deutsch", hreflang: "de", prefix: "/de" },
   fr: { lang: "fr-FR", label: "Français", hreflang: "fr", prefix: "/fr" },
   th: { lang: "th-TH", label: "ไทย", hreflang: "th", prefix: "/th" },
+  tr: { lang: "tr-TR", label: "Türkçe", hreflang: "tr", prefix: "/tr" },
 };
 
 const LOCALES = Object.keys(LOCALE_INFO).filter((k) => k !== "root");
@@ -139,6 +140,7 @@ const LOCALIZED_APP_DESCRIPTION = {
   de: "Cap ist eine kostenlose, quelloffene CAPTCHA-Alternative. Selbst gehostet, datenschutzfreundlich, ohne Google. Proof-of-Work und Instrumentation statt Bilderrätsel. Apache 2.0.",
   fr: "Cap est une alternative aux CAPTCHA, gratuite et open source. Auto-hébergée, respectueuse de la vie privée, sans Google. Preuve de travail et instrumentation, sans puzzles visuels. Apache 2.0.",
   th: "Cap คือทางเลือกแทน CAPTCHA ที่ฟรีและโอเพนซอร์ส โฮสต์เองได้ ให้ความสำคัญกับความเป็นส่วนตัว ไม่มี Google ใช้ proof-of-work และ instrumentation แทนปริศนาภาพ ภายใต้สัญญาอนุญาต Apache 2.0",
+  tr: "Cap, ücretsiz ve açık kaynaklı bir CAPTCHA alternatifidir. Kendi sunucunuzda barındırılır, gizlilik odaklıdır, Google'dan bağımsızdır. Görsel bulmacalar yerine iş kanıtı ve instrumentation kullanır. Apache 2.0 lisanslıdır.",
 };
 
 const softwareApplication = (loc) =>
@@ -392,6 +394,52 @@ const UI = {
       troubleshooting: "แก้ปัญหา",
     },
   },
+  tr: {
+    home: "Ana sayfa",
+    docs: "Belgeler",
+    compareCap: "Cap'i karşılaştırın",
+    backToDocs: "← Belgelere dön",
+    featureComparison: "Özellik karşılaştırması",
+    migrateRecaptcha: "reCAPTCHA'dan geçiş",
+    guides: "Rehberler",
+    bestAlternatives: "En iyi CAPTCHA alternatifleri",
+    conversionRate: "CAPTCHA ve dönüşüm oranı",
+    openSourceCaptcha: "Açık kaynak CAPTCHA",
+    mobileBotProtection: "Mobil formlarda bot koruması",
+    quickstart: "Hızlı başlangıç",
+    options: "Yapılandırma",
+    widget: "Widget",
+    usage: "Kullanım",
+    invisible: "Görünmez mod",
+    floating: "Kayan mod",
+    core: "Çekirdek kütüphane",
+    community: "Topluluk kütüphaneleri",
+    instrumentation: "Instrumentation",
+    errorCodes: "Hata kodları",
+    hashwx: "HashWX",
+    benchmark: "Performans testi",
+    compliance: "Uyumluluk",
+    demo: "Demo",
+    server: "Sunucu",
+    howItWorks: "Nasıl çalışır",
+    overview: "Genel bakış",
+    more: "Diğer",
+    editLink: "Bu sayfayı GitHub'da düzenle",
+    outline: "Bu sayfada",
+    prev: "Önceki sayfa",
+    next: "Sonraki sayfa",
+    lastUpdated: "Son güncelleme",
+    returnToTop: "Başa dön",
+    sidebarMenu: "Menü",
+    darkMode: "Görünüm",
+    langMenu: "Dili değiştir",
+    footerMessage: "Apache 2.0 lisansıyla yayımlanır",
+    segNames: {
+      alternatives: "Karşılaştırmalar",
+      capd: "capd",
+      troubleshooting: "Sorun giderme",
+    },
+  },
 };
 
 const GITHUB_URL = "https://github.com/tiagozip/cap";
@@ -402,6 +450,7 @@ const ABOUT_TITLE = {
   de: "Über Cap",
   fr: "À propos de Cap",
   th: "เกี่ยวกับ Cap",
+  tr: "Cap hakkında",
 };
 
 const compareSidebar = (loc) => {
@@ -646,6 +695,16 @@ const SEARCH_TEXT = {
     navigate: "เลื่อน",
     close: "ปิด",
   },
+  tr: {
+    button: "Ara",
+    details: "Ayrıntılı listeyi göster",
+    reset: "Aramayı temizle",
+    back: "Aramayı kapat",
+    noResults: "Sonuç bulunamadı:",
+    select: "seçmek için",
+    navigate: "gezinmek için",
+    close: "kapatmak için",
+  },
 };
 
 const SEARCH_LOCALES = Object.fromEntries(
@@ -693,6 +752,12 @@ const SITE_META = {
     titleTemplate: ":title | Cap CAPTCHA",
     description:
       "Cap คือทางเลือกแทน CAPTCHA ที่เบา ทันสมัย และโอเพนซอร์ส ใช้ challenge แบบ proof-of-work, time-lock และ instrumentation",
+  },
+  tr: {
+    title: "Cap – kendi sunucunuzda barındırabileceğiniz açık kaynak reCAPTCHA alternatifi",
+    titleTemplate: ":title – Cap CAPTCHA",
+    description:
+      "İş kanıtı, zaman kilidi ve instrumentation sınamalarıyla çalışan Cap, hafif, modern ve açık kaynak bir CAPTCHA alternatifidir",
   },
 };
 
@@ -1097,7 +1162,7 @@ export default withMermaid({
         _render(src, env, md) {
           const html = md.render(src, Object.assign(env, { search: true }));
           if (env.frontmatter?.search === false) return "";
-          const path = env.relativePath.replace(/^(zh|de|fr|th)\//, "");
+          const path = env.relativePath.replace(/^(zh|de|fr|th|tr)\//, "");
           if (/^guide\/(best-captcha-alternatives|captcha-conversion-rate|open-source-captcha|mobile-form-bot-protection)\.md$/.test(path)) return "";
           if (/^guide\/alternatives\/(?!migrate-from-recaptcha)/.test(path)) return "";
           return html;

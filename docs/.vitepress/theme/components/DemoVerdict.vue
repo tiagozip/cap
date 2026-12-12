@@ -81,6 +81,21 @@ const strings = {
     report: "รายงานการตรวจผิด",
     close: "ปิด",
   },
+  tr: {
+    agentTitle: (n) => `Bu tarayıcıyı ${n} kullanıyor ve Cap bunu biliyor`,
+    agentLead: "Cap kullanan siteler yapay zeka agent'larını varsayılan olarak geçirir ve yalnızca kendi sunucularına bir agent'ın geldiğini bildirir.",
+    agentBody: "Agent engellemeyi açan bir site bu tarayıcıyı şu nedenlerle durdururdu:",
+    agentNot: "Agent tarayıcısı kullanmıyor musunuz?",
+    agentReport: "Cap'in demosu tarayıcımı bir yapay zeka agent'ının kullandığını sandı ama ben bir insanım.",
+    title: "Gerçek bir sitede işaretlenirdiniz",
+    body: "Bu demo herkesi geçiriyor. Cap'in kontrolleri açık olsaydı bu tarayıcı şu nedenlerle işaretlenirdi:",
+    agent: (n) => `Yapay zeka agent'ı: ${n}`,
+    automated: "İnsana benzemeyen fare ve klavye girdisi",
+    interaction: "Bir script'in gönderdiği tıklamalar ya da tuş basışları",
+    browser: "Otomasyonlu tarayıcı izleri",
+    report: "Yanlış pozitif bildir",
+    close: "Kapat",
+  },
 };
 
 const t = computed(() => strings[lang.value?.slice(0, 2)] ?? strings.en);
