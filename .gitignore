@@ -103,3 +103,7 @@ bench
 .wrangler
 .cloudflare
 docs/public/demo/
+
+docs/update-check-worker/
+docs/gate-feed-worker/
+docs/report-worker/
