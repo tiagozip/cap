@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdirSync,
+  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -114,17 +115,35 @@ export async function loadIPDB() {
 }
 
 async function openReaders() {
-  try {
-    const geoPath = existsSync(CITY_PATH) ? CITY_PATH : COUNTRY_PATH;
-    if (existsSync(geoPath)) {
-      countryReader = await maxmind.open(geoPath);
+  let broken = false;
+  const open = async (path, current) => {
+    if (!existsSync(path)) return current;
+    try {
+      return await maxmind.open(path);
+    } catch (e) {
+      console.warn(
+        `[ipdb] ${path} is unreadable, downloading it again:`,
+        e.message,
+      );
+      try {
+        unlinkSync(path);
+      } catch {}
+      broken = true;
+      return null;
     }
-    if (existsSync(ASN_PATH)) {
-      asnReader = await maxmind.open(ASN_PATH);
-    }
-  } catch (e) {
-    console.warn("[ipdb] Failed to load IP database:", e.message);
-  }
+  };
+  countryReader = await open(
+    existsSync(CITY_PATH) ? CITY_PATH : COUNTRY_PATH,
+    countryReader,
+  );
+  asnReader = await open(ASN_PATH, asnReader);
+  if (!broken || !ipdbSettings?.mode || ipdbSettings.mode === "ipinfo") return;
+  downloadDB(ipdbSettings.mode, {
+    maxmindAccountId: ipdbSettings.maxmindAccountId || "",
+    maxmindKey: ipdbSettings.maxmindKey || "",
+    ipinfoToken: ipdbSettings.ipinfoToken || "",
+    cities: !!ipdbSettings.cities,
+  }).catch((e) => console.warn("[ipdb] Re-download failed:", e.message));
 }
 
 export async function downloadDB(mode, credentials) {
@@ -250,34 +269,37 @@ export async function downloadDB(mode, credentials) {
       const contentLength = Number(response.headers.get("content-length")) || 0;
       downloadProgress.total = contentLength;
 
-      const reader = response.body.getReader();
-      const chunks = [];
-      let totalBytes = 0;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        totalBytes += value.byteLength;
-        downloadProgress.downloaded = totalBytes;
-      }
-
-      const compressed = new Uint8Array(totalBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        compressed.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-
-      const decompressed = Bun.gunzipSync(compressed);
-
-      if (file.isTarGz) {
-        const mmdb = extractMMDBFromTar(decompressed);
-        if (!mmdb)
-          throw new Error(`No .mmdb file found in ${file.name} tar archive`);
-        await Bun.write(file.path, mmdb);
-      } else {
-        await Bun.write(file.path, decompressed);
+      const counted = response.body.pipeThrough(
+        new TransformStream({
+          transform(chunk, controller) {
+            downloadProgress.downloaded += chunk.byteLength;
+            controller.enqueue(chunk);
+          },
+        }),
+      );
+      const part = `${file.path}.part`;
+      try {
+        if (file.isTarGz) {
+          const mmdb = extractMMDBFromTar(
+            Bun.gunzipSync(
+              new Uint8Array(await new Response(counted).arrayBuffer()),
+            ),
+          );
+          if (!mmdb)
+            throw new Error(`No .mmdb file found in ${file.name} tar archive`);
+          await Bun.write(part, mmdb);
+        } else {
+          await Bun.write(
+            part,
+            new Response(counted.pipeThrough(new DecompressionStream("gzip"))),
+          );
+        }
+        renameSync(part, file.path);
+      } catch (e) {
+        try {
+          unlinkSync(part);
+        } catch {}
+        throw e;
       }
     }
 
