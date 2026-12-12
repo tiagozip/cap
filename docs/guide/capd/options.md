@@ -14,6 +14,7 @@ capd reads these from the container's environment. With the compose files, put t
 | --- | --- | --- |
 | `ADMIN_KEY` | None, required | Dashboard password, at least 12 characters. To [change it](./index.md#change-the-admin-key), put the old one in `ADMIN_KEY_PREVIOUS` for one restart. |
 | `VALKEY_URL` | `redis://localhost:6379` | Valkey or Redis connection string. For TLS, use `rediss://` with `VALKEY_TLS_CA`, `VALKEY_TLS_CERT` and `VALKEY_TLS_KEY` as needed. `REDIS_PREFIX` prefixes every key, for sharing a database. |
+| `VALKEY_SENTINELS` | Empty | Sentinel addresses such as `sentinel-1:26379,sentinel-2:26379`. capd asks them for the current master and connects to it, keeping the credentials, database and TLS settings from `VALKEY_URL`, and asks again after a failover. Set `VALKEY_SENTINEL_MASTER` if the master isn't named `mymaster`, and `VALKEY_SENTINEL_USERNAME` and `VALKEY_SENTINEL_PASSWORD` if the sentinels need a login. |
 | `CLICKHOUSE_URL` | Empty | ClickHouse URL such as `http://cap:password@clickhouse:8123/cap`, for [analytics](./index.md#analytics-storage) shared between containers. Without it capd uses DuckDB. `ANALYTICS=redis` keeps only hourly totals and `ANALYTICS=off` keeps nothing. |
 | `DATA_DIR` | `/usr/src/app/data` in Docker | Folder for the DuckDB file and the IP databases. |
 | `PORT` | `3000` | Port capd listens on. |
