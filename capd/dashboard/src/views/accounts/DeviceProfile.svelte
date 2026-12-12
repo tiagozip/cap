@@ -12,7 +12,7 @@ import {
 import Icon from "../../components/Icon.svelte";
 import { api, qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import AccountListDialog from "./AccountListDialog.svelte";
 import ActivityChart from "./ActivityChart.svelte";
@@ -138,7 +138,7 @@ const untrust = async (a, kind) => {
 let allUsers = $state(false);
 </script>
 
-<PageHeader {title} back={{ href: `#/keys/${siteKey}/devices`, label: "All devices" }}>
+<PageHeader {title} back={{ href: pageHref(`/keys/${siteKey}/devices`), label: "All devices" }}>
   {#snippet actions()}
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
     <Menu width="w-64">
@@ -226,7 +226,7 @@ let allUsers = $state(false);
               {#each allUsers ? data.accounts : data.accounts.slice(0, 12) as a (a.account)}
                 {@const [word, tone] = a.outcome !== "succeeded" && a.succeeded > 0 ? [`${OUTCOMES[a.outcome]?.[0] ?? "Checked"}, then logged in`, a.outcome === "failed" ? "text-muted-foreground" : "text-warning"] : (OUTCOMES[a.outcome] ?? OUTCOMES.checked)}
                 {@const lists = a.lists.filter((l) => !isKeyList(siteKey, l.id)).map((l) => l.name).join(", ")}
-                <EntityRow href="#/keys/{siteKey}/users/{a.account}" primary={nameOf(a)} title="{nameOf(a)}, {a.account}" scores={a.scores}>
+                <EntityRow href={pageHref(`/keys/${siteKey}/users/${a.account}`)} primary={nameOf(a)} title="{nameOf(a)}, {a.account}" scores={a.scores}>
                   {#snippet lead()}<Avatar text={a.label} account={a.account} src={a.avatar} />{/snippet}
                   {#snippet sub()}<span class={tone}>{word}</span>, {ago(a.last)}{#if a.trusted}, trusted{/if}{#if lists}, on {lists}{/if}{/snippet}
                   {#snippet end()}

@@ -130,7 +130,7 @@ const handleReport = async (request, env, ctx, origin, ip) => {
         row.agent && { name: "Agent", value: row.agent, inline: true },
         row.blockedBy.length && { name: "Checks", value: row.blockedBy.join(", ").slice(0, 1000) },
         { name: "Browser", value: row.userAgent || "unknown" },
-        { name: "Network", value: `${ip || "?"} · ${row.country ?? "?"} · AS${row.asn ?? "?"} ${row.asOrg ?? ""}`.trim(), inline: true },
+        { name: "Network", value: `${ip || "?"} / ${row.country ?? "?"} / AS${row.asn ?? "?"} ${row.asOrg ?? ""}`.trim(), inline: true },
         row.referrer && { name: "Came from", value: row.referrer.slice(0, 1000), inline: true },
         Array.isArray(body.extensions) &&
           body.extensions.length && {

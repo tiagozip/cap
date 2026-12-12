@@ -2,7 +2,7 @@
 import Icon from "../../components/Icon.svelte";
 import { fullFmt } from "../../lib/format.js";
 import { countryName } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import { actionName, POLICY, signalName } from "../explore/fields.js";
 import { SCORE_MEANINGS, SCORES, scoreTone } from "./profile.js";
 
@@ -117,7 +117,7 @@ const shown = $derived(expanded ? rows : rows.slice(0, LIMIT));
       <tbody>
         {#each shown as row (row.flag)}
           <tr class="border-t border-border/60">
-            <td class="py-1.5 pr-3"><a href="#/keys/{app.key.siteKey}/signals/{row.flag.slice(row.flag.indexOf(':') + 1)}" class="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" title="Open {signalName(row.flag)}">{signalName(row.flag)}</a></td>
+            <td class="py-1.5 pr-3"><a href={pageHref(`/keys/${app.key.siteKey}/signals/${row.flag.slice(row.flag.indexOf(':') + 1)}`)} class="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" title="Open {signalName(row.flag)}">{signalName(row.flag)}</a></td>
             {#each SCORES as [id] (id)}
               <td class="py-1.5 text-right tabular-nums {row.weights[id] == null ? 'text-faint-foreground' : ''}">{row.weights[id] ?? "0"}</td>
             {/each}
@@ -139,7 +139,7 @@ const shown = $derived(expanded ? rows : rows.slice(0, LIMIT));
         <dd class="min-w-0">{@render when(source)}</dd>
         {#each evidence(source) as [label, value, tone, rule] (label)}
           <dt class="text-muted-foreground">{label}</dt>
-          <dd class="min-w-0 text-pretty"><span class={tone ?? ""}>{value}</span>{#if rule}{" by the rule "}<a href="#/keys/{app.key.siteKey}/rules" class="rounded-sm underline decoration-current/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-current" title="Open rules">{rule}</a>{/if}</dd>
+          <dd class="min-w-0 text-pretty"><span class={tone ?? ""}>{value}</span>{#if rule}{" by the rule "}<a href={pageHref(`/keys/${app.key.siteKey}/rules`)} class="rounded-sm underline decoration-current/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-current" title="Open rules">{rule}</a>{/if}</dd>
         {/each}
       {/if}
       {#each peaks as p (p.id)}

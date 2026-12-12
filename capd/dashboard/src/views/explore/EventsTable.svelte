@@ -15,7 +15,9 @@ import { accountLabels } from "../../lib/account-labels.svelte.js";
 import { fullFmt, latency } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import Avatar from "../accounts/Avatar.svelte";
+import Peek from "../accounts/Peek.svelte";
 import { deviceName } from "../accounts/profile.js";
+import { accountsOn } from "../keyTabs.js";
 import {
   CHANGE_FLAGS,
   COLUMNS,
@@ -185,18 +187,29 @@ const pickFrom = (i, on) => {
 };
 </script>
 
-{#snippet filterable(field, value, text, extra = "")}
+{#snippet filterable(field, value, text, extra = "", props = {})}
   <button
+    {...props}
     type="button"
     class="value min-w-0 cursor-pointer [-webkit-touch-callout:none] truncate text-start focus-visible:rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {extra}"
-    title="Show only {text}. Alt-click to exclude it, right-click for more."
+    title={props["data-slot"] ? undefined : `Show only ${text}. Alt-click to exclude it, right-click for more.`}
     onclick={(ev) => pick(ev, field, value)}
     oncontextmenu={(ev) => more(ev, field, value, text)}
     {@attach hold((ev) => more(ev, field, value, text))}
   >{text}</button>
 {/snippet}
 
-{#snippet ipLink(e)}{@render filterable("ip", e.ip, e.ip, "max-w-40 tabular-nums")}{/snippet}
+{#snippet peek(kind, field, value, text, extra)}
+  {#if accountsOn(siteKey)}
+    <Peek {kind} {value}>
+      {#snippet children(props)}{@render filterable(field, value, text, extra, props)}{/snippet}
+    </Peek>
+  {:else}
+    {@render filterable(field, value, text, extra)}
+  {/if}
+{/snippet}
+
+{#snippet ipLink(e)}{@render peek("ip", "ip", e.ip, e.ip, "max-w-40 tabular-nums")}{/snippet}
 
 {#snippet stack(top, bottom)}
   <span class="flex min-w-0 flex-col items-start leading-[18px]">
@@ -256,7 +269,7 @@ const pickFrom = (i, on) => {
       <span class="flex min-w-0 items-center gap-2">
         <Avatar text={accountLabels[e.account]} account={e.account} />
         <span class="flex min-w-0 flex-col items-start leading-[18px]">
-          {@render filterable("account", e.account, name, "max-w-48")}
+          {@render peek("user", "account", e.account, name, "max-w-48")}
           {#if foldDevice && (e.browser || e.fp)}
             <span class="hidden max-w-48 text-xs leading-4 text-muted-foreground {dense ? '@max-[1279px]:flex' : '@max-[1099px]:flex'}">{@render filterable(e.browser ? "browser" : "fp", e.browser || e.fp, e.browser ? deviceName(e) : pawName(e.fp))}</span>
           {/if}

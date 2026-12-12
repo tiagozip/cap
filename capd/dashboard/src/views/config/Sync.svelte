@@ -277,12 +277,22 @@ async function remove(f) {
 function summary(r) {
   if (!r) return "";
   if (!r.ok) return r.error;
-  if (r.unchanged) return "No changes since the last run";
   const parts = [];
   if (r.added) parts.push(`${r.added.toLocaleString()} added`);
   if (r.removed) parts.push(`${r.removed.toLocaleString()} removed`);
-  if (!parts.length) parts.push("No changes");
-  return `${parts.join(", ")}, ${r.total.toLocaleString()} in the feed`;
+  return parts.join(", ") || "No changes";
+}
+
+function detail(r) {
+  return [
+    r.ok &&
+      typeof r.total === "number" &&
+      `${r.total.toLocaleString()} in the feed`,
+    ago(r.at),
+    r.status && `HTTP ${r.status}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 </script>
 
@@ -352,11 +362,11 @@ function summary(r) {
                   </span>
                 {:else if r}
                   <span class="flex flex-col gap-0.5" title={fullFmt.format(new Date(r.at))}>
-                    <span class="flex items-center gap-1.5 {r.ok ? '' : 'text-destructive'}">
-                      <Icon name={r.ok ? "check" : "x"} size={14} />
-                      <span class="max-w-56 whitespace-normal text-pretty tabular-nums">{summary(r)}</span>
+                    <span class="flex items-start gap-1.5 {r.ok ? '' : 'text-destructive'}">
+                      <Icon name={r.ok ? "check" : "x"} size={14} class="mt-[3px] shrink-0" />
+                      <span class="tabular-nums {r.ok ? '' : 'w-56 whitespace-normal text-pretty'}">{summary(r)}</span>
                     </span>
-                    <span class="text-xs text-muted-foreground tabular-nums">{ago(r.at)}{r.status ? `, HTTP ${r.status}` : ""}</span>
+                    <span class="ps-5 text-xs text-muted-foreground tabular-nums">{detail(r)}</span>
                   </span>
                 {:else}
                   <span class="text-muted-foreground">Not run yet</span>

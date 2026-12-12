@@ -13,7 +13,7 @@ import { SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { countryName } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import Avatar from "./Avatar.svelte";
 import BarChart from "./BarChart.svelte";
 import { blockSummary, openBlock } from "./blocking.svelte.js";
@@ -199,7 +199,7 @@ const bins = $derived(
   {/if}
 {/snippet}
 
-<PageHeader title="Cluster" back={{ href: `#/keys/${siteKey}/clusters`, label: "All clusters" }}>
+<PageHeader title="Cluster" back={{ href: pageHref(`/keys/${siteKey}/clusters`), label: "All clusters" }}>
   {#snippet meta()}
     {#if data?.ring && !missing}
       <span class="hidden items-center gap-1.5 whitespace-nowrap text-destructive lg:flex"><Icon name="alert" size={14} />Likely ring</span>
@@ -223,7 +223,7 @@ const bins = $derived(
   {#if missing}
     <Empty art="people" title="Cluster not found in {long}">
       This cluster may no longer have shared devices, IPs or email links in this range.
-      {#snippet action()}{#if range !== "90d"}<Button onclick={() => (range = "90d")}>Show the past 90 days</Button>{:else}<Button href="#/keys/{siteKey}/clusters">Show all clusters</Button>{/if}{/snippet}
+      {#snippet action()}{#if range !== "90d"}<Button onclick={() => (range = "90d")}>Show the past 90 days</Button>{:else}<Button href={pageHref(`/keys/${siteKey}/clusters`)}>Show all clusters</Button>{/if}{/snippet}
     </Empty>
   {:else if failed}
     <Empty art="offline" title="Couldn't load this cluster">
@@ -263,7 +263,7 @@ const bins = $derived(
             {#if listShown === "accounts"}
               <EntityList size={listRows.length}>
                 {#each listRows as u (u.account)}
-                  <EntityRow href="#/keys/{siteKey}/users/{u.account}" primary={userName(u.label, u.account)} title="{userName(u.label, u.account)}, {u.account}" secondary={[u.signup ? `Signed up ${ago(u.signup)}` : u.new ? `New, first seen ${ago(u.first)}` : `Seen ${ago(u.last)}`, u.events && `${nf.format(u.events)} ${u.events === 1 ? "event" : "events"}`].filter(Boolean).join(", ")} scores={userRings ? u.scores : null}>
+                  <EntityRow href={pageHref(`/keys/${siteKey}/users/${u.account}`)} primary={userName(u.label, u.account)} title="{userName(u.label, u.account)}, {u.account}" secondary={[u.signup ? `Signed up ${ago(u.signup)}` : u.new ? `New, first seen ${ago(u.first)}` : `Seen ${ago(u.last)}`, u.events && `${nf.format(u.events)} ${u.events === 1 ? "event" : "events"}`].filter(Boolean).join(", ")} scores={userRings ? u.scores : null}>
                     {#snippet lead()}<Avatar text={u.label} account={u.account} />{/snippet}
                     {#snippet end()}{@render blockMark(u.block)}{/snippet}
                   </EntityRow>
@@ -272,7 +272,7 @@ const bins = $derived(
             {:else if listShown === "devices"}
               <EntityList size={listRows.length} empty="No device ties these accounts together.">
                 {#each listRows as d (d.fp)}
-                  <EntityRow href="#/keys/{siteKey}/devices/{d.fp}" primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={d.last ? ago(d.last) : ""} meta="{nf.format(d.accounts)} accounts">
+                  <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={d.last ? ago(d.last) : ""} meta="{nf.format(d.accounts)} accounts">
                     {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                     {#snippet end()}{@render blockMark(d.block)}{/snippet}
                   </EntityRow>
@@ -282,7 +282,7 @@ const bins = $derived(
               <EntityList size={listRows.length} empty="No IP ties these accounts together within a few hours.">
                 {#each listRows as i (i.ip)}
                   {@const kinds = [...new Set([...i.kinds, ...(i.hosting && !i.kinds.length ? ["datacenter"] : [])])].map((k) => KINDS[k])}
-                  <EntityRow href="#/keys/{siteKey}/ips/{encodeURIComponent(i.ip)}" primary={i.ip} meta="{nf.format(i.accounts)} accounts">
+                  <EntityRow href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(i.ip)}`)} primary={i.ip} meta="{nf.format(i.accounts)} accounts">
                     {#snippet sub()}{[i.org || (i.asn ? `AS${i.asn}` : null), i.country ? countryName(i.country) || i.country : null].filter(Boolean).join(", ") || "Unknown network"}{#if kinds.length}, <span class="text-warning">{kinds.join(", ")}</span>{/if}{/snippet}
                     {#snippet end()}{@render blockMark(i.block)}{/snippet}
                   </EntityRow>

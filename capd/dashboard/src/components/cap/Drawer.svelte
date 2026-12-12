@@ -56,13 +56,28 @@ const closeOnEscape = (ev) => {
 
 <svelte:window onkeydown={closeOnEscape} />
 
+{#snippet closeButton()}
+<button
+  type="button"
+  class="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
+  aria-label="Close"
+  aria-keyshortcuts="Escape"
+  onclick={close}
+>
+  <Icon name="x" size={16} />
+</button>
+{/snippet}
+
 {#snippet head(Title, Description)}
   {#if lead}{@render lead()}{/if}
   <div class="flex min-w-0 flex-1 flex-col gap-0.5">
     <Title class="truncate {titleClass}">{title}</Title>
     {#if description}<Description class="truncate">{description}</Description>{/if}
   </div>
-  {#if actions}<div class="flex shrink-0 items-center gap-1">{@render actions()}</div>{/if}
+  <div class="flex shrink-0 items-center gap-1">
+    {#if actions}{@render actions()}{/if}
+    {@render closeButton()}
+  </div>
 {/snippet}
 
 {#if inPane}
@@ -81,18 +96,10 @@ const closeOnEscape = (ev) => {
         </div>
         <div class="flex shrink-0 items-center gap-1">
           {#if actions}{@render actions()}{/if}
-          <button
-            type="button"
-            class="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
-            aria-label="Close"
-            aria-keyshortcuts="Escape"
-            onclick={close}
-          >
-            <Icon name="x" size={16} />
-          </button>
+          {@render closeButton()}
         </div>
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5">{@render children()}</div>
+      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 [--pane-bg:var(--background)]">{@render children()}</div>
     </aside>
   {/if}
 {:else}
@@ -105,16 +112,17 @@ const closeOnEscape = (ev) => {
     }}
   >
     <SheetContent
+      showCloseButton={false}
       class="data-[side=right]:w-[34rem] {stacked ? 'z-[94]' : ''}"
       overlayClass={stacked ? "z-[94]" : ""}
       interactOutsideBehavior={edited ? "ignore" : "close"}
       oninput={() => (edited = true)}
       onchange={() => (edited = true)}
     >
-      <SheetHeader class="flex-row items-center gap-3 border-b border-border px-5 pe-14">
+      <SheetHeader class="flex-row items-center gap-3 border-b border-border px-5 pe-4">
         {@render head(SheetTitle, SheetDescription)}
       </SheetHeader>
-      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5">{@render children()}</div>
+      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 [--pane-bg:var(--popover)]">{@render children()}</div>
     </SheetContent>
   </Sheet>
 {/if}

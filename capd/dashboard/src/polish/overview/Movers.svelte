@@ -5,7 +5,7 @@ import { compact } from "../../lib/format.js";
 
 let { now, before, limit = 60, totals = [0, 0], href } = $props();
 
-const SHOWN = 10;
+const SHOWN = 6;
 const KIND = {
   flags: "Risk flag",
   agents: "AI agent",
@@ -82,12 +82,13 @@ const moved = $derived.by(() => {
         return true;
       })
       .slice(0, n);
-  return { up: pick(up, SHOWN), down: pick(down, 4) };
+  return { up: pick(up, SHOWN), down: pick(down, 3) };
 });
 
 const ratio = (m) => {
   if (!m.was) return "New";
   const x = m.cur / m.was;
+  if (x < 1) return `−${Math.round((1 - x) * 100)}%`;
   return `${x >= 100 ? ">99" : x >= 10 ? Math.round(x) : x.toFixed(1)}×`;
 };
 </script>
@@ -100,37 +101,45 @@ const ratio = (m) => {
   </span>
 {/snippet}
 
+{#snippet row(m, up)}
+  {@const name = m.tab.name(m.r)}
+  <li>
+    <a
+      href={href([`${m.tab.field}:${m.r.value}`])}
+      class="-mx-2 grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-2 outline-none transition-[background-color] duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
+      title={name}
+    >
+      {@render icon(m)}
+      <span class="flex min-w-0 flex-col">
+        <span class="line-clamp-2 text-sm text-pretty">{name}</span>
+        <span class="text-xs text-muted-foreground tabular-nums">{KIND[m.tab.id] ?? m.tab.column}, {m.was ? `${up ? "up" : "down"} from ${compact(m.was)}` : "new this week"}</span>
+      </span>
+      <span class="text-sm font-medium tabular-nums {up && RISKY.has(m.tab.id) ? 'text-destructive' : up ? 'text-foreground' : 'text-muted-foreground'}">{ratio(m)}</span>
+    </a>
+  </li>
+{/snippet}
+
 {#if moved}
-<div class="flex flex-col gap-3">
-  {#if moved.up.length}
-    <ul class="flex flex-wrap gap-2">
-      {#each moved.up as m (`${m.tab.id}:${m.r.value}`)}
-        {@const name = m.tab.name(m.r)}
-        <li class="min-w-0">
-          <a
-            href={href([`${m.tab.field}:${m.r.value}`])}
-            class="flex h-8 max-w-72 items-center gap-2 rounded-lg border border-border ps-2.5 pe-3 text-sm outline-none transition-[background-color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] [@media(hover:hover)]:hover:bg-nav-hover"
-            title="{KIND[m.tab.id] ?? m.tab.column}: {name}, {compact(m.cur)} events{m.was ? `, up from ${compact(m.was)}` : ', none the week before'}"
-          >
-            {@render icon(m)}
-            <span class="truncate">{name}</span>
-            <span class="shrink-0 tabular-nums {RISKY.has(m.tab.id) ? 'text-destructive' : 'text-muted-foreground'}">{ratio(m)}</span>
-          </a>
-        </li>
-      {/each}
-    </ul>
+  {#if moved.up.length || moved.down.length}
+    <div class="flex flex-col gap-4">
+      {#if moved.up.length}
+        <div class="flex flex-col gap-1">
+          <p class="text-xs text-muted-foreground">Doubled or more</p>
+          <ul class="flex flex-col">
+            {#each moved.up as m (`${m.tab.id}:${m.r.value}`)}{@render row(m, true)}{/each}
+          </ul>
+        </div>
+      {/if}
+      {#if moved.down.length}
+        <div class="flex flex-col gap-1">
+          <p class="text-xs text-muted-foreground">Halved or more</p>
+          <ul class="flex flex-col">
+            {#each moved.down as m (`${m.tab.id}:${m.r.value}`)}{@render row(m, false)}{/each}
+          </ul>
+        </div>
+      {/if}
+    </div>
   {:else}
-    <p class="text-sm text-muted-foreground">Nothing at least doubled since the week before.</p>
+    <p class="text-sm text-muted-foreground">Nothing doubled or halved since last week.</p>
   {/if}
-  {#if moved.down.length}
-    <p class="text-sm text-pretty text-muted-foreground">
-      Fell by half or more:
-      {#each moved.down as m, i (`${m.tab.id}:${m.r.value}`)}{#if i}{i === moved.down.length - 1 ? " and " : ", "}{/if}<a
-          href={href([`${m.tab.field}:${m.r.value}`])}
-          class="rounded-sm text-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-current"
-          title="{compact(m.cur)} events, down from {compact(m.was)}"
-        >{m.tab.name(m.r)}</a>{/each}.
-    </p>
-  {/if}
-</div>
 {/if}

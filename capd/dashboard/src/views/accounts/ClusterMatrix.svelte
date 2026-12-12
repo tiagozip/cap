@@ -2,6 +2,7 @@
 import { pawName } from "../../../../src/policy/pawname.js";
 import Icon from "../../components/Icon.svelte";
 import { countryName } from "../../lib/geo.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import DeviceIcon from "./DeviceIcon.svelte";
 import { deviceName } from "./profile.js";
 
@@ -26,7 +27,7 @@ const hubs = $derived(
       device: d,
       label: pawName(d.fp),
       sub: deviceName(d),
-      href: `#/keys/${siteKey}/devices/${d.fp}`,
+      href: pageHref(`/keys/${siteKey}/devices/${d.fp}`),
       accounts: d.accounts,
       block: d.block,
     })),
@@ -48,7 +49,7 @@ const hubs = $derived(
           .filter(Boolean)
           .join(", "),
         flagged: kinds.length ? kinds.join(", ") : null,
-        href: `#/keys/${siteKey}/ips/${encodeURIComponent(i.ip)}`,
+        href: pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(i.ip)}`),
         accounts: i.accounts,
         block: i.block,
       };

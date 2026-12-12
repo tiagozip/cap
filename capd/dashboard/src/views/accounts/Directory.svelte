@@ -33,7 +33,13 @@ import {
 import { api, authHeader, qs, url } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import {
+  app,
+  navigate,
+  pageHref,
+  pageQuery,
+  swap,
+} from "../../lib/state.svelte.js";
 import { humanize, signalName } from "../explore/fields.js";
 import { PEOPLE_KINDS } from "../keyTabs.js";
 import AccountListDialog from "./AccountListDialog.svelte";
@@ -146,7 +152,7 @@ const nf = new Intl.NumberFormat();
 const linkCls =
   "outline-none focus-visible:underline [@media(hover:hover)]:hover:underline";
 
-const params = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+const params = pageQuery();
 let range = $state(rangeIn(RANGES));
 $effect(() => setAccountRange(range));
 let preset = $state(
@@ -198,8 +204,8 @@ $effect(() => {
   if (preset !== "all") q.set("preset", preset);
   if (sort !== "risk") q.set("sort", sort);
   if (search) q.set("q", search);
-  const next = `#/keys/${sk}/${tab}${q.size ? `?${q}` : ""}`;
-  if (window.location.hash !== next) history.replaceState(null, "", next);
+  const next = `/keys/${sk}/${tab}${q.size ? `?${q}` : ""}`;
+  swap(next);
 });
 
 const pickList = (id) => {
@@ -515,7 +521,9 @@ const exportPicked = () =>
   );
 
 const hrefOf = (row) =>
-  `#/keys/${sk}/${tab}/${kind === "ip" ? encodeURIComponent(row.v) : row.v}`;
+  pageHref(
+    `/keys/${sk}/${tab}/${kind === "ip" ? encodeURIComponent(row.v) : row.v}`,
+  );
 
 const open = (row) => {
   if (kind === "user") return openUser(row.v);
@@ -529,7 +537,7 @@ const explore = (...filters) => {
     ...filters.map((f) => ["f", f]),
     ["range", range],
   ]);
-  return `#/keys/${sk}/explore?${q}`;
+  return pageHref(`/keys/${sk}/explore?${q}`);
 };
 
 const wide = "@max-[1179px]:hidden";
@@ -598,7 +606,7 @@ const signalList = (row) =>
       return {
         id: s,
         text: text === s || text === bare ? humanize(bare) : text,
-        href: `#/keys/${sk}/signals/${bare}`,
+        href: pageHref(`/keys/${sk}/signals/${bare}`),
       };
     });
 
@@ -737,7 +745,7 @@ const onkeydown = (e) => {
   <nav class="flex h-full items-stretch {gap}" aria-label="Accounts directory">
     {#each PEOPLE_KINDS as t (t.id)}
       <a
-        href="#/keys/{sk}/{t.id}"
+        href={pageHref(`/keys/${sk}/${t.id}`)}
         aria-current={tab === t.id ? "page" : undefined}
         class="relative flex min-h-11 min-w-6 items-center justify-center rounded-sm px-2 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 md:px-0 {tab === t.id ? 'font-medium text-foreground max-md:after:absolute max-md:after:inset-x-2 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:bg-foreground' : 'text-muted-foreground [@media(hover:hover)]:hover:text-foreground'}"
         onclick={(e) => {
@@ -751,12 +759,12 @@ const onkeydown = (e) => {
 
 {#snippet links()}
   {#if waiting}
-    <a href="#/keys/{sk}/review" class="flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 [@media(hover:hover)]:hover:underline" title="{compact(waiting)} {waiting === 1 ? 'account needs' : 'accounts need'} review" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "review" }); }}>
+    <a href={pageHref(`/keys/${sk}/review`)} class="flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 [@media(hover:hover)]:hover:underline" title="{compact(waiting)} {waiting === 1 ? 'account needs' : 'accounts need'} review" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "review" }); }}>
       <Icon name="inbox" size={14} class="text-warning" />
       <span class="whitespace-nowrap tabular-nums">{compact(waiting)} to review</span>
     </a>
   {/if}
-  <a href="#/keys/{sk}/lists" class="flex min-h-11 min-w-6 items-center justify-center gap-1.5 rounded-sm px-1 text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 md:px-0 [@media(hover:hover)]:hover:text-foreground" title="Lists and blocks" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "lists" }); }}>
+  <a href={pageHref(`/keys/${sk}/lists`)} class="flex min-h-11 min-w-6 items-center justify-center gap-1.5 rounded-sm px-1 text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 md:px-0 [@media(hover:hover)]:hover:text-foreground" title="Lists and blocks" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "lists" }); }}>
     <Icon name="list" size={14} />
     <span class="max-lg:sr-only max-md:not-sr-only">Lists</span>
   </a>
@@ -976,7 +984,7 @@ const onkeydown = (e) => {
                     {@const names = row.lists.filter((x) => !isKeyList(sk, x.id))}
                     <TableCell class="max-w-0 {wide}">
                       <span class="block truncate text-muted-foreground" title={names.map((x) => x.name).join(", ")}>
-                        {#each names as x, j (x.id)}{j ? ", " : ""}<a href="#/keys/{sk}/lists/{x.id}" class={linkCls}>{x.name}</a>{/each}
+                        {#each names as x, j (x.id)}{j ? ", " : ""}<a href={pageHref(`/keys/${sk}/lists/${x.id}`)} class={linkCls}>{x.name}</a>{/each}
                       </span>
                     </TableCell>
                   {/if}

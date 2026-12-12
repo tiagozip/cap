@@ -69,7 +69,7 @@ The list can't keep up with temp-mail services that rotate domains, so capd also
 
 ## Connectors
 
-A connector sends account events to a third-party fraud service and turns its answer into signals and values your rules can use. You add connectors per project under **Project settings**, in **Connectors**, or through the [connector routes](./account-api.md#connectors), and each one needs its own API key, which capd stores encrypted with `ADMIN_KEY` and never shows again.
+A connector sends account events to a third-party fraud service and turns its answer into signals and values your rules can use. You add connectors per project under **Accounts > Settings**, in **Connectors**, or through the [connector routes](./account-api.md#connectors), and each one needs its own API key, which capd stores encrypted with `ADMIN_KEY` and never shows again.
 
 ### Available connectors
 

@@ -468,10 +468,6 @@
     content: var(--tw-content);
     inset-inline-start: calc(var(--spacing) * 0);
   }
-  :is(.\*\:before\:content-\[\'•\'\] > *):before {
-    --tw-content: "•";
-    content: var(--tw-content);
-  }
   :is(.\*\:before\:content-\[counter\(list-item\)\'\.\'\] > *):before {
     --tw-content: counter(list-item) ".";
     content: var(--tw-content);

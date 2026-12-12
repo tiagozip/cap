@@ -10,6 +10,7 @@ export const ACCOUNT_TABS = [
   { id: "clusters", label: "Clusters" },
   { id: "signals", label: "Signals" },
   { id: "lists", label: "Lists" },
+  { id: "account-settings", label: "Settings" },
 ];
 
 export const PEOPLE_KINDS = ACCOUNT_TABS.filter((t) =>
@@ -26,6 +27,11 @@ export const ACCOUNT_NAV = [
     tabs: ["users", "review", "devices", "ips", "lists"],
   },
   { id: "signals", label: "Signals", tabs: ["signals"] },
+  {
+    id: "account-settings",
+    label: "Settings",
+    tabs: ["account-settings"],
+  },
 ];
 
 export const DIRECTORY_KINDS = { users: "user", devices: "device", ips: "ip" };
@@ -38,7 +44,12 @@ export const KEY_TABS = [
   { id: "gate", label: "Gate" },
   ...ACCOUNT_TABS.map((t) => ({
     ...t,
-    label: t.id === "accounts" ? "Accounts" : t.label,
+    label:
+      t.id === "accounts"
+        ? "Accounts"
+        : t.id === "account-settings"
+          ? "Account settings"
+          : t.label,
   })),
   { id: "protection", label: "Protection" },
   { id: "configuration", label: "Settings" },

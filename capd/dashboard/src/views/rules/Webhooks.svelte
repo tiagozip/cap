@@ -18,6 +18,7 @@ import {
   MenuItem,
   MenuSeparator,
   Select,
+  Slider,
   Spinner,
   Switch,
   Table,
@@ -26,6 +27,7 @@ import {
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
+  MultiSelect,
   TableBody,
   TableCell,
   TableHead,
@@ -44,7 +46,6 @@ import ConditionPicker from "../../polish/lists-hooks/ConditionPicker.svelte";
 import DeliveryLog from "../../polish/lists-hooks/DeliveryLog.svelte";
 import HealthStrip from "../../polish/lists-hooks/HealthStrip.svelte";
 import MessagePreview from "../../polish/lists-hooks/MessagePreview.svelte";
-import MultiPick from "../../polish/lists-hooks/MultiPick.svelte";
 import ServiceIcon from "../../polish/lists-hooks/ServiceIcon.svelte";
 import { ACTION_LABELS, TRIGGER_LABELS } from "./rules.js";
 import { VERIFY } from "./verify.js";
@@ -892,11 +893,11 @@ function remove(h) {
   {@const scope = SCOPES[t]}
   {#if scope}
     <div class="ps-7">
-      <MultiPick
+      <MultiSelect
         id="hook-{scope.key}"
         bind:value={adding.filters[scope.key]}
         options={scopeOptions(t)}
-        any={scope.any}
+        placeholder={scope.any}
         noun={scope.noun}
         empty={scope.empty}
         lead={t === "agent" ? scopeLead : undefined}
@@ -910,19 +911,22 @@ function remove(h) {
       {/if}
     </div>
   {:else if t === "score"}
-    <label class="flex items-center gap-3 ps-7">
-      <span class="sr-only">Lowest risk score that sends</span>
-      <input
-        type="range"
-        min="0.05"
-        max="1"
-        step="0.05"
-        bind:value={adding.filters.score}
-        class="h-1.5 min-w-0 flex-1 cursor-pointer accent-primary"
-        oninput={() => (samples = ["score"])}
+    <div class="flex items-center gap-3 ps-7">
+      <Slider
+        value={Number(adding.filters.score)}
+        onValueChange={(v) => {
+          adding.filters.score = v;
+          samples = ["score"];
+        }}
+        min={0.05}
+        max={1}
+        step={0.05}
+        size="sm"
+        thumbLabel="Lowest risk score that sends"
+        class="min-w-0 flex-1"
       />
       <span class="w-20 text-end text-sm tabular-nums">{Number(adding.filters.score).toFixed(2)} or more</span>
-    </label>
+    </div>
   {/if}
 {/snippet}
 
@@ -932,7 +936,7 @@ function remove(h) {
   {#if h.keys?.length && projectKeys.length > 1}<Tag>{h.keys.map((k) => keyNames[k] ?? k).join(", ")}</Tag>{/if}
 {/snippet}
 
-<Group id={groupId} title="Webhooks" description={instance ? "Events for this whole server. Each project has its own webhooks." : undefined} flush>
+<Group id={groupId} title="Webhooks" description={instance ? "Events for this whole server. Each project has its own webhooks." : "Events from every key in this project. Server-wide events are under Instance settings."} flush>
   {#snippet action()}{@render addButton()}{/snippet}
 
 {#if !hooks.length}
@@ -1157,11 +1161,11 @@ function remove(h) {
           <div class="flex flex-col gap-2">
             <Select id="hookKeyScope" bind:value={adding.keyScope} options={KEY_SCOPES} />
             {#if adding.keyScope === "some"}
-              <MultiPick
+              <MultiSelect
                 id="hook-keys"
                 bind:value={adding.keys}
                 options={keyOptions}
-                any="Pick keys"
+                placeholder="Pick keys"
                 noun={["key", "keys"]}
               />
             {/if}
@@ -1174,11 +1178,11 @@ function remove(h) {
           <div class="flex flex-col gap-2">
             <Select id="hookWhere" bind:value={adding.where} options={WHERE} />
             {#if adding.where !== "any"}
-              <MultiPick
+              <MultiSelect
                 id="hook-countries"
                 bind:value={adding.filters.countries}
                 options={countryOptions}
-                any="Pick countries"
+                placeholder="Pick countries"
                 noun={["country", "countries"]}
                 lead={countryLead}
               />

@@ -3,7 +3,7 @@ import { pawName } from "../../../../src/policy/pawname.js";
 import { Icon, Input } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { countryName, countryNames, flagUrl } from "../../lib/geo.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import { app, navigate, pageHref } from "../../lib/state.svelte.js";
 import { openBlock, parseTarget } from "./blocking.svelte.js";
 import { KIND_TABS } from "./lists.svelte.js";
 import { deviceName, drill, openDevice, openIp, openUser } from "./profile.js";
@@ -142,7 +142,7 @@ async function suggest(q) {
           history.replaceState(
             null,
             "",
-            `#/keys/${sk}/ips?q=${encodeURIComponent(prefix)}`,
+            pageHref(`/keys/${sk}/ips?q=${encodeURIComponent(prefix)}`),
           );
         },
       });

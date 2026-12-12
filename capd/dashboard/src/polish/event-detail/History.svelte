@@ -1,8 +1,9 @@
 <script>
 import { Icon, Tip } from "../../components/cap/index.js";
 import { ago, compact, dateFmt } from "../../lib/format.js";
+import { pageHref } from "../../lib/state.svelte.js";
 
-let { ctx, siteKey } = $props();
+let { ctx = {}, siteKey, day = null, children } = $props();
 
 const SEGMENTS = [
   ["solved", "Solved", "bg-success"],
@@ -62,6 +63,7 @@ const same = (a, b) =>
 const rows = $derived.by(() => {
   const merged = same(ctx.ip, ctx.visitor);
   return [
+    day && ["This visitor, within a day", day, []],
     ctx.ip && [
       merged ? "This IP and visitor" : "This IP",
       ctx.ip,
@@ -94,7 +96,7 @@ const rows = $derived.by(() => {
 <section class="-mx-5 flex flex-col border-t border-border px-5 py-4" aria-labelledby="ed-history">
   <div class="flex items-baseline justify-between gap-3 pb-1.5">
     <h3 id="ed-history" class="text-sm font-semibold">History</h3>
-    {#if ctx.window}
+    {#if ctx?.window}
       <span class="text-xs text-muted-foreground">Past {days(ctx.window.to - ctx.window.from)} days</span>
     {/if}
   </div>
@@ -141,12 +143,13 @@ const rows = $derived.by(() => {
       </li>
     {/each}
   </ul>
+  {#if children}{@render children()}{/if}
   {#if lists.length || ctx.rules?.length}
     <ul class="flex flex-wrap gap-1.5 pt-2">
       {#each lists as l (`${l.id}:${l.kind}:${l.value}`)}
         <li>
           <a
-            href="#/settings/lists"
+            href={pageHref(`/settings/lists`)}
             class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs outline-none transition-[background-color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
           >
             <Icon name="list" size={12} class="text-muted-foreground" />
@@ -157,7 +160,7 @@ const rows = $derived.by(() => {
       {#each ctx.rules ?? [] as r (r.id)}
         <li>
           <a
-            href="#/keys/{siteKey}/protection"
+            href={pageHref(`/keys/${siteKey}/protection`)}
             class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs outline-none transition-[background-color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted {r.enabled ? '' : 'opacity-60'}"
           >
             <Icon name={r.action === "block" ? "ban" : r.action === "allow" ? "check" : "flag"} size={12} class={r.action === "block" ? "text-destructive" : r.action === "allow" ? "text-success" : "text-warning"} />

@@ -48,7 +48,7 @@ faq:
 
 ## ตัวเลือกอื่นเป็นอย่างไรบนมือถือ
 
-- **reCAPTCHA v2 / hCaptcha:** ตารางรูปภาพคือประสบการณ์บนมือถือที่แย่ที่สุด และทั้งคู่ก็ถอยกลับไปใช้มัน อีกทั้งไคลเอนต์ของ reCAPTCHA ยังหนักเกิน 500 KB [Cap กับ reCAPTCHA →](./alternatives/recaptcha.md) · [Cap กับ hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha:** ตารางรูปภาพคือประสบการณ์บนมือถือที่แย่ที่สุด และทั้งคู่ก็ถอยกลับไปใช้มัน อีกทั้งไคลเอนต์ของ reCAPTCHA ยังหนักเกิน 500 KB [Cap กับ reCAPTCHA →](./alternatives/recaptcha.md) / [Cap กับ hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3:** ล่องหนก็จริง แต่อิงคะแนน และสัญญาณที่อ่อนบนมือถือ (NAT, เว็บวิว) ก็ฉุดคะแนนลง โดยไม่มีทางอุทธรณ์
 - **Turnstile:** ล่องหนและเบา แต่ขับเคลื่อนด้วยลายนิ้วมือ ฟีเจอร์ความเป็นส่วนตัวใน Safari บนมือถือและในเว็บวิวเป็นต้นเหตุของความผิดพลาดที่รู้กันดี และคุณแก้คำตัดสินของมันไม่ได้ [Cap กับ Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha:** ใช้ PoW เหมือน Cap ในเชิงกลไกจึงใช้ได้ดีบนมือถือ แต่โฮสต์ให้ คิดราคาตามโควตา และมีแค่ PoW [Cap กับ FriendlyCaptcha →](./alternatives/friendlycaptcha.md)

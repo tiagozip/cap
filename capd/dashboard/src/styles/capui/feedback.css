@@ -1,3 +1,52 @@
+.error-reveal {
+  opacity: 0;
+  filter: blur(2px);
+  transition:
+    grid-template-rows var(--revert-dur) ease-out,
+    opacity var(--revert-dur) ease-out,
+    filter var(--revert-dur) ease-out,
+    transform var(--revert-dur) var(--shake-ease);
+  grid-template-rows: 0fr;
+  display: grid;
+  transform: translate(-8px);
+}
+.error-reveal > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.error-reveal[data-shown] {
+  opacity: 1;
+  filter: blur();
+  grid-template-rows: 1fr;
+  transform: translate(0);
+}
+.is-shaking,
+.otp-shake {
+  animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2)
+    linear;
+}
+@keyframes t-input-shake {
+  0% {
+    animation-timing-function: var(--shake-ease);
+    transform: translate(0);
+  }
+  28.57% {
+    transform: translateX(var(--shake-distance));
+    animation-timing-function: var(--shake-ease);
+  }
+  57.14% {
+    transform: translateX(calc(var(--shake-distance) * -1));
+    animation-timing-function: var(--shake-ease);
+  }
+  78.57% {
+    transform: translateX(var(--shake-overshoot));
+    animation-timing-function: var(--shake-ease);
+  }
+  to {
+    transform: translate(0);
+  }
+}
+
 @property --scroll-fade-b {
   syntax: "<length-percentage>";
   inherits: false;

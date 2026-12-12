@@ -1,12 +1,14 @@
 <script>
 import {
+  Button,
   Checkbox,
   Group,
+  Icon,
   Input,
   Row,
   Switch,
 } from "../../components/cap/index.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, pageHref } from "../../lib/state.svelte.js";
 import { BROWSER_HEADERS } from "./form.js";
 import OriginList from "./OriginList.svelte";
 
@@ -14,9 +16,55 @@ let { form = $bindable(), errors = {}, originBad = $bindable({}) } = $props();
 const max = $derived(app.settings.ratelimit?.max ?? 30);
 const seconds = $derived((app.settings.ratelimit?.duration ?? 5000) / 1000);
 const rateError = $derived(errors.ratelimitMax ?? errors.ratelimitSeconds);
+const serverOrigins = $derived(app.settings.cors?.origins ?? []);
+const serverFilter = $derived(app.settings.filtering ?? {});
+const serverSummary = $derived(
+  [
+    `${max} challenges every ${seconds} seconds per visitor`,
+    serverOrigins.length ? `only ${serverOrigins.join(", ")}` : "any website",
+    serverFilter.blockNonBrowserUA ? "blocks non-browsers" : "",
+    serverFilter.requiredHeaders?.length
+      ? `requires ${serverFilter.requiredHeaders.length} browser ${serverFilter.requiredHeaders.length === 1 ? "header" : "headers"}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
+
+const customize = (on) => {
+  form.accessCustom = on;
+  if (!on || form.ratelimitMax !== null || form.corsOn || form.headersOn)
+    return;
+  form.ratelimitMax = max;
+  form.ratelimitSeconds = seconds;
+  form.corsOn = serverOrigins.length > 0;
+  form.origins = [...serverOrigins];
+  form.blockNonBrowserUA = !!serverFilter.blockNonBrowserUA;
+  form.headersOn = !!serverFilter.requiredHeaders?.length;
+  form.requiredHeaders = [...(serverFilter.requiredHeaders ?? [])];
+};
 </script>
 
 <Group id="cfgAccess" title="Access">
+  <Row
+    label="Use the server defaults"
+    for="cfgAccessDefaults"
+    help={form.accessCustom ? undefined : `${serverSummary[0].toUpperCase()}${serverSummary.slice(1)}.`}
+  >
+    <div class="flex items-center gap-3">
+      {#if !form.accessCustom}
+        <Button size="sm" variant="ghost" href={pageHref(`/settings/security`)}>
+          Change defaults
+          <Icon name="right" size={13} />
+        </Button>
+      {/if}
+      <Switch
+        id="cfgAccessDefaults"
+        bind:checked={() => !form.accessCustom, (on) => customize(!on)}
+      />
+    </div>
+  </Row>
+  {#if form.accessCustom}
   <Row
     label="Rate limit"
     help="Blank uses the server default of {max} every {seconds} seconds."
@@ -109,4 +157,5 @@ const rateError = $derived(errors.ratelimitMax ?? errors.ratelimitSeconds);
       </fieldset>
     {/if}
   </div>
+  {/if}
 </Group>

@@ -267,7 +267,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       },
       REQUEST_TTL,
     );
-    return redirect(`/#/oauth/${id}`, 302);
+    return redirect(`/oauth/${id}`, 302);
   })
   .post("/oauth/token", async ({ body, set }) => {
     Object.assign(set.headers, cors, { "cache-control": "no-store" });

@@ -4,6 +4,7 @@ import Icon from "../../components/Icon.svelte";
 import { accountLabels } from "../../lib/account-labels.svelte.js";
 import { compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import {
   CHANGE_FLAGS,
   eventName,
@@ -153,7 +154,7 @@ const labelOf = (e) => e.label ?? accountLabels[e.account];
     <span class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <span class="truncate">{e.asn_org || "Unknown network"},</span>
       {#if ips.length === 1}
-        <a href="#/keys/{siteKey}/ips/{encodeURIComponent(ips[0])}" class="shrink-0 rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline">{ips[0]}</a>
+        <a href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(ips[0])}`)} class="shrink-0 rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline">{ips[0]}</a>
       {:else}
         <span class="shrink-0 tabular-nums" title={ips.join(", ")}>{ips.length} IPs</span>
       {/if}
@@ -163,9 +164,9 @@ const labelOf = (e) => e.label ?? accountLabels[e.account];
 
 {#snippet who(e)}
   {#if by === "fp"}
-    <Pawprint device={e} href="#/keys/{siteKey}/devices/{e.fp}" />
+    <Pawprint device={e} href={pageHref(`/keys/${siteKey}/devices/${e.fp}`)} />
   {:else}
-    <a href="#/keys/{siteKey}/users/{e.account}" class="flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:[&_.name]:underline">
+    <a href={pageHref(`/keys/${siteKey}/users/${e.account}`)} class="flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:[&_.name]:underline">
       <Avatar text={labelOf(e)} account={e.account} />
       <span class="flex min-w-0 flex-col">
         <span class="name truncate text-[13px]">{userName(labelOf(e), e.account)}</span>

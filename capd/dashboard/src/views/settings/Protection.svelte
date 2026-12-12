@@ -1,15 +1,9 @@
 <script>
-import {
-  Button,
-  Checkbox,
-  Icon,
-  Input,
-  Row,
-  Switch,
-} from "../../components/cap/index.js";
+import { Checkbox, Input, Row, Switch } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { app, refreshSettings } from "../../lib/state.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
+import OriginList from "../config/OriginList.svelte";
 
 const HEADERS = [
   "accept-encoding",
@@ -20,28 +14,6 @@ const HEADERS = [
   "sec-ch-ua-mobile",
   "sec-ch-ua-platform",
 ];
-
-const normalizeOrigin = (raw) => {
-  const val = (raw || "").trim();
-  if (!val) return "";
-  if (/^[a-z][a-z\d+.-]*:\/\//i.test(val) && !/^https?:\/\//i.test(val))
-    return "";
-  const isLocal =
-    /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(val);
-  const withScheme = /^https?:\/\//i.test(val)
-    ? val
-    : `${isLocal ? "http" : "https"}://${val}`;
-  try {
-    const parsed = new URL(withScheme);
-    return ["http:", "https:"].includes(parsed.protocol) &&
-      !parsed.username &&
-      !parsed.password
-      ? parsed.origin
-      : "";
-  } catch {
-    return "";
-  }
-};
 
 const rl = app.settings.ratelimit ?? { max: 30, duration: 5000 };
 const fl = app.settings.filtering ?? {
@@ -60,9 +32,7 @@ let saved = $state(initial);
 let max = $state(initial.max);
 let seconds = $state(initial.duration / 1000);
 let corsOn = $state(initial.origins.length > 0);
-let nextId = 0;
-const row = (value = "") => ({ id: nextId++, value, invalid: false });
-let rows = $state([...initial.origins.map((o) => row(o)), row()]);
+let originList = $state([...initial.origins]);
 let blockUA = $state(initial.blockUA);
 let headersOn = $state(initial.headers.length > 0);
 let headers = $state([...initial.headers]);
@@ -70,9 +40,7 @@ let saving = $state(false);
 let error = $state("");
 
 const duration = $derived(Math.round((Number(seconds) || 0) * 1000));
-const origins = $derived(
-  corsOn ? rows.map((r) => normalizeOrigin(r.value)).filter(Boolean) : [],
-);
+const origins = $derived(corsOn ? originList : []);
 const required = $derived(
   headersOn ? HEADERS.filter((h) => headers.includes(h)) : [],
 );
@@ -83,29 +51,14 @@ const dirty = $derived({
     blockUA !== saved.blockUA ||
     JSON.stringify(required) !== JSON.stringify(saved.headers),
 });
-const invalidOrigin = $derived(
-  corsOn && rows.some((r) => r.value.trim() && !normalizeOrigin(r.value)),
-);
-const anyDirty = $derived(
-  dirty.ratelimit || dirty.cors || dirty.filtering || invalidOrigin,
-);
-
-const ensureEmptyRow = () => {
-  const empties = rows.filter((r) => !r.value.trim());
-  if (!empties.length) {
-    rows.push(row());
-    return;
-  }
-  const extra = new Set(empties.slice(1).map((r) => r.id));
-  if (extra.size) rows = rows.filter((r) => !extra.has(r.id));
-};
+const anyDirty = $derived(dirty.ratelimit || dirty.cors || dirty.filtering);
 
 const discard = () => {
   error = "";
   max = saved.max;
   seconds = saved.duration / 1000;
   corsOn = saved.origins.length > 0;
-  rows = [...saved.origins.map((o) => row(o)), row()];
+  originList = [...saved.origins];
   blockUA = saved.blockUA;
   headersOn = saved.headers.length > 0;
   headers = [...saved.headers];
@@ -123,18 +76,6 @@ const save = async () => {
     error = "Pick a window between 1 and 3,600 seconds.";
     document.getElementById("rl-window")?.focus();
     return false;
-  }
-  if (corsOn) {
-    rows = rows.map((r) => ({
-      ...r,
-      invalid: !!r.value.trim() && !normalizeOrigin(r.value),
-    }));
-    const invalid = rows.find((r) => r.invalid);
-    if (invalid) {
-      error = "Enter a website address, for example https://example.com.";
-      document.getElementById(`origin-${invalid.id}`)?.focus();
-      return false;
-    }
   }
   saving = true;
   const jobs = [];
@@ -167,7 +108,6 @@ const save = async () => {
     blockUA,
     headers: [...required],
   };
-  rows = [...origins.map((o) => row(o)), row()];
   await refreshSettings();
 };
 </script>
@@ -184,57 +124,10 @@ const save = async () => {
   </Row>
 
   <Row label="Only allow my websites" for="cors-on">
-    <Switch
-      id="cors-on"
-      bind:checked={corsOn}
-      onchange={(on) => {
-        if (on) ensureEmptyRow();
-      }}
-    />
+    <Switch id="cors-on" bind:checked={corsOn} />
     {#snippet below()}
       {#if corsOn}
-        <div class="flex w-full flex-col gap-2 md:max-w-xs" role="group" aria-label="Allowed websites">
-          {#each rows as r (r.id)}
-            <div>
-            <Input
-              id="origin-{r.id}"
-              type="text"
-              inputmode="url"
-              aria-label="Allowed website"
-              placeholder="example.com"
-              invalid={r.invalid}
-              bind:value={r.value}
-              oninput={() => {
-                r.invalid = false;
-                ensureEmptyRow();
-              }}
-              onblur={() => {
-                const n = normalizeOrigin(r.value);
-                r.invalid = !!r.value.trim() && !n;
-                if (n) r.value = n;
-              }}
-            >
-              {#snippet suffix()}
-                {#if r.value}
-                  <Button
-                    variant="ghost"
-                    icon
-                    size="sm"
-                    class="size-7"
-                    aria-label="Remove {r.value}"
-                    onclick={() => {
-                      rows = rows.filter((x) => x.id !== r.id);
-                      ensureEmptyRow();
-                    }}
-                  >
-                    <Icon name="x" size={14} />
-                  </Button>
-                {/if}
-              {/snippet}
-            </Input>
-            </div>
-          {/each}
-        </div>
+        <div class="w-full md:max-w-sm"><OriginList id="cors-origin" bind:values={originList} /></div>
       {/if}
     {/snippet}
   </Row>

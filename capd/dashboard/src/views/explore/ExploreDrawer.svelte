@@ -10,6 +10,7 @@ import { api } from "../../lib/api.js";
 import { reasonLabel } from "../../lib/catalog.svelte.js";
 import { ago, fullFmt, latency } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import Avatar from "../accounts/Avatar.svelte";
 import {
   eventName,
@@ -213,7 +214,7 @@ const keys = (ev) => {
       <section aria-labelledby="xd-user">
         <div class="flex items-center gap-2 pb-1.5">
           <h3 id="xd-user" class="text-sm font-semibold">User</h3>
-          {#if e.account}<a href="#/keys/{siteKey}/users/{encodeURIComponent(e.account)}" class="ms-auto rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Open user</a>{/if}
+          {#if e.account}<a href={pageHref(`/keys/${siteKey}/users/${encodeURIComponent(e.account)}`)} class="ms-auto rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Open user</a>{/if}
         </div>
         {#if e.account}
           <div class="flex items-center gap-2.5 py-1">
@@ -239,7 +240,7 @@ const keys = (ev) => {
       <section aria-labelledby="xd-device">
         <div class="flex items-center gap-2 pb-1.5">
           <h3 id="xd-device" class="text-sm font-semibold">Device</h3>
-          {#if e.fp}<a href="#/keys/{siteKey}/devices/{encodeURIComponent(e.fp)}" class="ms-auto rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Open device</a>{/if}
+          {#if e.fp}<a href={pageHref(`/keys/${siteKey}/devices/${encodeURIComponent(e.fp)}`)} class="ms-auto rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Open device</a>{/if}
         </div>
         <dl>
           {#snippet browser()}
@@ -260,7 +261,7 @@ const keys = (ev) => {
       <section aria-labelledby="xd-network">
         <div class="flex items-center gap-2 pb-1.5">
           <h3 id="xd-network" class="text-sm font-semibold">Location and network</h3>
-          {#if e.ip}<a href="#/keys/{siteKey}/ips/{encodeURIComponent(e.ip)}" class="ms-auto rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Open IP</a>{/if}
+          {#if e.ip}<a href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(e.ip)}`)} class="ms-auto rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Open IP</a>{/if}
         </div>
         <dl>
           {#snippet country()}

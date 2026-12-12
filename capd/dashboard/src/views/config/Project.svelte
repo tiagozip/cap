@@ -10,7 +10,13 @@ import {
   Select,
 } from "../../components/cap/index.js";
 import { api, url } from "../../lib/api.js";
-import { app, loadKeys, navigate, projectOf } from "../../lib/state.svelte.js";
+import {
+  app,
+  loadKeys,
+  navigate,
+  pageHref,
+  projectOf,
+} from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 
 const project = $derived(
@@ -119,7 +125,7 @@ const addKey = () => {
       {#each project.keys as k (k.siteKey)}
         <li>
           <a
-            href="#/keys/{k.siteKey}/configuration"
+            href={pageHref(`/keys/${k.siteKey}/configuration`)}
             class="trail flex h-9 min-w-0 items-center gap-2.5 rounded-md px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
             aria-current={k.siteKey === app.key.siteKey ? "page" : undefined}
             onclick={(e) => {

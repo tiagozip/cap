@@ -38,7 +38,7 @@ $effect(() => {
 
 $effect(() => {
   const key = app.route.view === "key" ? app.key?.name : null;
-  document.title = key ? `${title} · ${key} · Cap` : `${title} · Cap`;
+  document.title = key ? `${title} – ${key} – Cap` : `${title} – Cap`;
 });
 
 $effect(() => {

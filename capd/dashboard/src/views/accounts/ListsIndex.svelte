@@ -8,7 +8,7 @@ import {
 } from "../../components/cap/index.js";
 import { SlidingTabs } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
-import { app, navigate } from "../../lib/state.svelte.js";
+import { app, navigate, pageHref, pageQuery } from "../../lib/state.svelte.js";
 import { ACTION_LABELS } from "../rules/rules.js";
 import BlockedList from "./BlockedList.svelte";
 import { isKeyList, keyLists, openBlock } from "./blocking.svelte.js";
@@ -27,19 +27,14 @@ let error = $state("");
 let creating = $state(false);
 let query = $state("");
 let reload = $state(0);
-let view = $state(
-  new URLSearchParams(location.hash.split("?")[1] ?? "").get("view") ===
-    "blocked"
-    ? "blocked"
-    : "lists",
-);
+let view = $state(pageQuery().get("view") === "blocked" ? "blocked" : "lists");
 
 const pickView = (v) => {
   view = v;
   history.replaceState(
     null,
     "",
-    `#/keys/${sk}/lists${v === "blocked" ? "?view=blocked" : ""}`,
+    pageHref(`/keys/${sk}/lists${v === "blocked" ? "?view=blocked" : ""}`),
   );
 };
 
@@ -98,7 +93,7 @@ const usage = (l) =>
     <nav class="flex items-stretch gap-5 self-stretch max-md:hidden" aria-label="Lists and blocks">
       {#each [["lists", "Lists"], ["blocked", "Blocked"]] as [id, label] (id)}
         <a
-          href="#/keys/{sk}/lists"
+          href={pageHref(`/keys/${sk}/lists`)}
           aria-current={view === id ? "page" : undefined}
           class="flex items-center rounded-sm text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring {view === id ? 'font-medium text-foreground' : 'text-muted-foreground [@media(hover:hover)]:hover:text-foreground'}"
           onclick={(e) => {
@@ -166,7 +161,7 @@ const usage = (l) =>
           {#each shown as l (l.id)}
             {@const line = secondLine(l)}
             {@const noun = holdsNoun(l.holds)}
-            <EntityRow href="#/keys/{sk}/lists/{encodeURIComponent(l.id)}" primary={l.name} title={l.name} secondary={line}>
+            <EntityRow href={pageHref(`/keys/${sk}/lists/${encodeURIComponent(l.id)}`)} primary={l.name} title={l.name} secondary={line}>
               {#snippet sub()}
                 <span class="max-lg:hidden">{line}</span>
                 <span class="block whitespace-normal text-pretty lg:hidden">{line}{#if line}<br />{/if}<span class={l.rules.length ? "text-foreground" : ""}>{usage(l)}</span></span>

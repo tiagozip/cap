@@ -20,6 +20,7 @@ import {
 import { api, qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { countryName } from "../../lib/geo.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import { COUNT_LABELS } from "../../polish/lists-hooks/entries.js";
 import Avatar from "./Avatar.svelte";
 import {
@@ -177,7 +178,7 @@ const update = (r, changes) =>
   {/snippet}
 
   <p class="-mt-1 text-[13px] text-muted-foreground">
-    {sameKind && data?.rows.length ? `Every ${kindOf(data.rows[0]).toLowerCase()} on` : "Everything on"} this key's <a href="#/keys/{siteKey}/lists/{lists.block}" class="text-foreground underline decoration-foreground/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground">block list</a> or <a href="#/keys/{siteKey}/lists/{lists.challenge}" class="text-foreground underline decoration-foreground/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground">challenge list</a>.
+    {sameKind && data?.rows.length ? `Every ${kindOf(data.rows[0]).toLowerCase()} on` : "Everything on"} this key's <a href={pageHref(`/keys/${siteKey}/lists/${lists.block}`)} class="text-foreground underline decoration-foreground/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground">block list</a> or <a href={pageHref(`/keys/${siteKey}/lists/${lists.challenge}`)} class="text-foreground underline decoration-foreground/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground">challenge list</a>.
   </p>
 
   {#if error && !data}
@@ -210,7 +211,7 @@ const update = (r, changes) =>
       </div>
       <EntityList size={data.rows.length} class="-mt-1 max-lg:mt-0">
         {#each data.rows as r (`${r.kind}:${r.value}`)}
-          {@const link = LINKS[r.kind] ? `#/keys/${siteKey}/${LINKS[r.kind]}/${encodeURIComponent(r.value)}` : null}
+          {@const link = LINKS[r.kind] ? pageHref(`/keys/${siteKey}/${LINKS[r.kind]}/${encodeURIComponent(r.value)}`) : null}
           <EntityRow href={link} primary={nameOf(r)} title={r.value} secondary={subOf(r)}>
             {#snippet sub()}
               <span class="max-lg:hidden">{subOf(r)}</span>

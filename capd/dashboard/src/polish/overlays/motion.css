@@ -23,6 +23,7 @@
 [data-slot="dropdown-menu-content"],
 [data-slot="dropdown-menu-sub-content"],
 [data-slot="popover-content"],
+[data-slot="hover-card-content"],
 [data-slot="toast"] {
   box-shadow:
     0 0 0 1px var(--overlay-edge),
@@ -60,6 +61,7 @@
 [data-slot="dropdown-menu-content"],
 [data-slot="dropdown-menu-sub-content"],
 [data-slot="popover-content"],
+[data-slot="hover-card-content"],
 [data-slot="dialog-content"],
 [data-slot="sheet-content"] {
   transition: opacity 140ms var(--overlay-in);
@@ -75,7 +77,9 @@
 [data-slot="dropdown-menu-sub-content"][data-starting-style],
 [data-slot="dropdown-menu-sub-content"][data-ending-style],
 [data-slot="popover-content"][data-starting-style],
+[data-slot="hover-card-content"][data-starting-style],
 [data-slot="popover-content"][data-ending-style],
+[data-slot="hover-card-content"][data-ending-style],
 [data-slot="dialog-content"][data-ending-style],
 [data-slot="sheet-content"][data-ending-style] {
   opacity: 0;
@@ -84,7 +88,8 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="dropdown-menu-content"],
   [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"] {
+  [data-slot="popover-content"],
+  [data-slot="hover-card-content"] {
     transform-origin: var(--bits-floating-transform-origin);
     transition:
       opacity 120ms var(--overlay-in),
@@ -94,13 +99,15 @@
 
   [data-slot="dropdown-menu-content"][data-starting-style],
   [data-slot="dropdown-menu-sub-content"][data-starting-style],
-  [data-slot="popover-content"][data-starting-style] {
+  [data-slot="popover-content"][data-starting-style],
+  [data-slot="hover-card-content"][data-starting-style] {
     scale: 0.96;
   }
 
   [data-slot="dropdown-menu-content"][data-ending-style],
   [data-slot="dropdown-menu-sub-content"][data-ending-style],
-  [data-slot="popover-content"][data-ending-style] {
+  [data-slot="popover-content"][data-ending-style],
+  [data-slot="hover-card-content"][data-ending-style] {
     scale: 0.98;
     filter: blur(4px);
     transition-duration: 150ms;

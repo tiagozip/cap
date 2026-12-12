@@ -114,7 +114,7 @@ Le titulaire du marché, signé Google, en versions v2 (« Je ne suis pas un rob
 - **Points forts :** omniprésent, familier, gratuit pour des volumes modérés.
 - **Contreparties :** envoie des données utilisateur à Google, client de plus de 500 Ko, les puzzles de la v2 deviennent de plus en plus faciles pour l'IA et difficiles pour les humains, la v3 pénalise silencieusement les utilisateurs de VPN et de navigateurs axés sur la vie privée, et l'offre Enterprise est facturée à l'évaluation.
 
-[Comparatif complet : Cap vs reCAPTCHA →](./alternatives/recaptcha.md) · [Guide de migration →](./alternatives/migrate-from-recaptcha.md)
+[Comparatif complet : Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Guide de migration →](./alternatives/migrate-from-recaptcha.md)
 
 ### À connaître également
 

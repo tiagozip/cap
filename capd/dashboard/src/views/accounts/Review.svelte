@@ -17,7 +17,7 @@ import {
 import { api, qs } from "../../lib/api.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, go, pageHref } from "../../lib/state.svelte.js";
 import { signalName } from "../explore/fields.js";
 import Avatar from "./Avatar.svelte";
 import { ACTION_TEXT, DURATIONS } from "./blocking.svelte.js";
@@ -209,7 +209,7 @@ onMount(() => {
       arrowup: () => select(at - 1),
       n: () => noteEl?.focus(),
       o: () => {
-        if (current) location.hash = `#/keys/${sk}/users/${current.account}`;
+        if (current) go(`/keys/${sk}/users/${current.account}`);
       },
       u: undo,
     }[e.key.toLowerCase()];
@@ -246,7 +246,7 @@ const why = (row) => {
 };
 </script>
 
-<PageHeader title="Review" back={{ href: `#/keys/${sk}/users`, label: "All users" }}>
+<PageHeader title="Review" back={{ href: pageHref(`/keys/${sk}/users`), label: "All users" }}>
   {#snippet actions()}
     {#if loaded && rows.length}
       <div class="flex items-center min-[56rem]:hidden" role="group" aria-label="Review queue position">
@@ -316,7 +316,7 @@ const why = (row) => {
           {#snippet action()}
             <div class="flex flex-wrap justify-center gap-2">
               {#if history.length}<Button size="sm" variant="ghost" disabled={busy} onclick={undo}>Undo last decision</Button>{/if}
-              <Button size="sm" href="#/keys/{sk}/users">Show all users</Button>
+              <Button size="sm" href={pageHref(`/keys/${sk}/users`)}>Show all users</Button>
             </div>
           {/snippet}
         </Empty>
@@ -325,7 +325,7 @@ const why = (row) => {
       {@const row = current}
       <div class="min-h-0 flex-1 overflow-y-auto">
         <div class="@container mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4 px-4 py-5 md:px-6">
-          <EntityHeader title={nameOf(row)} id={row.account} idLabel="Account hash" subtitle={row.label && row.label !== nameOf(row) ? row.label : ""} href="#/keys/{sk}/users/{row.account}" avatar={row.label ?? null} avatarSrc={row.avatar} scores={row.scores}>
+          <EntityHeader title={nameOf(row)} id={row.account} idLabel="Account hash" subtitle={row.label && row.label !== nameOf(row) ? row.label : ""} href={pageHref(`/keys/${sk}/users/${row.account}`)} avatar={row.label ?? null} avatarSrc={row.avatar} scores={row.scores}>
             {#snippet meta()}
               {#if row.block}<span class="text-[13px] text-warning">{ACTION_TEXT[row.block.action] ?? "Blocked"} on this key already</span>{/if}
             {/snippet}
@@ -347,7 +347,7 @@ const why = (row) => {
                     <h3 class="text-xs text-muted-foreground">Signals<span class="ms-1.5 tabular-nums">{row.signals.length}</span></h3>
                     {#if row.signals.length}
                       <p class="text-sm/6 text-pretty">
-                        {#each row.signals as sig, i (sig)}<a href="#/keys/{sk}/signals/{sig.replace(/^account:/, '')}" class="rounded-sm underline decoration-border underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground">{signalName(sig.startsWith("account:") ? sig : `signal:${sig}`)}</a>{#if i < row.signals.length - 1}<span class="text-muted-foreground">,</span>{" "}{/if}{/each}
+                        {#each row.signals as sig, i (sig)}<a href={pageHref(`/keys/${sk}/signals/${sig.replace(/^account:/, '')}`)} class="rounded-sm underline decoration-border underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground">{signalName(sig.startsWith("account:") ? sig : `signal:${sig}`)}</a>{#if i < row.signals.length - 1}<span class="text-muted-foreground">,</span>{" "}{/if}{/each}
                       </p>
                     {:else}
                       <p class="text-sm text-muted-foreground">None in {rangeLong}</p>
@@ -368,11 +368,11 @@ const why = (row) => {
             <aside class="grid min-w-0 gap-4 @xl:grid-cols-2 @3xl:grid-cols-1" aria-label="Where it came from">
               <Section title="Devices" count={row.counts.devices}>
                 {#snippet aside()}
-                  {#if row.counts.devices > row.devices.length}<a href="#/keys/{sk}/users/{row.account}" class="rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Show all {row.counts.devices}</a>{/if}
+                  {#if row.counts.devices > row.devices.length}<a href={pageHref(`/keys/${sk}/users/${row.account}`)} class="rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Show all {row.counts.devices}</a>{/if}
                 {/snippet}
                 <EntityList size={row.devices.length} empty="None in {rangeLong}">
                   {#each row.devices as d (d.fp)}
-                    <EntityRow href="#/keys/{sk}/devices/{d.fp}" primary={pawName(d.fp)} secondary={ago(d.last)} title="Pawprint {d.fp}, {deviceName(d)}" unit="events" count={d.n}>
+                    <EntityRow href={pageHref(`/keys/${sk}/devices/${d.fp}`)} primary={pawName(d.fp)} secondary={ago(d.last)} title="Pawprint {d.fp}, {deviceName(d)}" unit="events" count={d.n}>
                       {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                     </EntityRow>
                   {/each}
@@ -380,11 +380,11 @@ const why = (row) => {
               </Section>
               <Section title="IPs" count={row.counts.ips}>
                 {#snippet aside()}
-                  {#if row.counts.ips > row.ips.length}<a href="#/keys/{sk}/users/{row.account}" class="rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Show all {row.counts.ips}</a>{/if}
+                  {#if row.counts.ips > row.ips.length}<a href={pageHref(`/keys/${sk}/users/${row.account}`)} class="rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Show all {row.counts.ips}</a>{/if}
                 {/snippet}
                 <EntityList size={row.ips.length} empty="None in {rangeLong}">
                   {#each row.ips as i (i.ip)}
-                    <EntityRow href="#/keys/{sk}/ips/{encodeURIComponent(i.ip)}" primary={i.ip} secondary={[i.org, countryName(i.country)].filter(Boolean).join(", ")} unit="events" count={i.n}>
+                    <EntityRow href={pageHref(`/keys/${sk}/ips/${encodeURIComponent(i.ip)}`)} primary={i.ip} secondary={[i.org, countryName(i.country)].filter(Boolean).join(", ")} unit="events" count={i.n}>
                       {#snippet lead()}
                         {#if flagUrl(i.country)}<img src={flagUrl(i.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" />{/if}
                       {/snippet}

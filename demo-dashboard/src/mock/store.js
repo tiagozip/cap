@@ -1,7 +1,8 @@
 import pkg from "../../../capd/package.json";
 import { DATACENTER_ASNS, DAY, HOUR, ipOf, models, RULE_IDS } from "./model.js";
 
-const VERSION = 3;
+const VERSION = 4;
+const PROJECTS = { c4f1a9e27b: "Acme app", e7a2c90d14: "Acme app" };
 
 export const keyDefaults = {
   difficulty: 4,
@@ -105,6 +106,7 @@ function seed() {
   const keys = models().map((m) => ({
     siteKey: m.siteKey,
     name: m.def.name,
+    ...(PROJECTS[m.siteKey] && { project: PROJECTS[m.siteKey] }),
     created: day - AGES[m.siteKey] * DAY + 9 * HOUR + m.k * 1_234_567,
     secret: newSecret(),
     config: {

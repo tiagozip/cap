@@ -48,7 +48,7 @@ Une contrepartie honnête : la preuve de travail consomme du temps CPU, et les t
 
 ## Comment se comporte le reste du champ sur mobile
 
-- **reCAPTCHA v2 / hCaptcha :** les grilles d'images sont la pire expérience mobile possible, et les deux y reviennent en repli. Le client de reCAPTCHA pèse en plus plus de 500 Ko. [Cap vs reCAPTCHA →](./alternatives/recaptcha.md) · [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha :** les grilles d'images sont la pire expérience mobile possible, et les deux y reviennent en repli. Le client de reCAPTCHA pèse en plus plus de 500 Ko. [Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3 :** invisible, mais fondé sur un score, et les signaux mobiles faibles (NAT, webviews) tirent les scores vers le bas, sans recours.
 - **Turnstile :** invisible et léger, mais piloté par les empreintes ; les fonctions de confidentialité de Safari mobile et des webviews sont des sources d'erreurs connues, et vous ne pouvez pas contredire son verdict. [Cap vs Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha :** preuve de travail comme Cap, donc mécaniquement adapté au mobile, mais hébergé, facturé au quota et limité à la preuve de travail. [Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)

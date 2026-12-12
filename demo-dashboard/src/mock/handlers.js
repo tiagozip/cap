@@ -961,16 +961,25 @@ route(
   }),
 );
 
+const projectGroups = () => {
+  const groups = new Map();
+  for (const k of state.keys) {
+    const name = k.project ?? k.name;
+    const id = k.project ? `project:${k.project}` : k.siteKey;
+    if (!groups.has(id)) groups.set(id, { id: k.siteKey, name, keys: [] });
+    groups.get(id).keys.push({ siteKey: k.siteKey, name: k.name });
+  }
+  return [...groups.values()];
+};
+
 const describeProject = (pid) => {
   const draft = state.drafts?.find((d) => d.id === pid);
   if (draft) return { ...draft, keys: [] };
-  const key = findKey(pid);
-  if (!key) return null;
-  return {
-    id: key.siteKey,
-    name: key.project ?? key.name,
-    keys: [{ siteKey: key.siteKey, name: key.name }],
-  };
+  return (
+    projectGroups().find(
+      (p) => p.id === pid || p.keys.some((k) => k.siteKey === pid),
+    ) ?? null
+  );
 };
 
 route("GET", "/projects/:pid", ({ params }) => {
@@ -994,11 +1003,7 @@ route("POST", "/projects/:pid/keys", ({ params, body }) => {
 });
 
 route("GET", "/projects", () => [
-  ...state.keys.map((k) => ({
-    id: k.siteKey,
-    name: k.project ?? k.name,
-    keys: [{ siteKey: k.siteKey, name: k.name }],
-  })),
+  ...projectGroups(),
   ...(state.drafts ?? []).map((d) => ({ ...d, keys: [] })),
 ]);
 
@@ -2892,8 +2897,11 @@ route("PATCH", "/projects/:pid", ({ params, body }) => {
       : String(body.name).trim();
   if (!name || name.length > 80)
     return fail("Enter a project name of up to 80 characters");
-  if (body?.name != null && key) key.project = name;
-  else if (body?.name != null) draft.name = name;
+  if (body?.name != null && key) {
+    const before = key.project;
+    for (const k of state.keys)
+      if (k === key || (before && k.project === before)) k.project = name;
+  } else if (body?.name != null) draft.name = name;
   save();
   return {
     project: {

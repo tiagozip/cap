@@ -8,16 +8,17 @@ description: "Every account check setting in capd with its default and range, th
 Account protection is experimental and currently in beta.
 :::
 
-Account checks are the per-account rules capd runs on logins, signups and other account events. Every threshold and limit they use is a per-project setting under **Project settings** in the dashboard, and you can look up, export or erase the account data capd keeps.
+Account checks are the per-account rules capd runs on logins, signups and other account events. You turn them on for a project under **Project settings**, and every threshold and limit they use is under **Accounts > Settings** in the dashboard, and you can look up, export or erase the account data capd keeps.
 
 ## Account settings
 
-The switches are in the **Accounts** section of **Project settings**:
+**Account protection** is under **Features** in **Project settings**. Once it's on, the other switches are under **Accounts > Settings**:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Account protection** | Off | Turns the experimental account checks on for the project. |
 | **Act on account checks** | Off | Switches from observe mode to real verdicts and harder puzzles. |
+| **Sensitivity** | Balanced | Sets every [check threshold](#check-thresholds) at once. **Relaxed** doubles the counts and adds 10 to the score thresholds, and **Strict** halves the counts and takes 10 off them. |
 | **Longest puzzle** | 4x | Caps how much harder the puzzle gets for a visitor from an attacking network, from 1x to 10x. |
 | **Slow down attacks on the whole site** | On | Makes every puzzle harder during a [site-wide attack](./account-signals.md#site-wide-attacks). |
 | **Ask for proof on these changes** | All six | Which sensitive changes get the `sensitive_unproven` check. |
@@ -43,7 +44,7 @@ Turn on **Ask for a code when account checks time out** to answer `challenge` fo
 
 ## Code limits
 
-Toll fraud, also called SMS pumping, is an attack that makes your site send texts to numbers that earn the attacker a share of each charge. The limits for sign-in links, texts and toll fraud are under **Code limits** in **Project settings**:
+Toll fraud, also called SMS pumping, is an attack that makes your site send texts to numbers that earn the attacker a share of each charge. The limits for sign-in links, texts and toll fraud are under **Code limits** in **Accounts > Settings**. Open **Sending limits** to change them:
 
 | Setting | Default | Range |
 | --- | --- | --- |
@@ -73,7 +74,7 @@ The toll fraud limits count unusual country calling codes, which are codes that 
 
 ## Check thresholds
 
-The counts behind the built-in [reasons and signals](./account-signals.md), the scores that ask for a code, and the bot points are under **Check thresholds** in **Project settings**. Each row has a **Reset** button, and capd refuses a value outside the row's range.
+The counts behind the built-in [reasons and signals](./account-signals.md), the scores that ask for a code, and the bot points are under **Fine-tune thresholds** in **Accounts > Settings**. Changing one makes the sensitivity **Custom**. Each row has a **Reset** button, and capd refuses a value outside the row's range.
 
 ### Login checks
 
@@ -145,6 +146,7 @@ All of these settings go in the `account` object of `PUT /server/keys/<site key>
 | Link and code limits | `sendsPerHour`, `sendsPerDay`, `ipSendsPerHour`, `ipSendAccounts` |
 | SMS limits | `smsPerHour`, `smsPerIpHour`, `smsPerPhoneHour`, `tollIpAccounts`, `tollIpCountries`, `tollAsnAccounts`, `tollAsnCountries`, `phoneBlockNumbers` |
 | Check thresholds | The API fields in the tables above |
+| **Sensitivity** | None. The dashboard sets the check threshold fields. |
 
 A signal's weights go through `PUT /server/keys/<site key>/signal-weights/<signal>`, with `takeover`, `abuse` and `bot` from 0 to 100, or `off: true`. `DELETE` on the same path resets them.
 

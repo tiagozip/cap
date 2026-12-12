@@ -93,6 +93,11 @@ export const formFrom = (key) => {
     behavior: c.behavior ?? "off",
     blockAgents: c.blockAgents ?? "off",
     allowVerifiedAgents: !!c.allowVerifiedAgents,
+    accessCustom:
+      c.ratelimitMax != null ||
+      !!c.corsOrigins?.length ||
+      c.blockNonBrowserUA != null ||
+      !!c.requiredHeaders?.length,
     ratelimitMax: c.ratelimitMax ?? null,
     ratelimitSeconds: c.ratelimitDuration ? c.ratelimitDuration / 1000 : null,
     corsOn: !!c.corsOrigins?.length,
@@ -119,15 +124,16 @@ export const formFrom = (key) => {
 };
 
 export const payloadOf = (f) => {
-  const origins = f.corsOn
-    ? f.origins.map(normalizeOrigin).filter(Boolean)
-    : [];
-  const headers = f.headersOn
-    ? BROWSER_HEADERS.filter((h) => f.requiredHeaders.includes(h))
-    : [];
+  const custom = f.accessCustom !== false;
+  const origins =
+    custom && f.corsOn ? f.origins.map(normalizeOrigin).filter(Boolean) : [];
+  const headers =
+    custom && f.headersOn
+      ? BROWSER_HEADERS.filter((h) => f.requiredHeaders.includes(h))
+      : [];
   const num = (v) =>
     v === null || v === "" || v === undefined ? null : Number(v);
-  const seconds = num(f.ratelimitSeconds);
+  const seconds = custom ? num(f.ratelimitSeconds) : null;
   return {
     name: f.name.trim(),
     protocol: f.protocol,
@@ -145,10 +151,10 @@ export const payloadOf = (f) => {
     behavior: f.behavior,
     blockAgents: f.blockAgents,
     allowVerifiedAgents: f.allowVerifiedAgents,
-    ratelimitMax: num(f.ratelimitMax),
+    ratelimitMax: custom ? num(f.ratelimitMax) : null,
     ratelimitDuration: seconds === null ? null : Math.round(seconds * 1000),
     corsOrigins: origins.length ? [...new Set(origins)] : null,
-    blockNonBrowserUA: f.blockNonBrowserUA,
+    blockNonBrowserUA: custom ? f.blockNonBrowserUA : null,
     requiredHeaders: headers.length ? headers : null,
     account: {
       enabled: f.accountEnabled,

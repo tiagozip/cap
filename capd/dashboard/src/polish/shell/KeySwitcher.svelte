@@ -7,7 +7,7 @@ import {
   PopoverTrigger,
 } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
-import { navigate } from "../../lib/state.svelte.js";
+import { navigate, pageHref } from "../../lib/state.svelte.js";
 import SwitchTrigger from "./SwitchTrigger.svelte";
 
 let {
@@ -96,7 +96,7 @@ $effect(() => {
   });
 });
 
-const href = (k) => `#/keys/${k.siteKey}/${tab}`;
+const href = (k) => pageHref(`/keys/${k.siteKey}/${tab}`);
 
 const pick = (k) => {
   if (!k) return;

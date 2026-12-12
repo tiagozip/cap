@@ -114,7 +114,7 @@ Google 的老牌产品，分为 v2（"我不是机器人"）和 v3（隐形、�
 - **核心优势：** 无处不在、用户熟悉、中等流量下免费。
 - **权衡：** 向 Google 发送用户数据，客户端超过 500 KB，v2 的谜题对 AI 越来越简单、对人类却越来越难，v3 会悄悄惩罚 VPN 和隐私浏览器用户，Enterprise 版按评估次数计费。
 
-[完整对比：Cap vs reCAPTCHA →](./alternatives/recaptcha.md) · [迁移指南 →](./alternatives/migrate-from-recaptcha.md)
+[完整对比：Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [迁移指南 →](./alternatives/migrate-from-recaptcha.md)
 
 ### 也值得了解
 
