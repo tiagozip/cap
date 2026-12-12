@@ -104,8 +104,9 @@ IP connectors look up the visitor's IP.
 | proxycheck.io | `vpn_access`, `proxy_ip`, `tor_ip`, `ip_high_fraud_score` | `proxycheck.risk` |
 | ipapi.is | `vpn_access`, `proxy_ip`, `tor_ip`, `datacenter_ip`, `abuse_ip` |  |
 | IP2Location.io | `vpn_access`, `proxy_ip`, `tor_ip`, `residential_proxy`, `datacenter_ip`, `abuse_ip`, `ip_high_fraud_score` | `ip2location.fraud_score` |
+| VPNDetection | `vpn_access`, `tor_ip` |  |
 
-MaxMind needs your account ID next to the license key.
+MaxMind needs your account ID next to the license key. VPNDetection's free key covers both of its signals.
 
 </template>
 <template #email>

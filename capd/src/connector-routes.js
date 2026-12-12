@@ -89,7 +89,7 @@ export const connectorRoutes = new Elysia({
         tags: ["Accounts"],
         summary: "List connectors",
         description:
-          "List the outside services this key's project can send account events to. The device intelligence services are Fingerprint Pro, Stytch, SEON and Verisoul. The IP reputation services are IPQualityScore, MaxMind, IPinfo, AbuseIPDB, Spur, GreyNoise, ipdata, proxycheck.io, ipapi.is and IP2Location.io. The email reputation services are IPQualityScore, Kickbox, ZeroBounce, NeverBounce and Emailable. The webhook connector calls your own HTTP service. Each shows whether it's on, which events it runs on, its options, and today's ok and failed lookups with the last error. Keys are never returned, only whether one is set. Connector signals add to the takeover and abuse scores, and rules can check their numbers through connector_value, such as ipqs.fraud_score.",
+          "List the outside services this key's project can send account events to. The device intelligence services are Fingerprint Pro, Stytch, SEON and Verisoul. The IP reputation services are IPQualityScore, MaxMind, IPinfo, AbuseIPDB, Spur, GreyNoise, ipdata, proxycheck.io, ipapi.is, IP2Location.io and VPNDetection. The email reputation services are IPQualityScore, Kickbox, ZeroBounce, NeverBounce and Emailable. The webhook connector calls your own HTTP service. Each shows whether it's on, which events it runs on, its options, and today's ok and failed lookups with the last error. Keys are never returned, only whether one is set. Connector signals add to the takeover and abuse scores, and rules can check their numbers through connector_value, such as ipqs.fraud_score.",
       },
     },
   )

@@ -861,6 +861,27 @@ const PROVIDERS = {
     },
     scored: ["fraud_score", "ip_high_fraud_score"],
   },
+  vpndetection: {
+    lookup: (input) => input.ip,
+    ttl: IP_TTL,
+    call: (ip, secret, opts) =>
+      getJson(
+        `https://api.vpndetection.io/${encodeURIComponent(ip)}`,
+        { headers: { authorization: `Bearer ${secret}` } },
+        opts.timeout,
+      ),
+    parse(json) {
+      if (json?.error)
+        throw new ConnectorError(String(json.error).slice(0, 120));
+      return {
+        signals: pick([
+          ["vpn_access", json?.is_vpn === true],
+          ["tor_ip", json?.is_tor === true],
+        ]),
+        values: {},
+      };
+    },
+  },
   zerobounce: {
     lookup: (input) => input.email,
     ttl: EMAIL_TTL,

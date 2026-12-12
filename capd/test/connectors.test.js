@@ -446,6 +446,31 @@ if (!redisAvailable) {
       await saveConnector(scope, "proxycheck", null);
     });
 
+    test("vpndetection sends a bearer key and reads a missing is_vpn as no signal", async () => {
+      let auth = null;
+      answers.set("api.vpndetection.io", (url, init) => {
+        auth = init.headers.authorization;
+        return Response.json(
+          url.endsWith("203.0.113.10")
+            ? { ip: "203.0.113.10", is_vpn: true, is_tor: false }
+            : { ip: "203.0.113.11", is_tor: true },
+        );
+      });
+      await setup("vpndetection", { secret: "k" });
+      const vpn = await runConnectors(scope, {
+        event: "login",
+        ip: "203.0.113.10",
+      });
+      expect(auth).toBe("Bearer k");
+      expect(vpn.signals).toEqual(["vpn_access"]);
+      const tor = await runConnectors(scope, {
+        event: "login",
+        ip: "203.0.113.11",
+      });
+      expect(tor.signals).toEqual(["tor_ip"]);
+      await saveConnector(scope, "vpndetection", null);
+    });
+
     test("zerobounce splits bad syntax from missing mailboxes", async () => {
       answers.set("api.zerobounce.net", {
         status: "invalid",
