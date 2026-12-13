@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { validateChallenge } from "../src/index.js";
 import {
   generateInstrumentation,
-  serializeBound,
   verifyInstrumentationResult,
 } from "../src/instrumentation.js";
 import {
@@ -10,6 +9,7 @@ import {
   boundPayload,
   emptyTrace,
   issue,
+  sealData,
   solveChallengeFromPublic,
   TEST_SECRET,
 } from "./helpers.js";
@@ -59,7 +59,7 @@ describe("instrumentation-bound agent codes", () => {
     ]) {
       const forged = {
         ...honest,
-        d: serializeBound({ ...JSON.parse(honest.d), ag }),
+        d: sealData(meta, boundData(meta, { ag })),
       };
       const r = verifyInstrumentationResult(meta, forged);
       expect(r.valid).toBe(false);

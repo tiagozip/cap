@@ -4,6 +4,7 @@ import { detectAutomation, geometryStats } from "../src/detect.js";
 import { validateChallenge } from "../src/index.js";
 import {
   generateInstrumentation,
+  layoutAlias,
   verifyInstrumentationResult,
 } from "../src/instrumentation.js";
 import {
@@ -830,7 +831,9 @@ describe("verifyInstrumentationResult with probe", () => {
     const js = inflateRawSync(
       Buffer.from(r.instrumentation, "base64"),
     ).toString("utf8");
-    expect(js).toContain("fontWidths");
+    const [seed] = r.binding.ly;
+    expect(js).toContain(`"${layoutAlias(seed, "p:", "fontWidths")}"`);
+    expect(js).not.toContain('"fontWidths"');
     expect(js).toContain("outerWidth");
     expect(js).toContain("native code");
   });
@@ -881,7 +884,7 @@ describe("verifyInstrumentationResult with probe", () => {
     S.tamper.toDataURL = false;
     const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
     expect(v.valid).toBe(true);
-    expect(v.riskFlags).toEqual(["native_tamper"]);
+    expect(v.riskFlags).toEqual(["webdriver_true", "native_tamper"]);
     expect(v.blockedBy).toEqual(["webdriver_true"]);
   });
 
@@ -922,7 +925,6 @@ describe("detectAutomation headless research checks", () => {
     mct: false,
     nl: 0,
     mc: [1, 1],
-    eme: 1,
     kbd: ["q", "z"],
     cv: [1, 2000],
     bhn: [0, 0, 0, 0, 40, 10, 3, 0, 0, 0, 0],
@@ -1469,7 +1471,6 @@ describe("detectAutomation platform and build checks", () => {
     mct: false,
     nl: 0,
     mc: [1, 1],
-    eme: 1,
     kbd: ["q", "z"],
     bhn: [0, 0, 0, 0, 40, 10, 3, 0, 0, 0, 0],
     bha: { k: 0, tr: 1 },
@@ -1500,7 +1501,7 @@ describe("detectAutomation platform and build checks", () => {
 
   test("new checks never gate", () => {
     const S = win(base());
-    Object.assign(S, { nl: 0, eme: 0, sm: 0, mct: true, urlq: "q:/" });
+    Object.assign(S, { nl: 0, sm: 0, mct: true, urlq: "q:/" });
     S.host.app = "electron";
     expect(detectAutomation(S).pass).toBe(true);
   });
@@ -1533,23 +1534,16 @@ describe("detectAutomation platform and build checks", () => {
     expect(c.detail).toBe("not measured");
   });
 
-  test("Google Chrome without Widevine or H.264 flags", () => {
-    expect(flags({ ...base(), eme: 0 })).toContain("chrome_build_mismatch");
+  test("Google Chrome without H.264 flags", () => {
     expect(flags({ ...base(), mc: [0, 1] })).toContain("chrome_build_mismatch");
   });
 
-  test("plain Chromium without Widevine is fine", () => {
-    const S = { ...base(), eme: 0, mc: [0, 0] };
+  test("plain Chromium without H.264 is fine", () => {
+    const S = { ...base(), mc: [0, 0] };
     S.uaData = { mobile: false, brands: ["Chromium/151", "Not.A/Brand/99"] };
     S.mainNav = nav({ brands: "Chromium/151,Not.A/Brand/99" });
     S.host.nav.brands = "Chromium/151,Not.A/Brand/99";
     expect(flags(S)).not.toContain("chrome_build_mismatch");
-  });
-
-  test("an unmeasured Widevine probe never flags", () => {
-    expect(flags({ ...base(), eme: null })).not.toContain(
-      "chrome_build_mismatch",
-    );
   });
 
   test("CSS device size disagreeing with screen flags", () => {
@@ -1626,5 +1620,168 @@ describe("detectAutomation platform and build checks", () => {
     const S = base();
     S.workerNav = { ...S.workerNav, cn: 0 };
     expect(flags(S)).toContain("canvas_noise");
+  });
+});
+
+describe("render output and pointer geometry", () => {
+  const fails = (S) => {
+    const r = detectAutomation(S);
+    return [...r.blockedBy, ...r.riskFlags];
+  };
+
+  test("software pixels under a hardware renderer block", () => {
+    const S = chromeHuman();
+    S.mainNav = nav({
+      gl: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    });
+    S.gp = [-957424081, 1];
+    expect(detectAutomation(S).blockedBy).toContain("webgl_render_mismatch");
+  });
+
+  test("software pixels under a software renderer pass", () => {
+    const S = chromeHuman();
+    S.mainNav = nav({
+      gl: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+    });
+    S.gp = [-957424081, 1];
+    expect(fails(S)).not.toContain("webgl_render_mismatch");
+  });
+
+  test("unstable webgl readback flags canvas noise", () => {
+    const S = chromeHuman();
+    S.gp = [12345, 0];
+    expect(detectAutomation(S).riskFlags).toContain("canvas_noise");
+  });
+
+  test("gecko content left of its own window blocks", () => {
+    const S = firefoxHuman();
+    S.mz = [4, 89, 340, 35];
+    expect(detectAutomation(S).blockedBy).toContain("gecko_window_geometry");
+    S.mz = [340, 120, 340, 35];
+    expect(fails(S)).not.toContain("gecko_window_geometry");
+  });
+
+  test("gecko with a zeroed inner screen position passes", () => {
+    const S = firefoxHuman();
+    S.mz = [0, 0, 340, 35];
+    expect(fails(S)).not.toContain("gecko_window_geometry");
+  });
+});
+
+describe("plugin, RequestInit and header consistency", () => {
+  const fails = (S, opts) => {
+    const r = detectAutomation(S, opts);
+    return [...r.blockedBy, ...r.riskFlags];
+  };
+  const CHROME_READS = [
+    "adAuctionHeaders",
+    "attributionReporting",
+    "?attributionReporting",
+    "body",
+    "browsingTopics",
+    "cache",
+    "credentials",
+    "duplex",
+    "headers",
+    "integrity",
+    "keepalive",
+    "method",
+    "mode",
+    "priority",
+    "privateToken",
+    "redirect",
+    "referrer",
+    "referrerPolicy",
+    "sharedStorageWritable",
+    "signal",
+    "targetAddressSpace",
+  ];
+  const GECKO_READS = [
+    "body",
+    "cache",
+    "credentials",
+    "headers",
+    "integrity",
+    "keepalive",
+    "method",
+    "mode",
+    "priority",
+    "redirect",
+    "referrer",
+    "referrerPolicy",
+    "signal",
+  ];
+  const chromeHeaders = {
+    "user-agent": chromeHuman().ua,
+    "sec-ch-ua":
+      '"Google Chrome";v="151", "Chromium";v="151", "Not.A/Brand";v="99"',
+    "accept-language": "en-US,en;q=0.9",
+  };
+
+  test("forged plugin list blocks", () => {
+    const S = chromeHuman();
+    S.sg.pluginIntegrity = ok(["wrap"]);
+    expect(detectAutomation(S).blockedBy).toContain("plugin_list_forged");
+    S.sg.pluginIntegrity = ok([]);
+    expect(fails(S)).not.toContain("plugin_list_forged");
+  });
+
+  test("native RequestInit reads pass on both engines", () => {
+    const c = chromeHuman();
+    c.sg.requestInitReads = ok(CHROME_READS);
+    expect(fails(c)).not.toEqual(
+      expect.arrayContaining(["request_init_order"]),
+    );
+    const f = firefoxHuman();
+    f.sg.requestInitReads = ok(GECKO_READS);
+    const ff = fails(f);
+    expect(ff).not.toContain("request_init_order");
+    expect(ff).not.toContain("request_init_engine");
+  });
+
+  test("out of order reads flag a JS reimplementation", () => {
+    const S = chromeHuman();
+    S.sg.requestInitReads = ok(["method", "headers", "body", "duplex"]);
+    expect(detectAutomation(S).riskFlags).toContain("request_init_order");
+  });
+
+  test("Blink members under a Firefox user agent block", () => {
+    const S = firefoxHuman();
+    S.sg.requestInitReads = ok(CHROME_READS);
+    expect(detectAutomation(S).blockedBy).toContain("request_init_engine");
+  });
+
+  test("Chrome user agent without duplex flags", () => {
+    const S = chromeHuman();
+    S.sg.requestInitReads = ok(GECKO_READS);
+    expect(detectAutomation(S).riskFlags).toContain("request_init_not_blink");
+  });
+
+  test("matching request headers pass", () => {
+    const S = chromeHuman();
+    const f = fails(S, { headers: chromeHeaders });
+    expect(f).not.toContain("ua_header_mismatch");
+    expect(f).not.toContain("brands_header_mismatch");
+    expect(f).not.toContain("language_header_mismatch");
+  });
+
+  test("headers that disagree with JS flag", () => {
+    const S = chromeHuman();
+    const f = fails(S, {
+      headers: new Headers({
+        "user-agent": "python-requests/2.32",
+        "sec-ch-ua": '"Chromium";v="140", "Not.A/Brand";v="99"',
+        "accept-language": "de-DE,de;q=0.9",
+      }),
+    });
+    expect(f).toContain("ua_header_mismatch");
+    expect(f).toContain("brands_header_mismatch");
+    expect(f).toContain("language_header_mismatch");
+  });
+
+  test("missing headers are not flagged", () => {
+    const f = fails(chromeHuman(), { headers: {} });
+    expect(f).not.toContain("ua_header_mismatch");
+    expect(f).not.toContain("brands_header_mismatch");
   });
 });

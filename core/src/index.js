@@ -464,7 +464,12 @@ export async function validateChallenge(secret, body, opts = {}) {
     } else if (body.instr_timeout === true) {
       return fail("instr_timeout", { instr_error: true });
     } else if (body.instr) {
-      const r = verifyInstrumentationResult(instrMeta, body.instr);
+      const r = verifyInstrumentationResult(
+        instrMeta,
+        body.instr,
+        Date.now(),
+        opts.request?.headers,
+      );
       if (!r.valid) {
         return fail(r.reason || "instr_failed", {
           instr_error: true,
@@ -705,7 +710,12 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       return fail("instr_timeout", { instr_error: true });
     }
     if (!s.instr) return fail("instr_missing", { instr_error: true });
-    const r = verifyInstrumentationResult(meta, s.instr);
+    const r = verifyInstrumentationResult(
+      meta,
+      s.instr,
+      Date.now(),
+      opts.request?.headers,
+    );
     if (!r.valid) {
       return fail(r.reason || "instr_failed", {
         instr_error: true,

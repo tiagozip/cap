@@ -205,8 +205,11 @@ describe("verifyInstrumentationResult", () => {
           src,
         );
       if (!list) continue;
-      const seed = Number(/\(s\)\{return \w+\(s,(\d+)\)\}/.exec(src)[1]);
-      const hash = (s) => {
+      const [, s1, s2] =
+        /\(s\)\{return \w+\(s,(\d+)\)\*2097152\+\(\w+\(s,(\d+)\)&2097151\)\}/.exec(
+          src,
+        );
+      const fnv = (seed, s) => {
         let h = seed >>> 0;
         for (let j = 0; j < s.length; j++) {
           h ^= s.charCodeAt(j);
@@ -214,6 +217,8 @@ describe("verifyInstrumentationResult", () => {
         }
         return h >>> 0;
       };
+      const hash = (s) =>
+        fnv(Number(s1), s) * 2097152 + (fnv(Number(s2), s) & 2097151);
       const hashes = JSON.parse(list[1]);
       for (const g of globals) expect(hashes).toContain(hash(g));
       return;

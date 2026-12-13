@@ -1,7 +1,9 @@
 import { sha256Hex } from "../src/crypto.js";
 import { generateChallenge } from "../src/index.js";
 import {
+  aliasLayout,
   boundValues,
+  encryptLayout,
   generateInstrumentation,
   serializeBound,
 } from "../src/instrumentation.js";
@@ -71,21 +73,23 @@ export function boundData(meta, data = {}) {
 }
 
 export function boundPayload(meta, data = {}) {
-  const d = serializeBound(boundData(meta, data));
-  const vals = boundValues(meta.binding, d);
-  return {
-    i: meta.id,
-    state: Object.fromEntries(meta.vars.map((v, i) => [v, vals[i]])),
-    d,
-  };
+  const ly = meta.binding?.ly;
+  const bound = boundData(meta, data);
+  return rawPayload(meta, serializeBound(ly ? aliasLayout(ly, bound) : bound));
+}
+
+export function sealData(meta, data) {
+  const ly = meta.binding?.ly;
+  return rawPayload(meta, serializeBound(ly ? aliasLayout(ly, data) : data)).d;
 }
 
 export function rawPayload(meta, d) {
+  const ly = meta.binding?.ly;
   const vals = boundValues(meta.binding, d);
   return {
     i: meta.id,
     state: Object.fromEntries(meta.vars.map((v, i) => [v, vals[i]])),
-    d,
+    d: ly ? encryptLayout(ly, d) : d,
   };
 }
 

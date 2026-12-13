@@ -15,6 +15,7 @@ import {
   emptyTrace,
   issue,
   rawPayload,
+  sealData,
   solveChallengeFromPublic,
   TEST_SECRET,
 } from "./helpers.js";
@@ -499,7 +500,7 @@ describe("client to server tampering", () => {
       behavior: true,
       detectAutomatedInteractions: true,
     });
-    const honest = boundPayload(meta, {
+    const fields = {
       p: { webdriver: false },
       vp: [1280, 720],
       hp: { cdp: false, doc: false, nav: { platform: "MacIntel" } },
@@ -507,9 +508,10 @@ describe("client to server tampering", () => {
       ia: [0, 0],
       bh: human(),
       el: 10,
-    });
+    };
+    const honest = boundPayload(meta, fields);
     expect(verifyInstrumentationResult(meta, honest).valid).toBe(true);
-    const data = JSON.parse(honest.d);
+    const data = boundData(meta, fields);
     const edits = {
       p: { webdriver: true },
       vp: [1281, 720],
@@ -520,7 +522,7 @@ describe("client to server tampering", () => {
       el: 11,
     };
     for (const [k, v] of Object.entries(edits)) {
-      const forged = { ...honest, d: serializeBound({ ...data, [k]: v }) };
+      const forged = { ...honest, d: sealData(meta, { ...data, [k]: v }) };
       const r = verifyInstrumentationResult(meta, forged);
       expect(r.valid).toBe(false);
       expect(r.reason).toBe("failed_challenge");

@@ -16,6 +16,19 @@ const BRAVE_SCREENS = new Set([
   "3840x2160",
 ]);
 
+const SOFTWARE_GL_HASHES = new Set([-957424081]);
+const SOFT_GL =
+  /SwiftShader|llvmpipe|softpipe|Mesa OffScreen|Microsoft Basic Render/i;
+const OFFSET_SLACK = 3;
+const BLINK_INIT_MEMBERS = new Set([
+  "adAuctionHeaders",
+  "attributionReporting",
+  "browsingTopics",
+  "privateToken",
+  "sharedStorageWritable",
+  "targetAddressSpace",
+]);
+
 const SIGNAL_AUTOMATION = new Set([
   "headless_chrome",
   "nightmarejs",
@@ -34,6 +47,8 @@ const SIGNAL_REQUIRED = [
 const SIGNAL_INTEGRITY = [
   "vendorGlobals",
   "pluginPrototypes",
+  "pluginIntegrity",
+  "requestInitReads",
   "mimeTypePrototypes",
   "navigatorMethodNames",
   "createElementOverride",
@@ -548,12 +563,7 @@ export function detectAutomation(S, opts = {}) {
 
   const gl = typeof S.mainNav?.gl === "string" ? S.mainNav.gl : "";
   const fallbackGpu = !mobile && S.gpu?.f === true;
-  const softGl =
-    fallbackGpu ||
-    (!mobile &&
-      /SwiftShader|llvmpipe|softpipe|Mesa OffScreen|Microsoft Basic Render/i.test(
-        gl,
-      ));
+  const softGl = fallbackGpu || (!mobile && SOFT_GL.test(gl));
   add(
     "software_renderer",
     !softGl,
@@ -567,21 +577,39 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
+  const gp =
+    Array.isArray(S.gp) && S.gp.length === 2 && S.gp.every(isNum) ? S.gp : null;
+  const glNoisy = gp?.[1] === 0;
   const cv = Array.isArray(S.cv) ? S.cv : null;
   const pageNoisy = cv?.[0] === 0 && isNum(cv[1]) && cv[1] > 64;
   const offscreenNoisy = wn?.cn === 0 || mn?.cn === 0;
-  const noisy = pageNoisy || offscreenNoisy;
+  const noisy = pageNoisy || offscreenNoisy || glNoisy;
   add(
     "canvas_noise",
     !noisy,
-    cv || wn?.cn === 1 || mn?.cn === 1 || offscreenNoisy
+    cv || gp || wn?.cn === 1 || mn?.cn === 1 || offscreenNoisy
       ? noisy
         ? pageNoisy
           ? "two identical drawings read back differently"
-          : "two identical offscreen drawings read back differently"
+          : offscreenNoisy
+            ? "two identical offscreen drawings read back differently"
+            : "two WebGL readbacks of one frame differ"
         : "stable"
       : "not measured",
     false,
+  );
+
+  const unmasked = typeof S.glsh?.r === "string" ? S.glsh.r : gl;
+  const softPixels = !!gp && SOFTWARE_GL_HASHES.has(gp[0]);
+  const renderLie = softPixels && !!unmasked && !SOFT_GL.test(unmasked);
+  add(
+    "webgl_render_mismatch",
+    !renderLie,
+    gp
+      ? renderLie
+        ? `software renderer output under "${unmasked.slice(0, 60)}"`
+        : "consistent"
+      : "not measured",
   );
 
   const arch = typeof hev?.ar === "string" ? hev.ar.toLowerCase() : "";
@@ -790,25 +818,18 @@ export function detectAutomation(S, opts = {}) {
   const mc = Array.isArray(S.mc) ? S.mc : null;
   const noH264 = mc?.[0] === 0;
   const codecPatched = noH264 && mc?.[1] === 1;
-  const noWidevine = S.eme === 0;
-  const buildLie = claimsChrome && (noH264 || noWidevine);
+  const buildLie = claimsChrome && noH264;
   add(
     "chrome_build_mismatch",
     !buildLie,
     !claimsChrome
       ? "not Google Chrome"
-      : !mc && S.eme !== 0 && S.eme !== 1
+      : !mc
         ? "not measured"
         : buildLie
-          ? [
-              noH264 &&
-                (codecPatched
-                  ? "no H.264, though canPlayType claims it"
-                  : "no H.264"),
-              noWidevine && "no Widevine",
-            ]
-              .filter(Boolean)
-              .join(", ")
+          ? codecPatched
+            ? "no H.264, though canPlayType claims it"
+            : "no H.264"
           : "ok",
     false,
   );
@@ -852,6 +873,23 @@ export function detectAutomation(S, opts = {}) {
         : "consistent"
       : "not measured",
     false,
+  );
+
+  const mz =
+    Array.isArray(S.mz) && S.mz.length === 4 && S.mz.every(isNum) ? S.mz : null;
+  const mzLie =
+    gecko &&
+    !!mz &&
+    (mz[0] !== 0 || mz[1] !== 0) &&
+    (mz[0] < mz[2] - OFFSET_SLACK || mz[1] < mz[3] - OFFSET_SLACK);
+  add(
+    "gecko_window_geometry",
+    !mzLie,
+    mz
+      ? mzLie
+        ? `content starts at ${mz[0]},${mz[1]}, left of or above the window at ${mz[2]},${mz[3]}`
+        : "consistent"
+      : "not measured",
   );
 
   const ec =
@@ -977,6 +1015,128 @@ export function detectAutomation(S, opts = {}) {
       : "not measured",
     false,
   );
+  const plugBad = Array.isArray(sgv("pluginIntegrity"))
+    ? sgv("pluginIntegrity").filter((x) => typeof x === "string")
+    : null;
+  add(
+    "plugin_list_forged",
+    !plugBad?.length,
+    plugBad
+      ? plugBad.length
+        ? plugBad.slice(0, MAX_TAMPER_KEYS).join(", ")
+        : "native"
+      : "not measured",
+  );
+
+  const reads = Array.isArray(sgv("requestInitReads"))
+    ? sgv("requestInitReads").filter((x) => typeof x === "string")
+    : null;
+  const members = reads?.filter((k) => !k.startsWith("?")) ?? [];
+  const unordered =
+    !!reads && members.some((k, i) => i > 0 && members[i - 1] >= k);
+  add(
+    "request_init_order",
+    !unordered,
+    reads
+      ? unordered
+        ? `RequestInit read out of order: ${members.slice(0, 8).join(",")}`
+        : `${members.length} members in order`
+      : "not measured",
+    false,
+  );
+  const blinkReads = members.some((k) => BLINK_INIT_MEMBERS.has(k));
+  const chromeUa = /Chrom(e|ium)\//.test(ua);
+  const initEngineLie = !!reads && blinkReads && !!ua && !chromeUa;
+  add(
+    "request_init_engine",
+    !initEngineLie,
+    reads
+      ? initEngineLie
+        ? "Blink RequestInit members under a non-Chromium user agent"
+        : "consistent"
+      : "not measured",
+  );
+  const notBlink =
+    !!reads && chromeUa && !mobile && !members.includes("duplex");
+  add(
+    "request_init_not_blink",
+    !notBlink,
+    notBlink ? "Chromium user agent without RequestInit.duplex" : "ok",
+    false,
+  );
+
+  const hdr = (name) => {
+    const h = opts.headers;
+    if (!h) return null;
+    if (typeof h.get === "function") return h.get(name);
+    const k = Object.keys(h).find((x) => x.toLowerCase() === name);
+    const v = k ? h[k] : null;
+    return Array.isArray(v) ? v.join(", ") : (v ?? null);
+  };
+  const hUa = hdr("user-agent");
+  const uaHeaderLie = typeof hUa === "string" && !!ua && hUa !== ua;
+  add(
+    "ua_header_mismatch",
+    !uaHeaderLie,
+    hUa
+      ? uaHeaderLie
+        ? "User-Agent header differs from navigator.userAgent"
+        : "same"
+      : "not sent",
+    false,
+  );
+  const hBrands = hdr("sec-ch-ua");
+  const brandSet = (list) =>
+    list
+      .filter((b) => !b.startsWith("DuckDuckGo/"))
+      .sort()
+      .join(",");
+  const jsBrands = Array.isArray(S.uaData?.brands)
+    ? brandSet(S.uaData.brands.filter((b) => typeof b === "string"))
+    : null;
+  const headerBrands =
+    typeof hBrands === "string"
+      ? brandSet(
+          [...hBrands.matchAll(/"((?:[^"\\]|\\.)*)"\s*;\s*v="([^"]*)"/g)].map(
+            (m) => `${m[1]}/${m[2]}`,
+          ),
+        )
+      : null;
+  const brandLie =
+    headerBrands !== null && jsBrands !== null && headerBrands !== jsBrands;
+  add(
+    "brands_header_mismatch",
+    !brandLie,
+    headerBrands === null
+      ? "not sent"
+      : brandLie
+        ? "Sec-CH-UA differs from navigator.userAgentData"
+        : "same",
+    false,
+  );
+  const hLang = hdr("accept-language");
+  const firstLang = (hLang ?? "")
+    .split(",")[0]
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const jsLang =
+    typeof S.mainNav?.languages === "string"
+      ? S.mainNav.languages.split(",")[0].toLowerCase()
+      : "";
+  const langLie =
+    !!firstLang && !!jsLang && firstLang !== "*" && firstLang !== jsLang;
+  add(
+    "language_header_mismatch",
+    !langLie,
+    firstLang
+      ? langLie
+        ? `Accept-Language ${firstLang.slice(0, 16)}, navigator ${jsLang.slice(0, 16)}`
+        : "same"
+      : "not sent",
+    false,
+  );
+
   const failed = checks.filter((c) => c.gating && !c.passed);
   return {
     pass: failed.length === 0,
