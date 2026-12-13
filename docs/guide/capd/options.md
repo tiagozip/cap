@@ -114,6 +114,7 @@ capd runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` that does e
 | Rules | `get_rules`, `set_rules` |
 | Queries | `query_events`, `act_on_query` |
 | Every other endpoint | `search_operations`, `run_operation` |
+| Feedback to Cap | `send_feedback` |
 
 Agents sign in with OAuth, choosing full or read-only access and which projects on a capd page the first time they connect. **API and MCP** has setup steps for Claude Code, Codex, Cursor and VS Code:
 
@@ -130,6 +131,8 @@ codex mcp add capd --url https://cap.example.com/mcp
 :::
 
 An agent without OAuth can send an API key as `Authorization: Bearer <api-key>`. To limit an agent to one project, connect it to the URL under **Connect an agent** in that project's settings. **API and MCP > Connected apps** lists approved agents, whose access expires after 90 days without use.
+
+`send_feedback` lets agents report bugs and ideas to Cap's maintainers. It sends what the agent wrote, the capd version, the MCP client's name and the anonymous install ID to `updates.trycap.dev` right away, separately from update checks.
 
 Destructive and secret-related operations need `confirm: true`, and read-only agents can't change data. `query_events` takes a JSON query with `where`, `select`, `groupBy` and a required time range, and also runs at `POST /server/keys/<site key>/query`. It returns 10,000 rows per page, stops after 15 seconds and refuses queries that are too expensive. `act_on_query` blocks, challenges, allows, unblocks, lists, marks or erases up to 10,000 of the targets a query matches, or 1,000 for `erase`, and runs at `POST /server/keys/<site key>/act`. Its first call returns a plan that the agent can apply once within 5 minutes after you agree, and the agent can undo it.
 

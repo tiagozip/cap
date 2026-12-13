@@ -94,6 +94,8 @@ async function load() {
   };
 }
 
+export const installId = async () => (await load()).id;
+
 async function save(patch) {
   const current = await load();
   await db.set(KEY, JSON.stringify({ ...current, ...patch }));
