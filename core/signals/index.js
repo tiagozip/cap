@@ -22,8 +22,10 @@ import nodeProcess from "./sources/nodeProcess.js";
 import oscpu from "./sources/oscpu.js";
 import pdfViewerEnabled from "./sources/pdfViewerEnabled.js";
 import platform from "./sources/platform.js";
+import pluginIntegrity from "./sources/pluginIntegrity.js";
 import pluginPrototypes from "./sources/pluginPrototypes.js";
 import radioFontFamily from "./sources/radioFontFamily.js";
+import requestInitReads from "./sources/requestInitReads.js";
 import strippedBrowser from "./sources/strippedBrowser.js";
 import timezone from "./sources/timezone.js";
 import touchSupport from "./sources/touchSupport.js";
@@ -58,8 +60,10 @@ const SOURCES = {
   oscpu,
   pdfViewerEnabled,
   platform,
+  pluginIntegrity,
   pluginPrototypes,
   radioFontFamily,
+  requestInitReads,
   strippedBrowser,
   timezone,
   touchSupport,

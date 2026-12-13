@@ -16,9 +16,17 @@ if (!SHOULD_RUN_E2E) {
   const { generateChallenge, validateChallenge } = await import(
     "../../core/src/index.js"
   );
-  const { generateInstrumentation, verifyInstrumentationResult } = await import(
-    "../../core/src/instrumentation.js"
-  );
+  const {
+    closeLayout,
+    generateInstrumentation,
+    openLayout,
+    verifyInstrumentationResult,
+  } = await import("../../core/src/instrumentation.js");
+  const readBound = (meta, d) => {
+    const ly = meta.binding?.ly;
+    if (!ly) return JSON.parse(d);
+    return closeLayout(ly, JSON.parse(openLayout(ly, d)));
+  };
   const { inflateRawSync } = await import("node:zlib");
 
   const SECRET = "instr-e2e-secret-32-bytes-padding-jjjjk!";
@@ -276,7 +284,7 @@ if (!SHOULD_RUN_E2E) {
       expect(out.finalizedAt).toBe(1);
       expect(out.early?.at).toBe(1);
       expect(out.result).not.toEqual(out.early.result);
-      expect(JSON.parse(out.early.result.d).bh).toBeNull();
+      expect(readBound(meta, out.early.result.d).bh).toBeNull();
       expect(verifyInstrumentationResult(meta, out.early.result)).toEqual({
         valid: false,
         reason: "instr_widget_outdated",
@@ -405,7 +413,7 @@ if (!SHOULD_RUN_E2E) {
       expect(out.type).toBe("cap:instr");
       const verdict = verifyInstrumentationResult(meta, out.result);
       expect(verdict.valid).toBe(true);
-      expect(JSON.parse(out.result.d).hp.nav.ua).toContain("\ud83d\ude00");
+      expect(readBound(meta, out.result.d).hp.nav.ua).toContain("\ud83d\ude00");
     }, 30_000);
   });
 
@@ -449,7 +457,7 @@ if (!SHOULD_RUN_E2E) {
         expect(verdict.riskFlags).not.toContain("attach_shadow_patched");
         expect(verdict.riskFlags).toContain("automation_globals");
         expect(Object.keys(result).sort()).toEqual(["d", "i", "state"]);
-        const bound = JSON.parse(result.d);
+        const bound = readBound(meta, result.d);
         expect(bound.ag).toContain("automation");
         expect(bound.vp).toEqual([1280, 720]);
       }, 30_000);

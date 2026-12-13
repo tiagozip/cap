@@ -16,6 +16,10 @@ if (!SHOULD_RUN_E2E) {
   const { generateChallenge, validateChallenge } = await import(
     "../../core/src/index.js"
   );
+  const { decryptGcm } = await import("../../core/src/crypto.js");
+  const { aliasLayout, closeLayout, encryptLayout, openLayout } = await import(
+    "../../core/src/instrumentation.js"
+  );
 
   const SECRET = "behavior-e2e-secret-32-bytes-padding!!";
 
@@ -119,7 +123,28 @@ if (!SHOULD_RUN_E2E) {
 
   const instrOf = (body) =>
     body.instr ?? body.solutions?.find?.((x) => x?.instr)?.instr;
-  const boundOf = (body) => JSON.parse(instrOf(body).d);
+  const metaOf = (body) => {
+    const p = JSON.parse(
+      Buffer.from(body.token.split(".")[1], "base64url").toString(),
+    );
+    if (p.ei) return decryptGcm(p.ei, SECRET);
+    return decryptGcm(p.ev, SECRET, "cap:fmt2-v1").expected.find(
+      (e) => e.protocol === "instrumentation",
+    ).instrMeta;
+  };
+  const readBound = (body) => {
+    const ly = metaOf(body).binding?.ly;
+    const d = instrOf(body).d;
+    if (!ly) return JSON.parse(d);
+    return closeLayout(ly, JSON.parse(openLayout(ly, d)));
+  };
+  const writeBound = (body, data) => {
+    const ly = metaOf(body).binding?.ly;
+    instrOf(body).d = ly
+      ? encryptLayout(ly, JSON.stringify(aliasLayout(ly, data)))
+      : JSON.stringify(data);
+  };
+  const boundOf = readBound;
 
   async function settle(page) {
     await page.waitForFunction(
@@ -597,11 +622,10 @@ if (!SHOULD_RUN_E2E) {
       policy = true;
       const { ctx, page, box } = await open();
       await tamperRedeem(page, (body) => {
-        const instr = instrOf(body);
-        const d = JSON.parse(instr.d);
+        const d = readBound(body);
         expect(d.ag).toContain("cic_active");
         d.ag = d.ag.filter((c) => c !== "cic_active");
-        instr.d = JSON.stringify(d);
+        writeBound(body, d);
       });
       await page.evaluate(() => {
         const d = document.createElement("div");
@@ -642,8 +666,7 @@ if (!SHOULD_RUN_E2E) {
       for (const field of ["bh", "vp", "hp", "ia", "el"]) {
         const { ctx, page, box } = await open();
         await tamperRedeem(page, (body) => {
-          const instr = instrOf(body);
-          const d = JSON.parse(instr.d);
+          const d = readBound(body);
           d[field] =
             field === "bh"
               ? { ...d.bh, a: { ...d.bh.a, tr: 1, k: 0 }, m: [] }
@@ -654,7 +677,7 @@ if (!SHOULD_RUN_E2E) {
                   : field === "ia"
                     ? [0, 0]
                     : d.el + 1;
-          instr.d = JSON.stringify(d);
+          writeBound(body, d);
         });
         await Bun.sleep(300);
         await humanishClick(page, box);

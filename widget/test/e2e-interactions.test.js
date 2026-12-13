@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chromium } from "playwright";
+import { decryptGcm } from "../../core/src/crypto.js";
 import { generateChallenge, validateChallenge } from "../../core/src/index.js";
+import { closeLayout, openLayout } from "../../core/src/instrumentation.js";
 import { makeBaseHandler, setLocalWasmHtml } from "./test-server.js";
 
 let browser;
@@ -10,7 +12,15 @@ let blocking = false;
 let lastBody;
 let lastResult;
 const secret = "interaction-browser-test-secret-32bytes";
-const counts = (body) => JSON.parse(body.instr.d).ia;
+const counts = (body) => {
+  const p = JSON.parse(
+    Buffer.from(body.token.split(".")[1], "base64url").toString(),
+  );
+  const ly = decryptGcm(p.ei, secret)?.binding?.ly;
+  const d = body.instr.d;
+  return (ly ? closeLayout(ly, JSON.parse(openLayout(ly, d))) : JSON.parse(d))
+    .ia;
+};
 
 beforeAll(async () => {
   server = Bun.serve({
