@@ -57,7 +57,8 @@ export const SIGNAL_GROUPS = [
       ],
       [
         "canvas_noise",
-        "Canvas reads back differently each time, as with noise extensions",
+        "Canvas reads back differently each time, as in Brave, private windows and noise extensions",
+        "weak",
       ],
       [
         "arch_mismatch",
@@ -84,7 +85,7 @@ export const SIGNAL_GROUPS = [
       ["voices_missing", "Google Chrome without its built-in Google voices"],
       [
         "chrome_build_mismatch",
-        "Claims Google Chrome but lacks H.264 or Widevine, as in Chromium builds",
+        "Claims Google Chrome but lacks H.264, as in Chromium builds",
         "weak",
       ],
       [

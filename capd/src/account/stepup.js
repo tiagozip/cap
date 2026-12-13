@@ -31,7 +31,7 @@ const GUESS_TTL = 2 * 86_400;
 const MAX_PER_HOUR = 5;
 const MAX_PER_DAY = 10;
 const MAX_UNPROVEN_PER_DAY = 30;
-const MAX_STRANGER_CEILING = 200;
+const MAX_STRANGER_CEILING = 10;
 const UNUSED_TTL = 86_400;
 const BUMP_TRIES =
   "if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end return redis.call('HINCRBY', KEYS[1], 't', 1)";
@@ -85,13 +85,16 @@ export async function issueStepup(
     )
   )
     return { error: "sms_toll_fraud" };
-  const [proven, knownNet] = await Promise.all([
+  const [proven, knownNet, knownIsp] = await Promise.all([
     !!ctx && provenVisitor(sk, identity.account, ctx),
     ctx && networkOf(ctx)
       ? db.hget(`acct:${sk}:${identity.account}`, `n:${networkOf(ctx)}`)
       : null,
+    ctx?.asn
+      ? db.hget(`acct:${sk}:${identity.account}`, `ha:${ctx.asn}`)
+      : null,
   ]);
-  const stranger = !proven && !knownNet;
+  const stranger = !proven && !knownNet && !knownIsp;
   const range = networksOf(ctx).find(([kind]) => kind === "range")?.[1];
   const budget = proven
     ? identity.account
@@ -122,9 +125,9 @@ export async function issueStepup(
       daily > MAX_PER_DAY ||
       strangers > MAX_UNPROVEN_PER_DAY) &&
       `acqy:${sk}:${budget}`,
-    strangers > MAX_STRANGER_CEILING &&
-      daily > 1 &&
-      `acqy:${sk}:${identity.account}`,
+    stranger &&
+      strangers > MAX_STRANGER_CEILING &&
+      `acqy:${sk}:${identity.account}:x`,
   ].filter(Boolean);
   const ttls = await Promise.all(
     slots.map((slot) => db.send("TTL", [slot]).then(Number)),
@@ -133,7 +136,13 @@ export async function issueStepup(
   if (held > -2)
     return { error: "too_many_codes", retryAfter: Math.max(1, held) };
   for (const slot of slots) {
-    const free = await db.send("SET", [slot, "1", "NX", "EX", "900"]);
+    const free = await db.send("SET", [
+      slot,
+      "1",
+      "NX",
+      "EX",
+      slot.endsWith(":x") ? "3600" : "900",
+    ]);
     if (free !== "OK")
       return {
         error: "too_many_codes",
@@ -142,14 +151,17 @@ export async function issueStepup(
   }
   if (sms) {
     const [perAccount, perIp, perPhone] = await Promise.all([
-      incrWithTtl(`acqs:${sk}:${identity.account}:${hour}`, 2 * 3600),
+      incrWithTtl(
+        `acqs:${sk}:${identity.account}${stranger ? ":x" : ""}:${hour}`,
+        2 * 3600,
+      ),
       incrWithTtl(`acqp:${sk}:${ctx.ip}:${hour}`, 2 * 3600),
       phone && recordPhoneSms(sk, phone, now),
     ]);
     if (
       perAccount > config.smsPerHour ||
       perIp > config.smsPerIpHour ||
-      perPhone > config.smsPerPhoneHour
+      (stranger && perPhone > config.smsPerPhoneHour)
     )
       return { error: "too_many_codes" };
   }
