@@ -47,7 +47,9 @@ export const morphSearch = () => {
     event.preventDefault();
     event.stopImmediatePropagation();
     const root = document.documentElement;
+    const corner = getComputedStyle(button() ?? root).borderTopLeftRadius;
     root.classList.add("search-morphing");
+    root.classList.toggle("search-opening", open);
     const transition = document.startViewTransition(async () => {
       replaying = true;
       replay();
@@ -61,6 +63,7 @@ export const morphSearch = () => {
           {
             boxShadow: open ? [NO_SHADOW, SHADOW] : [SHADOW, NO_SHADOW],
             backgroundColor: open ? ["var(--ground)", "var(--panel)"] : ["var(--panel)", "var(--ground)"],
+            borderRadius: open ? [corner, "24px"] : ["24px", corner],
           },
           {
             duration: 280,
@@ -71,16 +74,16 @@ export const morphSearch = () => {
         ),
       )
       .catch(() => {});
-    transition.finished.finally(() => root.classList.remove("search-morphing"));
+    transition.finished.finally(() => root.classList.remove("search-morphing", "search-opening"));
   };
 
-  const button = () => document.querySelector(".VPNavBar .DocSearch-Button");
+  const button = () => document.querySelector(":is(.VPNavBar, .homev2-search) .DocSearch-Button");
   const backdrop = () => document.querySelector(".VPLocalSearchBox .backdrop");
 
   document.addEventListener(
     "click",
     (event) => {
-      if (event.target.closest?.(".VPNavBar .DocSearch-Button")) morph(event, true, () => button()?.click());
+      if (event.target.closest?.(":is(.VPNavBar, .homev2-search) .DocSearch-Button")) morph(event, true, () => button()?.click());
       else if (event.target.closest?.(".VPLocalSearchBox .backdrop")) morph(event, false, () => backdrop()?.click());
     },
     true,

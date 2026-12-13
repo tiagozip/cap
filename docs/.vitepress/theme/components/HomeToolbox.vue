@@ -1,5 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, provide } from "vue";
+import HomeMcp from "./HomeMcp.vue";
 import ToolboxApi from "./ToolboxApi.vue";
 import ToolboxModes from "./ToolboxModes.vue";
 import ToolboxPow from "./ToolboxPow.vue";
@@ -45,6 +46,11 @@ onBeforeUnmount(() => {
     <ToolboxModes :t="t" :lp="lp" />
     <ToolboxPow :t="t" :lp="lp" />
     <ToolboxApi :t="t" :lp="lp" />
+    <article class="cell tb-c-mcp">
+      <div class="mcp">
+        <HomeMcp :t="t" :lp="lp" />
+      </div>
+    </article>
   </div>
   <ul class="tb-facts">
     <li>
@@ -77,8 +83,9 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-areas:
     "modes modes pow"
-    "api api pow";
-  grid-template-rows: repeat(2, 340px);
+    "api api pow"
+    "mcp mcp mcp";
+  grid-template-rows: 340px 340px auto;
   gap: 12px;
 }
 #homev2 .tb-facts {
@@ -113,6 +120,10 @@ onBeforeUnmount(() => {
 }
 #homev2 .tb-c-api {
   grid-area: api;
+}
+#homev2 .tb-c-mcp {
+  grid-area: mcp;
+  padding: 40px;
 }
 #homev2 .cell {
   position: relative;
@@ -237,7 +248,8 @@ onBeforeUnmount(() => {
     grid-template-areas:
       "modes modes"
       "pow pow"
-      "api api";
+      "api api"
+      "mcp mcp";
   }
   #homev2 .tb-facts {
     grid-template-columns: minmax(0, 1fr);
@@ -247,7 +259,7 @@ onBeforeUnmount(() => {
 @media (max-width: 600px) {
   #homev2 .grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "modes" "pow" "api";
+    grid-template-areas: "modes" "pow" "api" "mcp";
   }
 }
 </style>
