@@ -6,9 +6,10 @@ import VPNavBarTranslations from "vitepress/dist/client/theme-default/components
 import CopyCheck from "./CopyCheck.vue";
 import DashboardDemo from "./DashboardDemo.vue";
 import HomeAgents from "./HomeAgents.vue";
+import HomeBots from "./HomeBots.vue";
+import HomeAccounts from "./HomeAccounts.vue";
 import HomeGate from "./HomeGate.vue";
 import HomeDemo from "./HomeDemo.vue";
-import HomeMcp from "./HomeMcp.vue";
 import HomeOdometer from "./HomeOdometer.vue";
 import HomeToolbox from "./HomeToolbox.vue";
 import { demoInstrumentation, judgeDemo, onDemoError } from "../demoCheck.js";
@@ -31,6 +32,26 @@ const gateIcons = [
   ["M4.5 4.5h15v15h-15Z", "M9 4.5v6h6M4.5 15h6v4.5M15 10.5v4.5h4.5"],
   ["M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.8-.9 1.8-1.9 0-1.4-1-2 0-3.1.8-.9 2-.7 3.2-.7 2 0 3.5-1.3 3.5-3.5A8.3 8.3 0 0 0 12 3.5Z", "M7.5 12.5h.01M9.5 8h.01M14.5 8h.01"],
 ];
+const accountIcons = [
+  ["M3 12h3.5l2.5-7 4 14 2.5-7H21"],
+  ["M3.5 6.5h17v11h-17Z", "m3.5 7.5 8.5 6 8.5-6"],
+  ["M6 10.5h12v9H6Z", "M8.5 10.5V7.5a3.5 3.5 0 0 1 6.8-1.2"],
+  ["M15 19.5a6 6 0 0 0-12 0", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z", "M18.5 8v6M15.5 11h6"],
+];
+const botIcons = [
+  ["m4.5 7 5 5-5 5", "M12 17h7.5"],
+  ["M3 3l18 18", "M10.5 5.2A9.6 9.6 0 0 1 12 5c5 0 8.5 4.4 9.5 7a12 12 0 0 1-2.6 3.7", "M6.4 6.6C4.3 8 3 10.2 2.5 12c1 2.6 4.5 7 9.5 7a9.4 9.4 0 0 0 5.2-1.6", "M9.9 9.9a3 3 0 0 0 4.2 4.2"],
+  ["M12 3.5 13.7 8.3 18.5 10l-4.8 1.7L12 16.5l-1.7-4.8L5.5 10l4.8-1.7Z", "M18 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z"],
+  ["M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z", "m8.5 12.3 2.5 2.5 4.5-5"],
+];
+const feats = computed(() => {
+  const s = t.value;
+  return [
+    { id: "gate", title: s.gateTitle, facts: s.gateFeatures, icons: gateIcons, href: "/guide/gate/" },
+    { id: "accounts", title: s.accountsTitle, facts: s.accountsFacts, icons: accountIcons, href: "/guide/capd/accounts" },
+    { id: "bots", title: `${s.botsTitle} ${s.botsTitleDim}`, facts: s.botsFacts, icons: botIcons, href: `${lp.value}/guide/instrumentation` },
+  ];
+});
 const faq = computed(() => {
   const s = t.value;
   const p = lp.value;
@@ -51,6 +72,19 @@ const faq = computed(() => {
 });
 
 const ghPath = "M12 .5C5.73.5.5 5.73.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.87-1.54-3.87-1.54-.52-1.32-1.27-1.67-1.27-1.67-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.75 2.68 1.24 3.34.95.1-.74.4-1.24.72-1.53-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18.91-.25 1.89-.38 2.86-.38.97 0 1.95.13 2.86.38 2.19-1.49 3.15-1.18 3.15-1.18.62 1.58.23 2.75.11 3.04.73.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.11 0 1.52-.01 2.75-.01 3.12 0 .31.21.67.8.56C20.71 21.38 24 17.08 24 12c0-6.27-5.23-11.5-11.5-11.5z";
+const onKey = (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable], .VPLocalSearchBox")) return;
+  const key = e.key.toLowerCase();
+  if (key === "s") location.href = `${lp.value}/guide/`;
+};
+onMounted(() => addEventListener("keydown", onKey));
+onBeforeUnmount(() => removeEventListener("keydown", onKey));
+const festive = ref(false);
+onMounted(() => {
+  const now = new Date();
+  festive.value = now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26;
+});
 const fromWidget = ref(false);
 const fromWidgetHost = ref("");
 
@@ -170,6 +204,25 @@ onMounted(() => {
       return () => el.removeEventListener("click", handler);
     }),
   );
+
+  const feats = document.querySelectorAll("#homev2 .feat");
+  if (feats.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          e.target.classList.add("is-in");
+          io.unobserve(e.target);
+        }
+      },
+      { rootMargin: "0px 0px -15% 0px" },
+    );
+    for (const el of feats) {
+      el.classList.add("will-in");
+      io.observe(el);
+    }
+    cleanups.push(() => io.disconnect());
+  }
 
   const trust = document.querySelector("#homev2 .trust");
   if (trust && "IntersectionObserver" in window) {
@@ -295,7 +348,7 @@ onBeforeUnmount(() => {
                     <CopyCheck class="pb-icon" :copied="promptCopied" :size="16" :stroke-width="1.6" />
                     <span class="sr-only" role="status">{{ promptCopied ? t.heroCtaCopied : "" }}</span>
                   </button>
-                  <a class="btn btn-primary" :href="`${lp}/guide/`" data-cta="start" data-cta-location="hero">{{ t.heroCtaStart }}</a>
+                  <a class="btn btn-primary" :href="`${lp}/guide/`" data-cta="start" data-cta-location="hero" aria-keyshortcuts="s">{{ t.heroCtaStart }}<kbd class="key" aria-hidden="true">S</kbd></a>
                 </div>
               </div>
             </HomeDemo>
@@ -338,24 +391,29 @@ onBeforeUnmount(() => {
 
       <HomeAgents :t="t" :lp="lp" />
 
-      <section id="gate" class="band">
+      <section id="protect" class="band">
         <div class="wrap">
           <div class="frame section">
-            <div class="head">
-              <h2>{{ t.gateTitle }}</h2>
-              <div class="head-side">
-                <p>{{ t.gateBody }}</p>
-                <a class="text-link" href="/guide/gate/" data-cta="gate" data-cta-location="home">{{ t.gateLink }}</a>
-              </div>
+            <div class="feats">
+              <article v-for="(f, n) in feats" :id="f.id" :key="f.id" class="feat" :class="{ flip: n % 2 }">
+                <div class="feat-copy">
+                  <h3>{{ f.title }}</h3>
+                  <ul class="feat-facts">
+                    <li v-for="(fact, k) in f.facts" :key="k">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in f.icons[k]" :key="d" :d="d" /></svg>
+                      <h4>{{ Array.isArray(fact) ? fact[0] : fact }}</h4>
+                      <p v-if="Array.isArray(fact)">{{ fact[1] }}</p>
+                    </li>
+                  </ul>
+                  <a class="btn btn-ghost feat-more" :href="f.href" :data-cta="f.id" data-cta-location="home">{{ t.learnMore }}</a>
+                </div>
+                <div class="feat-pic">
+                  <HomeGate v-if="f.id === 'gate'" :t="t" />
+                  <HomeAccounts v-else-if="f.id === 'accounts'" :t="t" />
+                  <HomeBots v-else :t="t" />
+                </div>
+              </article>
             </div>
-            <HomeGate class="shot" :t="t" />
-            <ul class="gate-feats">
-              <li v-for="([title, body], n) in t.gateFeatures" :key="title">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in gateIcons[n]" :key="d" :d="d" /></svg>
-                <h3>{{ title }}</h3>
-                <p>{{ body }}</p>
-              </li>
-            </ul>
           </div>
         </div>
       </section>
@@ -375,7 +433,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="band">
+      <section class="band notched tab-right">
         <div class="wrap">
           <div class="frame section quote-wrap">
             <figure class="quote">
@@ -387,14 +445,6 @@ onBeforeUnmount(() => {
                 <span>{{ t.quoteRole }}</span>
               </figcaption>
             </figure>
-          </div>
-        </div>
-      </section>
-
-      <section id="mcp" class="band">
-        <div class="wrap">
-          <div class="frame section mcp">
-            <HomeMcp :t="t" :lp="lp" />
           </div>
         </div>
       </section>
@@ -420,7 +470,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="band start-band">
+      <section class="band notched start-band">
         <div class="wrap">
           <div class="frame start">
             <div class="start-copy">
@@ -480,11 +530,9 @@ onBeforeUnmount(() => {
           </nav>
         </div>
       </div>
-      <div class="wrap">
-        <div class="frame foot-legal">
-          <span>© 2026 <a href="https://tiago.zip">tiago.zip</a>, Apache 2.0</span>
-          <span>{{ t.ftLegal.trim() }}</span>
-          <a href="https://github.com/tiagozip/cap" data-cta="github" data-cta-location="footer">GitHub</a>
+      <div class="wrap foot-mark-wrap">
+        <div class="frame foot-mark">
+          <img :src="festive ? '/assets/wordmark-lights.webp' : '/assets/wordmark-plain.webp'" alt="" width="1680" height="560" loading="lazy" />
         </div>
       </div>
     </footer>
@@ -496,18 +544,6 @@ onBeforeUnmount(() => {
   font-family: "Recife Text";
   src: url("/assets/fonts/recife-text-light.woff2") format("woff2");
   font-weight: 300;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Unica77";
-  src: url("/assets/fonts/unica77-light.woff2") format("woff2");
-  font-weight: 300;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Unica77";
-  src: url("/assets/fonts/unica77-regular.woff2") format("woff2");
-  font-weight: 400;
   font-display: swap;
 }
 @font-face {
@@ -523,7 +559,7 @@ html.home-v2-active {
   --edge-strong: #ffffff1f;
   --edge-solid: #202029;
   --text: #cdd6f4;
-  --text-secondary: #a6adc8;
+  --text-secondary: #b0b7d2;
   --text-faint: #7f849c;
   --accent: #89b4fa;
   --accent-ink: #11111b;
@@ -531,8 +567,8 @@ html.home-v2-active {
   --success: #a6e3a1;
   --caution: #f9e2af;
   --font-serif: "Recife Text", "Iowan Old Style", Georgia, serif;
-  --font-sans: "Unica77", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-code: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --radius: 10px;
   --frame-pad: 48px;
@@ -544,7 +580,7 @@ html.home-v2-active {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scrollbar-color: #ffffff24 var(--ground);
-  scrollbar-gutter: auto;
+  scrollbar-gutter: stable;
 }
 html.home-v2-active body {
   background: var(--ground);
@@ -567,8 +603,9 @@ html.home-v2-active main.main {
   background: var(--ground);
   color: var(--text);
   font-family: var(--font-sans);
-  font-weight: 300;
-  font-size: 1.0625rem;
+  font-weight: 400;
+  font-size: 1rem;
+  font-feature-settings: "cv11", "ss03";
   line-height: 1.5;
   overflow-x: clip;
 }
@@ -584,6 +621,13 @@ html.home-v2-active main.main {
 #homev2 :is(h1, h2, h3) {
   font-family: var(--font-serif);
   font-weight: 300;
+}
+#homev2 h3 {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+#homev2 :is(h1, h2, h3) {
   color: var(--text);
   border: 0;
   text-wrap: balance;
@@ -679,6 +723,129 @@ html.home-v2-active main.main {
 }
 #homev2 .section {
   padding-block: 96px;
+}
+#homev2 .band.notched {
+  --tab-h: 36px;
+  --tab-w: 200px;
+  --slope: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='37'%3E%3Cpath d='M0 0H2C5.6 0 8.2 1.4 10.6 3.8L36.2 32.2C38.6 34.6 41 36 44 36V37H0Z'/%3E%3C/svg%3E");
+  --notch-mask:
+    linear-gradient(#000 0 0) left top / calc(var(--tab-w) - 1px) calc(var(--tab-h) + 1px) no-repeat,
+    var(--slope) calc(var(--tab-w) - 1px) top / 44px calc(var(--tab-h) + 1px) no-repeat,
+    linear-gradient(#000 0 0) left calc(var(--tab-h) + 1px) / 100% calc(100% - var(--tab-h) - 1px) no-repeat;
+  --notch-line: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='244' height='37'%3E%3Cpath d='M1 0.5H202C205.6 0.5 208.2 1.9 210.6 4.3L236.2 32.7C238.6 35.1 241 36.5 244 36.5' fill='none' stroke='%23202029'/%3E%3C/svg%3E") left top / 244px 37px no-repeat;
+  position: relative;
+  z-index: 1;
+  margin-top: calc(-1 * var(--tab-h));
+  padding-top: var(--tab-h);
+  border-top: 0 !important;
+}
+#homev2 .band.notched.tab-right {
+  --slope: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='37'%3E%3Cpath d='M44 0H42C38.4 0 35.8 1.4 33.4 3.8L7.8 32.2C5.4 34.6 3 36 0 36V37H44Z'/%3E%3C/svg%3E");
+  --notch-mask:
+    linear-gradient(#000 0 0) right top / calc(var(--tab-w) - 1px) calc(var(--tab-h) + 1px) no-repeat,
+    var(--slope) right calc(var(--tab-w) - 1px) top / 44px calc(var(--tab-h) + 1px) no-repeat,
+    linear-gradient(#000 0 0) left calc(var(--tab-h) + 1px) / 100% calc(100% - var(--tab-h) - 1px) no-repeat;
+  --notch-line: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='244' height='37'%3E%3Cpath d='M243 0.5H42C38.4 0.5 35.8 1.9 33.4 4.3L7.8 32.7C5.4 35.1 3 36.5 0 36.5' fill='none' stroke='%23202029'/%3E%3C/svg%3E") right top / 244px 37px no-repeat;
+}
+#homev2 .band.notched::before {
+  --side: calc(max(0px, round(down, (100% - 1168px) / 2, 1px)) + var(--wrap-pad));
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--tab-h) + 1px);
+  background:
+    linear-gradient(var(--edge) 0 0) left top / var(--side) 1px no-repeat,
+    linear-gradient(var(--edge) 0 0) right bottom / calc(100% - var(--side)) 1px no-repeat;
+  pointer-events: none;
+}
+#homev2 .band.notched.tab-right::before {
+  background:
+    linear-gradient(var(--edge) 0 0) right top / var(--side) 1px no-repeat,
+    linear-gradient(var(--edge) 0 0) left bottom / calc(100% - var(--side)) 1px no-repeat;
+}
+#homev2 .band.notched > .wrap::before,
+#homev2 .band.notched > .wrap::after {
+  top: -6px;
+}
+#homev2 .band.notched:not(.tab-right) > .wrap::before,
+#homev2 .band.notched.tab-right > .wrap::after {
+  top: calc(-6px - var(--tab-h));
+}
+#homev2 .notched .frame {
+  position: relative;
+  isolation: isolate;
+}
+#homev2 .notched {
+  --edge: var(--edge-solid);
+}
+#homev2 .notched .frame::before,
+#homev2 .notched .frame::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+#homev2 .notched .frame::before {
+  z-index: -1;
+  top: calc(-1 * var(--tab-h));
+  left: 0;
+  right: 0;
+  height: calc(var(--tab-h) + 1px);
+  background: var(--notch-line);
+}
+#homev2 .notched .frame::after {
+  z-index: -2;
+  inset: calc(-1 * var(--tab-h)) 1px 0;
+  mask: var(--notch-mask);
+  background:
+    repeating-linear-gradient(135deg, #0000 0 30px, #ffffff05 30px 60px),
+    var(--panel);
+}
+#homev2 #agents .frame::after {
+  background:
+    linear-gradient(#11111b00 120px, var(--ground) 480px),
+    repeating-linear-gradient(135deg, #0000 0 30px, #ffffff05 30px 60px),
+    var(--panel);
+}
+#homev2 .key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-right: -4px;
+  padding: 0 4px 1px;
+  border-radius: 4px;
+  font: 500 0.75rem/1 var(--font-code);
+  background: #11111b0d;
+  box-shadow:
+    inset 0 0 0 1px #11111b1f,
+    inset 0 -1px 0 #11111b1f;
+  color: #11111b99;
+  transition: translate 120ms ease-out, box-shadow 120ms ease-out;
+}
+#homev2 .btn:active .key {
+  translate: 0 1px;
+  box-shadow: inset 0 0 0 1px #11111b1f;
+}
+@media (hover: none) {
+  #homev2 .key {
+    display: none;
+  }
+}
+#homev2 .foot-mark-wrap {
+  overflow: hidden;
+}
+#homev2 .foot-mark {
+  aspect-ratio: 1680 / 430;
+  overflow: hidden;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--edge);
+}
+#homev2 .foot-mark img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 #homev2 .btn {
   position: relative;
@@ -966,33 +1133,6 @@ html.home-v2-active main.main {
   flex-grow: 0;
   padding-left: 0 !important;
 }
-#homev2 .homev2-search .DocSearch-Button {
-  margin: 0;
-  width: 300px;
-  height: 38px;
-  padding-inline: 12px 8px;
-  justify-content: space-between;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: transparent;
-  box-shadow: none;
-  transition: border-color 120ms;
-}
-#homev2 .homev2-search .DocSearch-Button-Placeholder {
-  flex: 1;
-  text-align: start;
-  font-size: 0.9375rem;
-  color: var(--text-faint);
-}
-#homev2 .homev2-search .DocSearch-Button-Keys {
-  opacity: 0.7;
-}
-@media (hover: hover) {
-  #homev2 .homev2-search .DocSearch-Button:hover {
-    border-color: var(--edge-strong);
-    background: transparent;
-  }
-}
 @media (max-width: 767px) {
   #homev2 .top-inner {
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -1049,9 +1189,9 @@ html.home-v2-active main.main {
   -webkit-user-select: text;
   user-select: text;
   margin-top: 18px;
-  max-width: 34em;
+  max-width: 38em;
   font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.1875rem);
-  color: var(--text-secondary);
+  color: #a6adc8;
   text-wrap: balance;
 }
 #homev2 .hero-copy .actions {
@@ -1189,6 +1329,8 @@ html.home-v2-active main.main {
 }
 #homev2 .odo {
   display: inline-flex;
+  font-family: var(--font-code);
+  letter-spacing: -0.02em;
 }
 #homev2 .odo-strip {
   display: flex;
@@ -1257,49 +1399,161 @@ html.home-v2-active main.main {
 #homev2 .shot {
   margin-top: 56px;
 }
-#homev2 .gate-feats {
+#homev2 .feats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 40px 32px;
-  margin: 56px 0 0;
+  gap: 112px;
+}
+#homev2 .feat {
+  display: grid;
+  grid-template-columns: minmax(0, 9fr) minmax(0, 11fr);
+  align-items: center;
+  gap: 72px;
+  scroll-margin-top: 96px;
+}
+#homev2 .feat.flip {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+#homev2 .feat.flip .feat-copy {
+  order: 2;
+}
+#homev2 .feat-copy {
+  display: grid;
+  justify-items: start;
+}
+#homev2 .feat-copy h3 {
+  display: grid;
+  font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
+}
+#homev2 .feat-facts {
+  display: grid;
+  width: 100%;
+  gap: 28px;
+  margin: 40px 0 0;
   padding: 0;
   list-style: none;
 }
-#homev2 .gate-feats li {
+#homev2 .feat-facts li {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-content: start;
-  column-gap: 14px;
-  row-gap: 4px;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
 }
-#homev2 .gate-feats svg {
+#homev2 .feat-facts svg {
   grid-row: span 2;
-  width: 20px;
-  height: 20px;
-  margin-top: 2px;
+  align-self: start;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
   fill: none;
   stroke: var(--accent);
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#homev2 .gate-feats h3 {
-  margin: 0;
-  font-family: inherit;
-  letter-spacing: normal;
-  font-size: 1rem;
-  font-weight: 400;
-  line-height: 1.5;
+#homev2 .feat-facts:not(:has(p)) {
+  gap: 18px;
+}
+#homev2 .feat-facts li:not(:has(p)) svg {
+  grid-row: auto;
+}
+#homev2 .feat-more {
+  margin-top: 36px;
+}
+#homev2 .feat-facts h4 {
   color: var(--text);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.35;
 }
-#homev2 .gate-feats p {
-  font-size: 0.9375rem;
+#homev2 .feat-facts p {
   color: var(--text-secondary);
-  text-wrap: pretty;
+  font-size: 0.9375rem;
+  line-height: 1.45;
 }
-@media (max-width: 1100px) {
-  #homev2 .gate-feats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+#homev2 .feat.will-in :is(.feat-copy h3, .feat-facts li, .feat-more, .feat-pic) {
+  opacity: 0;
+  translate: 0 20px;
+}
+#homev2 .feat.is-in :is(.feat-copy h3, .feat-facts li, .feat-more, .feat-pic) {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 700ms cubic-bezier(0.23, 1, 0.32, 1),
+    translate 700ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+#homev2 .feat.is-in .feat-facts li:nth-child(1) {
+  transition-delay: 70ms;
+}
+#homev2 .feat.is-in .feat-facts li:nth-child(2) {
+  transition-delay: 140ms;
+}
+#homev2 .feat.is-in .feat-facts li:nth-child(3) {
+  transition-delay: 210ms;
+}
+#homev2 .feat.is-in .feat-facts li:nth-child(4) {
+  transition-delay: 280ms;
+}
+#homev2 .feat.is-in .feat-more {
+  transition-delay: 350ms;
+}
+#homev2 .feat.is-in .feat-pic {
+  transition-delay: 120ms;
+}
+#homev2 .feat-pic {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 460px;
+  border-radius: 28px;
+  background:
+    repeating-linear-gradient(135deg, #0000 0 22px, #ffffff04 22px 44px),
+    var(--panel);
+  overflow: hidden;
+}
+#homev2 .feat-pic .gt {
+  --w: 80%;
+  --gap: 12px;
+  margin-inline: 0;
+  width: 100%;
+  min-width: 0;
+}
+#homev2 .feat-pic .gt-edge {
+  display: none;
+}
+#homev2 .feat-pic .gt-slide {
+  height: 340px;
+  scale: 1;
+  opacity: 1;
+}
+#homev2 .feat-pic .gt-slide.pic {
+  background: var(--g-bg);
+}
+#homev2 #gate {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
+}
+#homev2 #gate .feat-pic {
+  min-height: 0;
+  padding-block: 12px;
+}
+@media (max-width: 900px) {
+  #homev2 .feats {
+    gap: 80px;
+  }
+  #homev2 .feat,
+  #homev2 .feat.flip,
+  #homev2 #gate {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+  #homev2 .feat.flip .feat-copy {
+    order: 0;
+  }
+  #homev2 .feat-pic {
+    min-height: 380px;
   }
 }
 #homev2 .facts {
@@ -1332,12 +1586,12 @@ html.home-v2-active main.main {
   gap: 20px;
   justify-items: start;
 }
-#homev2 .mcp-copy h2 {
-  font-size: clamp(1.75rem, 1.2rem + 1.4vw, 2.375rem);
+#homev2 .tb-c-mcp .mcp-copy h3 {
+  font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem);
   line-height: 1.1;
   letter-spacing: -0.03em;
 }
-#homev2 .mcp-copy > p {
+#homev2 .tb-c-mcp .mcp-copy > p {
   font-size: 1.0625rem;
   color: var(--text-secondary);
   text-wrap: pretty;
@@ -1508,8 +1762,7 @@ html.home-v2-active main.main {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
+  font: 400 0.75rem/1 var(--font-code);
   color: var(--text-secondary);
   background: #ffffff0f;
 }
@@ -1617,33 +1870,13 @@ html.home-v2-active main.main {
   color: var(--text);
 }
 #homev2 .foot-cols a,
-#homev2 .foot-legal a {
-  color: var(--text-secondary);
-  transition: color 120ms;
-}
 #homev2 .foot-cols a {
   font-size: 0.9375rem;
 }
 @media (hover: hover) {
-  #homev2 .foot-cols a:hover,
-  #homev2 .foot-legal a:hover {
+  #homev2 .foot-cols a:hover {
     color: var(--text);
   }
-}
-#homev2 .foot-legal {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  padding-block: 20px 28px;
-  font-size: 0.8125rem;
-  color: var(--text-faint);
-  box-shadow:
-    inset 1px 0 var(--edge),
-    inset -1px 0 var(--edge),
-    inset 0 1px var(--edge);
-}
-#homev2 .foot-legal > a {
-  margin-left: auto;
 }
 .widget-banner {
   background: color-mix(in oklab, var(--accent) 11%, var(--ground));
@@ -1772,11 +2005,6 @@ html.home-v2-active main.main {
   #homev2 .facts {
     grid-template-columns: minmax(0, 1fr);
   }
-  #homev2 .gate-feats {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-    margin-top: 40px;
-  }
   #homev2 .mcp {
     grid-template-columns: minmax(0, 1fr);
     gap: 40px;
@@ -1818,9 +2046,6 @@ html.home-v2-active main.main {
   }
   #homev2 .foot-cols div + div + div {
     padding-top: 0;
-  }
-  #homev2 .foot-legal > a {
-    margin-left: 0;
   }
   .widget-banner-sub {
     display: block;

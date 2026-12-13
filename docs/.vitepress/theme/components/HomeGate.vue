@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
 #homev2 .gt-ring {
   width: 310px;
   padding: 11px;
-  border-radius: 27px;
+  border-radius: 26px;
   border: 1px solid color-mix(in srgb, var(--g-fg) 6%, transparent);
 }
 #homev2 .gt-card {

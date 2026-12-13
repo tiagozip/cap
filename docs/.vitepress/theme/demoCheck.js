@@ -83,7 +83,7 @@ export async function judgeDemo(options) {
 }
 
 export function onDemoError(e) {
-  if (e.target?.closest?.("#demo-pane-bot, .ts")) return;
+  if (e.target?.closest?.("#demo-pane-bot, .ts, .bots-stage")) return;
   if (e.detail?.code !== "instr_blocked") return;
   show("instr_automated_browser", []);
   skipNext = true;

@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="mcp-copy">
-    <h2>{{ props.t.mcpTitle }}</h2>
+    <h3>{{ props.t.mcpTitle }}</h3>
     <p>{{ props.t.mcpBody }}</p>
     <div class="code-win mc-win">
       <div class="code-head">

@@ -14,7 +14,6 @@ const LAYERS = [
 ];
 
 const t = computed(() => ({
-  layersTitle: "Catches the browsers bots use",
   layersBody:
     "Cap evaluates every browser based on hundreds of rules, in milliseconds, and prevents them from scaling up with GPU-resistant proof of work.",
   layerList: LAYERS,
@@ -311,12 +310,11 @@ const verdict = computed(() => {
 </script>
 
 <template>
-<section id="agents" class="band">
+<section id="agents" class="band notched">
   <div class="wrap">
     <div class="frame section">
       <div class="ag-head">
-        <h2>{{ t.layersTitle }}</h2>
-        <p>{{ t.layersBody }}</p>
+        <p class="gpur-header">{{ t.layersBody }}</p>
       </div>
       <HomeLayers :items="t.layerList" />
 
@@ -495,7 +493,7 @@ const verdict = computed(() => {
   justify-items: start;
 }
 #homev2 .ag-head h2 {
-  font-size: clamp(2.125rem, 1.3rem + 2.6vw, 3.5rem);
+  font-size: clamp(1.75rem, 1.2rem + 1.4vw, 2.375rem);
   line-height: 1.02;
   letter-spacing: -0.035em;
 }
@@ -505,6 +503,18 @@ const verdict = computed(() => {
   font-size: 1.1875rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+#homev2 .ag-head p.gpur-header {
+  text-align: center;
+  margin: 0px auto;
+  margin-top: -40px;
+  margin-bottom: -20px;
+  max-width: 37em;
+  font-size: 24px;
+  font-weight: 400;
+  color: var(--text);
+  line-height: 1.3;
+  text-wrap: balance;
 }
 #homev2 .ag-link {
   position: relative;

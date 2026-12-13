@@ -1,6 +1,21 @@
 @font-face {
   font-family: "Inter";
-  src: url("/assets/inter.woff2") format("woff2");
+  src: url("/assets/fonts/inter-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenMono";
+  src: url("/assets/fonts/openmono-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenMono";
+  src: url("/assets/fonts/openmono-medium.woff2") format("woff2");
+  font-weight: 500 700;
   font-display: swap;
 }
 
@@ -8,20 +23,6 @@
   font-family: "Recife Text";
   src: url("/assets/fonts/recife-text-light.woff2") format("woff2");
   font-weight: 300;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Unica77";
-  src: url("/assets/fonts/unica77-light.woff2") format("woff2");
-  font-weight: 300;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Unica77";
-  src: url("/assets/fonts/unica77-regular.woff2") format("woff2");
-  font-weight: 400 700;
   font-display: swap;
 }
 
@@ -96,7 +97,7 @@
   --vp-c-success-1: #a6e3a1;
   --vp-c-success-soft: #a6e3a114;
 
-  --vp-font-family-base: "Unica77", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-base: "Inter", ui-sans-serif, system-ui, sans-serif;
   --vp-font-family-mono: mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --vp-nav-height: 68px;
@@ -277,7 +278,7 @@ footer {
   padding: 0 7px !important;
   border-radius: 8px;
   font-size: 15px !important;
-  font-weight: 300 !important;
+  font-weight: 400 !important;
   line-height: 32px;
   color: var(--text-secondary) !important;
   transition:
@@ -305,36 +306,81 @@ footer {
   transform: translate(-50%, -50%);
 }
 
-.VPNavBar .search .DocSearch-Button {
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button {
   width: 300px;
-  height: 38px;
+  height: 36px;
   margin: 0;
-  padding: 0 10px 0 12px;
+  padding: 0 7px 0 11px;
   justify-content: space-between;
   border: 0;
-  border-radius: 19px;
-  background: var(--ground);
-  box-shadow: inset 0 0 0 1px var(--edge-strong);
-  transition: box-shadow 100ms;
+  border-radius: 10px;
+  background: #ffffff06;
+  box-shadow:
+    inset 0 0 0 1px #ffffff0f,
+    inset 0 1px 0 #ffffff08;
+  transition:
+    background-color 120ms,
+    box-shadow 120ms;
 }
 
-.VPNavBar .search .DocSearch-Button-Placeholder {
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button-Container {
+  gap: 9px;
+}
+
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Search-Icon {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  color: var(--text-faint);
+}
+
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button-Placeholder {
   flex: 1;
   padding: 0;
   text-align: start;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 400;
   color: var(--text-faint);
 }
 
-.VPNavBar .search .DocSearch-Button-Keys {
-  opacity: 0.7;
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button-Keys {
+  gap: 3px;
+  opacity: 1;
+}
+
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button-Key,
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button-Key + .DocSearch-Button-Key {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0 5px 1px;
+  border: 0;
+  border-radius: 5px;
+  background: #ffffff08;
+  box-shadow:
+    inset 0 0 0 1px #ffffff0f,
+    inset 0 -1px 0 #ffffff12;
+  font: 500 11px/1 "OpenMono", ui-monospace, monospace;
+  color: var(--text-faint);
+}
+
+:is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button-Key:first-child:after {
+  font: 500 11px/1 "OpenMono", ui-monospace, monospace;
+  color: inherit;
 }
 
 @media (hover: hover) {
-  .VPNavBar .search .DocSearch-Button:hover {
-    background: var(--ground);
-    box-shadow: inset 0 0 0 1px #ffffff33;
+  :is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button:hover {
+    background: #ffffff0b;
+    box-shadow:
+      inset 0 0 0 1px #ffffff1a,
+      inset 0 1px 0 #ffffff0a;
+  }
+
+  :is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button:hover :is(.DocSearch-Search-Icon, .DocSearch-Button-Placeholder) {
+    color: var(--text-secondary);
   }
 }
 
@@ -363,7 +409,7 @@ footer {
   align-items: center;
   gap: 7px;
   font-size: 0.9375rem;
-  font-weight: 300;
+  font-weight: 400;
   white-space: nowrap;
   color: var(--text-secondary);
   transition: color 120ms;
@@ -1643,19 +1689,22 @@ html:lang(th) .vp-doc {
   pointer-events: none;
 }
 
-.VPNavBar .search .DocSearch-Button {
+.VPNavBar .search .DocSearch-Button,
+.homev2-search .DocSearch-Button {
   view-transition-name: search;
 }
 
-.VPNavBar .search .DocSearch-Search-Icon {
+.VPNavBar .search .DocSearch-Search-Icon,
+.homev2-search .DocSearch-Search-Icon {
   view-transition-name: search-icon;
 }
 
-.VPNavBar .search .DocSearch-Button-Keys {
+.VPNavBar .search .DocSearch-Button-Keys,
+.homev2-search .DocSearch-Button-Keys {
   view-transition-name: search-hint;
 }
 
-html:has(.VPLocalSearchBox) .VPNavBar .search :is(.DocSearch-Button, .DocSearch-Search-Icon, .DocSearch-Button-Keys) {
+html:has(.VPLocalSearchBox) :is(.VPNavBar .search, .homev2-search) :is(.DocSearch-Button, .DocSearch-Search-Icon, .DocSearch-Button-Keys) {
   view-transition-name: none;
 }
 
@@ -1687,6 +1736,12 @@ html .VPLocalSearchBox .search-esc {
 
 ::view-transition-old(search-hint) {
   animation-duration: 120ms;
+}
+
+html.search-opening::view-transition-old(search) {
+  block-size: 100%;
+  inline-size: 100%;
+  object-fit: fill;
 }
 
 ::view-transition-group(search) {
