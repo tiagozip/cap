@@ -371,6 +371,19 @@ footer {
   color: inherit;
 }
 
+@media (max-width: 767px) {
+  :is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  :is(.VPNavBar .search, #homev2 .homev2-search)
+    :is(.DocSearch-Button-Placeholder, .DocSearch-Button-Keys) {
+    display: none;
+  }
+}
+
 @media (hover: hover) {
   :is(.VPNavBar .search, #homev2 .homev2-search) .DocSearch-Button:hover {
     background: #ffffff0b;
