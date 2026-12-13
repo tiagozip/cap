@@ -121,6 +121,39 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
     }
   }, 25_000);
 
+  test("a widget that starts hidden prepares once it is shown", async () => {
+    redeems = [];
+    const page = await browser.newPage();
+    try {
+      await page.route(`${baseUrl}/`, async (route) => {
+        const res = await route.fetch();
+        const html = (await res.text())
+          .replace("<cap-widget", '<div id="step" hidden><cap-widget')
+          .replace("</cap-widget>", "</cap-widget></div>");
+        await route.fulfill({ response: res, body: html });
+      });
+      const before = challenges;
+      await page.goto(baseUrl);
+      for (let i = 0; i < 6; i++)
+        await page.mouse.move(20 + i * 30, 20 + i * 10);
+      await Bun.sleep(1500);
+      expect(challenges).toBe(before);
+      await page.evaluate(() =>
+        document.getElementById("step").removeAttribute("hidden"),
+      );
+      for (let i = 0; i < 6; i++) {
+        await page.mouse.move(200 - i * 30, 100 - i * 10);
+        await Bun.sleep(80);
+      }
+      const until = Date.now() + 12_000;
+      while (!redeems.length && Date.now() < until) await Bun.sleep(100);
+      expect(challenges).toBe(before + 1);
+      expect(redeems.length).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 25_000);
+
   test("a solved widget fetches no new challenge until it resets", async () => {
     const page = await browser.newPage();
     try {
@@ -132,7 +165,8 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
         { timeout: 10_000 },
       );
       const before = challenges;
-      for (let i = 0; i < 6; i++) await page.mouse.move(20 + i * 30, 20 + i * 10);
+      for (let i = 0; i < 6; i++)
+        await page.mouse.move(20 + i * 30, 20 + i * 10);
       await page.keyboard.press("Shift");
       await Bun.sleep(2500);
       expect(challenges).toBe(before);

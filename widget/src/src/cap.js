@@ -801,7 +801,12 @@
 
     #attachInteractionListeners() {
       this.#detachInteractionListeners();
+      let lastCheck = -Infinity;
       const handler = () => {
+        const now = performance.now();
+        if (now - lastCheck < 200) return;
+        lastCheck = now;
+        if (!this.#isVisible()) return;
         this.#detachInteractionListeners();
         this.#idleRefreshes = 0;
         this.#onFirstInteraction();
