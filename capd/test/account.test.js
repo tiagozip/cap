@@ -525,6 +525,40 @@ describe("login methods and factors", () => {
     ).toEqual({ verdict: "allow", reasons: [] });
   });
 
+  test("strangers flooding sends or texts can't block the owner's usual ISP or browser", () => {
+    const flooded = {
+      ...quiet,
+      account_known: true,
+      account_sends_1h: 40,
+      account_sends_24h: 40,
+      account_last_send_min: 2,
+      ip_sends_1h: 0,
+      ip_send_accounts_1h: 0,
+      ip_sms_accounts_1h: 0,
+      ip_sms_countries_1h: 0,
+      asn_sms_accounts_1h: 0,
+      asn_sms_countries_1h: 0,
+      phone_sms_1h: 9,
+    };
+    const reasons = (s) =>
+      evaluateAccount("otp_request", s, { method: "sms_otp" }).reasons;
+    expect(reasons({ ...flooded, account_new_isp: true })).toEqual([
+      "account_many_sends",
+      "phone_many_sms",
+    ]);
+    expect(reasons({ ...flooded, account_new_isp: false })).toEqual([]);
+    expect(
+      reasons({ ...flooded, account_known: false, account_new_isp: false }),
+    ).toEqual(["account_many_sends", "phone_many_sms"]);
+    expect(
+      reasons({
+        ...flooded,
+        account_new_isp: true,
+        account_known_device: true,
+      }),
+    ).toEqual([]);
+  });
+
   test("send requests count per account and per IP, and SMS checks toll fraud", () => {
     const sends = {
       ...quiet,
@@ -2345,14 +2379,14 @@ if (!redisAvailable) {
       );
     });
 
-    test("sms codes need a visitor and stop at 5 per account per hour", async () => {
+    test("sms codes need a visitor, and strangers and known networks each stop at 5 per account per hour", async () => {
       const account = { identifier: "texted@example.com" };
       const blind = await stepup({ account, channel: "sms" });
       expect(blind.status).toBe(400);
       expect((await blind.json()).error).toBe("sms_needs_visitor");
       expect((await stepup({ account, channel: "fax" })).status).toBe(400);
       const results = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         const t = await token(visitor(`100.64.5.${i + 1}`), account.identifier);
         await verify(t.token, account);
         const r = await (
@@ -2370,12 +2404,12 @@ if (!redisAvailable) {
             code: r.stepup.code,
           });
       }
-      expect(results.slice(0, 5).every((r) => r.success)).toBe(true);
+      expect(results.slice(0, 6).every((r) => r.success)).toBe(true);
       expect(results[0].stepup).toMatchObject({
         method: "sms_code",
         channel: "sms",
       });
-      expect(results[5].error).toBe("too_many_codes");
+      expect(results[6].error).toBe("too_many_codes");
     });
 
     test("a code asked for without a visitor never spends the owner's budget", async () => {
@@ -2388,54 +2422,27 @@ if (!redisAvailable) {
       expect(await db.get(`acq:${SK}:${account}:direct:${hour}`)).toBe("1");
     });
 
-    test("past the daily cap for strangers, each network slows down, and past the ceiling a new network still gets its first code", async () => {
+    test("past 10 stranger codes a day, strangers get one code an hour, and a familiar ISP still gets codes", async () => {
       const email = "code.cap@example.com";
       const { account } = await resolveIdentity(SK, { identifier: email });
+      const day = Math.floor(Date.now() / 86_400_000);
+      await db.send("SET", [`acqx:${SK}:${account}:${day}`, "10"]);
       const first = await token(visitor("81.2.72.1", "PT", 64530), email);
       await verify(first.token, { identifier: email });
-      const day = Math.floor(Date.now() / 86_400_000);
-      await db.send("SET", [`acqx:${SK}:${account}:${day}`, "30"]);
       const one = await (await stepup({ response: first.token })).json();
       expect(one.success).toBe(true);
       expect(one.stepup.from).toMatchObject({ country: "PT" });
-      const again = await token(visitor("81.2.72.2", "PT", 64530), email);
-      await verify(again.token, { identifier: email });
-      const two = await (await stepup({ response: again.token })).json();
-      expect(two.error).toBe("too_many_codes");
-      expect(two.retryAfter).toBeGreaterThan(800);
       const elsewhere = await token(visitor("81.2.73.1", "PT", 64531), email);
       await verify(elsewhere.token, { identifier: email });
-      const three = await (await stepup({ response: elsewhere.token })).json();
-      expect(three.success).toBe(true);
-      await db.send("SET", [`acqx:${SK}:${account}:${day}`, "200"]);
-      const far = await token(visitor("81.2.74.1", "PT", 64532), email);
-      await verify(far.token, { identifier: email });
+      const two = await (await stepup({ response: elsewhere.token })).json();
+      expect(two.error).toBe("too_many_codes");
+      expect(two.retryAfter).toBeGreaterThan(3000);
+      await db.send("HSET", [`acct:${SK}:${account}`, "ha:64532", "1"]);
+      const home = await token(visitor("81.2.74.1", "PT", 64532), email);
+      await verify(home.token, { identifier: email });
       expect(
-        (await (await stepup({ response: far.token })).json()).success,
+        (await (await stepup({ response: home.token })).json()).success,
       ).toBe(true);
-      const repeat = await token(
-        visitor("81.2.74.9", "PT", 64532),
-        email,
-        device("9"),
-      );
-      await verify(repeat.token, { identifier: email });
-      expect(
-        (await (await stepup({ response: repeat.token })).json()).error,
-      ).toBe("too_many_codes");
-      const fresh = await token(visitor("81.2.75.1", "PT", 64533), email);
-      await verify(fresh.token, { identifier: email });
-      expect(
-        (await (await stepup({ response: fresh.token })).json()).success,
-      ).toBe(true);
-      const freshAgain = await token(
-        visitor("81.2.75.7", "PT", 64533),
-        email,
-        device("7"),
-      );
-      await verify(freshAgain.token, { identifier: email });
-      expect(
-        (await (await stepup({ response: freshAgain.token })).json()).error,
-      ).toBe("too_many_codes");
     });
 
     test("a password tag that fails on 30 accounts flags the next login with it", async () => {

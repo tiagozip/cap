@@ -525,6 +525,7 @@ export function evaluateAccount(
         (s.account_network_sends_1h >= config.sendsPerHour ||
           s.account_network_sends_24h >= config.sendsPerDay ||
           (!s.account_known_network &&
+            (s.account_new_isp || !s.account_known) &&
             (s.account_last_send_min ?? 60) < 15 &&
             (s.account_sends_1h >= config.sendsPerHour * 4 ||
               s.account_sends_24h >= config.sendsPerDay * 5))),
@@ -538,7 +539,10 @@ export function evaluateAccount(
     add(method === "sms_otp" && tollFraud(s, config), "sms_toll_fraud");
     add(method === "sms_otp" && s.phone_paid === true, "phone_paid_number");
     add(
-      method === "sms_otp" && s.phone_sms_1h >= config.smsPerPhoneHour,
+      method === "sms_otp" &&
+        !s.account_known_device &&
+        (s.account_new_isp || !s.account_known) &&
+        s.phone_sms_1h >= config.smsPerPhoneHour,
       "phone_many_sms",
     );
   } else if (event === "signup") {

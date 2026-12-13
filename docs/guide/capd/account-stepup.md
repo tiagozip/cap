@@ -117,9 +117,9 @@ capd limits how much email an attacker can make you send to a victim:
 | Unused codes in a row | After 2, each new code waits longer, from 1 minute doubling up to an hour |
 | Codes to all untrusted networks together | 30 a day, each network with its own budget |
 | Past any limit | One code every 15 minutes for each network |
-| Past 200 codes a day to untrusted networks | One code every 15 minutes for the whole account, though a network's first code of the day still goes out |
+| Past 10 codes a day to untrusted networks | One code an hour to untrusted networks for the whole account |
 
-A network the account already trusts never counts toward the untrusted budget, so someone who stole the password can't keep the owner from getting a code. When capd refuses, the answer is `too_many_codes` with `retryAfter` in seconds, or `stepupError` in a report.
+A network the account already trusts, a trusted browser and an internet provider the account signed in from before never count as untrusted, so someone who stole the password can't keep the owner from getting a code. When capd refuses, the answer is `too_many_codes` with `retryAfter` in seconds, or `stepupError` in a report.
 
 ## SMS limits
 
@@ -127,9 +127,9 @@ SMS pumping is a fraud where an attacker makes your site text codes to premium-r
 
 | Limit | Default |
 | --- | --- |
-| Texts per account | 5 an hour, on top of the email limits |
+| Texts per account | 5 an hour to untrusted networks and 5 an hour to everyone else, on top of the email limits |
 | Texts per IP | 30 an hour |
-| Texts per phone number | 5 an hour |
+| Texts per phone number | 5 an hour to untrusted networks |
 | An IP that asks for texts to many accounts | Refused at 10 accounts, or 3 unusual country calling codes, in an hour |
 | A network that asks for texts to many accounts | Refused at 50 accounts with unusual country codes, or 10 unusual country codes, in an hour |
 | Texts to one number range | Refused after 10 numbers in it in an hour. The range is every digit but the last 4 |
