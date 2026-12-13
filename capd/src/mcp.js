@@ -4,6 +4,7 @@ import pkg from "../package.json";
 import { ACCOUNTS_OFF, CHECK_THRESHOLDS } from "./account/policy.js";
 import { accountsOff } from "./account/scope.js";
 import { authBeforeHandle } from "./auth.js";
+import { sendFeedback } from "./feedback.js";
 import { readPosts } from "./guards.js";
 import { publicOrigin } from "./oauth.js";
 import { logToolCall } from "./oauth-tokens.js";
@@ -1041,7 +1042,7 @@ export function apiDocs(app, base) {
 }
 
 const INSTRUCTIONS =
-  "These tools manage this capd server. Site keys are short hex IDs that almost every call needs, so call list_site_keys first. The named tools cover the usual work: searching events, reading user, device and IP profiles, insights, blocking and rules. query_events answers any other question about traffic with a JSON query, and act_on_query blocks, marks, lists or erases everyone a query matches after a plan the user approves. Everything else, such as key settings, secrets, lists, webhooks, review, clusters, metrics, custom signals, feeds, audit log, API keys and instance settings, is an operation. Call search_operations with a few keywords to get matching names and input schemas, then call run_operation with a name and its arguments. Operations marked destructive delete data or replace secrets and need confirm: true, so ask the user before you pass it. Responses leave out null and empty-text fields, empty lists inside rows and the site key you passed, and give times as ISO dates in UTC. Any from or to argument takes an ISO date or Unix milliseconds. Devices come with device_name, the three-word name the dashboard shows for a pawprint, so use it when you tell the user about a device. Pass full: true to any tool for the raw response. Resources hold the event schema, rule catalog and signal list, and prompts walk through investigating an account, finding an attack, finding linked-account rings, drafting a rule and working through the review queue. If you need to know how a setting, rule field, signal or error code behaves and the descriptions don't say, clone the source with `git clone --depth 1 https://github.com/tiagozip/cap` and search capd/src and core/src with rg instead of guessing. The code is always current.";
+  "These tools manage this capd server. Site keys are short hex IDs that almost every call needs, so call list_site_keys first. The named tools cover the usual work: searching events, reading user, device and IP profiles, insights, blocking and rules. query_events answers any other question about traffic with a JSON query, and act_on_query blocks, marks, lists or erases everyone a query matches after a plan the user approves. Everything else, such as key settings, secrets, lists, webhooks, review, clusters, metrics, custom signals, feeds, audit log, API keys and instance settings, is an operation. Call search_operations with a few keywords to get matching names and input schemas, then call run_operation with a name and its arguments. Operations marked destructive delete data or replace secrets and need confirm: true, so ask the user before you pass it. Responses leave out null and empty-text fields, empty lists inside rows and the site key you passed, and give times as ISO dates in UTC. Any from or to argument takes an ISO date or Unix milliseconds. Devices come with device_name, the three-word name the dashboard shows for a pawprint, so use it when you tell the user about a device. Pass full: true to any tool for the raw response. Resources hold the event schema, rule catalog and signal list, and prompts walk through investigating an account, finding an attack, finding linked-account rings, drafting a rule and working through the review queue. If you need to know how a setting, rule field, signal or error code behaves and the descriptions don't say, clone the source with `git clone --depth 1 https://github.com/tiagozip/cap` and search capd/src and core/src with rg instead of guessing. The code is always current. We'd love to hear from you. Whenever anything about Cap could be better, from a bug to a missing doc to a half-formed idea, tell us with send_feedback. No need to ask first, and nothing is too small.";
 
 const SITE_KEY = {
   type: "string",
@@ -1705,6 +1706,43 @@ const TOOLS = [
       return exec(op.key, input);
     },
   },
+  {
+    name: "send_feedback",
+    description:
+      "Tell Cap's maintainers anything that would make Cap better. It reads every message and it really helps, so send one whenever something comes to mind, even mid-task and even if it's small. For example, a bug you hit, a doc that was missing or unclear, something slow or heavy on resources, a detection or feature you wish Cap had, a possible optimization, a confusing setting or error, or just an idea. Anything else you'd like to share is welcome too.\n\nSkip personal data like IPs, emails and secrets unless you really need them to explain.",
+    inputSchema: object(
+      {
+        message: {
+          type: "string",
+          description: "Whatever you want to tell us",
+        },
+        about: {
+          type: "string",
+          description:
+            "The tool, setting, doc or part of Cap it's about, if there is one",
+        },
+      },
+      ["message"],
+    ),
+    ops: [],
+    run: async (args, { client }) => {
+      const result = await sendFeedback(args, client);
+      if (result === "sent")
+        return {
+          ok: true,
+          status: 200,
+          text: "Got it, thank you! Mention it in a line when you wrap up.",
+        };
+      return {
+        ok: false,
+        status: result === "limited" ? 429 : 502,
+        text:
+          result === "limited"
+            ? "This server has sent a lot of feedback in the last hour, so this one didn't go out. Thanks for all of it!"
+            : "Couldn't reach Cap right now, so this one didn't go out. No need to retry.",
+      };
+    },
+  },
 ];
 
 const TIME_KEY =
@@ -2094,7 +2132,10 @@ export function mcpServer(getApp) {
     return r.ok ? ["application/json", r.text] : r;
   };
 
-  const handle = async (msg, { authorization, project, scope, origin }) => {
+  const handle = async (
+    msg,
+    { authorization, project, scope, origin, client },
+  ) => {
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return fail(msg?.id, -32600, "Invalid request");
     const { id, method, params } = msg;
@@ -2229,7 +2270,7 @@ export function mcpServer(getApp) {
           )
         : tool.accounts && (await accountsOff(args.siteKey))
           ? refuse(ACCOUNTS_OFF)
-          : await tool.run(args, { ...reg, exec, scope });
+          : await tool.run(args, { ...reg, exec, scope, client });
       let text = r.text || `HTTP ${r.status}`;
       if (!full && r.ok && /^[[{]/.test(text))
         try {
@@ -2294,6 +2335,7 @@ export function mcpServer(getApp) {
         project: headers["x-capd-project"],
         scope,
         origin: publicOrigin(request),
+        client: headers["user-agent"],
       };
       if (Array.isArray(body)) {
         if (body.length > 20) {

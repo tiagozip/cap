@@ -189,6 +189,37 @@ if (!redisAvailable) {
       for (const t of tools) expect(t.description.length).toBeGreaterThan(40);
     });
 
+    test("send_feedback forwards the message to Cap", async () => {
+      const got = [];
+      const sink = Bun.serve({
+        port: 0,
+        fetch: async (req) => {
+          got.push(await req.json());
+          return Response.json({ ok: true });
+        },
+      });
+      process.env.CAP_FEEDBACK_URL = `http://127.0.0.1:${sink.port}/v1/feedback`;
+      try {
+        const r = await tool(readonly, "send_feedback", {
+          message: "search_events could take a device name",
+          about: "search_events",
+        });
+        expect(r.isError).toBe(false);
+        expect(r.text).toContain("thank you");
+        expect(got).toHaveLength(1);
+        expect(got[0].message).toBe("search_events could take a device name");
+        expect(got[0].about).toBe("search_events");
+        expect(got[0].id).toMatch(/^[A-Za-z0-9_-]{8}$/);
+        sink.stop(true);
+        const down = await tool(full, "send_feedback", { message: "hi" });
+        expect(down.isError).toBe(true);
+        expect(down.text).toContain("didn't go out");
+      } finally {
+        delete process.env.CAP_FEEDBACK_URL;
+        sink.stop(true);
+      }
+    });
+
     test("read-only keys don't see write tools or write operations", async () => {
       const ro = (await rpc(readonly, "tools/list")).json.result.tools;
       const names = ro.map((t) => t.name);
