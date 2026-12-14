@@ -43,9 +43,15 @@ if (!redisAvailable) {
   const { server } = await import("../src/server.js");
   const { policyRoutes } = await import("../src/policy-routes.js");
   const { db } = await import("../src/db.js");
-  const { getRatelimit, getCorsDefault, getHeaders } = await import(
-    "../src/settings-cache.js"
-  );
+  const {
+    getRatelimit,
+    getCorsDefault,
+    getHeaders,
+    setCorsDefault,
+    setFiltering,
+    setHeaders,
+    setRatelimit,
+  } = await import("../src/settings-cache.js");
   const { applySettingsFile, readSettingsFile } = await import(
     "../src/settings-file.js"
   );
@@ -79,6 +85,10 @@ if (!redisAvailable) {
     await events.updateSettings(events.analyticsDefaults);
     const keys = await db.send("KEYS", [`${process.env.REDIS_PREFIX}*`]);
     if (keys.length) await db.send("DEL", keys);
+    setRatelimit(null);
+    setCorsDefault(null);
+    setFiltering(null);
+    setHeaders({ ipHeader: "", countryHeader: "", asnHeader: "" });
   });
 
   describe("settings file", () => {

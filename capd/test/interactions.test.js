@@ -1,13 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
 import { RedisClient } from "bun";
-import {
-  boundValues,
-  generateChallenge,
-  generateInstrumentation,
-  serializeBound,
-} from "capjs-core";
+import { generateChallenge, generateInstrumentation } from "capjs-core";
 import { Elysia } from "elysia";
+import { instrPayload } from "./fixtures/instr-payload.js";
 
 let redisAvailable = false;
 try {
@@ -68,8 +64,8 @@ if (!redisAvailable) {
         return meta;
       },
     });
-    const solve = (ia, p = null) => {
-      const d = serializeBound({
+    const solve = (ia, p = null) =>
+      instrPayload(meta, {
         v: 1,
         el: 0,
         p,
@@ -79,13 +75,6 @@ if (!redisAvailable) {
         ia,
         bh: null,
       });
-      const vals = boundValues(meta.binding, d);
-      return {
-        i: meta.id,
-        state: Object.fromEntries(meta.vars.map((v, i) => [v, vals[i]])),
-        d,
-      };
-    };
     return { challenge, meta, solve };
   };
   const login = await call("/auth/login", { admin_key: process.env.ADMIN_KEY });

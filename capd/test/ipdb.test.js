@@ -21,8 +21,14 @@ try {
   redisAvailable = true;
 } catch {}
 
+const hasDbs = ["dbip-country.mmdb", "dbip-asn.mmdb"].every((f) =>
+  existsSync(join(import.meta.dir, "../data", f)),
+);
+
 if (!redisAvailable) {
   test.skip(`ipdb skipped (no redis at ${REDIS_URL})`, () => {});
+} else if (!hasDbs) {
+  test.skip("ipdb skipped (no IP databases in capd/data)", () => {});
 } else {
   const dir = mkdtempSync(join(tmpdir(), "capd-ipdb-"));
   process.env.DATA_DIR = dir;

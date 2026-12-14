@@ -20,12 +20,10 @@ if (!redisAvailable) {
   const { siteverifyServer } = await import("../src/siteverify.js");
   const { db } = await import("../src/db.js");
   const { hashSecret } = await import("../src/secret-hash.js");
-  const {
-    boundValues,
-    generateChallenge,
-    generateInstrumentation,
-    serializeBound,
-  } = await import("capjs-core");
+  const { generateChallenge, generateInstrumentation } = await import(
+    "capjs-core"
+  );
+  const { instrPayload } = await import("./fixtures/instr-payload.js");
 
   const app = new Elysia().use(capServer).use(siteverifyServer);
   const tag = Math.random().toString(16).slice(2, 10);
@@ -92,7 +90,7 @@ if (!redisAvailable) {
         return meta;
       },
     });
-    const d = serializeBound({
+    const instr = instrPayload(meta, {
       v: 1,
       el: 0,
       p: null,
@@ -103,12 +101,6 @@ if (!redisAvailable) {
       bh: null,
       ...fields,
     });
-    const vals = boundValues(meta.binding, d);
-    const instr = {
-      i: meta.id,
-      state: Object.fromEntries(meta.vars.map((v, i) => [v, vals[i]])),
-      d,
-    };
     return post(`/${siteKey}/redeem`, {
       token: ch.token,
       solutions: [{ instr }],
