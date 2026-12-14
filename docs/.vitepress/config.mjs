@@ -178,7 +178,7 @@ const UI = {
     compliance: "Compliance",
     demo: "Demo",
     server: "Server",
-    howItWorks: "How it works",
+    howItWorks: "Internals",
     overview: "Overview",
     more: "More",
     editLink: "Edit this page on GitHub",
@@ -187,7 +187,6 @@ const UI = {
     next: "Next page",
     lastUpdated: "Last updated",
     returnToTop: "Return to top",
-    libraries: "Libraries",
     accounts: "Accounts",
     install: "Install",
     sidebarMenu: "Menu",
@@ -223,7 +222,7 @@ const UI = {
     compliance: "合规",
     demo: "演示",
     server: "服务端",
-    howItWorks: "工作原理",
+    howItWorks: "内部原理",
     overview: "概览",
     more: "更多",
     editLink: "在 GitHub 上编辑此页",
@@ -232,7 +231,6 @@ const UI = {
     next: "下一页",
     lastUpdated: "最后更新于",
     returnToTop: "返回顶部",
-    libraries: "库",
     accounts: "账户",
     install: "安装",
     sidebarMenu: "菜单",
@@ -272,7 +270,7 @@ const UI = {
     compliance: "Compliance",
     demo: "Demo",
     server: "Server",
-    howItWorks: "Funktionsweise",
+    howItWorks: "Interna",
     overview: "Überblick",
     more: "Mehr",
     editLink: "Diese Seite auf GitHub bearbeiten",
@@ -281,7 +279,6 @@ const UI = {
     next: "Nächste Seite",
     lastUpdated: "Zuletzt aktualisiert",
     returnToTop: "Nach oben",
-    libraries: "Bibliotheken",
     accounts: "Konten",
     install: "Installation",
     sidebarMenu: "Menü",
@@ -321,7 +318,7 @@ const UI = {
     compliance: "Conformité",
     demo: "Démo",
     server: "Serveur",
-    howItWorks: "Fonctionnement",
+    howItWorks: "Fonctionnement interne",
     overview: "Vue d'ensemble",
     more: "Plus",
     editLink: "Modifier cette page sur GitHub",
@@ -330,7 +327,6 @@ const UI = {
     next: "Page suivante",
     lastUpdated: "Dernière mise à jour",
     returnToTop: "Retour en haut",
-    libraries: "Bibliothèques",
     accounts: "Comptes",
     install: "Installation",
     sidebarMenu: "Menu",
@@ -370,7 +366,7 @@ const UI = {
     compliance: "การปฏิบัติตามข้อกำหนด",
     demo: "เดโม",
     server: "เซิร์ฟเวอร์",
-    howItWorks: "วิธีการทำงาน",
+    howItWorks: "กลไกภายใน",
     overview: "ภาพรวม",
     more: "เพิ่มเติม",
     editLink: "แก้ไขหน้านี้บน GitHub",
@@ -379,7 +375,6 @@ const UI = {
     next: "หน้าถัดไป",
     lastUpdated: "อัปเดตล่าสุด",
     returnToTop: "กลับขึ้นด้านบน",
-    libraries: "ไลบรารี",
     accounts: "บัญชี",
     install: "การติดตั้ง",
     sidebarMenu: "เมนู",
@@ -464,6 +459,7 @@ const mainSidebar = (loc) => {
         { text: t.options, link: `${p}/guide/capd/options.md` },
         { text: "Cloudflare Workers", link: `${p}/guide/capd/workers.md` },
         { text: "Webhooks", link: `${p}/guide/capd/webhooks.md` },
+        { text: t.core, link: `${p}/guide/capjs-core.md` },
       ],
     },
     {
@@ -504,14 +500,6 @@ const mainSidebar = (loc) => {
       ],
     },
     {
-      text: t.libraries,
-      collapsed: true,
-      items: [
-        { text: t.core, link: `${p}/guide/capjs-core.md` },
-        { text: t.community, link: `${p}/guide/community.md` },
-      ],
-    },
-    {
       text: t.howItWorks,
       collapsed: true,
       items: [
@@ -529,7 +517,7 @@ const mainSidebar = (loc) => {
         { text: t.benchmark, link: `${p}/guide/benchmark.md` },
         { text: t.compliance, link: `${p}/guide/compliance.md` },
         { text: t.demo, link: `${p}/guide/demo.md` },
-        { text: "GitHub", link: GITHUB_URL },
+        { text: t.community, link: `${p}/guide/community.md` },
       ],
     },
   ];
@@ -546,13 +534,21 @@ const mainSidebar = (loc) => {
 const sidebarFor = (loc) => {
   const p = LOCALE_INFO[loc].prefix;
   const compare = compareSidebar(loc);
+  const icons = ["rocket", "square-rounded-check", "server", "user-shield", "shield-lock", "bulb", "dots"];
+  const main = mainSidebar(loc).map((item, i) => ({
+    ...item,
+    text: `${readFileSync(new URL(`../node_modules/@tabler/icons/icons/outline/${icons[i]}.svg`, import.meta.url), "utf8")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<svg[^>]*>/, '<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">')
+      .replace(/\s*\n\s*/g, "")}<span>${item.text}</span>`,
+  }));
   return {
     [`${p}/guide/best-captcha-alternatives`]: compare,
     [`${p}/guide/captcha-conversion-rate`]: compare,
     [`${p}/guide/open-source-captcha`]: compare,
     [`${p}/guide/mobile-form-bot-protection`]: compare,
     [`${p}/guide/alternatives/`]: compare,
-    [`${p}/`]: mainSidebar(loc),
+    [`${p}/`]: main,
   };
 };
 
