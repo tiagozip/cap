@@ -141,7 +141,7 @@ const remove = async () => {
 
 {#snippet credentials(m)}
   {#if m === "maxmind"}
-    <div class="flex w-full flex-col gap-4 md:max-w-sm">
+    <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
       <Field label="MaxMind account ID" for="mm-account">
         <Input id="mm-account" inputmode="numeric" autocomplete="off" invalid={invalid === "mm-account"} aria-describedby={invalid === "mm-account" ? "ipdb-error" : undefined} bind:value={accountId} />
       </Field>
@@ -150,7 +150,7 @@ const remove = async () => {
       </Field>
     </div>
   {:else if m === "ipinfo"}
-    <div class="flex w-full flex-col gap-4 md:max-w-sm">
+    <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
       <Field label="IPInfo token" for="ipinfo-token">
         <Input id="ipinfo-token" type="password" autocomplete="off" invalid={invalid === "ipinfo-token"} aria-describedby={invalid === "ipinfo-token" ? "ipdb-error" : undefined} bind:value={token} />
       </Field>
@@ -177,10 +177,10 @@ const remove = async () => {
 
 {#snippet status()}
   {#if actionError || serverError || loadError}
-    <p id="ipdb-error" class="text-sm text-destructive md:text-end" role="alert">{actionError || serverError || loadError}</p>
+    <p id="ipdb-error" class="text-sm text-destructive @2xl/row:text-end" role="alert">{actionError || serverError || loadError}</p>
   {/if}
   {#if progress}
-    <div class="flex w-full flex-col gap-1.5 md:max-w-sm" role="status">
+    <div class="flex w-full flex-col gap-1.5 @2xl/row:max-w-sm" role="status">
       <div class="flex items-center justify-between gap-3 text-sm">
         <span class="truncate">{progress.file ? `Downloading ${progress.file}` : "Starting download"}</span>
         <span class="text-muted-foreground tabular-nums">{percent === null ? bytes(progress.downloaded) : `${percent}%`}</span>
@@ -234,7 +234,7 @@ const remove = async () => {
       </div>
       {#snippet below()}
         {#if updateOpen}
-          <p class="text-sm text-muted-foreground md:text-end">Enter your credentials again to download a fresh copy.</p>
+          <p class="text-sm text-muted-foreground @2xl/row:text-end">Enter your credentials again to download a fresh copy.</p>
           {@render credentials(data.mode)}
         {/if}
         {@render status()}

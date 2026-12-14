@@ -51,9 +51,9 @@ const customize = (on) => {
     for="cfgAccessDefaults"
     help={form.accessCustom ? undefined : `${serverSummary[0].toUpperCase()}${serverSummary.slice(1)}.`}
   >
-    <div class="flex items-center gap-3">
+    <div class="flex w-full items-center justify-between gap-3 @2xl/row:w-auto @2xl/row:justify-end">
       {#if !form.accessCustom}
-        <Button size="sm" variant="ghost" href={pageHref(`/settings/security`)}>
+        <Button size="sm" variant="ghost" class="@max-2xl/row:-ms-2.5" href={pageHref(`/settings/security`)}>
           Change defaults
           <Icon name="right" size={13} />
         </Button>
@@ -69,7 +69,7 @@ const customize = (on) => {
     label="Rate limit"
     help="Blank uses the server default of {max} every {seconds} seconds."
   >
-    <div class="flex flex-col gap-1.5 md:items-end">
+    <div class="flex flex-col gap-1.5 @2xl/row:items-end">
       <div class="flex items-center gap-2 text-sm whitespace-nowrap text-muted-foreground">
         <Input
           id="cfgRatelimitMax"
@@ -102,12 +102,12 @@ const customize = (on) => {
     </div>
   </Row>
 
-  <div>
+  <div class="@container/cors">
     <Row label="Restrict allowed domains" for="cfgCorsEnabled" help="Only these sites can use this key.">
       <Switch id="cfgCorsEnabled" bind:checked={form.corsOn} />
     </Row>
     {#if form.corsOn}
-      <div class="-mt-2 flex w-full flex-col gap-1.5 pb-5 md:ms-auto md:max-w-sm">
+      <div class="-mt-2 flex w-full flex-col gap-1.5 pb-5 @2xl/cors:ms-auto @2xl/cors:max-w-sm">
         <OriginList
           id="cfgOrigin"
           bind:values={form.origins}
@@ -123,7 +123,7 @@ const customize = (on) => {
     <Switch id="cfgBlockNonBrowserUA" bind:checked={form.blockNonBrowserUA} />
   </Row>
 
-  <div>
+  <div class="@container/hdr">
     <Row
       label="Block requests missing browser headers"
       for="cfgRequiredHeadersEnabled"
@@ -137,7 +137,7 @@ const customize = (on) => {
       />
     </Row>
     {#if form.headersOn}
-      <fieldset class="-mt-2 grid w-full gap-x-6 gap-y-2.5 pb-5 sm:grid-cols-2 md:ms-auto md:max-w-md">
+      <fieldset class="min-w-0 -mt-2 grid w-full gap-x-6 gap-y-2.5 pb-5 @md/hdr:grid-cols-2 @2xl/hdr:ms-auto @2xl/hdr:max-w-md">
         <legend class="sr-only">Required headers</legend>
         {#each BROWSER_HEADERS as h (h)}
           <label class="flex cursor-pointer items-center gap-2.5">

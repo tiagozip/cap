@@ -18,6 +18,7 @@ let {
   href,
   onpeek,
   visible = 8,
+  label,
   class: cls = "",
 } = $props();
 
@@ -51,18 +52,20 @@ const filtered = $derived(
 const share = (r) => (r.n ? (r.blocked ?? 0) / r.n : 0);
 
 const ordered = (list) =>
-  sort === "n" || !tab.risk
-    ? list
-    : [...list].sort(
-        (a, b) =>
-          (b.n >= 5 ? share(b) : -1) - (a.n >= 5 ? share(a) : -1) || b.n - a.n,
-      );
+  [...list].sort(
+    (a, b) =>
+      (sort === "n" || !tab.risk
+        ? 0
+        : (b.n >= 5 ? share(b) : -1) - (a.n >= 5 ? share(a) : -1)) ||
+      b.n - a.n ||
+      tab.name(a).localeCompare(tab.name(b)),
+  );
 </script>
 
 {#snippet sorter(id, label, width = "w-16")}
   <button
     type="button"
-    class="-mx-1 flex h-6 {width} shrink-0 items-center justify-end gap-0.5 rounded px-1 outline-none transition-[color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground {sort === id ? 'text-foreground' : ''}"
+    class="-mx-1 flex h-6 {width} shrink-0 items-center justify-end gap-0.5 rounded px-1 outline-none duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground {sort === id ? 'text-foreground' : ''}"
     aria-pressed={sort === id}
     title="Sort by {label.toLowerCase()}"
     onclick={() => (sort = id)}
@@ -108,10 +111,10 @@ const ordered = (list) =>
         style:background="color-mix(in oklab, {tint} 10%, transparent)"
         style:--delay="{Math.min(i, 8) * 28}ms"
       ></span>
-      <span data-bone="ignore" class="trail absolute inset-0 rounded-md bg-foreground/0 transition-[background-color] duration-100 [@media(hover:hover)]:group-hover:bg-foreground/[0.035]"></span>
+      <span data-bone="ignore" class="trail absolute inset-0 rounded-md bg-foreground/0 duration-100 [@media(hover:hover)]:group-hover:bg-foreground/[0.035]"></span>
       <span class="relative flex min-w-0 flex-1 items-center gap-2">
         {#if tab.icon}{@render tab.icon(r)}{/if}
-        <span class={"line-clamp-2 leading-5"}>{tab.name(r)}</span>
+        <span class="line-clamp-3 leading-5">{tab.name(r)}</span>
       </span>
       {#if tab.risk}
         <span class="relative shrink-0 text-right text-xs tabular-nums w-10 {s >= 0.1 ? 'font-medium text-destructive' : 'text-muted-foreground'}">
@@ -152,6 +155,7 @@ const ordered = (list) =>
 <div class="flex flex-1 flex-col">
   <div class="overflow-x-auto px-1 pb-1">
     <SlidingTabs
+      {label}
       tabs={tabs.map((t) => ({ id: t.id, label: t.label }))}
       bind:value={active}
       flat

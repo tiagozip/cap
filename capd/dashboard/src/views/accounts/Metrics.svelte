@@ -137,10 +137,10 @@ const current = $derived(
       {#if metricSentence(m).toLowerCase().replace(" over ", " in ") !== m.name.toLowerCase()}<p class="mb-3 text-xs text-pretty text-muted-foreground">{metricSentence(m)}</p>{/if}
       {#if m.rules.length}
         <p class="mb-2 text-xs text-pretty text-muted-foreground">
-          Used by {#each m.rules as r, i (r.id)}{i ? ", " : ""}<a href={pageHref(`/keys/${sk}/protection`)} class="outline-none focus-visible:underline [@media(hover:hover)]:hover:underline {r.enabled ? 'text-foreground' : ''}" title={r.enabled ? undefined : "This rule is turned off"}>{r.name}</a>{/each}
+          Used by {#each m.rules as r, i (r.id)}{i ? ", " : ""}<a href={pageHref(`/keys/${sk}/protection`)} class="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline {r.enabled ? 'text-foreground' : ''}" title={r.enabled ? undefined : "This rule is turned off"}>{r.name}</a>{/each}
         </p>
       {/if}
-      <div class="flex items-center justify-between gap-3 border-b border-border py-1.5 text-xs text-muted-foreground" aria-hidden="true"><span>Top {FIELD_NAMES[m.per]?.[1] ?? m.per}</span><span>Count</span></div>
+      {#if m.top?.length}<div class="flex items-center justify-between gap-3 border-b border-border py-1.5 text-xs text-muted-foreground" aria-hidden="true"><span>Top {FIELD_NAMES[m.per]?.[1] ?? m.per}</span><span>Count</span></div>{/if}
       <EntityList size={m.top?.length ?? 0} more={showAll ? 0 : Math.max(0, (m.top?.length ?? 0) - 5)} onmore={() => (showAll = true)} empty="Nothing counted yet" class="[&_li_a]:min-h-6 [&_li_a]:leading-5">
         {#each (showAll ? m.top : m.top.slice(0, 5)) as v (v.value)}
           {@const text = valueText(m, v)}
@@ -170,8 +170,9 @@ const current = $derived(
     siteKey={sk}
     metric={editing.metric}
     onclose={() => (editing = null)}
-    onsaved={() => {
+    onsaved={(saved) => {
       editing = null;
+      if (saved?.id) picked = saved.id;
       load();
       refreshFields();
     }}

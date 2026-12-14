@@ -112,7 +112,7 @@ async function save() {
         {@const type = typeOf(c)}
         <li class="flex items-start gap-1.5">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-border bg-muted p-1">
-            <Select id="csigField{i}" size="sm" class="w-44 max-w-full" aria-label="Condition {i + 1} field" value={c.field} onchange={(e) => setField(c, e.currentTarget.value)}>
+            <Select id="csigField{i}" size="sm" class="w-full sm:w-auto sm:max-w-full" aria-label="Condition {i + 1} field" value={c.field} onchange={(e) => setField(c, e.currentTarget.value)}>
               {#each STAGES as [stage, label] (stage)}
                 <optgroup {label}>
                   {#each fieldsIn(stage) as [id, f] (id)}
@@ -138,7 +138,7 @@ async function save() {
                     inputmode={type === "number" || type === "keyed" ? "decimal" : undefined}
                     step={type === "number" || type === "keyed" ? "any" : undefined}
                     list={c.field === "account_signal" ? "csigSignals" : undefined}
-                    placeholder={type === "flag" ? "generated_email" : "Value"}
+                    placeholder={c.field === "account_signal" ? "new_device" : type === "flag" ? "generated_email" : "Value"}
                     bind:value={c.value}
                   />
                 </div>
@@ -188,7 +188,7 @@ async function save() {
   </datalist>
 
   {#snippet footer()}
-    <Button onclick={onclose}>Cancel</Button>
+    <Button variant="ghost" onclick={onclose}>Cancel</Button>
     <Button variant="primary" loading={busy} onclick={save}>{signal ? "Save signal" : "Add signal"}</Button>
   {/snippet}
 </Dialog>

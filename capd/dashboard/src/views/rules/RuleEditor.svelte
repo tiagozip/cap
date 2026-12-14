@@ -39,7 +39,13 @@ let {
 } = $props();
 
 let lists = $state(
-  untrack(() => initialLists.filter((l) => !l.id.startsWith("blk_"))),
+  untrack(() =>
+    initialLists.filter(
+      (l) =>
+        !l.id.startsWith("blk_") ||
+        rule?.conditions?.some((c) => c.field === "list" && c.value === l.id),
+    ),
+  ),
 );
 let listEditor = $state(null);
 let lastList = "";
@@ -235,8 +241,8 @@ async function save() {
     <ol class="relative flex flex-col gap-1.5" bind:this={condsEl}>
       {#each draft.conditions as c, i (c)}
         {@const type = typeOf(c)}
-        <li class="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-start gap-1.5" out:sink animate:settle>
-          <span class="flex h-9 items-center justify-end text-sm text-muted-foreground">
+        <li class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1.5 sm:grid-cols-[2.75rem_minmax(0,1fr)_auto]" out:sink animate:settle>
+          <span class="flex items-center text-sm text-muted-foreground max-sm:col-span-2 max-sm:-mb-0.5 max-sm:ps-1 sm:h-9 sm:justify-end">
             {#key i === 0 ? "where" : draft.match}
               <span>{i === 0 ? "where" : draft.match === "any" ? "or" : "and"}</span>
             {/key}
@@ -245,7 +251,7 @@ async function save() {
             <Select
               id="condField{i}"
               size="sm"
-              class="w-40 max-w-full"
+              class="w-40 max-w-full max-sm:w-full"
               aria-label="Condition {i + 1} field"
               value={c.field}
               onchange={(e) => setField(c, e.currentTarget.value)}
@@ -264,7 +270,7 @@ async function save() {
             <Select
               id="condOp{i}"
               size="sm"
-              class="w-28 max-w-full"
+              class="w-28 max-w-full max-sm:w-full"
               aria-label="Condition {i + 1} comparison"
               bind:value={c.op}
               options={(catalog.ops[type] ?? []).map((o) => [o, OP_LABELS[o]])}
@@ -335,7 +341,7 @@ async function save() {
       {/each}
     </ol>
 
-    <div class="pl-[3.125rem]">
+    <div class="ps-1 sm:ps-[3.125rem]">
       <Button variant="ghost" size="sm" class="-ml-2 pl-1.5" onclick={addCondition}>
         <Icon name="plus" size={14} />
         Add a condition
@@ -427,7 +433,7 @@ async function save() {
   </datalist>
 
   {#snippet footer()}
-    <Button onclick={onclose}>Cancel</Button>
+    <Button variant="ghost" onclick={onclose}>Cancel</Button>
     <Button variant="primary" loading={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={save}>{editing ? "Save rule" : "Add rule"}</Button>
   {/snippet}
 </Dialog>

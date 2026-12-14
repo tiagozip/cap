@@ -7,6 +7,7 @@ let {
   class: className,
   side = "bottom",
   sideOffset = 4,
+  collisionPadding = 12,
   align = "center",
   alignOffset = 0,
   portalProps,
@@ -21,6 +22,7 @@ let {
     bind:ref
     {side}
     {sideOffset}
+    {collisionPadding}
     {align}
     {alignOffset}
     data-slot="select-content"

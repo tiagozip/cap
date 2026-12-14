@@ -37,7 +37,7 @@ export const scoreTone = (v) =>
     : v >= 70
       ? "text-destructive"
       : v >= 40
-        ? "text-warning"
+        ? "text-warning-ink"
         : "text-foreground";
 
 export const scoreWord = (v) =>
@@ -139,7 +139,7 @@ export const changeOf = (cur, prev, badUp) => {
         ? "text-muted-foreground"
         : (t.dir === "up") === badUp
           ? "text-destructive"
-          : "text-success",
+          : "text-success-ink",
   };
 };
 

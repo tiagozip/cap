@@ -11,6 +11,7 @@ import {
 } from "../../components/ui/index.js";
 import { EVENT_TYPES } from "../../lib/catalog.svelte.js";
 import { compact } from "../../lib/format.js";
+import { hasGeoSource } from "../../lib/state.svelte.js";
 import { FILTER_LABELS, filterValueLabel, splitFilter } from "./labels.js";
 
 let {
@@ -196,8 +197,11 @@ const suggestions = $derived.by(() => {
   }
   const w = word.replace(/^-/, "").toLowerCase();
   const neg = word.startsWith("-") ? "-" : "";
+  const geo = w || hasGeoSource();
   const fields = FIELDS.filter(
-    ([k]) => k.startsWith(w) || FILTER_LABELS[k].toLowerCase().startsWith(w),
+    ([k]) =>
+      (geo || !["country", "city", "asn_org", "asn"].includes(k)) &&
+      (k.startsWith(w) || FILTER_LABELS[k].toLowerCase().startsWith(w)),
   ).map(([k, hint]) => ({
     kind: "field",
     f: k,
@@ -374,8 +378,8 @@ const keydown = (e) => {
       aria-controls="evSearchList"
       aria-autocomplete="list"
       aria-activedescendant={open && (moved || !suggestions[active]?.any) ? `evSearchOpt${active}` : undefined}
-      class="h-7 min-w-40 px-1"
-      placeholder={filters.length ? "Add a filter" : "Search, or filter with country:US"}
+      class="h-7 min-w-24 px-1"
+      placeholder={filters.length ? "Add a filter" : hasGeoSource() ? "Search, or filter with country:US" : "Search, or filter with outcome:block"}
       oninput={() => {
         focused = true;
         active = 0;

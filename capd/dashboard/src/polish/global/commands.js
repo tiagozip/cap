@@ -52,6 +52,22 @@ const tabLabel = (t) =>
       ? "Key settings"
       : t.label;
 
+const SIDEBAR = [
+  "activity",
+  "events",
+  "gate",
+  "protection",
+  "configuration",
+  "accounts",
+  "clusters",
+  "explore",
+  "users",
+  "signals",
+  "account-settings",
+  "project",
+  "audit",
+];
+
 const SECTIONS = [
   ["security", "Default protection", "shield", "rules difficulty"],
   ["ipdata", "Visitor location", "mapPin", "geoip country asn database"],
@@ -87,7 +103,10 @@ export function buildCommands() {
   const list = pageCommands();
 
   if (key)
-    for (const t of KEY_TABS) {
+    for (const t of KEY_TABS.toSorted(
+      (a, b) =>
+        (SIDEBAR.indexOf(a.id) + 1 || 99) - (SIDEBAR.indexOf(b.id) + 1 || 99),
+    )) {
       if (isAccountTab(t.id) && !accountsOn(key.siteKey)) continue;
       if (t.id === "gate" && !key.gate) continue;
       list.push({
@@ -96,6 +115,7 @@ export function buildCommands() {
         label: tabLabel(t),
         keywords: t.id === "accounts" ? "accounts" : undefined,
         icon: TAB_ICONS[t.id],
+        deep: !SIDEBAR.includes(t.id) || undefined,
         current:
           onKey && keyTab(tab) === t.id && app.key?.siteKey === key.siteKey,
         run: () => navigate({ view: "key", siteKey: key.siteKey, tab: t.id }),
@@ -126,7 +146,7 @@ export function buildCommands() {
       group: "Site keys",
       label: k.name,
       hint: k.solvesLast24h
-        ? `${compact(k.solvesLast24h)} solves in 24h`
+        ? `${compact(k.solvesLast24h)} ${k.solvesLast24h === 1 ? "solve" : "solves"} in 24h`
         : "No solves in 24h",
       icon: "key",
       keywords: k.siteKey,

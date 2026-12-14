@@ -97,9 +97,7 @@ const signed = (n) =>
     <Segmented label="Range" size="sm" bind:value={range} options={RANGES} />
   </div>
 
-  {#if !ready}
-    <p class="text-sm text-muted-foreground">Finish the conditions to see what this rule would have changed.</p>
-  {:else if failed && !data}
+  {#if failed && !data}
     <p class="text-sm text-pretty text-muted-foreground">{failed}</p>
   {:else if !data}
     <p class="min-h-5 text-sm text-muted-foreground">Replaying past account events</p>

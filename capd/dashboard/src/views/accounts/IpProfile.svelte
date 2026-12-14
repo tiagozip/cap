@@ -33,7 +33,7 @@ import Section from "./Section.svelte";
 
 const OUTCOMES = {
   denied: ["Denied", "text-destructive"],
-  challenged: ["Asked for a code", "text-warning"],
+  challenged: ["Asked for a code", "text-warning-ink"],
   failed: ["Failed", "text-destructive"],
   succeeded: ["Logged in", "text-muted-foreground"],
   checked: ["Checked", "text-muted-foreground"],
@@ -110,9 +110,10 @@ let allSignals = $state(false);
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
     <Menu width="w-64">
       {#snippet trigger(props)}
-        <Button {...props} size="md" class="pe-3" disabled={!data}>
-          Actions
-          <Icon name="down" size={14} class="text-muted-foreground" />
+        <Button {...props} size="md" class="pe-3 max-sm:px-2 @max-2xl/header:px-2" aria-label="Actions" disabled={!data}>
+          <span class="max-sm:hidden @max-2xl/header:hidden">Actions</span>
+          <Icon name="down" size={14} class="text-muted-foreground max-sm:hidden @max-2xl/header:hidden" />
+          <Icon name="more" size={16} class="hidden max-sm:block @max-2xl/header:block" />
         </Button>
       {/snippet}
       {#each picks as s (s.menu)}
@@ -197,6 +198,7 @@ let allSignals = $state(false);
           </Section>
           </div>
 
+          {#if data.totals.devices}
           <Section id="ipDevices" title="Devices" count={data.totals.devices}>
             <EntityList size={data.devices.length} empty="No devices in this range. Devices show up once the widget runs on the login page.">
               {#each data.devices as d (d.fp)}
@@ -207,6 +209,7 @@ let allSignals = $state(false);
               {/each}
             </EntityList>
           </Section>
+          {/if}
         </div>
 
         <aside class="flex min-w-0 flex-col gap-4" aria-label="Users on this IP">

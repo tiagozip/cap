@@ -37,12 +37,13 @@ const places = $derived(
     </div>{/if}
     <ul class="flex flex-col {countries.length > 1 ? '' : 'max-w-md'}" aria-label="Countries, most events first">
       {#each places as p (p.v)}
+        {@const sub = [p.cities.join(", "), p.last ? ago(p.last) : ""].filter(Boolean).join(", ")}
         <li>
           <button type="button" class="trail -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover" title="Show events from {countryName(p.v) || p.v} in Explore" onclick={() => onpick(p.v)}>
             {#if flagUrl(p.v)}<img src={flagUrl(p.v)} alt="" class="h-3 w-4 shrink-0 rounded-[2px]" />{/if}
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="truncate text-[13px]">{countryName(p.v) || p.v}</span>
-              <span class="truncate text-xs text-muted-foreground" title={p.cities.join(", ")}>{p.cities.length ? p.cities.join(", ") : "Unknown city"}{p.last ? `, ${ago(p.last)}` : ""}</span>
+              {#if sub}<span class="truncate text-xs text-muted-foreground" title={p.cities.join(", ")}>{sub}</span>{/if}
             </span>
             <span class="flex shrink-0 flex-col items-end text-[13px] tabular-nums">
               <span>{compact(p.n)}</span>

@@ -130,7 +130,7 @@ async function add() {
 </script>
 
 <Dialog title="Add to a list" onclose={() => { if (!saving) onclose(); }}>
-  <fieldset class="flex flex-col" disabled={saving}>
+  <fieldset class="min-w-0 flex flex-col" disabled={saving}>
     <legend class="mb-1.5 text-sm font-medium">List</legend>
     <div class="-mx-2 flex max-h-56 flex-col overflow-y-auto" role="radiogroup">
       {#if lists === null}
@@ -142,7 +142,7 @@ async function add() {
         {/each}
       {:else}
         {#each [...lists.map((l) => [l.id, l.name, l.count]), ["__new", "New list", null]] as [lid, name, count] (lid)}
-          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-[background-color] duration-100 [@media(hover:hover)]:hover:bg-muted">
+          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm duration-100 [@media(hover:hover)]:hover:bg-muted">
             <input
               type="radio"
               name="addListPick"
@@ -179,12 +179,12 @@ async function add() {
       />
     </Field>
   {/if}
-  <fieldset class="flex flex-col" disabled={saving}>
+  <fieldset class="min-w-0 flex flex-col" disabled={saving}>
     <legend class="mb-1.5 text-sm font-medium">Add{#if !mixed && candidates[0]}<span class="ms-1 font-normal">{noun(candidates[0].kind)}{candidates.length > 1 ? "s" : ""}</span>{/if}{#if candidates.length > 3}<span class="ms-1.5 font-normal text-muted-foreground tabular-nums">{picked} of {candidates.length}</span>{/if}</legend>
     <div class="-mx-2 flex max-h-56 flex-col overflow-y-auto {candidates.length > 6 ? '[mask-image:linear-gradient(to_bottom,black_85%,transparent)] pb-6' : ''}">
       {#each candidates as c, i (i)}
         {@const on = already(c)}
-        <div class="trail flex h-9 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 transition-[background-color] duration-100 {on ? '' : '[@media(hover:hover)]:hover:bg-muted'}">
+        <div class="trail flex h-9 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 duration-100 {on ? '' : '[@media(hover:hover)]:hover:bg-muted'}">
           <Checkbox id="addCand{i}" disabled={on} bind:checked={() => checked[i] && !on, (v) => (checked[i] = v)} onchange={() => (pickError = "")} />
           <label for="addCand{i}" class="flex h-full min-w-0 flex-1 items-center gap-2 text-sm {on ? 'opacity-60' : 'cursor-pointer'}">
             {#if mixed}<span class="w-16 shrink-0 text-muted-foreground">{kindLabel(c.kind)}</span>{/if}

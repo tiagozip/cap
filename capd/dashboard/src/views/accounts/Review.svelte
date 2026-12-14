@@ -278,13 +278,12 @@ const why = (row) => {
       {#each rows as r, i (r.account)}
         {@const [peakLabel, peakValue] = peaks[i] ?? ["", null]}
         <li>
-          <button type="button" data-at={i} aria-current={i === at ? "true" : undefined} class="flex w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-start outline-none focus-visible:bg-nav-hover {i === at ? 'bg-foreground/[0.07]' : '[@media(hover:hover)]:hover:bg-nav-hover'}" onclick={() => select(i)}>
+          <button type="button" data-at={i} aria-current={i === at ? "true" : undefined} class="flex w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-start outline-none focus-visible:bg-nav-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset {i === at ? 'bg-foreground/[0.07]' : '[@media(hover:hover)]:hover:bg-nav-hover'}" onclick={() => select(i)}>
             <Avatar text={r.label} account={r.account} src={r.avatar} />
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="truncate text-[13px] {i === at ? 'font-medium' : ''}" title={nameOf(r)}>{nameOf(r)}</span>
-              <span class="truncate text-xs text-muted-foreground tabular-nums">{why(r)}{showAgo ? `, ${ago(r.last)}` : ""}</span>
+              <span class="truncate text-xs text-muted-foreground tabular-nums">{showThreat && peakLabel ? `${peakLabel}, ` : ""}{why(r)}{showAgo ? `, ${ago(r.last)}` : ""}</span>
             </span>
-            {#if showThreat && peakLabel}<span class="shrink-0 text-xs text-muted-foreground">{peakLabel}</span>{/if}
             {#if showRing}<ScoreRing value={peakValue} label={peakLabel} size="sm" />{/if}
           </button>
         </li>
@@ -327,19 +326,19 @@ const why = (row) => {
         <div class="@container mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4 px-4 py-5 md:px-6">
           <EntityHeader title={nameOf(row)} id={row.account} idLabel="Account hash" subtitle={row.label && row.label !== nameOf(row) ? row.label : ""} href={pageHref(`/keys/${sk}/users/${row.account}`)} avatar={row.label ?? null} avatarSrc={row.avatar} scores={row.scores}>
             {#snippet meta()}
-              {#if row.block}<span class="text-[13px] text-warning">{ACTION_TEXT[row.block.action] ?? "Blocked"} on this key already</span>{/if}
+              {#if row.block}<span class="text-[13px] text-warning-ink">{ACTION_TEXT[row.block.action] ?? "Blocked"} on this key already</span>{/if}
             {/snippet}
           </EntityHeader>
 
           <StatStrip items={[
             { label: "Events", value: row.events },
             { label: "Failed", value: row.failed, tone: "text-destructive" },
-            { label: "Asked for a code", value: row.outcomes.challenge, tone: "text-warning" },
+            { label: "Asked for a code", value: row.outcomes.challenge, tone: "text-warning-ink" },
             { label: "Denied", value: row.outcomes.block, tone: "text-destructive" },
             { label: "Last seen", value: ago(row.last), title: new Date(row.last).toLocaleString() },
           ]} />
 
-          <div class="grid items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div class="grid items-start gap-4 {row.counts.devices || row.counts.ips ? '@3xl:grid-cols-[minmax(0,1fr)_20rem]' : ''}">
             <div class="flex min-w-0 flex-col gap-4">
               <Section title="Why it's in review" class="@container">
                 <div class="grid min-w-0 gap-x-8 gap-y-4 @xl:grid-cols-2">
@@ -353,19 +352,23 @@ const why = (row) => {
                       <p class="text-sm text-muted-foreground">None in {rangeLong}</p>
                     {/if}
                   </div>
+                  {#if row.rules.length}
                   <div class="flex min-w-0 flex-col gap-1">
                     <h3 class="text-xs text-muted-foreground">Rules<span class="ms-1.5 tabular-nums">{row.rules.length}</span></h3>
-                    <EntityList size={row.rules.length} empty="None matched">
+                    <EntityList size={row.rules.length}>
                       {#each row.rules as r (r.id)}
                         <EntityRow primary={r.name} title={r.name} secondary={RULE_ACTIONS[r.action] ?? "Removed"} unit="events" count={r.n} />
                       {/each}
                     </EntityList>
                   </div>
+                  {/if}
                 </div>
               </Section>
             </div>
 
-            <aside class="grid min-w-0 gap-4 @xl:grid-cols-2 @3xl:grid-cols-1" aria-label="Where it came from">
+            {#if row.counts.devices || row.counts.ips}
+            <aside class="grid min-w-0 gap-4 {row.counts.devices && row.counts.ips ? '@xl:grid-cols-2' : ''} @3xl:grid-cols-1" aria-label="Where it came from">
+              {#if row.counts.devices}
               <Section title="Devices" count={row.counts.devices}>
                 {#snippet aside()}
                   {#if row.counts.devices > row.devices.length}<a href={pageHref(`/keys/${sk}/users/${row.account}`)} class="rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Show all {row.counts.devices}</a>{/if}
@@ -378,6 +381,8 @@ const why = (row) => {
                   {/each}
                 </EntityList>
               </Section>
+              {/if}
+              {#if row.counts.ips}
               <Section title="IPs" count={row.counts.ips}>
                 {#snippet aside()}
                   {#if row.counts.ips > row.ips.length}<a href={pageHref(`/keys/${sk}/users/${row.account}`)} class="rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Show all {row.counts.ips}</a>{/if}
@@ -392,7 +397,9 @@ const why = (row) => {
                   {/each}
                 </EntityList>
               </Section>
+              {/if}
             </aside>
+            {/if}
           </div>
 
           <Section title="Recent events">
@@ -420,7 +427,7 @@ const why = (row) => {
                 <MenuItem icon={safeFor === id ? "check" : undefined} inset={safeFor !== id} onselect={() => (safeFor = id)}>{id === "forever" ? "Until undone" : text}</MenuItem>
               {/each}
             </Menu>
-            <Button size="sm" variant="ghost" class="min-[56rem]:hidden" disabled={at >= rows.length - 1} onclick={() => select(at + 1)}>Skip</Button>
+            <Button size="sm" variant="ghost" class="sm:hidden" disabled={at >= rows.length - 1} onclick={() => select(at + 1)}>Skip</Button>
           </div>
         </div>
       </div>

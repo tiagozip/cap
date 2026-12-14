@@ -70,7 +70,7 @@ const keydown = (e) => {
             <Icon name={icon} size={16} class="shrink-0 text-muted-foreground" />
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="text-sm font-medium">{label}</span>
-              <span class="truncate text-xs text-muted-foreground">{hint}</span>
+              <span class="text-xs text-pretty text-muted-foreground">{hint}</span>
             </span>
             <button
               type="button"

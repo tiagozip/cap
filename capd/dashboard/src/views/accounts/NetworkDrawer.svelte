@@ -102,7 +102,7 @@ const facts = $derived(
         [
           "Signups",
           compact(totals.signups),
-          totals.signups > 1 ? "text-warning" : "",
+          totals.signups > 1 ? "text-warning-ink" : "",
         ],
         [
           "Failed logins",
@@ -116,7 +116,7 @@ const facts = $derived(
           "Logged in",
           compact(totals.allowed + totals.stepups),
           (totals.allowed || totals.stepups) && totals.failed
-            ? "text-warning"
+            ? "text-warning-ink"
             : "",
         ],
         ["Asked for a code", compact(totals.challenged), ""],
@@ -145,7 +145,7 @@ const outcomeText = (a) =>
   [
     (a.allowed || a.stepups) && [
       `${compact(a.allowed + a.stepups)} logged in`,
-      a.failed ? "text-warning" : "text-success",
+      a.failed ? "text-warning-ink" : "text-success-ink",
     ],
     a.succeeded > a.allowed && [
       `${compact(a.succeeded - a.allowed)} right password`,
@@ -210,7 +210,7 @@ const rowClass =
 
       {#if data && gotIn && totals.accounts > 1}
         <p class="flex gap-2.5 text-sm text-pretty" role="status">
-          <Icon name="info" size={16} class="mt-0.5 shrink-0 text-warning" />
+          <Icon name="info" size={16} class="mt-0.5 shrink-0 text-warning-ink" />
           <span>{gotIn === 1 ? "1 account" : `${compact(gotIn)} accounts`} logged in from this {what} while it was trying others. They're listed first, so check them before anything else.</span>
         </p>
       {/if}
@@ -230,11 +230,11 @@ const rowClass =
               {@const name = accountLabels[a.v]}
               <li>
                 <button type="button" class={rowClass} onclick={() => onaccount?.(a.v)}>
-                  <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span class="truncate" title="{name ?? 'Unknown user'}, {a.v}">{name ?? "Unknown user"}</span>
-                  </span>
-                  <span class="flex max-w-[55%] flex-wrap justify-end gap-x-3 text-end text-xs tabular-nums">
-                    {#each outcomeText(a) as [text, tone] (text)}<span class={tone}>{text}</span>{/each}
+                    <span class="flex flex-wrap gap-x-3 text-xs tabular-nums">
+                      {#each outcomeText(a) as [text, tone] (text)}<span class={tone}>{text}</span>{/each}
+                    </span>
                   </span>
                 </button>
               </li>
@@ -302,7 +302,7 @@ const rowClass =
               {#each data.networks as n (n.v)}
                 <li>
                   <button type="button" class={rowClass} onclick={() => pivot({ asn: n.v, label: n.label })}>
-                    <span class="flex size-4 shrink-0 items-center justify-center"><AsnIcon asn={n.v} /></span>
+                    <span class="flex w-[18px] shrink-0 items-center justify-center"><AsnIcon asn={n.v} /></span>
                     <span class="min-w-0 flex-1 truncate" title="{n.label || 'Unknown network'}, AS{n.v}">{n.label || `AS${n.v}`}</span>
                     <span class="text-muted-foreground">Investigate network</span>
                   </button>

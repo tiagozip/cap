@@ -159,7 +159,7 @@ $effect(() => {
 });
 </script>
 
-<canvas bind:this={canvas} class="mark block w-full text-success {className}" style:height="{height}px" aria-hidden="true"></canvas>
+<canvas bind:this={canvas} class="mark block w-full text-success-ink {className}" style:height="{height}px" aria-hidden="true"></canvas>
 
 <style>
   .mark {

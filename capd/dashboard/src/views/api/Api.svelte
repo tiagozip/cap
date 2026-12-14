@@ -1,5 +1,6 @@
 <script>
 import { untrack } from "svelte";
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Button,
   CodeBlock,
@@ -73,6 +74,19 @@ const CLIENT_NAMES = {
   vscode: "VS Code",
 };
 const setup = $derived(CLIENTS[client]);
+const OPENERS = [
+  {
+    id: "claude",
+    name: "Claude Code",
+    link: (q) => `claude-cli://open?q=${q}`,
+  },
+  {
+    id: "cursor",
+    name: "Cursor",
+    link: (q) => `cursor://anysphere.cursor-deeplink/prompt?text=${q}`,
+  },
+  { id: "codex", name: "Codex", link: (q) => `codex://new?prompt=${q}` },
+];
 const mcpPrompt = [
   "Add the Cap MCP server to your MCP client.",
   "",
@@ -178,6 +192,12 @@ const copyPrompt = async () => {
   <Group id="mcp-title" title="MCP">
     <div class="py-3">
       <Row dense label="Agent setup">
+        <div class="flex items-center gap-1.5">
+          {#each OPENERS as o}
+            <Button icon aria-label="Open in {o.name}" title="Open in {o.name}" onclick={() => (location.href = o.link(encodeURIComponent(mcpPrompt)))}>
+              <AgentIcon id={o.id} size={16} />
+            </Button>
+          {/each}
         <Button variant="primary" onclick={copyPrompt}>
           <CopyCheck copied={promptCopied} size={14} />
           <span class="grid text-center" aria-hidden="true">
@@ -186,12 +206,13 @@ const copyPrompt = async () => {
           </span>
           <span class="sr-only" aria-live="polite">{promptCopied ? "Copied" : "Copy MCP prompt"}</span>
         </Button>
+        </div>
       </Row>
       <Row dense label="Server URL">
         <CopyText value={mcpUrl} label="Copy MCP server URL" fit />
       </Row>
       <button type="button" class="group -mx-1 my-2 flex min-h-9 w-fit cursor-pointer items-center gap-1.5 rounded-md px-1 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-expanded={manual} aria-controls="mcp-manual" onclick={() => (manual = !manual)}>
-        <Icon name="down" size={14} class="text-muted-foreground transition-[transform,color] duration-200 [@media(hover:hover)]:group-hover:text-foreground {manual ? '' : '-rotate-90'}" />
+        <Icon name="down" size={14} class="text-muted-foreground transition-[transform] duration-200 [@media(hover:hover)]:group-hover:text-foreground {manual ? '' : '-rotate-90'}" />
         Manual setup
       </button>
       <Collapsible open={manual}>

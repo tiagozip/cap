@@ -2,7 +2,6 @@
 import {
   Button,
   Dialog,
-  Empty,
   Field,
   Group,
   Icon,
@@ -115,9 +114,7 @@ function revoke(share) {
       <p class="py-4 text-sm text-destructive" role="alert">{loadError}</p>
     {/snippet}
     {#snippet emptyMessage()}
-      <Empty art="link" title="No share links yet">
-        Show this key's stats to someone without an account.
-      </Empty>
+      <p class="py-4 text-sm text-muted-foreground">Show this key's stats to someone without an account.</p>
     {/snippet}
     {#snippet children(rows)}
       <Table flush>
@@ -140,7 +137,7 @@ function revoke(share) {
               </TableCell>
               <TableCell class="whitespace-nowrap text-muted-foreground tabular-nums">
                 {#if share.expires}
-                  <span class={share.expires - Date.now() < 259_200_000 ? "text-warning" : ""} title={fullFmt.format(new Date(share.expires))}>In {until(share.expires)}</span>
+                  <span class={share.expires - Date.now() < 259_200_000 ? "text-warning-ink" : ""} title={fullFmt.format(new Date(share.expires))}>In {until(share.expires)}</span>
                 {:else}
                   Never
                 {/if}

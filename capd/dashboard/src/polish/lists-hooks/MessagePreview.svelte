@@ -78,7 +78,7 @@ const severityColor = $derived(
   </span>
 {/snippet}
 
-<div class="flex flex-col gap-4 text-[13px] leading-snug {surface ? 'rounded-xl bg-muted/60 p-4' : ''}">
+<div class="flex flex-col gap-4 text-[13px] leading-snug {surface ? 'rounded-xl bg-muted/60 px-4 py-3.5' : ''}">
   {#each items as { message, payload }, i (i)}
     {@const accent = accentOf(message)}
     {@const time = timeOf(message)}

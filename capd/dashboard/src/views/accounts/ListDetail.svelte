@@ -257,7 +257,9 @@ const allPicked = $derived(
   rows.length > 0 && rows.every((r) => selected.has(keyOf(r))),
 );
 const pickedName = $derived(
-  picked.length === 1 ? nameOf(picked[0]) : count(picked.length, noun),
+  picked.length === 1
+    ? nameOf(picked[0])
+    : count(picked.length, mixed ? ["entry", "entries"] : noun),
 );
 const pickedTargets = () =>
   picked
@@ -395,7 +397,8 @@ const stats = $derived.by(() => {
       title: "Live entries, counted across every key",
     },
   ];
-  if (!entity && hits)
+  const used = data.rules?.length > 0 || otherKeys > 0;
+  if (!entity && hits && (used || totals.n > 0))
     items.push(
       {
         label: "Requests",
@@ -408,27 +411,26 @@ const stats = $derived.by(() => {
         tone: "text-destructive",
       },
     );
-  items.push(
-    {
+  if (otherKeys > 0)
+    items.push({
       label: "Other keys using it",
       value: otherKeys,
       title: "Other keys with a rule that uses this list",
-    },
-    {
-      label: "Created",
-      value: data.created
-        ? new Date(data.created).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-            year:
-              new Date(data.created).getFullYear() === new Date().getFullYear()
-                ? undefined
-                : "numeric",
-          })
-        : "Unknown",
-      title: data.created ? fullFmt.format(data.created) : undefined,
-    },
-  );
+    });
+  items.push({
+    label: "Created",
+    value: data.created
+      ? new Date(data.created).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year:
+            new Date(data.created).getFullYear() === new Date().getFullYear()
+              ? undefined
+              : "numeric",
+        })
+      : "Unknown",
+    title: data.created ? fullFmt.format(data.created) : undefined,
+  });
   return items;
 });
 </script>
@@ -437,7 +439,7 @@ const stats = $derived.by(() => {
   {#snippet actions()}
     <RangePicker value={range} ranges={RANGES} onchange={(r) => { range = r; page = 1; }} />
     {#if data}
-      <Button size="md" variant="primary" class="ps-3 max-sm:px-2.5" aria-label={entity ? `Add ${noun[1]}` : "Add entries"} onclick={() => (entity ? (adding = true) : openBulk())}><Icon name="plus" size={14} /><span class="max-sm:sr-only">{entity ? `Add ${noun[1]}` : "Add entries"}</span></Button>
+      <Button size="md" variant="primary" class="ps-3 max-sm:px-2.5 @max-2xl/header:px-2.5" aria-label={entity ? `Add ${noun[1]}` : "Add entries"} onclick={() => (entity ? (adding = true) : openBulk())}><Icon name="plus" size={14} /><span class="max-sm:sr-only @max-2xl/header:sr-only">{entity ? `Add ${noun[1]}` : "Add entries"}</span></Button>
       <Menu>
         {#snippet trigger(props)}
           <Button size="md" icon aria-label="More list actions" {...props}><Icon name="more" size={16} /></Button>
@@ -569,6 +571,7 @@ const stats = $derived.by(() => {
               {#if data.total > PAGE}
                 <div class="flex items-center gap-3 border-t border-border pt-3 text-[13px]">
                   <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
+                  {#if pages > 1}
                   <Pagination class="mx-0 w-auto">
                     <PaginationContent>
                       <PaginationItem>
@@ -579,6 +582,7 @@ const stats = $derived.by(() => {
                       </PaginationItem>
                     </PaginationContent>
                   </Pagination>
+                  {/if}
                 </div>
               {/if}
             </div>

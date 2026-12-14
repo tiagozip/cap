@@ -12,6 +12,7 @@ let {
   alignOffset = 0,
   side = "bottom",
   sideOffset = 6,
+  collisionPadding = 12,
   size,
   portalProps,
   ref = $bindable(null),
@@ -36,6 +37,7 @@ $effect(() => {
     {alignOffset}
     {side}
     {sideOffset}
+    {collisionPadding}
     data-slot="dropdown-menu-content"
     data-size={resolved}
     class={cn(

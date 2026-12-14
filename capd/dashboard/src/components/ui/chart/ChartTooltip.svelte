@@ -49,7 +49,7 @@ const format = (item) => {
   data-slot="chart-tooltip-content"
   data-visible={tip.visible || undefined}
   aria-hidden="true"
-  class="chart-tip pointer-events-none absolute top-0 left-0 z-10 grid min-w-32 items-start gap-1.5 rounded-lg border border-border/50 bg-popover/80 px-2.5 py-1.5 text-xs whitespace-nowrap shadow-xl backdrop-blur-md"
+  class="chart-tip pointer-events-none absolute top-0 left-0 z-10 grid min-w-32 items-start gap-1.5 rounded-lg ring ring-border/50 bg-popover/80 px-2.5 py-1.5 text-xs whitespace-nowrap shadow-xl backdrop-blur-md"
   style:transform={`translate(${left}px, ${top}px)`}
   style:opacity={tip.visible ? 1 : 0}
 >

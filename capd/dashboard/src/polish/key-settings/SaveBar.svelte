@@ -115,11 +115,6 @@ const jump = (target) => {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .ks-item,
-    .ks-toggle {
-      transition: background-color 120ms ease-out;
-    }
-
     .ks-toggle :global(.ks-chevron) {
       transition: rotate 200ms cubic-bezier(0.22, 1, 0.36, 1);
     }

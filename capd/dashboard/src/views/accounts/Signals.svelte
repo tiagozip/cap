@@ -10,6 +10,7 @@ import {
 } from "../../components/cap/index.js";
 import { SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
+import { loadCatalog } from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { app, pageHref } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
@@ -134,8 +135,9 @@ $effect(() => {
 });
 
 const openCreate = async () => {
+  if (openingCreate) return;
   openingCreate = true;
-  const res = await api("GET", "/lists");
+  const [res] = await Promise.all([api("GET", "/lists"), loadCatalog()]);
   openingCreate = false;
   if (!Array.isArray(res))
     return toast(res?.error || "Couldn't load lists for this signal", "error");
@@ -196,7 +198,7 @@ const sideShown = $derived(
 <PageHeader title="Signals">
   {#snippet actions()}
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
-    <Button size="md" class="ps-3" disabled={openingCreate} onclick={openCreate}><Icon name="plus" size={14} />New signal</Button>
+    <Button size="md" class="ps-3" aria-busy={openingCreate} onclick={openCreate}><Icon name="plus" size={14} />New signal</Button>
   {/snippet}
 </PageHeader>
 
@@ -232,7 +234,7 @@ const sideShown = $derived(
           {#snippet action()}<Button size="sm" onclick={() => load()}>Try again</Button>{/snippet}
         </Empty>
       {:else if !data}
-        <div class="flex flex-col gap-2 rounded-xl border border-border p-5" aria-busy="true">
+        <div class="flex flex-col gap-2 rounded-xl border border-border px-5 py-4" aria-busy="true">
           {#each Array(8) as _, j (j)}
             <span class="block h-7 animate-pulse rounded-md bg-muted motion-reduce:animate-none" style:opacity={1 - j * 0.1}></span>
           {/each}
@@ -256,7 +258,7 @@ const sideShown = $derived(
             <EntityList size={fired.length} class="[&_li_a]:min-h-6 [&_li_a]:leading-5">
               {#each fired as s (s.flag)}
                 {@const off = s.override?.off || s.custom?.enabled === false}
-                <EntityRow href={href(s)} primary={s.name} title={s.description ? `${s.name}: ${s.description}` : s.name} meta={off ? "Off" : null}>
+                <EntityRow href={href(s)} primary={s.name} wrap title={s.description ? `${s.name}: ${s.description}` : s.name} meta={off ? "Off" : null}>
                   {#snippet end()}
                     <span class="{cell} text-muted-foreground max-lg:hidden" title={s.last ? new Date(s.last).toLocaleString() : undefined}>{s.last ? ago(s.last) : ""}</span>
                     <span class={cell} title={nf.format(s.events)}>{compact(s.events)}</span>
@@ -280,7 +282,7 @@ const sideShown = $derived(
               {#if quietOpen || !anyFired}
                 <EntityList size={quiet.length} class="[&_li_a]:min-h-6 [&_li_a]:leading-5">
                   {#each quiet as s (s.flag)}
-                    <EntityRow href={href(s)} primary={s.name} title={s.description ? `${s.name}: ${s.description}` : s.name} />
+                    <EntityRow href={href(s)} primary={s.name} wrap title={s.description ? `${s.name}: ${s.description}` : s.name} />
                   {/each}
                 </EntityList>
               {/if}
@@ -290,11 +292,11 @@ const sideShown = $derived(
       {/if}
     </div>
 
-    <aside class="grid min-w-0 items-start gap-4 min-[1000px]:grid-cols-2 xl:grid-cols-1" aria-label="Changes, pairs and metrics">
+    <aside class="grid min-w-0 items-start gap-4 {data ? '' : 'max-xl:hidden'} min-[1000px]:grid-cols-2 min-[1000px]:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-1 xl:[&>*:last-child:nth-child(odd)]:col-span-1" aria-label="Changes, pairs and metrics">
       {#if data && anyFired && sideTabs.length}
         <InsightCard title={sideTabs.find((t) => t.id === sideShown)?.text} class="transition-opacity duration-200 {loading ? 'opacity-60' : ''}">
           {#snippet tabs()}
-            <SlidingTabs tabs={sideTabs.map((t) => ({ ...t, label: tabLabel }))} flat bind:value={sideTab} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center gap-2" />
+            <SlidingTabs label="Signal changes" tabs={sideTabs.map((t) => ({ ...t, label: tabLabel }))} flat bind:value={sideTab} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center gap-2" />
           {/snippet}
           <div class="-mt-1 flex min-w-0 flex-col">
             {#if sideShown === "changes"}
@@ -302,10 +304,10 @@ const sideShown = $derived(
               <EntityList size={changes.length} class="[&_li_a]:min-h-6 [&_li_a]:leading-5 [&_li_a]:whitespace-normal [&_li_a]:wrap-anywhere [&_li_a]:overflow-visible">
                 {#each changes as s (s.flag)}
                   {@const up = s.events > s.previous}
-                  <EntityRow href={href(s)} primary={s.name} title={s.name}>
+                  <EntityRow href={href(s)} primary={s.name} wrap title={s.name}>
                     {#snippet end()}
                       <span class={sideCell}>{compact(s.events)}</span>
-                      <span class="w-20 shrink-0 text-end text-[13px] tabular-nums flex items-center justify-end gap-1 {up ? 'text-destructive' : 'text-success'}" title="{nf.format(s.previous)} in the period before">
+                      <span class="w-20 shrink-0 text-end text-[13px] tabular-nums flex items-center justify-end gap-1 {up ? 'text-destructive' : 'text-success-ink'}" title="{nf.format(s.previous)} in the period before">
                         <Icon name={up ? "up" : "down"} size={12} />{delta(s)}
                         <span class="sr-only">{up ? "up" : "down"}</span>
                       </span>

@@ -21,7 +21,7 @@ import { ago } from "../../lib/format.js";
 import { highlight } from "../../lib/highlight.js";
 import { app, openEvents } from "../../lib/state.svelte.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
-import { aiPrompt } from "../../polish/first-run/prompt.js";
+import { promptText, setupPrompt } from "../../polish/first-run/prompt.js";
 import {
   currentSecret,
   loadSecret,
@@ -146,7 +146,14 @@ const pickStack = (id) => {
 };
 const server = $derived(stackCode(stack, `${endpoint}siteverify`));
 
-const aiPromptText = aiPrompt(sk, location.origin, endpoint);
+const aiPromptText = async () => {
+  const secret = await loadSecret();
+  return secret
+    ? promptText(
+        setupPrompt({ siteKey: sk, origin: location.origin, endpoint, secret }),
+      )
+    : null;
+};
 
 const progress = watchProgress(sk);
 onDestroy(progress.stop);
@@ -252,7 +259,7 @@ let revealArmed = $state(false);
 {/snippet}
 
 {#snippet status(st)}
-  <p class="flex min-h-5 items-start pt-1 text-[13px] leading-5 text-pretty {st?.tone === 'warn' ? 'text-warning' : st?.tone === 'fail' ? 'text-destructive' : st?.tone === 'done' ? 'text-foreground/85' : 'text-muted-foreground'}">
+  <p class="flex min-h-5 items-start pt-1 text-[13px] leading-5 text-pretty {st?.tone === 'warn' ? 'text-warning-ink' : st?.tone === 'fail' ? 'text-destructive' : st?.tone === 'done' ? 'text-foreground/85' : 'text-muted-foreground'}">
     {#if st}
       <span class="min-w-0">
         {st.text}
@@ -273,7 +280,9 @@ let revealArmed = $state(false);
       size="sm"
       onclick={async () => {
         try {
-          await navigator.clipboard.writeText(aiPromptText);
+          const text = await aiPromptText();
+          if (!text) return;
+          await navigator.clipboard.writeText(text);
         } catch {
           return;
         }
@@ -281,16 +290,16 @@ let revealArmed = $state(false);
       }}
     >
       <CopyCheck copied={prompt.copied} size={15} />
-      Copy prompt for an AI assistant
+      <span class="max-sm:hidden">Copy prompt for an AI assistant</span><span class="sm:hidden">Copy AI prompt</span>
       <span class="sr-only" role="status">{prompt.copied ? "Copied" : ""}</span>
     </Button>
   {/snippet}
   <Row label="Site key" help="Public, it goes in your page.">
-    <div class="w-full md:max-w-sm"><CopyText value={sk} label="Copy site key" /></div>
+    <div class="w-full @2xl/row:max-w-sm"><CopyText value={sk} label="Copy site key" /></div>
   </Row>
   <Row label="Secret key" help="Private, only your server should have it.">
     {#if app.key?.secretOutdated || entry.error}
-      <div class="flex w-full flex-col gap-2 md:max-w-sm">
+      <div class="flex w-full flex-col gap-2 @2xl/row:max-w-sm">
         <p class="text-sm text-pretty {app.key?.secretOutdated ? 'text-destructive' : 'text-muted-foreground'}" role="status">
           {app.key?.secretOutdated
             ? "This secret is from an older Cap release and /siteverify rejects it. Reset it, then update your server."
@@ -299,7 +308,7 @@ let revealArmed = $state(false);
         <Button size="sm" class="self-start" onclick={() => onreset?.()}>Go to reset</Button>
       </div>
     {:else}
-      <div class="flex h-9 w-full min-w-0 items-center gap-1 rounded-[10px] bg-muted pr-1 pl-3 md:max-w-sm">
+      <div class="flex h-9 w-full min-w-0 items-center gap-1 rounded-[10px] bg-muted pr-1 pl-3 @2xl/row:max-w-sm">
         {#key shown}
           <code
             class="min-w-0 flex-1 truncate font-mono text-sm {revealArmed ? 'secret-swap' : ''}"
@@ -479,7 +488,9 @@ let revealArmed = $state(false);
   }
 
   .step-marker[data-done="true"] {
-    color: var(--color-success);
+    background: var(--color-success);
+    box-shadow: inset 0 0 0 1px var(--color-success);
+    color: var(--color-background);
   }
 
   .step-glyph {

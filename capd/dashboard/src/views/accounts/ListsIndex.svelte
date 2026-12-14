@@ -118,7 +118,7 @@ const usage = (l) =>
 {/if}
 
 <div class="flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-16 md:px-5">
-  <SlidingTabs tabs={[{ id: "lists", label: "Lists" }, { id: "blocked", label: "Blocked" }]} indicator="underline" value={view} onChange={pickView} pillClass="bg-foreground" tabClass="h-12 px-2 text-sm font-medium" class="-ms-2 -mt-3 gap-1 self-start md:hidden" />
+  <SlidingTabs label="View" tabs={[{ id: "lists", label: "Lists" }, { id: "blocked", label: "Blocked" }]} indicator="underline" value={view} onChange={pickView} pillClass="bg-foreground" tabClass="h-12 px-2 text-sm font-medium" class="-ms-2 -mt-3 gap-1 self-start md:hidden" />
 
   {#if view === "blocked"}
     {#key reload}<BlockedList siteKey={sk} />{/key}
@@ -155,12 +155,12 @@ const usage = (l) =>
         <div class="-mt-1 flex h-8 items-center gap-3 border-b border-border text-xs text-muted-foreground max-lg:hidden">
           <span class="flex-1">List</span>
           <span class="w-36 text-end" title="What the rules on {app.key.name} do with each list">Rules on {app.key.name}</span>
-          <span class="w-28 text-end">Entries</span>
+          <span class="w-40 text-end">Entries</span>
         </div>
         <EntityList size={shown.length} class="-mt-3 max-lg:mt-0">
           {#each shown as l (l.id)}
             {@const line = secondLine(l)}
-            {@const noun = holdsNoun(l.holds)}
+            {@const noun = Object.values(l.counts ?? {}).filter(Boolean).length > 1 ? ["entry", "entries"] : holdsNoun(l.holds)}
             <EntityRow href={pageHref(`/keys/${sk}/lists/${encodeURIComponent(l.id)}`)} primary={l.name} title={l.name} secondary={line}>
               {#snippet sub()}
                 <span class="max-lg:hidden">{line}</span>
@@ -168,7 +168,7 @@ const usage = (l) =>
               {/snippet}
               {#snippet end()}
                 <span class="w-36 shrink-0 truncate text-end text-[13px] max-lg:hidden {l.rules.length ? '' : 'text-muted-foreground'}" title={l.rules.map((r) => r.name).join(", ") || undefined}>{usage(l)}</span>
-                <span class="w-28 shrink-0 text-end text-[13px] tabular-nums max-lg:w-auto">{nf.format(l.count)} <span class="text-muted-foreground">{l.count === 1 ? noun[0] : noun[1]}</span></span>
+                <span class="w-40 shrink-0 text-end text-[13px] whitespace-nowrap tabular-nums max-lg:w-auto">{nf.format(l.count)} <span class="text-muted-foreground">{l.count === 1 ? noun[0] : noun[1]}</span></span>
               {/snippet}
             </EntityRow>
           {/each}

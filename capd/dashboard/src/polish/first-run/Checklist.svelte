@@ -2,6 +2,7 @@
 import { tick, untrack } from "svelte";
 import { cubicOut } from "svelte/easing";
 import { slide } from "svelte/transition";
+import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Button,
   CodeBlock,
@@ -13,8 +14,9 @@ import {
   CopyCheck,
   createReceipt,
   PasswordEye,
+  SlidingTabs,
 } from "../../components/ui/index.js";
-import { api, qs } from "../../lib/api.js";
+import { api, qs, url } from "../../lib/api.js";
 import { reasonLabel } from "../../lib/catalog.svelte.js";
 import { latency } from "../../lib/format.js";
 import { highlight } from "../../lib/highlight.js";
@@ -37,7 +39,8 @@ import {
   savedFramework,
   saveFramework,
 } from "./embeds.js";
-import { aiPrompt } from "./prompt.js";
+import Handoff from "./Handoff.svelte";
+import { mcpSetupPrompt, setupPrompt } from "./prompt.js";
 import {
   closeSetup,
   setup,
@@ -65,17 +68,51 @@ const widget = $derived(`${widgetScript()}
 
 <cap-widget data-cap-api-endpoint="${endpointOf(siteKey)}"></cap-widget>`);
 
-const prompt = createReceipt(2000);
-const copyPrompt = async () => {
+const TABS = [
+  { id: "agent", label: "Agent", icon: agentStack },
+  { id: "manual", label: "Manual", icon: manualIcon },
+  { id: "api", label: "API", icon: apiIcon },
+  { id: "mcp", label: "MCP", icon: mcpIcon },
+];
+const curlCopied = createReceipt(2000);
+const copyCurl = async () => {
+  const value = await loadSecret();
+  if (!value) return;
   try {
-    await navigator.clipboard.writeText(
-      aiPrompt(siteKey, location.origin, endpointOf(siteKey)),
-    );
+    await navigator.clipboard.writeText(verifyCurl(value));
   } catch {
     return;
   }
-  prompt.mark();
+  curlCopied.mark();
 };
+const TAB_KEY = "cap_setup_tab";
+let tab = $state(
+  (() => {
+    try {
+      const saved = localStorage.getItem(TAB_KEY);
+      return TABS.some((t) => t.id === saved) ? saved : "agent";
+    } catch {
+      return "agent";
+    }
+  })(),
+);
+let tabSwitched = $state(false);
+let paneHeight = $state(0);
+const pickTab = (id) => {
+  try {
+    localStorage.setItem(TAB_KEY, id);
+  } catch {}
+};
+const agentPrompt = setupPrompt({
+  siteKey,
+  origin: location.origin,
+  endpoint: endpointOf(siteKey),
+  secret: "",
+});
+const mcpPrompt = mcpSetupPrompt({ siteKey, mcpUrl: url("mcp") });
+const verifyCurl = (value) => `curl -X POST ${endpointOf(siteKey)}siteverify \\
+  -H "content-type: application/json" \\
+  -d '{"secret": "${value}", "response": "<cap-token>"}'`;
 
 let framework = $state(savedFramework());
 let frameworkSwitched = $state(false);
@@ -119,7 +156,20 @@ const envHtml = $derived(
 
 const done = $derived(stepsDone(counts));
 const current = $derived(done.indexOf(false));
+let statusMoved = $state(false);
+let seenStep = null;
+$effect(() => {
+  if (!counts) return;
+  if (seenStep !== null && current !== seenStep) statusMoved = true;
+  seenStep = current;
+});
 const finished = $derived(current === -1);
+
+const STATUS = [
+  "Waiting for the first challenge…",
+  "Challenge issued, waiting for a solve…",
+  "Solved, waiting for your server to check the token…",
+];
 
 const STEPS = [
   "Add the widget to your page",
@@ -286,6 +336,17 @@ $effect(() => {
 const watching = $derived(!hidden && startedDone !== true && !finished);
 </script>
 
+{#snippet agentStack()}
+  <span class="flex items-center gap-1">
+    {#each ["codex", "claude", "cursor"] as id}
+      <AgentIcon {id} size={14} />
+    {/each}
+  </span>
+{/snippet}
+{#snippet manualIcon()}<Icon name="code" size={16} class="max-sm:hidden" />{/snippet}
+{#snippet apiIcon()}<Icon name="key" size={16} class="max-sm:hidden" />{/snippet}
+{#snippet mcpIcon()}<AgentIcon id="mcp" size={16} class="opacity-80 max-sm:hidden" />{/snippet}
+
 {#if !hidden && startedDone === false}
   {#snippet tick(size, draw)}
     <svg class="tick" class:draw width={size} height={size} viewBox="0 0 256 256" fill="none" aria-hidden="true">
@@ -315,14 +376,79 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
       </div>
     {:else}
       <div out:shrink>
-      <div class="flex flex-col gap-1 px-5 pt-5">
-        <div class="flex items-center justify-between gap-4">
-          <h2 id="onboardTitle" class="text-base font-semibold">Set up this key</h2>
-          <Button size="sm" class="-my-0.5" onclick={skip}>Skip setup</Button>
+      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 {plain ? 'px-4 pt-4 sm:px-5' : 'px-3 pt-2.5 pb-3.5 sm:px-4'}">
+        <div class="flex flex-col gap-1">
+          <h2 id="onboardTitle" class="text-lg font-semibold">Set up this key</h2>
+          <p class="text-sm text-pretty text-muted-foreground">Add Cap to your site in a few minutes.</p>
         </div>
-        <p class="text-sm text-pretty text-muted-foreground">Each step ticks off as soon as Cap sees it.</p>
+        <div class="flex gap-2">
+          <Button size="sm" onclick={skip}>Skip setup</Button>
+          <Button size="sm" href="https://trycap.dev/guide/capd/" target="_blank" rel="noreferrer"><Icon name="book" size={15} />Read docs</Button>
+        </div>
       </div>
-      <ol class="flex flex-col px-5 pt-4 pb-1">
+      <div class={plain ? "" : "rounded-lg bg-background pb-4"}>
+      <div class="px-4 pt-4 sm:px-5">
+        <SlidingTabs
+          label="Setup"
+          tabs={TABS}
+          bind:value={
+            () => tab,
+            (v) => {
+              if (!v || v === tab) return;
+              tab = v;
+              tabSwitched = true;
+              pickTab(v);
+            }
+          }
+          icons="all"
+          class="inline-flex max-w-full rounded-full bg-foreground/[0.045] p-1"
+          pillClass="rounded-full bg-foreground/[0.07] shadow-[inset_0_0_0_1px_var(--border)]"
+          tabClass="flex h-8 items-center gap-2 rounded-full ps-[9px] pe-3 text-sm font-medium sm:pe-3.5"
+        />
+      </div>
+      <div class="mt-4 overflow-hidden">
+      <div class="panel overflow-hidden" class:sized={tabSwitched} style:height={paneHeight ? `${paneHeight}px` : null}>
+      <div bind:clientHeight={paneHeight}>
+      {#key tab}
+      <div class:swap={tabSwitched}>
+      {#if tab === "agent"}
+        <div class="px-4 sm:px-5"><Handoff prompt={agentPrompt} secret /></div>
+      {:else if tab === "mcp"}
+        <div class="px-4 sm:px-5"><Handoff prompt={mcpPrompt} /></div>
+      {:else if tab === "api"}
+        <div class="flex flex-col gap-3 px-4 sm:px-5">
+          <div class="relative rounded-xl bg-foreground/[0.045] py-3.5 ps-4 pe-12">
+            <pre class="overflow-x-auto font-mono text-[13px] leading-6 text-muted-foreground">{verifyCurl(shown ? entry.value : "sk-••••••••")}</pre>
+            <button
+              type="button"
+              class="absolute top-2 end-2 grid size-8 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none transition-[scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-95 [@media(hover:hover)]:hover:bg-foreground/8 [@media(hover:hover)]:hover:text-foreground"
+              aria-label="Copy command"
+              onclick={copyCurl}
+            >
+              <CopyCheck copied={curlCopied.copied} size={16} />
+              <span class="sr-only" role="status">{curlCopied.copied ? "Copied" : ""}</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <div class="flex h-9 min-w-0 flex-1 basis-64 items-center gap-2 rounded-lg bg-foreground/[0.045] ps-3 pe-1">
+              <span class="shrink-0 text-sm text-muted-foreground">Secret key</span>
+              <span class="min-w-0 flex-1 truncate font-mono text-[13px]">{shown ? entry.value : "sk-••••••••••••••••••••••••••••••••"}</span>
+              <button
+                type="button"
+                class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none duration-150 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)]:hover:bg-foreground/8 [@media(hover:hover)]:hover:text-foreground"
+                aria-label={shown ? "Hide secret" : "Reveal secret"}
+                aria-pressed={shown}
+                disabled={entry.busy}
+                onclick={toggleSecret}
+              >
+                <PasswordEye revealed={shown} />
+              </button>
+            </div>
+            <Button size="md" onclick={() => go({ view: "key", siteKey, tab: "configuration" })}>Manage key</Button>
+          </div>
+        </div>
+      {:else}
+      <ol class="flex flex-col px-4 sm:px-5">
         {#each STEPS as step, i}
           {@const isDone = done[i]}
           {@const active = i === current}
@@ -351,8 +477,8 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
               {/if}
               {#if active && problemText}
                 <div class="problem flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-pretty text-foreground" role="status" in:reveal out:collapse>
-                  <Icon name="info" size={15} class="mt-0.5 shrink-0 text-warning" />
-                  <span class="min-w-0 flex-1">{problemText} <button type="button" class="rounded-sm font-medium underline underline-offset-2 transition-colors duration-150 [@media(hover:hover)]:hover:text-warning" onclick={() => {
+                  <Icon name="info" size={15} class="mt-0.5 shrink-0 text-warning-ink" />
+                  <span class="min-w-0 flex-1">{problemText} <button type="button" class="rounded-sm font-medium underline underline-offset-2 duration-150 [@media(hover:hover)]:hover:text-warning-ink" onclick={() => {
                     onnavigate?.();
                     openEvents([`type:${problem.event.type}`, `outcome:${problem.event.outcome}`]);
                   }}>See events</button></span>
@@ -385,15 +511,10 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                       {/if}
                     </div>
                   {/key}
-                  <Button size="sm" class="self-start" onclick={copyPrompt}>
-                    <CopyCheck copied={prompt.copied} size={15} />
-                    Copy prompt for an AI assistant
-                    <span class="sr-only" role="status">{prompt.copied ? "Copied" : ""}</span>
-                  </Button>
                   {#if stalled}
                     <p class="stalled text-sm text-pretty text-muted-foreground">
                       Still nothing? Check your page's browser console. If the page sets a Content Security Policy, it needs
-                      <a class="text-foreground underline underline-offset-2 transition-colors duration-150 [@media(hover:hover)]:hover:text-primary" href="https://trycap.dev/guide/widget.html#content-security-policy" target="_blank" rel="noreferrer">a few additions</a> for the widget.
+                      <a class="text-foreground underline underline-offset-2 duration-150 [@media(hover:hover)]:hover:text-primary" href="https://trycap.dev/guide/widget.html#content-security-policy" target="_blank" rel="noreferrer">a few additions</a> for the widget.
                     </p>
                   {/if}
                 {:else if i === 1}
@@ -453,6 +574,22 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
           </li>
         {/each}
       </ol>
+      {/if}
+      </div>
+      {/key}
+      </div>
+      </div>
+      </div>
+      </div>
+      <div class="flex items-center gap-2.5 text-sm {plain ? 'mt-4 min-h-12 border-t border-foreground/10 px-4 py-3 sm:px-5' : 'min-h-11 px-3 py-2.5 sm:px-4'}" role="status">
+        {#if problemText && tab !== "manual"}
+          <Icon name="info" size={15} class="shrink-0 text-warning-ink" />
+          <span class="min-w-0 flex-1 text-pretty">{problemText}</span>
+        {:else}
+          <span class="pulse relative size-2 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+          {#key current}<span class="min-w-0 flex-1 text-success-ink" class:status={statusMoved}>{STATUS[current]}</span>{/key}
+        {/if}
+      </div>
       </div>
     {/if}
   {/snippet}
@@ -495,6 +632,15 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
     transform: scaleY(1);
   }
 
+  .pulse::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    opacity: 0;
+  }
+
   .ring {
     position: absolute;
     inset: 0;
@@ -526,8 +672,51 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
       animation-delay: 220ms;
     }
 
+    .panel.sized {
+      transition: height 280ms cubic-bezier(0.2, 0.7, 0.3, 1);
+    }
+
+    .swap {
+      animation: swap 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
+    }
+
+    .status {
+      animation: status 360ms cubic-bezier(0.2, 0.7, 0.3, 1);
+    }
+
+    .pulse::after {
+      animation: pulse 1800ms cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+    }
+
     .ring {
       animation: ring 900ms cubic-bezier(0.2, 0.7, 0.3, 1) 120ms;
+    }
+  }
+
+  @keyframes swap {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+      filter: blur(2px);
+    }
+  }
+
+  @keyframes status {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+      filter: blur(3px);
+    }
+  }
+
+  @keyframes pulse {
+    from {
+      opacity: 0.5;
+      scale: 1;
+    }
+    to {
+      opacity: 0;
+      scale: 2.6;
     }
   }
 

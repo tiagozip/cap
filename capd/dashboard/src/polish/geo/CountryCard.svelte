@@ -72,11 +72,11 @@ const card = $derived.by(() => {
     {#if card.blocked}<span class="h-full min-w-0.5 bg-destructive" style:flex-grow={card.blocked}></span>{/if}
   </div>
   <div class="mt-1.5 flex gap-3 text-muted-foreground tabular-nums">
-    <span><span class="text-warning">{pct(card.flagged)}</span> flagged</span>
+    <span><span class="text-warning-ink">{pct(card.flagged)}</span> flagged</span>
     <span><span class="text-destructive">{pct(card.blocked)}</span> blocked</span>
   </div>
   {#if card.change}
-    <p class="mt-2 border-t border-border/60 pt-2 {card.change.up ? 'text-info' : 'text-warning'}">{card.change.text}</p>
+    <p class="mt-2 border-t border-border/60 pt-2 {card.change.up ? 'text-info' : 'text-warning-ink'}">{card.change.text}</p>
   {/if}
 {/if}
 {#if hint}<p class="mt-2 text-muted-foreground">{hint}</p>{/if}

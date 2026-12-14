@@ -1,10 +1,10 @@
 const INK = {
   comment: "text-muted-foreground",
   keyword: "text-info",
-  string: "text-success",
-  number: "text-warning",
-  attr: "text-warning",
-  builtin: "text-warning",
+  string: "text-success-ink",
+  number: "text-warning-ink",
+  attr: "text-warning-ink",
+  builtin: "text-warning-ink",
   punct: "text-muted-foreground",
 };
 

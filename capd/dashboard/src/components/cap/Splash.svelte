@@ -177,7 +177,7 @@ $effect(() => {
 });
 </script>
 
-<canvas bind:this={canvas} class="splash pointer-events-none absolute inset-0 size-full rounded-[inherit] text-success" aria-hidden="true"></canvas>
+<canvas bind:this={canvas} class="splash pointer-events-none absolute inset-0 size-full rounded-[inherit] text-success-ink" aria-hidden="true"></canvas>
 
 <style>
   .splash {

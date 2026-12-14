@@ -26,11 +26,11 @@ const ALL = [
     items: [
       ["Overview", ["G", "O"]],
       ["Events", ["G", "E"]],
-      ["Explore", ["G", "X"]],
-      ["Insights", ["G", "N"]],
-      ["Users", ["G", "U"]],
       ["Protection", ["G", "P"]],
       ["Key settings", ["G", "S"]],
+      ["Insights", ["G", "N"]],
+      ["Explore", ["G", "X"]],
+      ["Users", ["G", "U"]],
       ["Instance settings", ["G", "I"]],
       ["API and MCP", ["G", "A"]],
       ["Switch site key", ["G", "K"]],
@@ -101,7 +101,7 @@ const GROUPS = $derived(
     >
       <div class="flex shrink-0 items-center justify-between px-6 pt-6 pb-2">
         <Dialog.Title class="text-[17px] font-semibold">Keyboard shortcuts</Dialog.Title>
-        <Dialog.Close aria-label="Close keyboard shortcuts" class="-me-1 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground transition-[background-color,color,scale] duration-150 ease-out [@media(hover:hover)]:hover:bg-foreground/10 [@media(hover:hover)]:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"><Icon name="x" class="size-4" /></Dialog.Close>
+        <Dialog.Close aria-label="Close keyboard shortcuts" class="-me-1 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground transition-[scale] duration-150 ease-out [@media(hover:hover)]:hover:bg-foreground/10 [@media(hover:hover)]:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"><Icon name="x" class="size-4" /></Dialog.Close>
       </div>
       <div class="flex flex-col overflow-y-auto px-6 pb-6 sm:grid sm:grid-cols-2 sm:items-start sm:gap-x-10">
         {#each [0, 1] as col}

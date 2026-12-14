@@ -54,7 +54,7 @@ const save = async () => {
 <Skeleton loading={!ready} label="Loading network settings">
   <div class="flex flex-col divide-y divide-border">
     <Row label="Hostnames for signed AI agents" for="bot-hosts" help="Cap also accepts any hostname you've signed in to the dashboard on.">
-      <TagInput id="bot-hosts" class="md:max-w-80" placeholder="cap.example.com" aria-label="Hostnames for signed AI agents" separators={[",", " "]} normalize={host} invalidMessage="Enter a hostname like cap.example.com." duplicateMessage="That hostname is already on the list." bind:value={form.hosts} />
+      <TagInput id="bot-hosts" class="@2xl/row:max-w-80" placeholder="cap.example.com" aria-label="Hostnames for signed AI agents" separators={[",", " "]} normalize={host} invalidMessage="Enter a hostname like cap.example.com." duplicateMessage="That hostname is already on the list." bind:value={form.hosts} />
     </Row>
     <Row label="Let webhooks and feeds reach private addresses" for="allow-private" help="For a service on your own network, such as n8n.">
       <Switch id="allow-private" bind:checked={form.allowPrivate} />

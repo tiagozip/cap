@@ -199,10 +199,10 @@ const keydown = (e) => {
             </span>
             <span class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
               {#if k.keys.length > 1}
-                <span class="truncate">{k.keys.length} keys, {#if k.solvesLast24h}<Odometer value={k.solvesLast24h} format={compact} /> solves{:else}no solves{/if} in 24h</span>
+                <span class="truncate">{k.keys.length} keys, {#if k.solvesLast24h}<Odometer value={k.solvesLast24h} format={compact} /> {k.solvesLast24h === 1 ? "solve" : "solves"}{:else}no solves{/if} in 24h</span>
               {:else}
                 {#if k.solvesLast24h}
-                  <span class="truncate"><Odometer value={k.solvesLast24h} format={compact} /> solves in 24h{#if dir && pct}, <span class={dir === "up" ? "text-success" : "text-destructive"}>{dir === "up" ? "up" : "down"} {pct}%</span>{/if}</span>
+                  <span class="truncate"><Odometer value={k.solvesLast24h} format={compact} /> {k.solvesLast24h === 1 ? "solve" : "solves"} in 24h{#if dir && pct}, <span class={dir === "up" ? "text-success-ink" : "text-destructive"}>{dir === "up" ? "up" : "down"} {pct}%</span>{/if}</span>
                 {:else}
                   <span class="truncate">No solves in 24h</span>
                 {/if}

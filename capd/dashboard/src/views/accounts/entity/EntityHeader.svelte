@@ -28,7 +28,7 @@ let {
 } = $props();
 </script>
 
-<div class="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4">
+<div class="flex min-w-0 items-start gap-x-6 gap-y-4 {rings.length > 1 ? 'flex-wrap' : 'max-sm:gap-x-4'}">
   <div class="flex min-w-0 flex-1 basis-72 items-start gap-4">
     {#if device}
       <DeviceIcon {device} size="lg" />
@@ -40,13 +40,13 @@ let {
     <div class="flex min-w-0 flex-1 flex-col">
       {#if copy}
         <span class="flex min-w-0 items-center gap-1">
-          <span class="truncate text-lg/6 font-semibold tabular-nums" {title}>{title}</span>
+          <span class="line-clamp-2 text-lg/6 font-semibold text-balance break-words tabular-nums" {title}>{title}</span>
           <CopyButton text={copy} label="Copy {title}" copiedLabel="Copied" />
         </span>
       {:else if href}
         <a {href} class="w-fit max-w-full truncate rounded-sm text-lg/6 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" title="Open the full profile">{title}</a>
       {:else}
-        <span class="truncate text-lg/6 font-semibold" {title}>{title}</span>
+        <span class="line-clamp-2 text-lg/6 font-semibold text-balance break-words" {title}>{title}</span>
       {/if}
       {#if subtitle}
         <span class="flex min-w-0 items-center gap-0.5 text-[13px]/5 text-muted-foreground">

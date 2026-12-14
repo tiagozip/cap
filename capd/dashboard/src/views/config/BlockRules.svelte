@@ -2,7 +2,6 @@
 import {
   Button,
   Dialog,
-  Empty,
   Field,
   Icon,
   Input,
@@ -70,7 +69,7 @@ function remove(item) {
   const at = items.findIndex((x) => keyOf(x) === keyOf(item));
   items = items.filter((x) => keyOf(x) !== keyOf(item));
   undoable({
-    message: `Unblocked ${item.type === "country" ? countryName(item.ip) : item.ip}`,
+    message: `Unblocked ${item.type === "country" ? countryName(item.ip) : item.type === "asn" && /^\d+$/.test(item.ip) ? `AS${item.ip}` : item.ip}`,
     commit: async () => {
       const res = await api("POST", `/keys/${sk}/unblock-ip`, {
         type: item.type || "ip",
@@ -130,7 +129,7 @@ async function submit() {
       <p class="px-5 py-4 text-sm text-destructive" role="alert">{loadError}</p>
     {/snippet}
     {#snippet emptyMessage()}
-      <Empty art="blocks" title="Nobody is blocked" />
+      <p class="px-5 py-4 text-sm text-muted-foreground">Nobody is blocked</p>
     {/snippet}
     {#snippet children(rows)}
       <Table flush>
@@ -149,7 +148,7 @@ async function submit() {
                 {#if item.type === "country"}
                   {countryFlagEmoji(item.ip)} {countryName(item.ip)}
                 {:else}
-                  <span class="font-mono text-sm">{item.ip}</span>
+                  <span class="font-mono text-sm">{item.type === "asn" && /^\d+$/.test(item.ip) ? `AS${item.ip}` : item.ip}</span>
                 {/if}
                 <span class="block text-xs font-normal text-muted-foreground sm:hidden">{TYPES[item.type] ?? item.type}</span>
               </TableCell>
@@ -164,7 +163,7 @@ async function submit() {
               <TableCell>
                 <Button
                   size="sm"
-                  aria-label="Unblock {item.type === 'country' ? countryName(item.ip) : item.ip}"
+                  aria-label="Unblock {item.type === 'country' ? countryName(item.ip) : item.type === 'asn' && /^\d+$/.test(item.ip) ? `AS${item.ip}` : item.ip}"
                   onclick={() => remove(item)}
                 >
                   Unblock

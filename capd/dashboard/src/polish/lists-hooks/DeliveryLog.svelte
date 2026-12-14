@@ -59,7 +59,7 @@ const stats = $derived.by(() => {
     <dl class="grid grid-cols-3 gap-3">
       <div class="flex flex-col gap-0.5">
         <dt class="text-xs text-muted-foreground">Delivered</dt>
-        <dd class="text-lg font-medium tabular-nums {failures.length ? '' : 'text-success'}">{pct.format(stats.rate)}</dd>
+        <dd class="text-lg font-medium tabular-nums {failures.length ? '' : 'text-success-ink'}">{pct.format(stats.rate)}</dd>
       </div>
       <div class="flex flex-col gap-0.5">
         <dt class="text-xs text-muted-foreground">Median time</dt>
@@ -100,7 +100,7 @@ const stats = $derived.by(() => {
             <TableRow class={highlight && d === rows[0] && Date.now() - d.at < 5000 ? "wh-enter" : ""}>
               <TableCell class="whitespace-nowrap text-muted-foreground tabular-nums" title={fullFmt.format(d.at)}>{Date.now() - d.at < 5000 ? "Just now" : ago(d.at)}</TableCell>
               <TableCell class="whitespace-nowrap" title={d.ok ? undefined : d.error || undefined}>
-                <span class="font-medium {d.ok ? 'text-success' : 'text-destructive'}">{d.ok ? `${d.status}` : d.status ? `HTTP ${d.status}` : "No answer"}</span>
+                <span class="font-medium {d.ok ? 'text-success-ink' : 'text-destructive'}">{d.ok ? `${d.status}` : d.status ? `HTTP ${d.status}` : "No answer"}</span>
                 {#if d.attempt > 0}<span class="ms-1.5 text-xs text-muted-foreground">retry {d.attempt}</span>{/if}
                 {#if !d.ok && d.error && show === "failed"}<span class="block max-w-64 text-xs whitespace-normal text-muted-foreground">{d.error}</span>{/if}
               </TableCell>

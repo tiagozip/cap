@@ -107,7 +107,7 @@ async function add() {
 </script>
 
 <Dialog title="Add to a list" description={blurb} {onclose}>
-  <fieldset class="flex flex-col">
+  <fieldset class="min-w-0 flex flex-col">
     <legend class="mb-1.5 text-sm font-medium">List</legend>
     <div class="-mx-2 flex flex-col" role="radiogroup">
       {#if lists === null}
@@ -119,7 +119,7 @@ async function add() {
         {/each}
       {:else}
         {#each [...(all || lists.length <= SHOWN + 1 ? lists : lists.slice(0, SHOWN)).map((l) => [l.id, l.name, l.count]), ["__new", "New list", null]] as [lid, label, count] (lid)}
-          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-[background-color] duration-100 [@media(hover:hover)]:hover:bg-muted">
+          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm duration-100 [@media(hover:hover)]:hover:bg-muted">
             <input
               type="radio"
               name="acctListPick"

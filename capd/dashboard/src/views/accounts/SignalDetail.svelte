@@ -13,6 +13,7 @@ import {
 import Icon from "../../components/Icon.svelte";
 import { SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
+import { loadCatalog } from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { app, go, pageHref } from "../../lib/state.svelte.js";
@@ -130,7 +131,7 @@ const blockAll = (entity) =>
   });
 
 const editCustom = async () => {
-  const res = await api("GET", "/lists");
+  const [res] = await Promise.all([api("GET", "/lists"), loadCatalog()]);
   if (!Array.isArray(res))
     return toast(res?.error || "Couldn't load lists for this signal", "error");
   editing = res.filter((l) => !l.id.startsWith("blk_"));
@@ -188,6 +189,7 @@ const scrollTo = (id) =>
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
 const jump = (id) => {
   if (id !== "signalEvents") {
+    if (!whoTabs.some((t) => t.id === id)) return;
     whoTab = id;
     whoAll = false;
     id = "signalWho";
@@ -237,11 +239,9 @@ const stats = $derived.by(() => {
       value: t.users,
       onclick: t.users ? () => jump("users") : null,
     },
-    {
-      label: "Devices",
-      value: t.devices,
-      onclick: t.devices ? () => jump("devices") : null,
-    },
+    ...(t.devices
+      ? [{ label: "Devices", value: t.devices, onclick: () => jump("devices") }]
+      : []),
     {
       label: "IPs",
       value: t.ips,
@@ -251,7 +251,7 @@ const stats = $derived.by(() => {
     {
       label: "Asked for a code",
       value: t.challenged ?? 0,
-      tone: "text-warning",
+      tone: "text-warning-ink",
     },
   ];
   if (without?.accounts)
@@ -277,7 +277,7 @@ const outcome = (u) =>
   u.blocked
     ? ["Denied", "text-destructive"]
     : u.challenged
-      ? ["Asked for a code", "text-warning"]
+      ? ["Asked for a code", "text-warning-ink"]
       : u.failed
         ? [`${compact(u.failed)} failed`, "text-destructive"]
         : ["Allowed", "text-muted-foreground"];
@@ -300,7 +300,7 @@ const whoTabs = $derived(
         { id: "ips", text: "IPs", count: data.totals.ips },
         { id: "countries", text: "Countries", count: data.countries.length },
         { id: "networks", text: "Networks", count: data.networks.length },
-      ]
+      ].filter((t) => t.id === "users" || t.count)
     : [],
 );
 const whoLists = $derived(
@@ -360,7 +360,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
     {#if data}
       <Menu width="w-64">
         {#snippet trigger(props)}
-          <Button {...props} size="md" class="pe-3">Actions<Icon name="down" size={14} class="text-muted-foreground" /></Button>
+          <Button {...props} size="md" class="pe-3 max-sm:px-2 @max-2xl/header:px-2" aria-label="Actions"><span class="max-sm:hidden @max-2xl/header:hidden">Actions</span><Icon name="down" size={14} class="text-muted-foreground max-sm:hidden @max-2xl/header:hidden" /><Icon name="more" size={16} class="hidden max-sm:block @max-2xl/header:block" /></Button>
         {/snippet}
         <MenuItem icon="plus" onselect={createRule}>Create a rule</MenuItem>
         <MenuItem icon="events" disabled={!fired} onselect={explore}>Open in Explore</MenuItem>
@@ -382,7 +382,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
 {#snippet tabLabel(tab)}{tab.text}<span class="ms-1.5 font-normal text-muted-foreground tabular-nums">{compact(tab.count)}</span>{/snippet}
 
 {#snippet tabStrip(list, set, value)}
-  <SlidingTabs tabs={list.map((t) => ({ ...t, label: tabLabel }))} flat {value} onChange={set} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-w-[calc(100%+0.5rem)] gap-x-1 overflow-x-auto [scrollbar-width:none]" />
+  <SlidingTabs label="List" tabs={list.map((t) => ({ ...t, label: tabLabel }))} flat {value} onChange={set} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-w-[calc(100%+0.5rem)] gap-x-1 overflow-x-auto [scrollbar-width:none]" />
 {/snippet}
 
 <div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
@@ -489,7 +489,7 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
           {/if}
         </div>
 
-        <aside class="grid min-w-0 items-start gap-4 min-[1000px]:grid-cols-2 xl:grid-cols-1" aria-label="Weights, rules and related signals">
+        <aside class="grid min-w-0 items-start gap-4 min-[1000px]:grid-cols-2 min-[1000px]:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-1 xl:[&>*:last-child:nth-child(odd)]:col-span-1" aria-label="Weights, rules and related signals">
           <InsightCard title="Score weights">
             {#if data.tunable}
               {#key data.override}

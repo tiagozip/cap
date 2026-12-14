@@ -7,7 +7,7 @@ import LoginBackground from "../../polish/login/LoginBackground.svelte";
 <div class="flex flex-col divide-y divide-border">
   <Row label="Theme">
     <Segmented
-      class="self-start md:self-auto"
+      class="self-start @2xl/row:self-auto"
       label="Theme"
       bind:value={() => theme.value, (v) => setTheme(v)}
       options={[

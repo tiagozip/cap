@@ -5,8 +5,8 @@ import { CopyButton } from "../../components/ui/index.js";
 let { prompt = null } = $props();
 
 const ROWS = [
-  ["check", "text-success", "Allowed", "w-20"],
-  ["shield", "text-warning", "Asked for a code", "w-14"],
+  ["check", "text-success-ink", "Allowed", "w-20"],
+  ["shield", "text-warning-ink", "Asked for a code", "w-14"],
   ["ban", "text-destructive", "Denied", "w-24"],
 ];
 </script>

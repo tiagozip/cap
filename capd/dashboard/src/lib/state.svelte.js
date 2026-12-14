@@ -183,18 +183,21 @@ export function openAccount(account) {
 }
 
 export async function loadKeys() {
-  const keys = await api("GET", "/keys");
+  const [keys, list] = await Promise.all([
+    api("GET", "/keys"),
+    api("GET", "/projects"),
+  ]);
   if (keys?.error) {
     app.keysError = keys.error;
     return;
   }
   app.keysError = null;
   app.keys = keys;
-  await loadProjects();
+  await loadProjects(list);
 }
 
-export async function loadProjects() {
-  const list = await api("GET", "/projects");
+export async function loadProjects(prefetched) {
+  const list = prefetched ?? (await api("GET", "/projects"));
   app.projects = Array.isArray(list)
     ? list
     : app.keys.map((k) => ({
@@ -303,7 +306,12 @@ export async function init() {
       e.preventDefault();
       go(`/${path}${a.search}`);
     });
-  await Promise.all([refreshSettings(), loadKeys()]);
+  const first = parseHash();
+  await Promise.all([
+    refreshSettings(),
+    loadKeys(),
+    first.view === "key" && loadKey(first.siteKey),
+  ]);
   await applyRoute(parseHash());
   app.ready = true;
 }

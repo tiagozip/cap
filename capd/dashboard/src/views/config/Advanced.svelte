@@ -34,7 +34,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
   <Row label="Puzzle type" for="cfgChallengeProtocol">
     <Select
       id="cfgChallengeProtocol"
-      class="w-full md:w-64"
+      class="w-full @2xl/row:w-64"
       options={[
         ["hashwx", "HashWX (recommended)"],
         ["sha256-pow", "SHA-256"],
@@ -60,7 +60,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
   {#if form.protocol === "sha256-pow" || form.sha256Fallback}
     <div>
     <Row label="Difficulty" for="cfgDifficulty" help="Each step is about 16 times harder.">
-      <div class="flex flex-col gap-1.5 md:items-end">
+      <div class="flex flex-col gap-1.5 @2xl/row:items-end">
         <Input
           type="number"
           id="cfgDifficulty"
@@ -78,7 +78,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
     </div>
     <div>
     <Row label="Puzzles per solve" for="cfgChallengeCount" help="More puzzles even out lucky solves.">
-      <div class="flex flex-col gap-1.5 md:items-end">
+      <div class="flex flex-col gap-1.5 @2xl/row:items-end">
         <Input
           type="number"
           id="cfgChallengeCount"

@@ -127,7 +127,7 @@ const save = async () => {
     <Switch id="cors-on" bind:checked={corsOn} />
     {#snippet below()}
       {#if corsOn}
-        <div class="w-full md:max-w-sm"><OriginList id="cors-origin" bind:values={originList} /></div>
+        <div class="w-full @2xl/row:max-w-sm"><OriginList id="cors-origin" bind:values={originList} /></div>
       {/if}
     {/snippet}
   </Row>

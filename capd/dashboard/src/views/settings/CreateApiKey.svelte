@@ -168,7 +168,7 @@ const submit = async (e) => {
         {copied ? "Done" : "Copy API key"}
       </Button>
     {:else}
-      <Button onclick={onclose}>Cancel</Button>
+      <Button variant="ghost" onclick={onclose}>Cancel</Button>
       <Button type="submit" variant="primary" form="apikey-form" loading={busy}>Create API key</Button>
     {/if}
   {/snippet}

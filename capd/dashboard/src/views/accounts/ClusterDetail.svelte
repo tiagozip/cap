@@ -113,7 +113,7 @@ const stats = $derived.by(() => {
           {
             label: "Flagged IPs",
             value: data.infra,
-            tone: "text-warning",
+            tone: "text-warning-ink",
             title: "Datacenter, VPN, Tor or proxy IPs",
           },
         ]
@@ -144,10 +144,8 @@ const listTabs = $derived(
         { id: "accounts", text: "Accounts", count: data.size },
         { id: "devices", text: "Devices", count: data.nodes.devices.length },
         { id: "ips", text: "IPs", count: data.nodes.ips.length },
-        ...(data.nodes.emails.length
-          ? [{ id: "emails", text: "Emails", count: data.nodes.emails.length }]
-          : []),
-      ]
+        { id: "emails", text: "Emails", count: data.nodes.emails.length },
+      ].filter((t) => t.id === "accounts" || t.count)
     : [],
 );
 const listShown = $derived(
@@ -192,7 +190,7 @@ const bins = $derived(
 
 {#snippet blockMark(b)}
   {#if b}
-    <span class="flex shrink-0 items-center {b.action === 'challenge' ? 'text-warning' : 'text-destructive'}" title={blockSummary(b)}>
+    <span class="flex shrink-0 items-center {b.action === 'challenge' ? 'text-warning-ink' : 'text-destructive'}" title={blockSummary(b)}>
       <Icon name={b.action === "challenge" ? "shield" : "ban"} size={13} />
       <span class="sr-only">{blockSummary(b)}</span>
     </span>
@@ -209,8 +207,9 @@ const bins = $derived(
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
     <Menu width="w-48">
       {#snippet trigger(props)}
-        <Button {...props} size="md" class="pe-2.5" disabled={!data || missing || !!failed || loading}>
-          Actions <Icon name="down" size={14} class="text-muted-foreground" />
+        <Button {...props} size="md" class="pe-2.5 max-sm:px-2 @max-2xl/header:px-2" aria-label="Actions" disabled={!data || missing || !!failed || loading}>
+          <span class="max-sm:hidden @max-2xl/header:hidden">Actions</span> <Icon name="down" size={14} class="text-muted-foreground max-sm:hidden @max-2xl/header:hidden" />
+          <Icon name="more" size={16} class="hidden max-sm:block @max-2xl/header:block" />
         </Button>
       {/snippet}
       <MenuItem icon="shield" onselect={() => startBlock("challenge")}>Ask for a code</MenuItem>
@@ -257,7 +256,7 @@ const bins = $derived(
 
         <InsightCard title={listTabs.find((t) => t.id === listShown)?.text}>
           {#snippet tabs()}
-            <SlidingTabs tabs={listTabs.map((t) => ({ ...t, label: tabLabel }))} flat value={listShown} onChange={(v) => { listTab = v; showAll = false; }} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center flex-wrap" />
+            <SlidingTabs label="List" tabs={listTabs.map((t) => ({ ...t, label: tabLabel }))} flat value={listShown} onChange={(v) => { listTab = v; showAll = false; }} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center flex-wrap" />
           {/snippet}
           <div class="-my-1.5 flex min-w-0 flex-col [&_li>span>a]:min-h-6 [&_li>span>a]:leading-6">
             {#if listShown === "accounts"}
@@ -272,7 +271,7 @@ const bins = $derived(
             {:else if listShown === "devices"}
               <EntityList size={listRows.length} empty="No device ties these accounts together.">
                 {#each listRows as d (d.fp)}
-                  <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={d.last ? ago(d.last) : ""} meta="{nf.format(d.accounts)} accounts">
+                  <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary={d.last ? ago(d.last) : ""} meta="{nf.format(d.accounts)} {d.accounts === 1 ? 'account' : 'accounts'}">
                     {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                     {#snippet end()}{@render blockMark(d.block)}{/snippet}
                   </EntityRow>
@@ -282,8 +281,8 @@ const bins = $derived(
               <EntityList size={listRows.length} empty="No IP ties these accounts together within a few hours.">
                 {#each listRows as i (i.ip)}
                   {@const kinds = [...new Set([...i.kinds, ...(i.hosting && !i.kinds.length ? ["datacenter"] : [])])].map((k) => KINDS[k])}
-                  <EntityRow href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(i.ip)}`)} primary={i.ip} meta="{nf.format(i.accounts)} accounts">
-                    {#snippet sub()}{[i.org || (i.asn ? `AS${i.asn}` : null), i.country ? countryName(i.country) || i.country : null].filter(Boolean).join(", ") || "Unknown network"}{#if kinds.length}, <span class="text-warning">{kinds.join(", ")}</span>{/if}{/snippet}
+                  <EntityRow href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(i.ip)}`)} primary={i.ip} meta="{nf.format(i.accounts)} {i.accounts === 1 ? 'account' : 'accounts'}">
+                    {#snippet sub()}{[i.org || (i.asn ? `AS${i.asn}` : null), i.country ? countryName(i.country) || i.country : null].filter(Boolean).join(", ")}{#if kinds.length}, <span class="text-warning-ink">{kinds.join(", ")}</span>{/if}{/snippet}
                     {#snippet end()}{@render blockMark(i.block)}{/snippet}
                   </EntityRow>
                 {/each}
@@ -291,7 +290,7 @@ const bins = $derived(
             {:else}
               <EntityList size={listRows.length}>
                 {#each listRows as e (`${e.kind}:${e.value}`)}
-                  <EntityRow primary={e.value} title={e.value} secondary={e.kind === "pattern" ? "Same pattern, signed up together" : "Aliases of one mailbox"} meta="{nf.format(e.accounts)} accounts" />
+                  <EntityRow primary={e.value} title={e.value} secondary={e.kind === "pattern" ? "Same pattern, signed up together" : "Aliases of one mailbox"} meta="{nf.format(e.accounts)} {e.accounts === 1 ? 'account' : 'accounts'}" />
                 {/each}
               </EntityList>
             {/if}

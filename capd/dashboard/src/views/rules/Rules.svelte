@@ -23,7 +23,11 @@ import {
 } from "../../components/ui/index.js";
 import { toast as kitToast } from "../../components/ui/toast.svelte.js";
 import { api, qs } from "../../lib/api.js";
-import { loadCatalog } from "../../lib/catalog.svelte.js";
+import {
+  fetchRules,
+  loadCatalog,
+  setRuleNames,
+} from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
 import { app, openEvents } from "../../lib/state.svelte.js";
@@ -54,13 +58,16 @@ let { count = $bindable(null) } = $props();
 const sk = app.key.siteKey;
 const TONE_VARS = {
   danger: "var(--destructive)",
-  success: "var(--success)",
-  warning: "var(--warning)",
+  success: "var(--color-success-ink)",
+  warning: "var(--color-warning-ink)",
   brand: "var(--info)",
 };
 let loading = $state(true);
 let failed = $state(false);
 let rules = $state([]);
+$effect(() => {
+  if (sk && !failed && count != null) setRuleNames(sk, rules);
+});
 let lists = $state([]);
 let counts = $state({});
 let activity = $state({});
@@ -206,7 +213,7 @@ async function animated(work) {
 async function refresh() {
   await loadCatalog();
   const [r, l, hits] = await Promise.all([
-    api("GET", `/keys/${sk}/rules`),
+    fetchRules(sk),
     api("GET", "/lists"),
     api(
       "GET",
@@ -492,11 +499,11 @@ async function saveFromEditor(rule) {
         Start from a template or make your own.
         {#snippet action()}
           <div class="flex w-full flex-col items-center gap-3">
-            <div class="grid w-full gap-2 text-left sm:grid-cols-2">
+            <div class="grid w-full gap-px overflow-hidden rounded-lg bg-border text-left ring-1 ring-border sm:grid-cols-2">
               {#each accountsOn(sk) ? [ACCOUNT_TEMPLATES[0], ACCOUNT_TEMPLATES[2], REQUEST_TEMPLATES[0], REQUEST_TEMPLATES[1]] : REQUEST_TEMPLATES.slice(0, 4) as t (t.id)}
                 <button
                   type="button"
-                  class="flex cursor-pointer flex-col items-start gap-2 rounded-lg bg-card p-3 shadow-[0_0_0_1px_var(--border)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] disabled:cursor-progress disabled:opacity-60 motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out [@media(hover:hover)]:hover:bg-muted/60"
+                  class="flex cursor-pointer flex-col items-start gap-2 bg-card px-3.5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-muted [@media(hover:hover)]:hover:bg-muted/60 disabled:cursor-progress disabled:opacity-60 motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out [@media(hover:hover)]:hover:bg-muted/60"
                   disabled={!!preparing}
                   aria-busy={preparing === t.id}
                   onclick={() => fromTemplate(t)}
@@ -504,7 +511,7 @@ async function saveFromEditor(rule) {
                   <Tag tone={ACTION_TONES[t.rule.action]}>{actionLabel(t.rule)}</Tag>
                   <span class="text-sm font-medium text-pretty">{t.title}</span>
                   <span class="-mt-1 text-xs text-pretty text-muted-foreground">{t.description}</span>
-                  {#if templateHits[t.id] != null}
+                  {#if templateHits[t.id] != null && Object.values(templateHits).some(Boolean)}
                     <span class="-mt-1 text-xs text-muted-foreground tabular-nums">Matches about {compact(templateHits[t.id])} a day</span>
                   {/if}
                 </button>

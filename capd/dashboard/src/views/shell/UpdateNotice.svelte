@@ -88,7 +88,7 @@ const dismiss = () => {
 {:else if star}
   <div class="star relative mb-2">
     <a
-      class="flex h-10 w-full items-center gap-2.5 rounded-lg border border-border ps-2.5 pe-9 text-[14px] outline-none transition-[background-color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] [@media(hover:hover)]:hover:bg-nav-hover"
+      class="flex h-10 w-full items-center gap-2.5 rounded-lg border border-border ps-2.5 pe-9 text-[14px] outline-none transition-[scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] [@media(hover:hover)]:hover:bg-nav-hover"
       href="https://github.com/tiagozip/cap"
       target="_blank"
       rel="noopener"

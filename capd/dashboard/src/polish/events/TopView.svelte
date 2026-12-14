@@ -46,7 +46,7 @@ const sections = $derived(
 );
 </script>
 
-<div class="grid gap-x-6 gap-y-7 md:grid-cols-2 xl:grid-cols-3">
+<div class="@container"><div class="grid gap-x-6 gap-y-7 @2xl:grid-cols-2 @4xl:grid-cols-3">
   {#each sections as s (s.field)}
     {@const top = Math.max(1, ...s.list.map((r) => r.n))}
     <section class="min-w-0" aria-label={s.title}>
@@ -74,7 +74,7 @@ const sections = $derived(
                 <img src={flagUrl(r.label)} alt="" class="relative h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover" width="18" height="14" />
               {/if}
               {#if s.field === "asn_org" && r.label}
-                <span class="relative flex size-4 shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>
+                <span class="relative flex w-[18px] shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>
               {/if}
               <span class="relative min-w-0 truncate {s.field === 'ip' || s.field === 'fp' ? 'font-mono text-xs' : ''}">{label}</span>
               <span class="relative ms-auto flex shrink-0 items-center">
@@ -89,4 +89,4 @@ const sections = $derived(
       </ul>
     </section>
   {/each}
-</div>
+</div></div>

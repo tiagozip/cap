@@ -146,7 +146,7 @@ const facts = $derived.by(() => {
       </dl>
       <button
         type="button"
-        class="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border text-[13px] font-medium outline-none transition-[background-color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] [@media(hover:hover)]:hover:bg-foreground/5"
+        class="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border text-[13px] font-medium outline-none transition-[scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] [@media(hover:hover)]:hover:bg-foreground/5"
         onclick={() => {
           open = false;
           kind === "ip" ? openIp(value) : openUser(value);

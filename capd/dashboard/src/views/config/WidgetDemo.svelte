@@ -513,7 +513,7 @@ const solveFromCode = () => {
               <span class="text-muted-foreground tabular-nums">Solving, {status.progress}%</span>
             {:else if status.phase === "solved"}
               <span class="flex items-center gap-1.5">
-                <Icon name="check" size={16} class="cm-pop shrink-0 text-success" />
+                <Icon name="check" size={16} class="cm-pop shrink-0 text-success-ink" />
                 <span>
                   Solved with token
                   <code class="font-mono text-[0.8125rem] break-all">{status.token.slice(0, 16)}…</code>
@@ -683,9 +683,7 @@ const solveFromCode = () => {
 
   @media (prefers-reduced-motion: no-preference) {
     .cm-preset {
-      transition:
-        background-color 120ms ease-out,
-        box-shadow 160ms ease-out;
+      transition: box-shadow 160ms ease-out;
     }
 
     .cm-stage {

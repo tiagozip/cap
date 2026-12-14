@@ -26,6 +26,8 @@ const rows = $derived.by(() => {
   }
   return out;
 });
+
+const located = $derived((events ?? []).some((e) => place(e)));
 </script>
 
 <div class="@container">
@@ -34,7 +36,7 @@ const rows = $derived.by(() => {
     <tr class="border-b border-border">
       <th class="w-16 py-1.5 text-start font-normal">When</th>
       <th class="py-1.5 text-start font-normal">Event</th>
-      <th class="hidden w-40 py-1.5 text-start font-normal @md:table-cell">Location</th>
+      {#if located}<th class="hidden w-40 py-1.5 text-start font-normal @md:table-cell">Location</th>{/if}
       <th class="hidden w-32 py-1.5 text-start font-normal @2xl:table-cell">Network</th>
       <th class="w-24 py-1.5 text-end font-normal">Outcome</th>
     </tr>
@@ -43,13 +45,13 @@ const rows = $derived.by(() => {
     {#each rows as { e, n }, i (i)}
       <tr class="border-b border-border/60 last:border-0">
         <td class="py-2 text-muted-foreground tabular-nums" title={new Date(e.ts).toLocaleString()}>{ago(e.ts)}</td>
-        <td class="truncate py-2 pe-3" title={actionName(e.event_action)}>{actionName(e.event_action)}{#if n > 1}<span class="text-muted-foreground tabular-nums">, {n} times</span>{/if}</td>
-        <td class="hidden py-2 pe-3 @md:table-cell">
+        <td class="py-2 pe-3 text-pretty">{actionName(e.event_action)}{#if n > 1}<span class="text-muted-foreground tabular-nums">, {n} times</span>{/if}</td>
+        {#if located}<td class="hidden py-2 pe-3 @md:table-cell">
           <span class="flex min-w-0 items-center gap-2">
             {#if flagUrl(e.country)}<img src={flagUrl(e.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" />{/if}
-            <span class="truncate" title={place(e)}>{place(e)}</span>
+            {#if place(e)}<span class="truncate" title={place(e)}>{place(e)}</span>{:else}<span class="text-muted-foreground">Unknown</span>{/if}
           </span>
-        </td>
+        </td>{/if}
         <td class="hidden truncate py-2 pe-3 text-muted-foreground @2xl:table-cell" title={e.org}>{e.org || e.ip || ""}</td>
         <td class="py-2 text-end {POLICY[e.event_outcome]?.[1] ?? 'text-muted-foreground'}">{POLICY[e.event_outcome]?.[0] ?? ""}</td>
       </tr>

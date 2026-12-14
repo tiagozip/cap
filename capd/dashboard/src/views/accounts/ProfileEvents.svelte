@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import { Button, Checkbox, Empty, Select } from "../../components/cap/index.js";
 import { wantLabels } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
+import { fetchRules } from "../../lib/catalog.svelte.js";
 import { compact } from "../../lib/format.js";
 import EventDrawer from "../events/EventDrawer.svelte";
 import ProfileSessions from "./ProfileSessions.svelte";
@@ -121,13 +122,14 @@ $effect(() => {
 });
 
 $effect(() => {
-  api("GET", `/keys/${siteKey}/rules`).then((r) => {
+  fetchRules(siteKey).then((r) => {
     if (Array.isArray(r))
       rules = Object.fromEntries(r.map((x) => [x.id, x.name || x.id]));
   });
 });
 
 const more = async () => {
+  if (loading) return;
   loading = true;
   const r = await api(
     "GET",
@@ -167,7 +169,7 @@ const more = async () => {
   />
   {#if next && !collapsed}
     <div class="mt-3 flex justify-center">
-      <Button size="sm" disabled={loading} onclick={more}>Load older events</Button>
+      <Button size="sm" aria-busy={loading} onclick={more}>Load older events</Button>
     </div>
   {/if}
 {:else if filtered || active}

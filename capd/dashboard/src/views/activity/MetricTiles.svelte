@@ -70,11 +70,11 @@ const delta = (cur, prev) => {
         : m.bad
           ? d.up
             ? 'text-destructive'
-            : 'text-success'
+            : 'text-success-ink'
           : m.slow
             ? d.up
-              ? 'text-warning'
-              : 'text-success'
+              ? 'text-warning-ink'
+              : 'text-success-ink'
             : 'text-muted-foreground'}"
     >
       {#if !d.flat}
@@ -122,8 +122,13 @@ const delta = (cur, prev) => {
       <Skeleton data={summary} skeleton={metricSkeleton}>
         {#snippet children(s)}
           <span class="flex flex-col items-start gap-0.5">
-            <Odometer class="text-2xl font-semibold" value={s[m.id]} format={m.format ?? compact} />
-            {@render change(m, s[m.id], partial ? null : previous?.[m.id], m.format ?? compact)}
+            {#if m.slow && !s[m.id]}
+              <span class="text-2xl font-semibold text-faint-foreground" title="No solves in this period">–</span>
+              <span class="text-xs text-muted-foreground">No solves yet</span>
+            {:else}
+              <Odometer class="text-2xl font-semibold" value={s[m.id]} format={m.format ?? compact} />
+              {@render change(m, s[m.id], partial ? null : previous?.[m.id], m.format ?? compact)}
+            {/if}
           </span>
         {/snippet}
       </Skeleton>

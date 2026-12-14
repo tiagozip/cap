@@ -78,7 +78,7 @@ const ACTION_ICONS = {
 };
 const tile = (e) => {
   if (e.outcome === "block") return ["ban", "text-destructive"];
-  if (e.outcome === "challenge") return ["shield", "text-warning"];
+  if (e.outcome === "challenge") return ["shield", "text-warning-ink"];
   if (e.outcome === "limit") return ["hourglass", "text-violet"];
   const kind = e.type === "account" ? (e.action ?? "").split(":")[0] : e.type;
   return [
@@ -118,6 +118,7 @@ const lowerFirst = (s) =>
 
 const WIDE = new Set(["event", "ua"]);
 const filled = (id, e) => {
+  if (id === "location") return !!e.country;
   if (id === "signals")
     return (e.flags ?? []).some(
       (f) =>
@@ -150,7 +151,7 @@ const PHONE_HIDE = new Set([
   "changes",
   "lists",
 ]);
-const dense = $derived(shown.length > 8);
+const dense = $derived(shown.length > 7);
 const colClass = (id) =>
   [
     WIDE.has(id) ? "" : "w-px",
@@ -164,9 +165,14 @@ const colClass = (id) =>
         ? "@max-[1279px]:hidden"
         : "@max-[1099px]:hidden"
       : "",
-    foldPhone && PHONE_HIDE.has(id) ? "@max-[639px]:hidden" : "",
+    foldPhone && PHONE_HIDE.has(id)
+      ? id === "scores"
+        ? "@max-[479px]:hidden"
+        : "@max-[639px]:hidden"
+      : "",
     id === "event" && foldPhone ? "@max-[639px]:ps-5!" : "",
     id === "signals" && dense ? "@max-[1099px]:hidden" : "",
+    id === "location" && foldPhone ? "@max-[759px]:hidden" : "",
   ].join(" ");
 const risk = (e) =>
   [
@@ -336,9 +342,14 @@ const pickFrom = (i, on) => {
         <span class="flex max-w-40 min-w-0" title={all}>{@render filterable(field(list[0]), raw(list[0]), signalName(list[0]))}</span>
       {/snippet}
       {#snippet bottom()}
+        {@const fits = list.length === 2 || signalName(list[1]).length + `${list.length - 2}`.length <= 17}
         <span class="flex max-w-40 min-w-0 gap-1 whitespace-nowrap" title={all}>
-          {@render filterable(field(list[1]), raw(list[1]), lowerFirst(signalName(list[1])))}
-          {#if list.length > 2}<span class="shrink-0">and {list.length - 2} more</span>{/if}
+          {#if fits}
+            {@render filterable(field(list[1]), raw(list[1]), lowerFirst(signalName(list[1])))}
+            {#if list.length > 2}<span class="shrink-0">and {list.length - 2} more</span>{/if}
+          {:else}
+            <span class="shrink-0">and {list.length - 1} more</span>
+          {/if}
         </span>
       {/snippet}
       {@render stack(top, list.length > 1 ? bottom : null)}
@@ -356,7 +367,7 @@ const pickFrom = (i, on) => {
 {/snippet}
 
 <Table class="ex-table transition-opacity duration-200 {busy ? 'opacity-60' : ''}">
-  <TableHeader>
+  <TableHeader class="max-sm:hidden">
     <TableRow>
       {#if onpick}
         <TableHead class="w-px pe-0 max-sm:hidden">

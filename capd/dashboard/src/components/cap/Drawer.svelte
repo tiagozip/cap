@@ -59,7 +59,7 @@ const closeOnEscape = (ev) => {
 {#snippet closeButton()}
 <button
   type="button"
-  class="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
+  class="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
   aria-label="Close"
   aria-keyshortcuts="Escape"
   onclick={close}
@@ -72,7 +72,7 @@ const closeOnEscape = (ev) => {
   {#if lead}{@render lead()}{/if}
   <div class="flex min-w-0 flex-1 flex-col gap-0.5">
     <Title class="truncate {titleClass}">{title}</Title>
-    {#if description}<Description class="truncate">{description}</Description>{/if}
+    {#if description}<Description class="line-clamp-2 text-pretty">{description}</Description>{/if}
   </div>
   <div class="flex shrink-0 items-center gap-1">
     {#if actions}{@render actions()}{/if}
@@ -92,7 +92,7 @@ const closeOnEscape = (ev) => {
         {#if lead}{@render lead()}{/if}
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 class="truncate text-base font-semibold {titleClass}">{title}</h2>
-          {#if description}<p class="truncate text-sm text-muted-foreground">{description}</p>{/if}
+          {#if description}<p class="line-clamp-2 text-sm text-pretty text-muted-foreground">{description}</p>{/if}
         </div>
         <div class="flex shrink-0 items-center gap-1">
           {#if actions}{@render actions()}{/if}

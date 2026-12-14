@@ -44,14 +44,14 @@ const watchers = {};
 async function check(sk) {
   const s = setup[sk];
   const w = watchers[sk];
-  if (!s || !w || w.busy || document.hidden || s.hidden) return;
+  if (!s || !w || s.busy || document.hidden || s.hidden) return;
   if (s.startedDone || s.counts?.verified > 0) {
     w.stop();
     w.stop = () => {};
     return;
   }
   if (!w.fast && Date.now() - w.last < 20_000) return;
-  w.busy = true;
+  s.busy = true;
   w.last = Date.now();
   try {
     const res = await api(
@@ -63,7 +63,7 @@ async function check(sk) {
     s.startedDone ??= res.summary.verified > 0;
     if (s.startedDone) remember(sk);
   } finally {
-    w.busy = false;
+    s.busy = false;
   }
 }
 
@@ -82,7 +82,7 @@ export function watchSetup(sk, fast = false) {
   };
   let w = watchers[sk];
   if (!w) {
-    w = watchers[sk] = { count: 0, fast: 0, last: 0, busy: false };
+    w = watchers[sk] = { count: 0, fast: 0, last: 0 };
     const tick = () => check(sk);
     const timer = setInterval(tick, 5000);
     const stop = setup[sk].hidden ? () => {} : liveEvents(sk, tick);

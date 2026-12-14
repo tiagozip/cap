@@ -13,6 +13,7 @@ let {
   pillClass,
   tabClass,
   activeTabClass,
+  label,
 } = $props();
 
 const raised = $derived(indicator === "pill" && !flat);
@@ -61,12 +62,22 @@ const measure = () => {
 
 $effect(() => {
   tabs;
-  const next = {};
-  for (const tab of tabs) {
-    const icon = iconEls[tab.id];
-    if (icon) next[tab.id] = icon.offsetWidth;
-  }
-  iconWidths = next;
+  let last = "";
+  const read = () => {
+    const next = {};
+    for (const tab of tabs) {
+      const icon = iconEls[tab.id];
+      if (icon) next[tab.id] = icon.offsetWidth;
+    }
+    const key = JSON.stringify(next);
+    if (key === last) return;
+    last = key;
+    iconWidths = next;
+  };
+  read();
+  const ro = new ResizeObserver(read);
+  for (const tab of tabs) if (iconEls[tab.id]) ro.observe(iconEls[tab.id]);
+  return () => ro.disconnect();
 });
 
 $effect(() => {
@@ -160,7 +171,7 @@ const clip = (id) => {
   {#if typeof tab.label === "function"}{@render tab.label(tab)}{:else}{tab.label}{/if}
 {/snippet}
 
-<div bind:this={root} class={cn("relative inline-flex", indicator === "pill" && "rounded-full", className)}>
+<div bind:this={root} role={label ? "group" : undefined} aria-label={label} class={cn("relative inline-flex", indicator === "pill" && "rounded-full", className)}>
   {#if pill}
     <span
       class={cn(

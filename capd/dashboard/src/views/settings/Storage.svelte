@@ -182,8 +182,8 @@ const save = async () => {
   {#snippet errorMessage()}
     <p class="py-5 text-sm text-destructive" role="alert">{loadError}</p>
   {/snippet}
-  <div class="flex flex-col divide-y divide-border">
-    <div class="grid items-start gap-3 py-5 md:grid-cols-[minmax(0,1fr)_auto] md:gap-12">
+  <div class="@container/row flex flex-col divide-y divide-border">
+    <div class="grid items-start gap-3 py-5 @2xl/row:grid-cols-[minmax(0,1fr)_auto] @2xl/row:gap-x-12">
       <div class="flex min-w-0 flex-col gap-1">
         <p class="text-sm font-medium">{ENGINES[status.backend] ?? status.backend}</p>
         {#if off}
@@ -194,17 +194,17 @@ const save = async () => {
           </p>
         {/if}
       </div>
-      <div class="flex min-w-0 flex-col gap-3 md:items-end">
+      <div class="flex min-w-0 flex-col gap-3 @2xl/row:items-end">
         <Health tone={health} class="min-h-6">{off ? "Off" : health === "ok" ? "Working" : "Having trouble"}</Health>
         {#if status.configured === "clickhouse" && status.backend !== "clickhouse"}
-          <p class="text-sm text-destructive md:text-end" role="alert">Couldn't reach ClickHouse, so Cap is storing events in DuckDB for now.</p>
+          <p class="text-sm text-destructive @2xl/row:text-end" role="alert">Couldn't reach ClickHouse, so Cap is storing events in DuckDB for now.</p>
         {/if}
         {#if status.lastError}
-          <p class="text-sm text-destructive md:text-end" role="alert">{status.lastError}</p>
+          <p class="text-sm text-destructive @2xl/row:text-end" role="alert">{status.lastError}</p>
         {/if}
       </div>
       {#if status.backend === "duckdb" || counters || off}
-        <p class="text-sm text-pretty text-muted-foreground md:col-span-2">
+        <p class="text-sm text-pretty text-muted-foreground @2xl/row:col-span-2">
           {#if status.backend === "duckdb"}
             Each container keeps its own history. Set <code class="text-[0.9em]">CLICKHOUSE_URL</code> to share one.
           {:else if counters}
@@ -218,7 +218,7 @@ const save = async () => {
 
     {#if !off}
       <Row label="Keep events for" for="retention">
-        <div class="flex flex-wrap items-center gap-2 md:justify-end">
+        <div class="flex flex-wrap items-center gap-2 @2xl/row:justify-end">
           {#if customRetention}
             <label for="retention-custom" class="sr-only">Days to keep events</label>
             <Input
@@ -247,7 +247,7 @@ const save = async () => {
         </div>
         {#snippet below()}
           {#if Number(form.retentionDays) >= 1 && (!stored.retentionDays || Number(form.retentionDays) < stored.retentionDays)}
-            <p class="text-sm text-pretty text-warning md:text-end" role="status">Saving deletes events older than {days(Number(form.retentionDays))}.</p>
+            <p class="text-sm text-pretty text-warning-ink @2xl/row:text-end" role="status">Saving deletes events older than {days(Number(form.retentionDays))}.</p>
           {/if}
         {/snippet}
       </Row>
@@ -255,7 +255,7 @@ const save = async () => {
       {#if !counters}
         <Row label="Visitor IP addresses" help={IP_MODES[form.ipMode]}>
           <Segmented
-            class="self-start md:self-auto"
+            class="self-start @2xl/row:self-auto"
             label="Visitor IP addresses"
             bind:value={form.ipMode}
             options={[

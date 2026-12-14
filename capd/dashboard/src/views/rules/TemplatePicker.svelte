@@ -84,9 +84,7 @@ const GROUPS = $derived([
 
   @media (prefers-reduced-motion: no-preference) {
     .tp-item {
-      transition-property: scale, background-color;
-      transition-duration: 200ms, 120ms;
-      transition-timing-function: ease-out;
+      transition: scale 200ms ease-out;
     }
 
     .tp-item:not(:disabled):active {

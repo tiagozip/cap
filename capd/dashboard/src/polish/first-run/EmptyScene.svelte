@@ -245,7 +245,7 @@ onMount(() => {
               {:else if step === 1}
                 <span class="spinner size-[22px] rounded-full border-2 border-foreground/15 border-t-foreground"></span>
               {:else}
-                <svg class="pop size-[22px] text-success" viewBox="0 0 24 24"><path class="check" d="m5 12 5 5L20 7" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <svg class="pop size-[22px] text-success-ink" viewBox="0 0 24 24"><path class="check" d="m5 12 5 5L20 7" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
               {/if}
             </span>
             <span class="relative flex h-[2em] min-w-0 flex-1 items-center overflow-hidden text-sm font-medium">

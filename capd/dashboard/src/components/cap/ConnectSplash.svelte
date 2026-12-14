@@ -21,9 +21,9 @@ $effect(() => {
 });
 </script>
 
-<canvas bind:this={canvas} class="splash pointer-events-none absolute inset-0 size-full rounded-[inherit] text-success" aria-hidden="true"></canvas>
+<canvas bind:this={canvas} class="splash pointer-events-none absolute inset-0 size-full rounded-[inherit] text-success-ink" aria-hidden="true"></canvas>
 {#if mark}
-  <svg class="tick pointer-events-none absolute text-success" style:left="{mark.x}px" style:top="{mark.y}px" style:--d="{mark.delay}ms" width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+  <svg class="tick pointer-events-none absolute text-success-ink" style:left="{mark.x}px" style:top="{mark.y}px" style:--d="{mark.delay}ms" width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
     <path d="M7.5 15.5l5 5L22.5 9.5" pathLength="1" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 {/if}

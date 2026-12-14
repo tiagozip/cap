@@ -100,7 +100,7 @@ const addKey = () => {
 
 <Group id="cfgProject" title="Project">
   <Row label="Project name" for="cfgProjectName" wide>
-    <form class="flex w-full flex-col gap-1.5 md:max-w-sm" novalidate onsubmit={rename}>
+    <form class="flex w-full flex-col gap-1.5 @2xl/row:max-w-sm" novalidate onsubmit={rename}>
       <div class="flex gap-2">
         <Input
           id="cfgProjectName"
@@ -151,7 +151,7 @@ const addKey = () => {
     </div>
   </Row>
   <Row label="Connect an agent" help="Agents that connect here only see this project." wide>
-    <div class="w-full md:max-w-md">
+    <div class="w-full @2xl/row:max-w-md">
       <CopyText value={mcpUrl} label="Copy MCP URL" />
     </div>
   </Row>

@@ -355,7 +355,7 @@ let blockCount = $state(null);
   <Group id="protLevel" title="Defaults">
     <RadioGroup
       aria-labelledby="protLevel"
-      class="gap-2 py-5 sm:grid-cols-3"
+      class="gap-0 py-5 sm:grid-cols-3 sm:gap-2"
       bind:value={
         () => level,
         (id) => {
@@ -368,13 +368,13 @@ let blockCount = $state(null);
         <label
           data-checked={level === p.id || undefined}
           data-focus-ring={focusRing === p.id || undefined}
-          class="group/preset relative isolate flex cursor-pointer flex-col gap-1 rounded-xl bg-card p-3.5 shadow-control data-focus-ring:ring-2 data-focus-ring:ring-ring motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.98] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:data-checked:hover:bg-card"
+          class="group/preset relative isolate flex cursor-pointer flex-col gap-1 rounded-xl bg-card px-3.5 py-3 max-sm:rounded-none max-sm:first-of-type:rounded-t-xl max-sm:last-of-type:rounded-b-xl data-focus-ring:z-10 shadow-control data-focus-ring:ring-2 data-focus-ring:ring-ring motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.98] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:data-checked:hover:bg-card"
           onfocusin={(e) => (focusRing = e.target.matches(":focus-visible") ? p.id : null)}
           onfocusout={() => (focusRing = null)}
         >
           <span
             aria-hidden="true"
-            class="pointer-events-none absolute inset-0 -z-10 scale-[0.97] rounded-xl bg-primary/[0.035] opacity-0 dark:bg-primary/[0.07] shadow-[inset_0_0_0_1.5px_var(--primary)] group-data-checked/preset:scale-100 group-data-checked/preset:opacity-100 motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:ease-(--ease-out)"
+            class="pointer-events-none absolute inset-0 -z-10 scale-[0.97] rounded-[inherit] bg-primary/[0.035] opacity-0 dark:bg-primary/[0.07] shadow-[inset_0_0_0_1.5px_var(--primary)] group-data-checked/preset:scale-100 group-data-checked/preset:opacity-100 motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:ease-(--ease-out)"
           ></span>
           <span class="flex items-center justify-between gap-2 text-sm font-medium">
             <span class="flex items-center gap-2.5">
@@ -393,7 +393,7 @@ let blockCount = $state(null);
         </label>
       {/each}
       {#if level === "custom"}
-        <p class="pt-1 text-xs text-pretty text-muted-foreground sm:col-span-3">These settings don't match a default. Picking one changes difficulty, automation tools, scripted clicks and robotic movement.</p>
+        <p class="pt-3 text-xs text-pretty text-muted-foreground sm:col-span-3 sm:pt-1">These settings don't match a default. Picking one changes difficulty, automation tools, scripted clicks and robotic movement.</p>
       {/if}
     </RadioGroup>
     {#if form.protocol === "hashwx"}
@@ -426,10 +426,10 @@ let blockCount = $state(null);
         />
         {#snippet below()}
           {#if row.blockNote && form[row.id] === "block"}
-            <p class="text-sm text-pretty text-warning md:text-right">{row.blockNote}</p>
+            <p class="text-sm text-pretty text-warning-ink @2xl/row:text-right">{row.blockNote}</p>
           {/if}
           {#if row.id === "behavior" && form.behavior !== "off"}
-            <div class="flex w-full flex-col gap-3 rounded-lg border border-border p-3 md:max-w-md">
+            <div class="flex w-full flex-col gap-3 rounded-lg border border-border p-3 @2xl/row:max-w-md">
               <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
                 <span class="min-w-0">{form.behavior === "block" ? "Block" : "Flag"} when Cap is this sure</span>
                 <div class="flex w-full items-center gap-3 sm:w-44">
@@ -517,8 +517,8 @@ let blockCount = $state(null);
           <TableHeader class="sticky top-0 z-10 bg-background!">
             <TableRow>
               <TableHead>Check</TableHead>
-              <TableHead class="w-px text-right! whitespace-nowrap max-sm:hidden">This week</TableHead>
-              <TableHead class="w-px max-sm:w-[9.125rem]"><span class="ps-3.5">Action</span></TableHead>
+              <TableHead class="w-px text-right! whitespace-nowrap max-lg:hidden">This week</TableHead>
+              <TableHead class="w-48"><span class="ps-3.5">Action</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -531,22 +531,22 @@ let blockCount = $state(null);
                 <TableCell class="whitespace-normal">
                   <span class="flex min-w-0 flex-col">
                     <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span class="text-pretty">{s.text}</span>
+                      <span class="text-pretty [overflow-wrap:anywhere]">{s.text}</span>
                       {#if s.strength === "strong"}<Tag tone="warning">Strong</Tag>{/if}
                     </span>
                     {#if s.requires === "behavior" && form.behavior === "off"}
                       <span class="text-xs text-muted-foreground">Runs once robotic movement is set to Flag or Block</span>
                     {/if}
-                    <span class="text-xs text-muted-foreground tabular-nums sm:hidden">{compact(counts[s.id] ?? 0)} this week</span>
+                    <span class="text-xs text-muted-foreground tabular-nums lg:hidden">{compact(counts[s.id] ?? 0)} this week</span>
                   </span>
                 </TableCell>
-                <TableCell class="text-right whitespace-nowrap max-sm:hidden">{@render seenLink(counts[s.id], `flag:${s.id}`)}</TableCell>
+                <TableCell class="text-right whitespace-nowrap max-lg:hidden">{@render seenLink(counts[s.id], `flag:${s.id}`)}</TableCell>
                 <TableCell>
                   <span class="flex items-center gap-2">
                   {@render changedDot((form.signals[s.id] ?? s.def) !== (saved.signals[s.id] ?? s.def))}
                   <Select
                     size="sm"
-                    class="w-32 sm:w-36"
+                    class="w-36 shrink-0"
                     aria-label="What to do with: {s.text}"
                     options={[
                       ["off", "Allow"],
@@ -568,10 +568,10 @@ let blockCount = $state(null);
               <TableRow>
                 <TableCell class="whitespace-normal">
                   <span class="flex min-w-0 flex-col">
-                    <span class="flex min-w-0 items-center gap-2.5"><AgentIcon {id} /><span class="truncate">{name}</span>{#if catalog.signedAgents.includes(id)}
+                    <span class="flex min-w-0 items-center gap-2.5"><AgentIcon {id} /><span class="min-w-0 text-pretty [overflow-wrap:anywhere]">{name.slice(0, name.lastIndexOf(" ") + 1)}<span class="whitespace-nowrap">{name.slice(name.lastIndexOf(" ") + 1)}{#if catalog.signedAgents.includes(id)}
                       <Tip label="Signs requests">
                         {#snippet children(props)}
-                          <button {...props} type="button" class="-ms-1 flex shrink-0 cursor-default rounded-full text-info outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <button {...props} type="button" class="relative ms-1.5 inline-flex cursor-default rounded-full align-[-3px] text-info after:absolute after:-inset-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
                               <path fill="currentColor" d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z" />
                               <path d="m9 12 2 2 4-4" fill="none" stroke="#fff" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
@@ -580,18 +580,18 @@ let blockCount = $state(null);
                           </button>
                         {/snippet}
                       </Tip>
-                    {/if}</span>
+                    {/if}</span></span></span>
                     {#if about}<span class="ps-[26px] text-xs text-pretty text-muted-foreground">{about}</span>{/if}
-                    <span class="text-xs text-muted-foreground tabular-nums sm:hidden">{compact(agentSeen[id] ?? 0)} this week</span>
+                    <span class="text-xs text-muted-foreground tabular-nums lg:hidden">{compact(agentSeen[id] ?? 0)} this week</span>
                   </span>
                 </TableCell>
-                <TableCell class="text-right whitespace-nowrap max-sm:hidden">{@render seenLink(agentSeen[id], `agent:${id}`)}</TableCell>
+                <TableCell class="text-right whitespace-nowrap max-lg:hidden">{@render seenLink(agentSeen[id], `agent:${id}`)}</TableCell>
                 <TableCell>
                   <span class="flex items-center gap-2">
                   {@render changedDot((form.agentActions[id] ?? "default") !== (saved.agentActions[id] ?? "default"))}
                   <Select
                     size="sm"
-                    class="w-32 sm:w-36"
+                    class="w-36 shrink-0"
                     aria-label="What to do with {name}"
                     options={[
                       ["default", `Default, ${agentDefault(id)}`],

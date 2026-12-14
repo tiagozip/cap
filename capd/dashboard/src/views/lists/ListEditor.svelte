@@ -370,7 +370,7 @@ async function deleteList() {
   bind:open
   {stacked}
   title={listId ? (list?.name ?? "List") : "New shared list"}
-  description={listId ? "Shared list" : "Shared by every site key"}
+  description={listId?.startsWith("blk_") ? undefined : listId ? "Shared list" : "Shared by every site key"}
   onclose={close}
 >
   <Skeleton {loading} empty={!!listId && !list} label="Loading list">
@@ -497,7 +497,7 @@ async function deleteList() {
                 {/if}
               </ul>
             {:else}
-              <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes, email domains or user agents. An email domain also covers its subdomains. Start a line with <code class="font-mono">account:</code> for an account hash from the dashboard, <code class="font-mono">org:</code> for a network name, and end it with <code class="font-mono"># note</code> to label it.</p>
+              <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes, email domains or user agents. An email domain also covers its subdomains. Start a line with <code class="font-mono text-[0.9em]">account:</code> for an account hash from the dashboard, <code class="font-mono text-[0.9em]">org:</code> for a network name, and end it with <code class="font-mono text-[0.9em]"># note</code> to label it.</p>
             {/if}
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -520,7 +520,7 @@ async function deleteList() {
             </div>
             {#if view.items.length > 8 || filter}
               <label for="listFilter" class="sr-only">Filter entries or check an IP</label>
-              <div class="w-52 max-w-full">
+              <div class="w-52 max-w-full max-sm:w-full">
                 <Input id="listFilter" type="search" icon="search" size="sm" placeholder="Filter or check an IP" bind:value={filter} />
               </div>
             {/if}
@@ -554,7 +554,7 @@ async function deleteList() {
           {/if}
           {#if probe}
             <p class="text-sm text-pretty {shown.length ? 'text-foreground' : 'text-muted-foreground'}" role="status">
-              {shown.length ? `${filter.trim()} matches ${plural(shown.length, "entry", "entries")} on this list.` : `${filter.trim()} isn't on this list or inside any of its ranges.`}
+              {shown.length ? `${filter.trim()} matches ${plural(shown.length, "entry", "entries")} on this list.` : `${filter.trim()} isn't on this list or inside any of its ranges.${view.items.some((i) => i.kind === "asn" || i.kind === "country") ? " Its network and country entries can still match it." : ""}`}
             </p>
           {/if}
           {#if !view.items.length}
@@ -579,7 +579,7 @@ async function deleteList() {
                     {@const h = hitOf(i)}
                     <TableCell class="w-px text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                       {#if h}
-                        <span class="flex flex-col items-end" title={h.n ? `${nf.format(h.n)} requests in the last ${RANGE_WORDS[hitRange]}, ${nf.format(h.blocked)} blocked` : `No requests in the last ${RANGE_WORDS[hitRange]}`}>
+                        <span class="flex flex-col items-end" title={h.n ? `${nf.format(h.n)} ${h.n === 1 ? "request" : "requests"} in the last ${RANGE_WORDS[hitRange]}, ${nf.format(h.blocked)} blocked` : `No requests in the last ${RANGE_WORDS[hitRange]}`}>
                           <span class={h.n ? "text-foreground" : "text-faint-foreground"}>{h.n ? `${compact(h.n)} ${h.n === 1 ? "hit" : "hits"}` : "No hits"}</span>
                           {#if h.n}<span>{h.blocked === h.n ? "all blocked" : h.blocked ? `${compact(h.blocked)} blocked` : "none blocked"}</span>{/if}
                         </span>

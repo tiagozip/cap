@@ -16,7 +16,7 @@ import {
   TableRow,
 } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
-import { fullFmt, timeFmt } from "../../lib/format.js";
+import { fullFmt, minuteFmt, timeFmt } from "../../lib/format.js";
 import { app, projectOf } from "../../lib/state.svelte.js";
 import PeopleTabs from "../accounts/PeopleTabs.svelte";
 import Detail from "../history/Detail.svelte";
@@ -74,6 +74,11 @@ let key = $state("");
 let range = $state("90d");
 let custom = $state(null);
 let entries = $state(null);
+const anyDetail = $derived(!!entries?.some(hasDetail));
+const showWhere = $derived(
+  new Set((entries ?? []).map((e) => e.siteKey ?? "")).size > 1,
+);
+const showChange = $derived((entries ?? []).some((e) => brief(e)));
 let next = $state(null);
 let error = $state("");
 let more = $state(false);
@@ -202,7 +207,7 @@ const clear = () => {
   {/snippet}
 </PageHeader>
 
-<div class="sticky top-12 z-10 bg-background md:top-0 md:-mt-11 md:pt-11">
+<div class="sticky top-12 z-10 border-b border-border bg-background md:top-0 md:-mt-11 md:pt-11">
   <PeopleTabs tabs={PROJECT_SETTINGS_TABS} label="Project settings" />
   <div class="flex min-h-12 flex-wrap items-center gap-2 px-4 py-2 md:px-5" role="group" aria-label="Filter changes">
     <label class="sr-only" for="audit-kind">Kind of change</label>
@@ -217,25 +222,25 @@ const clear = () => {
 </div>
 
 {#if entries === null}
-  <p class="border-t border-border px-4 py-5 text-sm text-muted-foreground md:px-5" role="status">Loading changes</p>
+  <p class="px-4 py-5 text-sm text-muted-foreground md:px-5" role="status">Loading changes</p>
 {:else if error && !entries.length}
-  <p class="border-t border-border px-4 py-5 text-sm text-destructive md:px-5" role="alert">{error}</p>
+  <p class="px-4 py-5 text-sm text-destructive md:px-5" role="alert">{error}</p>
 {:else if !entries.length}
-  <div class="flex flex-1 items-center justify-center border-t border-border p-6">
+  <div class="flex flex-1 items-center justify-center p-6">
     <Empty art={filtered ? "search" : "history"} variant={filtered ? "filtered" : "full"} title={filtered ? "No results" : "No changes yet"}>
       {filtered ? "Nothing matches in this range." : "Changes to this project's keys, rules, lists and blocks show up here."}
       {#snippet action()}{#if filtered}<Button size="sm" onclick={clear}>Clear filters</Button>{/if}{/snippet}
     </Empty>
   </div>
 {:else}
-  <Table flush class="border-t border-border">
-    <TableHeader class="max-sm:hidden">
+  <Table flush>
+    <TableHeader class="max-lg:hidden">
       <TableRow>
         <TableHead class="w-px">Time</TableHead>
-        <TableHead class="w-px max-sm:hidden">Who</TableHead>
+        <TableHead class="w-px">Who</TableHead>
         <TableHead>What changed</TableHead>
-        <TableHead class="w-px max-md:hidden">Where</TableHead>
-        <TableHead class="max-lg:hidden">Change</TableHead>
+        {#if showWhere}<TableHead class="w-px">Where</TableHead>{/if}
+        {#if showChange}<TableHead class="max-lg:hidden">Change</TableHead>{/if}
       </TableRow>
     </TableHeader>
     <TableBody>
@@ -262,26 +267,30 @@ const clear = () => {
                 >
                   <Icon name="right" size={12} class="transition-transform duration-150 {expanded ? 'rotate-90' : ''}" />
                 </button>
-              {:else}
+              {:else if anyDetail}
                 <span class="-ms-1.5 size-6 shrink-0" aria-hidden="true"></span>
               {/if}
-              <time datetime={new Date(e.at).toISOString()} title={fullFmt.format(new Date(e.at))}>{timeFmt.format(new Date(e.at))}</time>
+              <time datetime={new Date(e.at).toISOString()} title={fullFmt.format(new Date(e.at))}><span class="max-lg:hidden">{timeFmt.format(new Date(e.at))}</span><span class="lg:hidden">{minuteFmt.format(new Date(e.at))}</span></time>
             </span>
           </TableCell>
-          <TableCell class="max-w-48 whitespace-nowrap max-sm:hidden">
+          <TableCell class="max-w-48 whitespace-nowrap max-lg:hidden">
             <span class="block truncate" title={actorName(e.actor)}>{actorName(e.actor)}</span>
             {#if detail}<span class="block truncate text-xs text-muted-foreground" title={detail}>{detail}</span>{/if}
           </TableCell>
           <TableCell class="w-full max-w-0">
             <span class="block text-pretty [overflow-wrap:anywhere]">{sentence(e.summary)}</span>
-            <span class="block truncate text-xs text-muted-foreground md:hidden"><span class="sm:hidden">{actorName(e.actor)}, </span>{e.siteKey ? e.keyName || e.siteKey : "Project"}</span>
+            <span class="block truncate text-xs text-muted-foreground lg:hidden"><span>{actorName(e.actor)}{showWhere ? ", " : ""}</span>{#if showWhere}{e.siteKey ? e.keyName || e.siteKey : "Project"}{/if}</span>
           </TableCell>
-          <TableCell class="max-w-44 whitespace-nowrap max-md:hidden">
-            <span class="block truncate {e.siteKey ? '' : 'text-muted-foreground'}" title={e.siteKey}>{e.siteKey ? e.keyName || e.siteKey : "Project"}</span>
-          </TableCell>
-          <TableCell class="max-w-64 whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
-            <span class="block truncate" title={brief(e)}>{brief(e)}</span>
-          </TableCell>
+          {#if showWhere}
+            <TableCell class="max-w-44 whitespace-nowrap max-lg:hidden">
+              <span class="block truncate {e.siteKey ? '' : 'text-muted-foreground'}" title={e.siteKey}>{e.siteKey ? e.keyName || e.siteKey : "Project"}</span>
+            </TableCell>
+          {/if}
+          {#if showChange}
+            <TableCell class="max-w-64 whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
+              <span class="block truncate" title={brief(e)}>{brief(e)}</span>
+            </TableCell>
+          {/if}
         </TableRow>
         {#if expanded}
           <TableRow class="hover:bg-transparent">

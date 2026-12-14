@@ -53,6 +53,8 @@ const stats = $derived.by(() => {
     p90: quantile(0.9),
     bins: bins.map((n) => n / peak),
     mid: at(median),
+    from: Math.exp(lo),
+    to: Math.exp(hi),
   };
 });
 
@@ -68,6 +70,7 @@ const factor = $derived.by(() => {
 });
 </script>
 
+{#if !stats || stats.total}
 <Row label="Solve time" help="Real visitors over the past 7 days.">
   <div class="flex min-h-14 w-full max-w-72 flex-col justify-center gap-2">
     {#if stats?.total}
@@ -79,16 +82,16 @@ const factor = $derived.by(() => {
           ></span>
         {/each}
       </div>
+      <div class="-mt-1 flex justify-between text-xs text-faint-foreground tabular-nums" aria-hidden="true"><span>{latency(stats.from)}</span><span>{latency(stats.to)}</span></div>
       <p class="text-sm text-muted-foreground tabular-nums">
         Half finish within <span class="font-medium text-foreground">{latency(stats.median)}</span>, 90% within {latency(stats.p90)}.
       </p>
       {#if factor !== 1}
-        <p class="text-sm tabular-nums {factor >= 4 ? 'text-warning' : 'text-muted-foreground'}" role="status">
+        <p class="text-sm tabular-nums {factor >= 4 ? 'text-warning-ink' : 'text-muted-foreground'}" role="status">
           About {latency(stats.median * factor)} after you save.
         </p>
       {/if}
-    {:else if stats}
-      <p class="text-sm text-muted-foreground">No solves in the past 7 days.</p>
     {/if}
   </div>
 </Row>
+{/if}

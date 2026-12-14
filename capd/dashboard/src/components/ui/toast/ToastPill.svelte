@@ -19,9 +19,9 @@ const mac =
 
 const ink = {
   error: "text-error size-4",
-  warning: "text-warning size-4",
+  warning: "text-warning-ink size-4",
   info: "text-info size-4",
-  success: "text-success size-4",
+  success: "text-success-ink size-4",
 };
 const glyph = {
   error: "alert-circle",

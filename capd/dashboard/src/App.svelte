@@ -246,6 +246,8 @@ const grab = (e) => {
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
 };
+
+let sidebarOpen = $state(localStorage.getItem("cap_sidebar") !== "0");
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -261,7 +263,7 @@ const grab = (e) => {
     {#await Consent() then { default: View }}<View id={app.route.id} />{/await}
   {/key}
 {:else}
-<SidebarProvider class="h-dvh min-h-0 text-foreground" style="--sidebar-width: 15rem;">
+<SidebarProvider bind:open={sidebarOpen} onOpenChange={(v) => localStorage.setItem("cap_sidebar", v ? "1" : "0")} class="h-dvh min-h-0 text-foreground" style="--sidebar-width: 15rem;">
   <KSidebar variant="inset" label="Main">
     {#if app.ready}
       <Sidebar />
@@ -329,7 +331,7 @@ const grab = (e) => {
         onpointerdown={grab}
         aria-hidden="true"
       >
-        <span class="w-1.5 rounded-full bg-foreground/20 transition-[width,background-color] duration-150 ease-out group-hover:w-2 group-hover:bg-foreground/35 {dragging ? 'w-2 bg-foreground/45' : ''}"></span>
+        <span class="w-1.5 rounded-full bg-foreground/20 transition-[width] duration-150 ease-out group-hover:w-2 group-hover:bg-foreground/35 {dragging ? 'w-2 bg-foreground/45' : ''}"></span>
       </div>
     {/if}
     </div>

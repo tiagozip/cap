@@ -8,7 +8,7 @@ import {
 } from "../../components/cap/index.js";
 import { Collapsible, CollapsibleContent } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
-import { fullFmt, timeFmt } from "../../lib/format.js";
+import { fullFmt, minuteFmt, timeFmt } from "../../lib/format.js";
 import Detail from "./Detail.svelte";
 import { actorDetail, actorName, dayLabel, hasDetail } from "./history.js";
 
@@ -130,7 +130,7 @@ const toggle = (eid) => {
                     <span class="font-medium">{actorName(e.actor)}</span>
                     {e.summary}{#if e.siteKey}{" "}<span class="text-muted-foreground">on {e.keyName || e.siteKey}</span>{/if}
                   </p>
-                  <time class="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums" datetime={new Date(e.at).toISOString()} title={fullFmt.format(new Date(e.at))}>{timeFmt.format(new Date(e.at))}</time>
+                  <time class="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums" datetime={new Date(e.at).toISOString()} title={fullFmt.format(new Date(e.at))}><span class="max-sm:hidden">{timeFmt.format(new Date(e.at))}</span><span class="sm:hidden">{minuteFmt.format(new Date(e.at))}</span></time>
                 </div>
                 {#if detail || hasDetail(e)}
                   <div class="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">

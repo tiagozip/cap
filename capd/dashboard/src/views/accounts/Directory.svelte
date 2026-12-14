@@ -150,7 +150,7 @@ const tab = KIND_TABS[kind];
 const sk = app.key.siteKey;
 const nf = new Intl.NumberFormat();
 const linkCls =
-  "outline-none focus-visible:underline [@media(hover:hover)]:hover:underline";
+  "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline";
 
 const params = pageQuery();
 let range = $state(rangeIn(RANGES));
@@ -194,8 +194,7 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (entityLists.siteKey !== sk || !entityLists.loaded)
-    untrack(() => loadEntityLists(sk));
+  if (entityLists.siteKey !== sk) untrack(() => loadEntityLists(sk));
 });
 
 $effect(() => {
@@ -553,7 +552,7 @@ const COLUMNS = {
     ["challenged", "Asked for a code", "w-28", wide],
     ["devices", "Devices", "w-16", wide, "devices"],
     ["location", "Location", "w-36", wide],
-    ["signals", "Signals", "w-48 @max-[1179px]:w-40", narrow],
+    ["signals", "Signals", "w-48 @max-[759px]:w-34", narrow],
   ],
   device: [
     ["risk", "Risk", "w-22 @max-[899px]:w-14", "", "risk"],
@@ -563,7 +562,7 @@ const COLUMNS = {
     ["denied", "Denied", "w-16", mid],
     ["ips", "IPs", "w-16", wide, "ips"],
     ["location", "Location", "w-36", wide],
-    ["signals", "Signals", "w-48 @max-[1179px]:w-40", narrow],
+    ["signals", "Signals", "w-48 @max-[759px]:w-34", narrow],
   ],
   ip: [
     ["risk", "Risk", "w-22 @max-[899px]:w-14", "", "risk"],
@@ -573,7 +572,7 @@ const COLUMNS = {
     ["failed", "Failed", "w-16", wide],
     ["denied", "Denied", "w-16", mid],
     ["location", "Location", "w-36", wide],
-    ["signals", "Signals", "w-48 @max-[1179px]:w-40", narrow],
+    ["signals", "Signals", "w-48 @max-[759px]:w-34", narrow],
   ],
 };
 const DROPPABLE = new Set(["failed", "denied", "challenged", "devices", "ips"]);
@@ -615,18 +614,19 @@ const numberOf = (row, id) =>
     events: [row.events, ""],
     failed: [row.failed ?? 0, row.failed >= 3 ? "text-foreground" : ""],
     denied: [row.outcomes?.block ?? 0, "text-destructive"],
-    challenged: [row.outcomes?.challenge ?? 0, "text-warning"],
+    challenged: [row.outcomes?.challenge ?? 0, "text-warning-ink"],
     devices: [row.devices ?? 0, ""],
     ips: [row.ips ?? 0, ""],
-    users: [row.users ?? 0, row.users >= 3 ? "text-warning" : ""],
+    users: [row.users ?? 0, row.users >= 3 ? "text-warning-ink" : ""],
   })[id];
 
 const columns = $derived(
-  COLUMNS[kind].filter(
-    ([id]) =>
-      !DROPPABLE.has(id) ||
-      pageRows.length < 4 ||
-      new Set(pageRows.map((r) => numberOf(r, id)[0])).size > 1,
+  COLUMNS[kind].filter(([id]) =>
+    id === "location"
+      ? !pageRows.length || pageRows.some((r) => r.latest?.country)
+      : !DROPPABLE.has(id) ||
+        pageRows.length < 4 ||
+        new Set(pageRows.map((r) => numberOf(r, id)[0])).size > 1,
   ),
 );
 
@@ -650,7 +650,9 @@ const emptyText = $derived(
     : search
       ? `No ${conf.noun[1]}${listText} match "${search}" in ${rangeInfo.long}.`
       : preset === "all"
-        ? "They show up once your backend sends logins and signups to siteverify."
+        ? kind === "device"
+          ? "They show up once your backend sends a device ID to siteverify."
+          : "They show up once your backend sends logins and signups to siteverify."
         : `No ${PRESETS.find((p) => p[0] === preset)[1].toLowerCase()} ${conf.noun[1]} in ${rangeInfo.long}.`,
 );
 
@@ -760,7 +762,7 @@ const onkeydown = (e) => {
 {#snippet links()}
   {#if waiting}
     <a href={pageHref(`/keys/${sk}/review`)} class="flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 [@media(hover:hover)]:hover:underline" title="{compact(waiting)} {waiting === 1 ? 'account needs' : 'accounts need'} review" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "review" }); }}>
-      <Icon name="inbox" size={14} class="text-warning" />
+      <Icon name="inbox" size={14} class="text-warning-ink" />
       <span class="whitespace-nowrap tabular-nums">{compact(waiting)} to review</span>
     </a>
   {/if}
@@ -773,7 +775,7 @@ const onkeydown = (e) => {
 {#snippet status(row)}
   {@const s = statusOf(sk, row)}
   {@const v = kind === "user" ? row.review?.verdict : null}
-  {@const mark = s?.action === "block" ? ["ban", "text-destructive", STATUS_TEXT.block] : v === "fraud" ? ["flag", "text-destructive", "Marked fraud"] : s?.action === "challenge" ? ["shield", "text-warning", STATUS_TEXT.challenge] : v === "suspect" ? ["flag", "text-warning", "Flagged"] : s?.action === "allow" || v === "legit" ? ["check", "text-success", "Safe"] : null}
+  {@const mark = s?.action === "block" ? ["ban", "text-destructive", STATUS_TEXT.block] : v === "fraud" ? ["flag", "text-destructive", "Marked fraud"] : s?.action === "challenge" ? ["shield", "text-warning-ink", STATUS_TEXT.challenge] : v === "suspect" ? ["flag", "text-warning-ink", "Flagged"] : s?.action === "allow" || v === "legit" ? ["check", "text-success-ink", "Safe"] : null}
   {#if mark}
     <Tip label={[s && blockSummary(s), row.review && kind === "user" && reviewSummary(row.review)].filter(Boolean).join(". ")}>
       {#snippet children(props)}
@@ -817,6 +819,8 @@ const onkeydown = (e) => {
           {#if flagUrl(l.country)}<img src={flagUrl(l.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" />{/if}
           <a href={explore(`country:${l.country}`)} class="truncate {linkCls}" title={countryName(l.country)}>{countryName(l.country)}</a>
         </span>
+      {:else}
+        <span class="text-muted-foreground">Unknown</span>
       {/if}
     </TableCell>
   {:else if id === "network"}
@@ -834,7 +838,7 @@ const onkeydown = (e) => {
         <span class="flex min-w-0 flex-col justify-center leading-tight" title={items.map((s) => s.text).join(", ")}>
           <a href={items[0].href} class="truncate {linkCls}">{items[0].text}</a>
           {#if items.length > 1}
-            <a href={hrefOf(row)} class="flex min-w-0 text-xs text-muted-foreground {linkCls}"><span class="truncate">{items[1].text}</span>{#if items.length > 2}<span class="shrink-0 tabular-nums">&nbsp;+{items.length - 2}</span>{/if}</a>
+            <a href={hrefOf(row)} class="flex w-fit max-w-full min-w-0 text-xs text-muted-foreground {linkCls}"><span class="truncate">{items[1].text}</span>{#if items.length > 2}<span class="shrink-0 tabular-nums">&nbsp;+{items.length - 2}</span>{/if}</a>
           {/if}
         </span>
       {:else}
@@ -853,6 +857,7 @@ const onkeydown = (e) => {
 {/snippet}
 
 <div class="@container flex flex-col">
+  {#if !data || data.total || filtered || query}
   <div class="flex items-center gap-2 border-b border-border px-4 py-2 md:px-5">
     <div class="min-w-0 flex-1">
       <PeopleSearch {kind} bind:value={query} onfilter={onSearch} onexit={() => focusRow(0)} />
@@ -878,6 +883,7 @@ const onkeydown = (e) => {
     </Menu>
     {#if kind === "user"}<span class="flex shrink-0 items-center gap-4 ps-2 max-md:hidden">{@render links()}</span>{/if}
   </div>
+  {/if}
 
   {#if error && !data}
     <div class="px-4 md:px-5">
@@ -916,7 +922,7 @@ const onkeydown = (e) => {
                 {:else}{text}{/if}
               </TableHead>
             {/each}
-            <TableHead class="w-18 pe-4! text-end md:w-26 md:pe-5!" aria-sort={sort === "last" ? "descending" : undefined}>
+            <TableHead class="w-18 pe-4! text-end md:w-22 md:pe-5! @min-[760px]:w-26" aria-sort={sort === "last" ? "descending" : undefined}>
               <button type="button" class="inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {sort === 'last' ? 'text-foreground' : ''} [@media(hover:hover)]:hover:text-foreground" title="Sort by last seen" onclick={() => sortBy("last")}>
                 {#if sort === "last"}<Icon name="down" size={12} />{/if}Last seen
               </button>
@@ -961,7 +967,7 @@ const onkeydown = (e) => {
                       {@const detail = userDetail(nameOf(row.v), row.v)}
                       <Avatar text={nameOf(row.v)} account={row.v} />
                       <span class="flex min-w-0 flex-col justify-center leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium {linkCls}" title={nameOf(row.v) ? `${name}, ${row.v}` : `${row.v}. Cap keeps only a hash of this account. Sync the user's email and name to see them here.`}>{name}</a>
+                        <a href={hrefOf(row)} class="truncate font-medium @max-[599px]:line-clamp-2 @max-[599px]:whitespace-normal @max-[599px]:[overflow-wrap:anywhere] {linkCls}" title={nameOf(row.v) ? `${name}, ${row.v}` : `${row.v}. Cap keeps only a hash of this account. Sync the user's email and name to see them here.`}>{name.split("@")[0]}{#if name.includes("@")}<wbr />@{name.split("@").slice(1).join("@")}{/if}</a>
                         {#if detail}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden" title={detail}>{detail}</span>{/if}
                       </span>
                     {:else if kind === "device"}
@@ -1002,6 +1008,7 @@ const onkeydown = (e) => {
       <div class="flex items-center gap-3 border-t border-border px-4 py-2 text-[13px] md:px-5">
         <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)} {data.total === 1 ? conf.noun[0] : conf.noun[1]}</span>
         {#if pages > 1}
+          {#if pages > 1}
           <Pagination class="mx-0 w-auto">
             <PaginationContent>
               <PaginationItem>
@@ -1012,6 +1019,7 @@ const onkeydown = (e) => {
               </PaginationItem>
             </PaginationContent>
           </Pagination>
+          {/if}
         {/if}
       </div>
     {/if}

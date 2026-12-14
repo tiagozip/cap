@@ -138,7 +138,8 @@ const shortHour = (ms) =>
   new Date(ms).toLocaleTimeString([], { hour: "numeric" });
 </script>
 
-{#if stage === "account"}
+{#if !ready}
+{:else if stage === "account"}
   {#if accountsOn(siteKey)}
     <AccountImpact {rule} {siteKey} {ready} {ahead} {behind} />
   {/if}
@@ -147,14 +148,12 @@ const shortHour = (ms) =>
   <div class="flex items-baseline justify-between gap-3">
     <h3 id="ruleImpactTitle" class="text-xs text-muted-foreground">Last 24 hours</h3>
     {#if result && !result.exact && result.total}
-      <span class="text-xs text-faint-foreground tabular-nums">Estimated from {compact(result.sampled)} events</span>
+      <span class="text-xs text-faint-foreground tabular-nums">Estimated from {compact(result.sampled)} of {compact(result.total)}</span>
     {/if}
   </div>
 
   {#if failed}
     <p class="text-sm text-muted-foreground">Couldn't load recent traffic.</p>
-  {:else if !ready}
-    <p class="text-sm text-muted-foreground">Finish the conditions to see what this rule would have matched.</p>
   {:else if compiled && !compiled.test}
     <p class="text-sm text-pretty text-muted-foreground">Events don't record {skippedText}, so there's nothing to preview.</p>
   {:else}
@@ -166,7 +165,7 @@ const shortHour = (ms) =>
           {VERBS[rule.action]}
           <Odometer class="font-medium" value={result.matched} format={(v) => (result.exact ? v.toLocaleString() : compact(v))} />
           of {compact(result.total)} {unit}
-          <span class="tabular-nums {risky ? 'text-warning' : 'text-muted-foreground'}">({pct(result.share)})</span>
+          <span class="tabular-nums {risky ? 'text-warning-ink' : 'text-muted-foreground'}">({pct(result.share)})</span>
         {/if}
       {:else}
         <span class="text-muted-foreground">Checking recent traffic</span>
@@ -212,7 +211,7 @@ const shortHour = (ms) =>
       </p>
     {/if}
     {#if risky}
-      <p class="text-xs text-pretty text-warning">
+      <p class="text-xs text-pretty text-warning-ink">
         {rule.action === "allow"
           ? "That's a big share of your traffic skipping every later rule and automatic block."
           : "That's a big share of your traffic. Check who it catches before you save."}

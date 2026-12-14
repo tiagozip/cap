@@ -29,10 +29,11 @@ import {
 } from "../../components/ui/index.js";
 import { accountLabels, wantLabels } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
-import { loadCatalog } from "../../lib/catalog.svelte.js";
+import { fetchRules, loadCatalog } from "../../lib/catalog.svelte.js";
 import { samples } from "../../lib/samples.js";
 import {
   app,
+  hasGeoSource,
   navigate,
   pageHref,
   setQuery,
@@ -220,7 +221,12 @@ const splitGroups = $derived.by(() => {
   return [
     ...SPLIT_GROUPS.map(([label, ids]) => [
       label,
-      ids.filter((id) => have.has(id)),
+      ids.filter(
+        (id) =>
+          have.has(id) &&
+          (hasGeoSource() ||
+            !["country", "city", "asn_org", "asn"].includes(id)),
+      ),
     ]),
     ["More fields", rest],
   ].filter(([, ids]) => ids.length);
@@ -634,7 +640,7 @@ async function start() {
   const [s] = await Promise.all([
     api("GET", `/keys/${sk}/explore/schema`),
     loadCatalog(),
-    api("GET", `/keys/${sk}/rules`).then((r) => {
+    fetchRules(sk).then((r) => {
       if (Array.isArray(r))
         rules = Object.fromEntries(r.map((x) => [x.id, x.name]));
     }),
@@ -901,9 +907,10 @@ const emptyText = $derived(
           }
         }
       >
-        {#each Object.keys(GROUPS) as id (id)}
+        {@const geo = hasGeoSource()}
+        {#each Object.keys(GROUPS).filter((id) => geo || id === group || (id !== "country" && id !== "asn")) as id (id)}
           <DropdownMenuRadioItem value={id}>{GROUPS[id].one}</DropdownMenuRadioItem>
-          {#if id === "none" || id === "country"}<MenuSeparator />{/if}
+          {#if id === "none" || id === (geo || group === "country" ? "country" : "ip")}<MenuSeparator />{/if}
         {/each}
       </DropdownMenuRadioGroup>
     </Menu>
@@ -938,7 +945,8 @@ const emptyText = $derived(
   <div class="flex min-h-11 flex-wrap items-center gap-x-3 ps-5 pe-3">
     <div class="-mb-px flex min-w-0 self-stretch">
       <SlidingTabs
-        tabs={CHART_TABS}
+        label="Chart"
+        tabs={CHART_TABS.filter((t) => t.id !== "geo" || chart === "geo" || hasGeoSource())}
         indicator="underline"
         bind:value={
           () => (chart === "bar" || chart === "line" ? "time" : chart),
@@ -1108,6 +1116,7 @@ const emptyText = $derived(
       {#if data.by !== "none" && DIRECTORY[data.by]}
         <a href={pageHref(`/keys/${sk}/${DIRECTORY[data.by]}`)} class="rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground">Browse every {lowerLabel(GROUPS[data.by].one)}</a>
       {/if}
+      {#if pages > 1}
       <Pagination class="mx-0 w-auto">
         <PaginationContent>
           <PaginationItem>
@@ -1118,6 +1127,7 @@ const emptyText = $derived(
           </PaginationItem>
         </PaginationContent>
       </Pagination>
+      {/if}
     </div>
   {/if}
 

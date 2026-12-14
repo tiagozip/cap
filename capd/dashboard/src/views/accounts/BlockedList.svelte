@@ -163,6 +163,7 @@ const update = (r, changes) =>
 
 <Section title={sameAction ? (ACTION_TEXT[data.rows[0].action] ?? "Blocked") : "Blocked and challenged"} count={data?.total ?? null} asideClass="max-sm:ms-0 max-sm:w-full max-sm:flex-wrap max-sm:pb-1">
   {#snippet aside()}
+    {#if !data || data.total || filtered || query}
     <label class="relative block w-44 max-sm:w-auto max-sm:basis-full">
       <span class="sr-only">Search blocked entries</span>
       <Input type="search" size="sm" icon="search" class="text-sm" placeholder="Search" autocomplete="off" data-page-search value={query} oninput={(e) => onSearch(e.currentTarget.value)} />
@@ -175,6 +176,7 @@ const update = (r, changes) =>
       <span class="sr-only">Kind</span>
       <Select size="sm" class="max-sm:w-full max-sm:[&_select]:w-full" bind:value={kind} onchange={() => (page = 1)} options={[["", "Every kind"], ["user", "Users"], ["device", "Devices"], ["ip", "IPs"], ["cidr", "IP ranges"], ["asn", "Networks"], ["country", "Countries"]]} />
     </label>
+    {/if}
   {/snippet}
 
   <p class="-mt-1 text-[13px] text-muted-foreground">
@@ -216,7 +218,7 @@ const update = (r, changes) =>
             {#snippet sub()}
               <span class="max-lg:hidden">{subOf(r)}</span>
               <span class="block whitespace-normal text-pretty lg:hidden">
-                {#if !sameAction}<span class={r.action === "challenge" ? "text-warning" : "text-destructive"}>{ACTION_TEXT[r.action] ?? r.action}</span>{", "}{/if}{subOf(r) ? `${subOf(r)}, ` : ""}{r.addedAt ? `added ${ago(r.addedAt)}` : ""}
+                {#if !sameAction}<span class={r.action === "challenge" ? "text-warning-ink" : "text-destructive"}>{ACTION_TEXT[r.action] ?? r.action}</span>{", "}{/if}{subOf(r) ? `${subOf(r)}, ` : ""}{r.addedAt ? `added ${ago(r.addedAt)}` : ""}
               </span>
             {/snippet}
             {#snippet lead()}
@@ -224,7 +226,7 @@ const update = (r, changes) =>
             {/snippet}
             {#snippet end()}
               {#if !sameAction}
-                <span class="flex w-40 shrink-0 items-center gap-1.5 text-[13px] max-lg:hidden {r.action === 'challenge' ? 'text-warning' : 'text-destructive'}">
+                <span class="flex w-40 shrink-0 items-center gap-1.5 text-[13px] max-lg:hidden {r.action === 'challenge' ? 'text-warning-ink' : 'text-destructive'}">
                   <Icon name={r.action === "challenge" ? "shield" : "ban"} size={13} />
                   {ACTION_TEXT[r.action] ?? r.action}
                 </span>
@@ -257,6 +259,7 @@ const update = (r, changes) =>
       {#if data.total > PAGE}
         <div class="flex items-center gap-3 border-t border-border pt-3 text-[13px]">
           <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
+          {#if pages > 1}
           <Pagination class="mx-0 w-auto">
             <PaginationContent>
               <PaginationItem>
@@ -267,6 +270,7 @@ const update = (r, changes) =>
               </PaginationItem>
             </PaginationContent>
           </Pagination>
+          {/if}
         </div>
       {/if}
     </div>
