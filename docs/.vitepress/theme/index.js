@@ -12,11 +12,13 @@ import DemoTabs from "./components/DemoTabs.vue";
 import DemoVerdict from "./components/DemoVerdict.vue";
 import GithubStars from "./components/GithubStars.vue";
 import HomeV2 from "./components/HomeV2.vue";
+import SidebarLinks from "./components/SidebarLinks.vue";
 import Tabs from "./components/Tabs.vue";
 import { placeAll, watchCodeGroups } from "./codeGroups.js";
 import TroubleshootCheck from "./components/TroubleshootCheck.vue";
 import { revealEntry, watchHeadingLinks } from "./headingLinks.js";
 import { morphSearch } from "./searchMorph.js";
+import { watchSidebarMotion } from "./sidebarMotion.js";
 import "./style.css";
 
 /** @type {import('vitepress').Theme} */
@@ -26,6 +28,7 @@ export default {
     h(DefaultTheme.Layout, null, {
       "nav-bar-content-after": () => h(GithubStars),
       "layout-bottom": () => h(DemoVerdict),
+      "sidebar-nav-after": () => h(SidebarLinks),
     }),
   enhanceApp({ app, router, siteData }) {
     if (typeof window !== "undefined") {
@@ -45,6 +48,7 @@ export default {
       watchCodeGroups();
       morphSearch();
       watchHeadingLinks();
+      watchSidebarMotion();
     }
 
     app.component("Benchmark", Benchmark);
