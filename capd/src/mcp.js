@@ -2108,6 +2108,17 @@ export function mcpServer(getApp) {
           t: Date.now(),
           tool: op.name,
           status: r.status,
+          ...(!r.ok && {
+            error: (() => {
+              try {
+                const { error } = JSON.parse(r.text);
+                if (error === "VALIDATION")
+                  return "The arguments didn't match the tool's input";
+                if (typeof error === "string" && !/^[A-Z_]+$/.test(error))
+                  return error.slice(0, 200);
+              } catch {}
+            })(),
+          }),
           ...(typeof input.siteKey === "string" && {
             siteKey: input.siteKey.slice(0, 64),
           }),
