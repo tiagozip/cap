@@ -41,7 +41,7 @@ const countKinds = (entries) => {
 const holdsOf = (list, counts) => {
   if (list.kind) return list.kind;
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-  if (!top) return "user";
+  if (!top) return list.id?.startsWith("frd_") ? "email_domain" : "user";
   return ENTITY_OF[top[0]] ?? top[0];
 };
 
