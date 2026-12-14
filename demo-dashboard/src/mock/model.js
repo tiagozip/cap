@@ -1460,12 +1460,17 @@ export function hourRate(model, p, h) {
 }
 
 export function minuteRate(model, p, m) {
-  const t = m / 60 - 0.5;
-  const h0 = Math.floor(t);
-  const f = t - h0;
-  return (
-    (hourRate(model, p, h0) * (1 - f) + hourRate(model, p, h0 + 1) * f) / 60
-  );
+  const h = Math.floor(m / 60);
+  const rate = hourRate(model, p, h);
+  const start = (hourRate(model, p, h - 1) + rate) / 2;
+  const end = (rate + hourRate(model, p, h + 1)) / 2;
+  const peak = Math.max(0, 2 * rate - (start + end) / 2);
+  const x = (m - h * 60 + 0.5) / 60;
+  const value =
+    x < 0.5
+      ? start + (peak - start) * 2 * x
+      : peak + (end - peak) * (2 * x - 1);
+  return value / 60;
 }
 
 export function visitCount(model, t, m, rates) {

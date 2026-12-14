@@ -73,7 +73,11 @@ const demoApi = {
       SIGNAL_CATEGORIES: constant("account/admin.js", "SIGNAL_CATEGORIES"),
       METRIC_FIELDS: constant("account/metrics.js", "METRIC_FIELDS"),
       METRIC_WINDOWS: constant("account/metrics.js", "WINDOWS"),
-      METRIC_PRESETS: constant("account/metrics.js", "PRESETS"),
+      METRIC_PRESETS: constant("account/metrics.js", "PRESETS").map((m) => ({
+        ...m,
+        rev: "p",
+        builtin: true,
+      })),
       SIGNAL_CATALOG: constant("account/admin.js", "SIGNAL_CATALOG", {
         CONNECTOR_SIGNALS,
         TRAVEL_KM,
