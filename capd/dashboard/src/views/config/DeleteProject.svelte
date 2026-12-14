@@ -64,7 +64,7 @@ async function remove() {
 
 <Group id="cfgProjectDanger" title="Danger zone">
   <Row label="Delete project" help="Removes its keys, accounts, rules and stats for good.">
-    <Button size="sm" class="self-start text-destructive md:self-auto" onclick={start}>Delete project</Button>
+    <Button size="sm" class="self-start text-destructive @2xl/row:self-auto" onclick={start}>Delete project</Button>
   </Row>
 </Group>
 

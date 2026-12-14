@@ -367,7 +367,7 @@ let allDevices = $state(false);
           {/if}
         </div>
 
-        <aside class="grid min-w-0 gap-4 lg:grid-cols-2 xl:grid-cols-1" aria-label="About this user">
+        <aside class="grid min-w-0 gap-4 lg:grid-cols-2 lg:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-1 xl:[&>*:last-child:nth-child(odd)]:col-span-1" aria-label="About this user">
           <Section title="Profile">
             {#snippet aside()}
               {#if spare.length}
@@ -395,6 +395,7 @@ let allDevices = $state(false);
             </dl>
           </Section>
 
+          {#if profile.totals.devices}
           <Section id="userDevices" title="Devices" count={profile.totals.devices}>
             <EntityList size={profile.linked.devices.length} more={allDevices ? 0 : profile.linked.devices.length - 8} onmore={() => (allDevices = true)} empty="No devices in this range.">
               {#each allDevices ? profile.linked.devices : profile.linked.devices.slice(0, 8) as d (d.fp)}
@@ -423,6 +424,7 @@ let allDevices = $state(false);
               {/each}
             </EntityList>
           </Section>
+          {/if}
 
           <Section id="userIps" title="IPs" count={profile.totals.ips}>
             <IpRows ips={profile.linked.ips} />

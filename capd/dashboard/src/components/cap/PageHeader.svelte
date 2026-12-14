@@ -49,10 +49,10 @@ $effect(() => {
 });
 </script>
 
-<header class="notch-shadow sticky top-0 z-40 flex h-12 items-center border-b border-border bg-background ps-2 pe-3 md:pointer-events-none md:h-11 md:items-stretch md:border-b-0 md:bg-transparent md:px-0 md:[&>*:not(:nth-child(4))]:pointer-events-auto {className}">
+<header class="@container/header notch-shadow sticky top-0 z-40 flex h-12 items-center border-b border-border bg-background ps-2 pe-3 md:pointer-events-none md:h-11 md:items-stretch md:border-b-0 md:bg-transparent md:px-0 md:[&>*:not(:nth-child(4))]:pointer-events-auto {className}">
   <div class="flex shrink-0 md:hidden"><SidebarTrigger label="Open menu" /></div>
   <div class="relative flex min-w-0 items-center ps-1.5 md:rounded-tl-lg md:bg-sidebar md:ps-5 md:pe-2">
-    {#if !sidebar.open}<div class="-ms-2.5 me-2 hidden md:flex"><SidebarTrigger label="Open sidebar" aria-keyshortcuts="Control+B Meta+B" /></div>{/if}
+    {#if !sidebar.open}<div class="-ms-2.5 me-2 hidden md:flex"><SidebarTrigger label="Open sidebar" aria-keyshortcuts="Control+B Meta+B" /></div>{:else}<div class="-ms-2.5 me-2 hidden md:flex lg:hidden"><SidebarTrigger label="Close sidebar" aria-keyshortcuts="Control+B Meta+B" /></div>{/if}
     {#if back}
       <a href={back.href} class="-ms-1.5 me-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" aria-label={back.label} title={back.label}>
         <Icon name="chevron-left" size={16} stroke={2} />
@@ -68,10 +68,10 @@ $effect(() => {
     <Icon name="search" />
   </Button>
   {#if actions}
-    <svg class="hidden h-11 w-7 shrink-0 md:block" viewBox="0 0 28 44" aria-hidden="true"><path fill="var(--sidebar)" d="M28 0H0C6.5 0 9.4 3 10.4 8.4L14 35.6C15 41 18 44 24 44H28Z" /><clipPath id="notch-ear-r"><rect y="1.25" width="28" height="44" /></clipPath><path fill="none" stroke="var(--border)" clip-path="url(#notch-ear-r)" d="M0 .5C6.2.5 8.9 3 9.9 8.5L13.5 35.5C14.5 40.8 17.7 43.5 24 43.5H28" /></svg>
-    <div class="relative flex shrink-0 items-center gap-2 md:rounded-tr-lg md:bg-sidebar md:pt-[3px] md:pe-[3px] md:pb-1 md:ps-1 md:[&>button]:rounded-[calc(var(--radius)-3px)]">
+    <svg class="hidden h-11 w-7 shrink-0 md:block [header:not(:has([data-actions]>:not([data-edge])))_&]:hidden!" viewBox="0 0 28 44" aria-hidden="true"><path fill="var(--sidebar)" d="M28 0H0C6.5 0 9.4 3 10.4 8.4L14 35.6C15 41 18 44 24 44H28Z" /><clipPath id="notch-ear-r"><rect y="1.25" width="28" height="44" /></clipPath><path fill="none" stroke="var(--border)" clip-path="url(#notch-ear-r)" d="M0 .5C6.2.5 8.9 3 9.9 8.5L13.5 35.5C14.5 40.8 17.7 43.5 24 43.5H28" /></svg>
+    <div data-actions class="relative flex shrink-0 items-center gap-2 has-[>:not([data-edge])]:flex not-has-[>:not([data-edge])]:hidden md:rounded-tr-lg md:bg-sidebar md:pt-[3px] md:pe-[3px] md:pb-1 md:ps-1 md:[&>button]:rounded-[calc(var(--radius)-3px)]">
       {@render actions()}
-      <span class="absolute start-0 end-0 bottom-0 hidden h-px bg-border md:block"></span>
+      <span data-edge class="absolute start-0 end-0 bottom-0 hidden h-px bg-border md:block"></span>
     </div>
   {/if}
 </header>

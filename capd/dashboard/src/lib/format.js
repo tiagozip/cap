@@ -33,6 +33,10 @@ export const timeFmt = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
   second: "2-digit",
 });
+export const minuteFmt = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
 export const dateFmt = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",

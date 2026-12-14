@@ -116,7 +116,7 @@ const stats = $derived.by(() => {
     </div>
     <div class="flex min-w-0 flex-col gap-0.5" title="Share of the fastest 10% that were flagged or blocked">
       <dt class="truncate text-xs text-muted-foreground">Of those flagged</dt>
-      <dd class="font-medium tabular-nums {stats.fastBad > stats.allBad * 1.5 ? 'text-warning' : ''}">{stats.fastBad}%</dd>
+      <dd class="font-medium tabular-nums {stats.fastBad > stats.allBad * 1.5 ? 'text-warning-ink' : ''}">{stats.fastBad}%</dd>
     </div>
     <div class="flex min-w-0 flex-col gap-0.5" title="Share of all solves that were flagged or blocked">
       <dt class="truncate text-xs text-muted-foreground">Flagged overall</dt>

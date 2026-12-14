@@ -106,7 +106,7 @@ const ratio = (m) => {
   <li>
     <a
       href={href([`${m.tab.field}:${m.r.value}`])}
-      class="-mx-2 grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-2 outline-none transition-[background-color] duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
+      class="-mx-2 grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-2 outline-none duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
       title={name}
     >
       {@render icon(m)}

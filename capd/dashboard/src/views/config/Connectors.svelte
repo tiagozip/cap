@@ -85,7 +85,10 @@ const available = $derived.by(() => {
   return (data?.catalog ?? []).filter(
     (c) =>
       !rows[c.id]?.configured &&
-      (!q || `${c.name} ${c.site ?? ""}`.toLowerCase().includes(q)),
+      (!q ||
+        `${c.name} ${c.site ?? (c.kind === "webhook" ? "Your own API" : "")}`
+          .toLowerCase()
+          .includes(q)),
   );
 });
 
@@ -296,13 +299,13 @@ const statusLine = (def, row) => {
               <li>
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-start transition-colors duration-100 focus-visible:bg-muted focus-visible:outline-none [@media(hover:hover)]:hover:bg-muted"
+                  class="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-start duration-100 focus-visible:bg-muted focus-visible:outline-none [@media(hover:hover)]:hover:bg-muted"
                   onclick={() => open(def.id)}
                 >
                   <ConnectorIcon id={def.id} size={32} />
                   <span class="flex min-w-0 flex-col">
                     <span class="truncate text-sm font-medium">{def.name}</span>
-                    {#if def.site}<span class="truncate text-sm text-muted-foreground">{def.site}</span>{/if}
+                    {#if def.site || def.kind === "webhook"}<span class="truncate text-sm text-muted-foreground">{def.site ?? "Your own API"}</span>{/if}
                   </span>
                 </button>
               </li>
@@ -321,6 +324,8 @@ const statusLine = (def, row) => {
   {@const def = catalog[editing]}
   {@const row = rows[editing]}
   {@const testInput = testInputOf(editing, def)}
+  {@const failing = row.configured && statusLine(def, row).bad ? row.status.lastError : null}
+  {@const keyFailing = failing && /\bkey\b/.test(failing) && def.fields.some((f) => f.secret)}
   <Dialog open={true} size="md" title={row.configured ? def.name : `Add ${def.name}`} onclose={() => (editing = null)}>
     <form
       id="connectorForm"
@@ -331,9 +336,10 @@ const statusLine = (def, row) => {
         save();
       }}
     >
+      {#if failing && !keyFailing}<p class="text-sm text-pretty text-destructive">{statusLine(def, row).text}</p>{/if}
       {#each def.fields as field (field.id)}
         {#if field.secret}
-          <Field label={field.label} for="conn-secret" optional={field.optional}>
+          <Field label={field.label} for="conn-secret" optional={field.optional} error={keyFailing && !form.secret ? statusLine(def, row).text : undefined}>
             <Input
               id="conn-secret"
               type="password"
@@ -368,7 +374,7 @@ const statusLine = (def, row) => {
           <Select id="conn-events" class="w-full" options={EVENT_CHOICES} bind:value={form.runsOn} />
         </Field>
         {#if form.runsOn === "some"}
-          <fieldset class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+          <fieldset class="min-w-0 grid grid-cols-2 gap-x-4 gap-y-2.5">
             <legend class="sr-only">Events</legend>
             {#each EVENTS as [id, label] (id)}
               <div class="flex items-center gap-2.5">
@@ -418,7 +424,7 @@ const statusLine = (def, row) => {
           <div role="status" class="flex flex-col gap-2 text-sm">
             {#if result.ok}
               <p class="flex items-center gap-1.5 tabular-nums">
-                <Icon name="check" size={14} class="text-success" />
+                <Icon name="check" size={14} class="text-success-ink" />
                 {result.skipped ? "Nothing to look up" : `Answered in ${result.ms} ms`}
               </p>
               {#if result.signals?.length}

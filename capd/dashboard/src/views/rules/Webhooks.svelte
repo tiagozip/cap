@@ -36,7 +36,11 @@ import {
 } from "../../components/ui/index.js";
 import { agentIconId } from "../../lib/agents.js";
 import { api } from "../../lib/api.js";
-import { catalog, SENSITIVE_EVENT_NAMES } from "../../lib/catalog.svelte.js";
+import {
+  catalog,
+  fetchRules,
+  SENSITIVE_EVENT_NAMES,
+} from "../../lib/catalog.svelte.js";
 import { ago } from "../../lib/format.js";
 import { countryNames, flagUrl } from "../../lib/geo.js";
 import { highlight } from "../../lib/highlight.js";
@@ -54,6 +58,7 @@ let {
   siteKey = null,
   scope = "key",
   hooks = $bindable([]),
+  error = "",
   onchange,
 } = $props();
 
@@ -201,7 +206,7 @@ const scopeOptions = (t) =>
 
 function loadRules() {
   if (rules || instance) return;
-  api("GET", `/keys/${siteKey}/rules`).then((r) => {
+  fetchRules(siteKey).then((r) => {
     rules = Array.isArray(r) ? r : [];
   });
 }
@@ -939,15 +944,21 @@ function remove(h) {
 <Group id={groupId} title="Webhooks" description={instance ? "Events for this whole server. Each project has its own webhooks." : "Events from every key in this project. Server-wide events are under Instance settings."} flush>
   {#snippet action()}{@render addButton()}{/snippet}
 
-{#if !hooks.length}
-  <Empty art="webhooks" title="No webhooks yet">{instance ? "Get sign-ins, changes and security advisories in Discord, Slack, Telegram, ntfy or your own server." : "Send blocks, rule matches and AI agents to Discord, Slack, Telegram, ntfy or your own server."}</Empty>
+{#if error}
+  <Empty art="offline" title="Couldn't load webhooks">
+    {error}
+    {#snippet action()}<Button onclick={onchange}>Try again</Button>{/snippet}
+  </Empty>
+{:else if !hooks.length}
+  <p class="px-5 py-4 text-sm text-pretty text-muted-foreground">{instance ? "Get sign-ins, changes and security advisories in Discord, Slack, Telegram, ntfy or your own server." : "Send blocks, rule matches and AI agents to Discord, Slack, Telegram, ntfy or your own server."}</p>
 {:else}
+  <div class="@container/wh">
   <Table flush>
     <TableHeader>
       <TableRow>
         <TableHead>Sends to</TableHead>
-        <TableHead class="max-md:hidden">When</TableHead>
-        <TableHead class="w-px whitespace-nowrap max-sm:hidden">Last delivery</TableHead>
+        <TableHead class="@max-2xl/wh:hidden">When</TableHead>
+        <TableHead class="w-px whitespace-nowrap @max-md/wh:hidden">Last delivery</TableHead>
         <TableHead class="w-px"><span class="sr-only">On</span></TableHead>
         <TableHead class="w-px"><span class="sr-only">Actions</span></TableHead>
       </TableRow>
@@ -970,20 +981,20 @@ function remove(h) {
                 {#if h.paused && !h.enabled}
                   <span class="text-xs text-destructive">Paused after {h.paused.fails} failed deliveries in a row</span>
                 {:else if d}
-                  <span class="flex items-center gap-2 text-xs sm:hidden {d.ok ? 'text-muted-foreground' : 'text-destructive'}">{d.ok ? "Delivered" : "Failed"} {ago(d.at)}<HealthStrip {rows} max={20} /></span>
+                  <span class="flex items-center gap-2 text-xs @md/wh:hidden {d.ok ? 'text-muted-foreground' : 'text-destructive'}">{d.ok ? "Delivered" : "Failed"} {ago(d.at)}<HealthStrip {rows} max={20} /></span>
                 {/if}
-                <span class="mt-1 flex flex-wrap gap-1 md:hidden">
+                <span class="mt-1 flex flex-wrap gap-1 @2xl/wh:hidden">
                   {@render whenTags(h)}
                 </span>
               </span>
             </span>
           </TableCell>
-          <TableCell class="py-2.5! max-md:hidden">
+          <TableCell class="py-2.5! @max-2xl/wh:hidden">
             <span class="flex flex-wrap gap-1">
               {@render whenTags(h)}
             </span>
           </TableCell>
-          <TableCell class="whitespace-nowrap max-sm:hidden">
+          <TableCell class="whitespace-nowrap @max-md/wh:hidden">
             {#if testing[h.id]}
               <span class="flex items-center gap-2 text-muted-foreground">
                 <Spinner class="size-3.5" label="Sending test" />
@@ -995,7 +1006,7 @@ function remove(h) {
                 class="flex cursor-pointer flex-col items-start rounded-sm text-left {tested === h.id ? 'wh-enter' : ''} outline-none focus-visible:ring-2 focus-visible:ring-ring [&>span:first-child]:underline [&>span:first-child]:decoration-dotted [&>span:first-child]:underline-offset-[3px] [@media(hover:hover)]:hover:[&>span:first-child]:decoration-solid"
                 onclick={() => showLog(h)}
               >
-                <span class="font-medium {d.ok ? 'text-success' : 'text-destructive'}">{d.ok ? `Delivered, ${d.status}` : d.status ? `Failed, HTTP ${d.status}` : "Failed, no answer"}</span>
+                <span class="font-medium {d.ok ? 'text-success-ink' : 'text-destructive'}">{d.ok ? `Delivered, ${d.status}` : d.status ? `Failed, HTTP ${d.status}` : "Failed, no answer"}</span>
                 <span class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
                   {Date.now() - d.at < 5000 ? "Just now" : ago(d.at)}
                   <HealthStrip {rows} max={20} />
@@ -1031,6 +1042,7 @@ function remove(h) {
       {/each}
     </TableBody>
   </Table>
+  </div>
 {/if}
 </Group>
 
@@ -1054,7 +1066,7 @@ function remove(h) {
               {...props}
               type="button"
               id="hookService"
-              class="flex h-12 w-full cursor-pointer items-center gap-3 rounded-lg border border-input bg-transparent ps-2.5 pe-3 text-left text-sm transition-[border-color,box-shadow] duration-150 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [@media(hover:hover)]:hover:border-foreground/20"
+              class="flex h-12 w-full cursor-pointer items-center gap-3 rounded-lg border border-input bg-transparent ps-2.5 pe-3 text-left text-sm transition-[box-shadow] duration-150 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [@media(hover:hover)]:hover:border-foreground/20"
             >
               <ServiceIcon service={svc.id} size={22} />
               <span class="flex min-w-0 flex-1 flex-col">
@@ -1095,7 +1107,7 @@ function remove(h) {
             }}
           />
         </Field>
-        <fieldset class="flex flex-col gap-2">
+        <fieldset class="min-w-0 flex flex-col gap-2">
           <legend class="pb-2 text-sm font-medium">Extra headers</legend>
           {#each adding.headers as h, i (i)}
             <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2">
@@ -1142,7 +1154,7 @@ function remove(h) {
         <Input id="hookName" maxlength={60} bind:value={adding.name} />
       </Field>
 
-      <fieldset class="flex flex-col" aria-describedby={adding.triggers.length ? undefined : "hookTriggers-error"}>
+      <fieldset class="min-w-0 flex flex-col" aria-describedby={adding.triggers.length ? undefined : "hookTriggers-error"}>
         <legend class="pb-2 text-sm font-medium">Send when</legend>
         <ConditionPicker
           id="hookConditions"
@@ -1243,7 +1255,7 @@ function remove(h) {
     </aside>
     </div>
     {#snippet footer()}
-      <Button onclick={() => (adding = null)}>Cancel</Button>
+      <Button variant="ghost" onclick={() => (adding = null)}>Cancel</Button>
       <Button variant="primary" type="submit" form="hookForm" disabled={adding.busy || !adding.triggers.length} aria-busy={adding.busy}>
         {#if adding.busy}<Spinner class="size-3.5" label={adding.id ? "Saving webhook" : "Adding webhook"} />{/if}
         {adding.id ? "Save webhook" : "Add webhook"}

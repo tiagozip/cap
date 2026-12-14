@@ -34,6 +34,7 @@ $effect(() => {
   if (!strip) return;
   const watch = new ResizeObserver(measure);
   watch.observe(strip);
+  for (const tab of strip.children) watch.observe(tab);
   measure();
   return () => watch.disconnect();
 });
@@ -46,7 +47,7 @@ const mask = $derived(
 </script>
 
 {#snippet counted(tab)}
-  <span class="flex items-center gap-1.5">
+  <span class="flex items-center gap-1 xl:gap-1.5">
     {tab.text}
     <Badge variant="secondary" size="sm" class="tabular-nums">{tab.count}</Badge>
   </span>
@@ -66,7 +67,7 @@ const mask = $derived(
         }
       }
       pillClass="bg-foreground"
-      tabClass="h-11 px-2 text-sm font-medium"
+      tabClass="h-11 px-1.5 text-sm font-medium xl:px-2"
     />
   </div>
   {#if aside}<div class="flex shrink-0 items-center ps-3">{@render aside()}</div>{/if}

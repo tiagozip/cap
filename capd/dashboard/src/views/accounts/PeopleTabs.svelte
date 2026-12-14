@@ -57,7 +57,7 @@ const link =
 {:else if part === "links"}
   {#if waiting}
     <a href={pageHref(`/keys/${sk}/review`)} class="{link} text-foreground [@media(hover:hover)]:hover:underline" title="{compact(waiting)} {waiting === 1 ? 'account needs' : 'accounts need'} review" onclick={(e) => { e.preventDefault(); go("review"); }}>
-      <Icon name="inbox" size={14} class="text-warning" />
+      <Icon name="inbox" size={14} class="text-warning-ink" />
       <span class="whitespace-nowrap tabular-nums">{compact(waiting)} to review</span>
     </a>
   {/if}
@@ -71,7 +71,7 @@ const link =
     <div class="ms-auto flex items-center gap-5">
       {#if waiting}
         <a href={pageHref(`/keys/${sk}/review`)} class="{link} text-foreground [@media(hover:hover)]:hover:underline" onclick={(e) => { e.preventDefault(); go("review"); }}>
-          <Icon name="inbox" size={14} class="text-warning" />
+          <Icon name="inbox" size={14} class="text-warning-ink" />
           <span class="tabular-nums">{compact(waiting)} {waiting === 1 ? "account needs" : "accounts need"} review</span>
           <Icon name="right" size={12} class="text-muted-foreground" />
         </a>

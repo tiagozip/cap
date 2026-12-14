@@ -274,7 +274,7 @@ const go = (e, route) => {
           </button>
         {/snippet}
         {#each projects as p (p.id)}
-          <MenuItem icon={p.id === project.id ? "check" : undefined} inset={p.id !== project.id} hint={p.keys.length > 1 ? `${p.keys.length} keys` : undefined} onselect={() => pickProject(p)}>{p.name}</MenuItem>
+          <MenuItem icon={p.id === project.id ? "check" : undefined} inset={p.id !== project.id} hint={projects.filter((o) => o.name === p.name).length > 1 ? p.keys[0]?.siteKey : p.keys.length > 1 ? `${p.keys.length} keys` : undefined} onselect={() => pickProject(p)}>{p.name}</MenuItem>
         {/each}
         <MenuSeparator />
         <MenuItem icon="plus" onselect={() => {

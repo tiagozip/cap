@@ -88,9 +88,14 @@ const keep = $derived({
   ),
   signals: !constant((s) => [...s.changes, ...s.signals].join()),
   risk: !constant((s) => `${s.ato}|${s.abuse}|${s.bot}`),
+  who: by !== "fp" || shown.some((s) => s.first.fp),
 });
 const sameWhere = $derived(
-  !keep.where && shown.length > 1 ? shown[0].first : null,
+  !keep.where &&
+    shown.length > 1 &&
+    (shown[0].first.country || shown[0].first.asn_org)
+    ? shown[0].first
+    : null,
 );
 const sameSignals = $derived.by(() => {
   if (keep.signals || shown.length < 2) return null;
@@ -103,7 +108,7 @@ const cols = $derived(
     "1.5rem",
     "8.5rem",
     "minmax(0,15rem)",
-    "minmax(0,1fr)",
+    keep.who && "minmax(0,1fr)",
     keep.where && "minmax(0,1fr)",
     keep.signals && "minmax(0,1fr)",
     keep.risk && "auto",
@@ -117,7 +122,7 @@ const midCols = $derived(
     "1.5rem",
     "8.5rem",
     "minmax(0,12rem)",
-    "minmax(0,1fr)",
+    keep.who && "minmax(0,1fr)",
     keep.where && "minmax(0,1fr)",
     keep.risk && "auto",
   ]
@@ -145,20 +150,29 @@ const place = (e) =>
 const labelOf = (e) => e.label ?? accountLabels[e.account];
 </script>
 
+{#snippet ipText(ips)}
+  {#if ips.length === 1}
+    <a href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(ips[0])}`)} class="shrink-0 rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline">{ips[0]}</a>
+  {:else}
+    <span class="shrink-0 tabular-nums" title={ips.join(", ")}>{ips.length} IPs</span>
+  {/if}
+{/snippet}
+
 {#snippet connection(e, ips)}
   <span class="flex min-w-0 flex-col">
+    {#if e.country || e.asn_org}
     <span class="flex min-w-0 items-center gap-1.5 text-[13px]">
       {#if e.country && flagUrl(e.country)}<img src={flagUrl(e.country)} alt="" class="h-3 w-4 shrink-0 rounded-[2px]" />{/if}
       <span class="truncate" title={place(e)}>{place(e)}</span>
     </span>
     <span class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-      <span class="truncate">{e.asn_org || "Unknown network"},</span>
-      {#if ips.length === 1}
-        <a href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(ips[0])}`)} class="shrink-0 rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline">{ips[0]}</a>
-      {:else}
-        <span class="shrink-0 tabular-nums" title={ips.join(", ")}>{ips.length} IPs</span>
-      {/if}
+      {#if e.asn_org}<span class="truncate">{e.asn_org},</span>{/if}
+      {@render ipText(ips)}
     </span>
+    {/if}
+    {#if !e.country && !e.asn_org}
+      <span class="flex min-w-0 items-center text-[13px]">{@render ipText(ips)}</span>
+    {/if}
   </span>
 {/snippet}
 
@@ -170,7 +184,7 @@ const labelOf = (e) => e.label ?? accountLabels[e.account];
       <Avatar text={labelOf(e)} account={e.account} />
       <span class="flex min-w-0 flex-col">
         <span class="name truncate text-[13px]">{userName(labelOf(e), e.account)}</span>
-        {#if userDetail(labelOf(e), e.account)}<span class="truncate text-xs text-muted-foreground">{userDetail(labelOf(e), e.account)}</span>{/if}
+        {#if userDetail(labelOf(e), e.account)}<span class="truncate text-xs text-muted-foreground" title={userDetail(labelOf(e), e.account)}>{userDetail(labelOf(e), e.account)}</span>{/if}
       </span>
     </a>
   {/if}
@@ -202,20 +216,20 @@ const labelOf = (e) => e.label ?? accountLabels[e.account];
         </span>
         <button type="button" class="flex min-w-0 cursor-pointer flex-col rounded-sm text-start outline-none @max-md:col-start-2 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:[&>span:first-child]:underline" aria-expanded={open} aria-controls="session-{s.id}" onclick={() => toggle(s.id)}>
           <span class="truncate text-[13px] first-letter:uppercase">{s.what}</span>
-          <span class="truncate text-xs text-muted-foreground tabular-nums">
-            {#if s.denied}<span class="text-destructive">{compact(s.denied)} of {compact(s.events.length)} {s.events.length === 1 ? "event" : "events"} denied</span>{/if}{#if s.denied && s.challenged}{", "}{/if}{#if s.challenged}<span class="text-warning">{compact(s.challenged)} asked for a code</span>{/if}{#if !s.denied && !s.challenged}All allowed{/if}{#if s.succeeded && (s.denied || s.challenged)}{`, ${compact(s.succeeded)} got through`}{/if}
+          <span class="line-clamp-2 text-xs text-pretty text-muted-foreground tabular-nums">
+            {#if s.denied}<span class="text-destructive">{compact(s.denied)} of {compact(s.events.length)} {s.events.length === 1 ? "event" : "events"} denied</span>{/if}{#if s.denied && s.challenged}{", "}{/if}{#if s.challenged}<span class="text-warning-ink">{compact(s.challenged)} asked for a code</span>{/if}{#if !s.denied && !s.challenged}All allowed{/if}{#if s.succeeded && (s.denied || s.challenged)}{`, ${compact(s.succeeded)} got through`}{/if}
           </span>
         </button>
-        <span class="min-w-0 text-sm @max-3xl:hidden @max-md:col-start-2 @max-md:block @max-md:pb-1">{@render who(s.first)}</span>
+        {#if keep.who}<span class="min-w-0 text-sm @max-3xl:col-start-3 @max-3xl:row-start-2 @max-3xl:pb-1 @max-md:col-start-2 @max-md:row-start-auto">{@render who(s.first)}</span>{/if}
         {#if keep.where}<span class="min-w-0 @max-3xl:hidden">{@render connection(s.first, s.ips)}</span>{/if}
         {#if keep.signals}<span class="flex min-w-0 flex-col text-xs text-muted-foreground @max-4xl:hidden" title={names.join(", ")}>
           {#if names.length}
-            <span class="truncate {s.changes.length ? 'text-warning' : 'text-foreground'}">{names[0]}</span>
-            {#if names.length === 2}<span class="truncate {s.changes.length > 1 ? 'text-warning' : 'text-foreground'}">{names[1]}</span>
+            <span class="truncate {s.changes.length ? 'text-warning-ink' : 'text-foreground'}">{names[0]}</span>
+            {#if names.length === 2}<span class="truncate {s.changes.length > 1 ? 'text-warning-ink' : 'text-foreground'}">{names[1]}</span>
             {:else if names.length > 2}<span class="tabular-nums">and {names.length - 1} more</span>{/if}
           {:else}<span class="text-faint-foreground">No signals</span>{/if}
         </span>{/if}
-        {#if keep.risk}<span class="flex items-center justify-end @max-md:hidden">
+        {#if keep.risk}<span class="flex items-center justify-end @max-3xl:col-start-4 @max-3xl:row-start-1 @max-md:hidden">
           <TopRisk scores={{ ato: s.ato, abuse: s.abuse, bot: s.bot }} />
         </span>{/if}
       </div>

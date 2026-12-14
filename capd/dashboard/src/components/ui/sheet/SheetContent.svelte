@@ -62,7 +62,7 @@ $effect(() => {
     {#if showCloseButton}
       <Dialog.Close
         data-slot="sheet-close"
-        class="absolute end-4 top-4 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 transition-[background-color,color,scale] duration-150 ease-out hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
+        class="absolute end-4 top-4 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 transition-[scale] duration-150 ease-out hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
       >
         <Icon name="x" class="size-4" stroke={1.8} />
         <span class="sr-only">Close</span>

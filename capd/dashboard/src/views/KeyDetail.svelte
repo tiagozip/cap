@@ -1,6 +1,7 @@
 <script>
 import { onMount } from "svelte";
 import { Button, Empty } from "../components/cap/index.js";
+import { loadRuleNames } from "../lib/catalog.svelte.js";
 import { app, pageHref } from "../lib/state.svelte.js";
 import BlockHost from "./accounts/BlockHost.svelte";
 import { loadCustomSignals } from "./accounts/custom-signals.js";
@@ -76,9 +77,14 @@ $effect(() => {
   if (!views[tab]) load(tab);
 });
 
+let signalsFor = null;
 $effect(() => {
   const sk = app.key?.siteKey;
-  if (sk && accountsOn(sk)) loadCustomSignals(sk);
+  if (sk && accountsOn(sk) && signalsFor !== sk) {
+    signalsFor = sk;
+    loadCustomSignals(sk);
+  }
+  loadRuleNames(sk);
 });
 
 onMount(() => {

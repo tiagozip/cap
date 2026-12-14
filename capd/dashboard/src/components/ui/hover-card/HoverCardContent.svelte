@@ -8,6 +8,7 @@ let {
   class: className,
   side = "bottom",
   sideOffset = 8,
+  collisionPadding = 12,
   align = "center",
   alignOffset = 0,
   arrow = true,
@@ -22,6 +23,7 @@ let {
     bind:ref
     {side}
     {sideOffset}
+    {collisionPadding}
     {align}
     {alignOffset}
     arrowPadding={22}

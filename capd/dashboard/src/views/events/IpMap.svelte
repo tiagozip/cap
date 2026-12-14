@@ -2,7 +2,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
-let { lat, lon, label = "", class: klass = "" } = $props();
+let { lat, lon, label = "", class: klass = "", onfail } = $props();
 
 let node = $state();
 let failed = $state(false);
@@ -53,8 +53,10 @@ $effect(() => {
         }
       });
       map.on("error", (ev) => {
-        if (ev?.error?.status || /style/i.test(ev?.error?.message ?? ""))
+        if (ev?.error?.status || /style/i.test(ev?.error?.message ?? "")) {
           failed = true;
+          onfail?.();
+        }
       });
       const pin = document.createElement("span");
       pin.className = "ip-pin";
@@ -84,6 +86,7 @@ $effect(() => {
     })
     .catch(() => {
       failed = true;
+      onfail?.();
     });
   return () => {
     gone = true;

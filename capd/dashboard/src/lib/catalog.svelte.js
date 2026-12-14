@@ -1,7 +1,46 @@
-import { reasonLabel } from "../../../src/policy/reasons.js";
+import {
+  reasonLabel as baseReason,
+  SIGNAL_LABELS,
+} from "../../../src/policy/reasons.js";
 import { api } from "./api.js";
 
-export { reasonLabel };
+const ruleNames = $state({ key: null, names: {} });
+
+const rulesInFlight = new Map();
+
+export function fetchRules(siteKey) {
+  let request = rulesInFlight.get(siteKey);
+  if (!request) {
+    request = api("GET", `/keys/${siteKey}/rules`).finally(() =>
+      rulesInFlight.delete(siteKey),
+    );
+    rulesInFlight.set(siteKey, request);
+  }
+  return request.then((r) => structuredClone(r));
+}
+
+export function loadRuleNames(siteKey) {
+  if (!siteKey || ruleNames.key === siteKey) return;
+  ruleNames.key = siteKey;
+  ruleNames.names = {};
+  fetchRules(siteKey).then((r) => {
+    if (ruleNames.key === siteKey && Array.isArray(r)) setRuleNames(siteKey, r);
+  });
+}
+
+export function setRuleNames(siteKey, rules) {
+  ruleNames.key = siteKey;
+  ruleNames.names = Object.fromEntries(
+    rules.filter((x) => x.name).map((x) => [x.id, x.name]),
+  );
+}
+
+export const ruleName = (id) => ruleNames.names[id];
+
+export const reasonLabel = (r) =>
+  r?.startsWith("rule:") && ruleNames.names[r.slice(5)]
+    ? `${ruleNames.names[r.slice(5)]} rule`
+    : baseReason(r);
 
 export const catalog = $state({
   loaded: false,
@@ -35,10 +74,40 @@ export function loadCatalog() {
 export const agentName = (id) =>
   catalog.agents.find(([a]) => a === id)?.[1] ?? id;
 
+const EMAIL_SIGNALS = {
+  disposable: "disposable_email_domain",
+  relay: "relay_email",
+  subaddress: "subaddressed_email",
+  alias: "multiple_aliases_per_email",
+  generated: "generated_email",
+  invalid: "invalid_email",
+  unreachable: "unreachable_email",
+  fraudulent: "fraudulent_email_domain",
+  lowQuality: "low_quality_email",
+};
+
 export function signalInfo(flag) {
   for (const g of catalog.signals) {
     const s = g.signals.find(([id]) => id === flag);
     if (s) return { id: s[0], text: s[1], strength: s[2], group: g.label };
+  }
+  if (flag.startsWith("signal:")) {
+    const id = flag.slice(7);
+    return {
+      id: flag,
+      text:
+        SIGNAL_LABELS[id] ??
+        id.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()),
+      group: "Account",
+    };
+  }
+  if (flag.startsWith("email:")) {
+    const label = SIGNAL_LABELS[EMAIL_SIGNALS[flag.slice(6)]] ?? flag.slice(6);
+    return {
+      id: flag,
+      text: `Email check: ${label.toLowerCase()}`,
+      group: "Email checks",
+    };
   }
   if (flag.startsWith("agent:"))
     return {
@@ -123,6 +192,7 @@ export const SENSITIVE_EVENT_NAMES = {
 
 export const OUTCOMES = {
   pass: { label: "Passed", icon: "check" },
+  flagged: { label: "Flagged", icon: "flag" },
   fail: { label: "Failed", icon: "x" },
   block: { label: "Blocked", icon: "ban" },
   limit: { label: "Rate limited", icon: "clock" },

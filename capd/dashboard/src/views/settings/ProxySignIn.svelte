@@ -96,7 +96,7 @@ const rotate = async () => {
     help="Trust a header from Authentik, Authelia or similar."
   >
     <Segmented
-      class="self-start md:self-auto"
+      class="self-start @2xl/row:self-auto"
       label="Proxy sign-in"
       bind:value={mode}
       options={[
@@ -107,13 +107,14 @@ const rotate = async () => {
     />
     {#snippet below()}
       {#if mode === "require"}
-        <p class="text-sm text-pretty text-muted-foreground md:text-end">The admin key stops working on the sign-in page, and every dashboard request needs the header. API keys keep working.</p>
+        <p class="text-sm text-pretty text-muted-foreground @2xl/row:text-end">The admin key stops working on the sign-in page, and every dashboard request needs the header. API keys keep working.</p>
       {/if}
     {/snippet}
   </Row>
 
+  {#if mode !== "off"}
   <Row label="Header and secret" help="Your proxy adds this header to requests it signed in.">
-    <div class="flex w-full flex-col gap-4 md:max-w-sm">
+    <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
       <Field label="Header name" for="proxy-header">
         <Input id="proxy-header" mono placeholder="X-Cap-Proxy-Secret" bind:value={header} />
       </Field>
@@ -154,6 +155,7 @@ const rotate = async () => {
       </div>
     </div>
   </Row>
+  {/if}
   <SaveBar
     {dirty}
     {saving}

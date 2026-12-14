@@ -15,8 +15,10 @@ const alertVariants = tv({
   variants: {
     variant: {
       error: "bg-error/10 text-error *:data-[slot=alert-mark]:bg-error",
-      warning: "bg-warning/10 text-warning *:data-[slot=alert-mark]:bg-warning",
-      success: "bg-success/10 text-success *:data-[slot=alert-mark]:bg-success",
+      warning:
+        "bg-warning/10 text-warning-ink *:data-[slot=alert-mark]:bg-warning",
+      success:
+        "bg-success/10 text-success-ink *:data-[slot=alert-mark]:bg-success",
       info: "bg-info/10 text-info *:data-[slot=alert-mark]:bg-info",
     },
   },

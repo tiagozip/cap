@@ -205,7 +205,7 @@ const tabs = $derived(tabsFor(data?.top));
 <div class="flex flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
   {#if failed && !data}
     <section class="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-popover p-6 text-center">
-      <p class="text-sm font-medium" role="status">Could not load gate data.</p>
+      <p class="text-sm font-medium" role="status">Couldn't load gate data.</p>
       <Button size="sm" {loading} onclick={load}>Try again</Button>
     </section>
   {:else}
@@ -237,9 +237,11 @@ const tabs = $derived(tabsFor(data?.top));
       </div>
     </Card>
 
-    <div class="grid gap-4 lg:grid-cols-2">
-      <Breakdown tabs={tabs.requests} stale={loading && !!data} onpick={drill} />
-      <Breakdown tabs={tabs.sources} stale={loading && !!data} onpick={drill} />
-    </div>
+    {#if !data || total}
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Breakdown tabs={tabs.requests} stale={loading && !!data} onpick={drill} />
+        <Breakdown tabs={tabs.sources} stale={loading && !!data} onpick={drill} />
+      </div>
+    {/if}
   {/if}
 </div>

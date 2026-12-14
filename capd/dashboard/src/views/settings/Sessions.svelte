@@ -169,15 +169,17 @@ const revoke = async (s) => {
               {details(s)}
             </p>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy === s.token}
-            aria-label={current ? "Sign out of this browser" : `Sign out ${d?.name ?? "session"} ${s.token}`}
-            onclick={() => revoke(s)}
-          >
-            {busy === s.token ? "Signing out" : "Sign out"}
-          </Button>
+          {#if !current}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy === s.token}
+              aria-label="Sign out {d?.name ?? 'session'} {s.token}"
+              onclick={() => revoke(s)}
+            >
+              {busy === s.token ? "Signing out" : "Sign out"}
+            </Button>
+          {/if}
         </li>
       {/each}
     </ul>

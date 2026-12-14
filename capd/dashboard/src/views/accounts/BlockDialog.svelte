@@ -96,7 +96,8 @@ const who = $derived(
       : `${nf.format(count)} ${count === 1 ? noun[0] : noun[1]}`
     : paste
       ? `${nf.format(good.length)} ${good.length === 1 ? "entry" : "entries"}`
-      : (request.name ?? `${nf.format(count)} entries`),
+      : (request.name ??
+        `${nf.format(count)} ${count === 1 ? "entry" : "entries"}`),
 );
 const subject = $derived(
   paste

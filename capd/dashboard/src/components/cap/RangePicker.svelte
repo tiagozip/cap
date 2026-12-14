@@ -73,8 +73,8 @@ const move = (e) => {
   <PopoverTrigger>
     {#snippet child({ props })}
       <Button {...props} class="pe-3 focus-visible:z-10 {className}" aria-label="Time range: {label}">
-        <span class="tabular-nums {!custom && current.short ? 'max-sm:hidden' : ''}">{label}</span>
-        {#if !custom && current.short}<span class="tabular-nums sm:hidden">{current.short}</span>{/if}
+        <span class="tabular-nums {!custom && current.short ? 'max-sm:hidden @max-2xl/header:hidden' : ''}">{label}</span>
+        {#if !custom && current.short}<span class="hidden tabular-nums max-sm:inline @max-2xl/header:inline">{current.short}</span>{/if}
         <Icon name="selector" size={13} class="text-muted-foreground" />
       </Button>
     {/snippet}
@@ -87,7 +87,7 @@ const move = (e) => {
       e.preventDefault();
       list?.querySelector("[aria-pressed='true']")?.focus();
     }}
-    class="z-[95] w-auto max-w-[calc(100vw-2rem)] flex-row gap-0 rounded-xl p-1.5 max-sm:flex-col"
+    class="z-[95] w-auto max-w-[calc(100vw-2rem)] flex-row gap-0 rounded-xl p-1.5 max-sm:w-[calc(100vw-2rem)] max-sm:flex-col"
   >
     <div bind:this={list} class="flex w-48 shrink-0 flex-col max-sm:w-full" role="toolbar" aria-orientation="vertical" aria-label="Time ranges" tabindex="-1" onkeydown={move}>
       {#each ranges as r (r.id)}
@@ -129,7 +129,7 @@ const move = (e) => {
             }}
           />
         {:else}
-          <div class="h-[18.5rem] w-[15.5rem]"></div>
+          <div class="h-[18.5rem] w-[15.5rem] max-sm:h-[21.5rem] max-sm:w-full"></div>
         {/if}
       </div>
     {/if}

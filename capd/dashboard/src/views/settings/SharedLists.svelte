@@ -15,7 +15,7 @@ import {
   TableRow,
 } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
-import { loadCatalog } from "../../lib/catalog.svelte.js";
+import { fetchRules, loadCatalog } from "../../lib/catalog.svelte.js";
 import { ago, fullFmt } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
 import { app } from "../../lib/state.svelte.js";
@@ -23,6 +23,7 @@ import { toast } from "../../lib/ui.svelte.js";
 import {
   entryLabel,
   entryMatcher,
+  ipProbe,
   kindSummary,
 } from "../../polish/lists-hooks/entries.js";
 import { isListField } from "../../polish/protection/impact.js";
@@ -77,9 +78,7 @@ async function load() {
   const [l, perKey] = await Promise.all([
     api("GET", "/lists"),
     Promise.all(
-      app.keys.map((k) =>
-        api("GET", `/keys/${k.siteKey}/rules`).then((r) => [k.name, r]),
-      ),
+      app.keys.map((k) => fetchRules(k.siteKey).then((r) => [k.name, r])),
     ),
   ]);
   if (!Array.isArray(l)) {
@@ -134,8 +133,8 @@ load();
       {#if rows.length > 1}
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-4">
           <label for="listLookup" class="sr-only">Check an IP, ASN, country, email domain, account or user agent against every list</label>
-          <div class="w-72 max-w-full">
-            <Input id="listLookup" type="search" icon="search" size="sm" placeholder="Check an IP, country or email domain" bind:value={query} />
+          <div class="w-80 max-w-full">
+            <Input id="listLookup" type="search" icon="search" size="sm" placeholder="Check an IP or domain" bind:value={query} />
           </div>
           {#if hits}
             <p class="text-sm text-muted-foreground tabular-nums" role="status">
@@ -143,6 +142,8 @@ load();
                 Checking lists
               {:else if hitCount}
                 On {nf.format(hitCount)} of {nf.format(rows.length)} lists
+              {:else if ipProbe(query) && Object.values(items).some((all) => all?.some((i) => i.kind === "asn" || i.kind === "country"))}
+                No list holds this address. Network and country entries can still match it.
               {:else}
                 Not on any list
               {/if}
@@ -151,10 +152,10 @@ load();
         </div>
       {/if}
       <Table>
-        <TableHeader>
+        <TableHeader class="max-sm:hidden">
           <TableRow>
             <TableHead>Name</TableHead>
-            <TableHead class="w-px whitespace-nowrap">Entries</TableHead>
+            <TableHead class="hidden w-px whitespace-nowrap sm:table-cell">Entries</TableHead>
             <TableHead class="hidden sm:table-cell">Used by</TableHead>
             <TableHead class="w-px"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -167,7 +168,8 @@ load();
             <TableRow class="sl-row" data-dim={(hits && !found) || undefined}>
               <TableCell class="w-full max-w-0">
                 <span class="flex min-w-0 flex-col gap-0.5">
-                  <span class="truncate font-medium" title={l.name}>{l.name}</span>
+                  <span class="font-medium text-pretty [overflow-wrap:anywhere]">{l.name}</span>
+                  {#if found || l.source === "disposable" || !all?.length}<span class="text-xs text-muted-foreground tabular-nums sm:hidden">{nf.format(l.count)} {l.count === 1 ? "entry" : "entries"}</span>{/if}
                   {#if found}
                     <button
                       type="button"
@@ -178,7 +180,7 @@ load();
                         editing = l.id;
                       }}
                     >
-                      Has <code class="font-mono">{entryLabel(found[0])}</code>{#if found.length > 1}<span class="text-muted-foreground">{" "}and {nf.format(found.length - 1)} more</span>{/if}{#if found[0].note}<span class="text-muted-foreground">, {found[0].note}</span>{/if}
+                      Has <code class="font-mono text-[0.9em]">{entryLabel(found[0])}</code>{#if found.length > 1}<span class="text-muted-foreground">{" "}and {nf.format(found.length - 1)} more</span>{/if}{#if found[0].note}<span class="text-muted-foreground">, {found[0].note}</span>{/if}
                     </button>
                   {:else if l.source === "disposable"}
                     <span class="truncate text-xs text-muted-foreground" title={l.refreshed ? fullFmt.format(l.refreshed) : undefined}>{l.refreshed ? `Updated ${ago(l.refreshed)}` : "Imported from disposable-email-domains"}</span>
@@ -187,7 +189,7 @@ load();
                   {/if}
                 </span>
               </TableCell>
-              <TableCell class="text-muted-foreground tabular-nums">{nf.format(l.count)}</TableCell>
+              <TableCell class="hidden text-muted-foreground tabular-nums sm:table-cell">{nf.format(l.count)}</TableCell>
               <TableCell class="hidden max-w-64 truncate text-muted-foreground sm:table-cell" title={keys.join(", ")}>{keys.length ? keys.join(", ") : "No rules yet"}</TableCell>
               <TableCell class="text-end whitespace-nowrap">
                 {#if l.source === "disposable"}

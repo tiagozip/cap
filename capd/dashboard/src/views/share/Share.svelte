@@ -456,7 +456,7 @@ onMount(() => {
           values={Object.fromEntries((list ?? []).map((r) => [r.value, r.n]))}
           describe={(code) => {
             const r = list?.find((x) => x.value === code);
-            return r ? `${compact(r.n)} events` : "No events";
+            return r ? `${compact(r.n)} ${r.n === 1 ? "event" : "events"}` : "No events";
           }}
         />
       {/await}
@@ -505,7 +505,7 @@ onMount(() => {
 {#snippet change(kind, pair)}
   {@const t = trend(pair[0], pair[1])}
   {#if t}
-    <span class="inline-flex items-center gap-0.5 text-xs tabular-nums {t.dir === 'flat' ? 'text-muted-foreground' : kind === 'bad' ? (t.dir === 'up' ? 'text-destructive' : 'text-success') : kind === 'slow' ? (t.dir === 'up' ? 'text-warning' : 'text-success') : 'text-muted-foreground'}">
+    <span class="inline-flex items-center gap-0.5 text-xs tabular-nums {t.dir === 'flat' ? 'text-muted-foreground' : kind === 'bad' ? (t.dir === 'up' ? 'text-destructive' : 'text-success-ink') : kind === 'slow' ? (t.dir === 'up' ? 'text-warning-ink' : 'text-success-ink') : 'text-muted-foreground'}">
       {#if t.dir !== "flat"}
         <Icon name={t.dir === "up" ? "trendUp" : "trendDown"} size={12} stroke={2.25} />
         <span class="sr-only">{t.dir === "up" ? "Up" : "Down"}</span>
@@ -534,6 +534,12 @@ onMount(() => {
       {label}
     </span>
     <Skeleton loading={!stats}>
+      {#if kind === "slow" && !pair?.[0]}
+      <span class="flex flex-col items-start gap-0.5">
+        <span class="text-2xl font-semibold text-faint-foreground" title="No solves in this period">–</span>
+        <span class="text-xs text-muted-foreground">No solves yet</span>
+      </span>
+      {:else}
       <span class="flex flex-col items-start gap-0.5">
         <span class="flex items-baseline gap-2">
           <Odometer class="text-2xl font-semibold" value={pair?.[0] ?? 0} {format} />
@@ -545,6 +551,7 @@ onMount(() => {
         </span>
         {@render change(kind, pair ?? [])}
       </span>
+      {/if}
     </Skeleton>
   </svelte:element>
 {/snippet}
@@ -588,13 +595,13 @@ onMount(() => {
     {#if !error}
       <div class="flex min-w-0 flex-col gap-1.5 pt-1 pb-2 md:pt-3">
         <Skeleton class="min-w-0 self-start" loading={!share} label="Loading stats">
-          <h1 class="text-2xl/tight font-semibold tracking-[-0.015em] text-balance [overflow-wrap:anywhere] md:text-[28px]/tight">{share?.name ?? "Shared stats"}</h1>
+          <h1 class="text-2xl/tight font-semibold text-balance [overflow-wrap:anywhere] md:text-[28px]/tight">{share?.name ?? "Shared stats"}</h1>
         </Skeleton>
         <Skeleton class="self-start" loading={!share}>
           <p class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground tabular-nums">
             <span>{span || (share ? `No data in ${rangeInfo.long}` : "Jan 1 to Jan 7, 2026, UTC")}</span>
             {#if ago}<span>{ago}</span>{/if}
-            {#if expires}<span class={expires.soon ? "text-warning" : "text-faint-foreground"}>Link expires {expires.text}</span>{/if}
+            {#if expires}<span class={expires.soon ? "text-warning-ink" : "text-faint-foreground"}>Link expires {expires.text}</span>{/if}
           </p>
         </Skeleton>
       </div>
@@ -607,7 +614,7 @@ onMount(() => {
           <Empty art="offline" title="Couldn't load these stats">
             {error}
             {#snippet action()}
-              <Button disabled={loading} onclick={() => load(true)}>
+              <Button aria-busy={loading} onclick={() => !loading && load(true)}>
                 <Icon name="refresh" size={15} class={loading ? "motion-safe:animate-spin" : ""} />
                 Try again
               </Button>
@@ -618,7 +625,7 @@ onMount(() => {
         {/if}
       </div>
     {:else}
-      {#if notice}<p class="text-sm text-pretty text-warning" role="status">{notice}</p>{/if}
+      {#if notice}<p class="text-sm text-pretty text-warning-ink" role="status">{notice}</p>{/if}
       <Card variant="layered" class="print:break-inside-avoid" role="region" aria-label="Traffic">
         <div class="grid grid-cols-2 pb-1 sm:grid-cols-4" role="group" aria-label="Chart metric">
           {@render tile("Challenges", "var(--chart-1)", stats?.challenges, compact, null, null, "challenges")}
@@ -654,10 +661,14 @@ onMount(() => {
         </CardContent>
       </Card>
 
-      <ShareBreakdown tabs={geoTabs.countries} note={geoNote} stale={geoStale} figure={worldMap} onhover={(code) => (hot = code)} />
-      <div class="grid gap-4 lg:grid-cols-2">
-        <ShareBreakdown tabs={geoTabs.networks} note={geoNote} stale={geoStale} />
-        <ShareBreakdown tabs={geoTabs.clients.slice(1)} title="Devices and systems" note={geoNote} stale={geoStale} figure={deviceMix} stack />
+      {#if !geo || geo.countries?.length}
+        <ShareBreakdown tabs={geoTabs.countries} note={geoNote} stale={geoStale} figure={worldMap} onhover={(code) => (hot = code)} />
+      {/if}
+      <div class="grid gap-4 {!geo || geo.asns?.length ? 'lg:grid-cols-2' : ''}">
+        {#if !geo || geo.asns?.length}
+          <ShareBreakdown tabs={geoTabs.networks} note={geoNote} stale={geoStale} />
+        {/if}
+        <ShareBreakdown tabs={geoTabs.clients.slice(1)} title="Devices and systems" note={geoNote} stale={geoStale} figure={deviceMix} stack fit={!!geo && !geo.asns?.length} />
       </div>
     {/if}
   </main>
@@ -678,10 +689,6 @@ onMount(() => {
 <style>
   .map {
     --card: var(--background);
-  }
-
-  .tile {
-    transition: background-color 160ms ease-out;
   }
 
   @media (hover: hover) {

@@ -28,11 +28,13 @@ import {
   navigate,
   openEvents,
 } from "../../lib/state.svelte.js";
+import { setup } from "../../polish/first-run/setup.svelte.js";
 import InsightCard from "../accounts/InsightCard.svelte";
 import { BROWSER_LOGOS, LOGOS } from "../accounts/logos.js";
 import AsnIcon from "./AsnIcon.svelte";
 import Breakdown from "./Breakdown.svelte";
 import MetricTiles from "./MetricTiles.svelte";
+import Onboarding from "./Onboarding.svelte";
 import OsIcon from "./OsIcon.svelte";
 import TrafficChart from "./TrafficChart.svelte";
 
@@ -101,7 +103,6 @@ const METRICS = [
   },
 ];
 
-const onboarding = import("./Onboarding.svelte");
 const worldMap = import("./WorldMap.svelte");
 const moversView = import("../../polish/overview/Movers.svelte");
 const sharedView = import("./SharedClients.svelte");
@@ -111,6 +112,21 @@ const DIMS =
   "country,asn_org,flag,agent,reason,browser,os,platform,origin,lang";
 
 const siteKey = app.key.siteKey;
+const shared = $derived(!insights || insights.shared?.length > 0);
+const comparable = $derived(!rising?.young && !(retention && retention < 14));
+const bare = $derived.by(() => {
+  const s = setup[siteKey];
+  if (!s) {
+    try {
+      return localStorage.getItem(`cap_onboarded:${siteKey}`) !== "1";
+    } catch {
+      return false;
+    }
+  }
+  if (s.hidden || s.startedDone) return false;
+  const c = s.counts;
+  return !c || c.challenges + c.solved + c.verified === 0;
+});
 const stored = (() => {
   try {
     return localStorage.getItem("cap_overview_range");
@@ -139,6 +155,7 @@ const toggleCompare = () => {
 };
 let data = $state(null);
 let top = $state(null);
+let weekRequest = null;
 let rising = $state(null);
 let insights = $state(null);
 let mapMetric = $state("volume");
@@ -199,7 +216,7 @@ async function load() {
   const id = ++seq;
   loading = true;
   const params = qs(where());
-  const [overview, dims, extra] = await Promise.all([
+  const request = Promise.all([
     api("GET", `/keys/${siteKey}/analytics${params}`),
     api(
       "GET",
@@ -207,6 +224,8 @@ async function load() {
     ),
     api("GET", `/keys/${siteKey}/analytics/insights${params}`),
   ]);
+  weekRequest = !custom && range === "7d" ? request : null;
+  const [overview, dims, extra] = await request;
   if (id !== seq) return;
   loading = false;
   failed = !!(overview?.error || dims?.error || extra?.error);
@@ -217,13 +236,14 @@ async function load() {
 }
 
 async function loadRising() {
-  const [week, cur] = await Promise.all([
-    api("GET", `/keys/${siteKey}/analytics${qs({ range: "7d" })}`),
-    api(
-      "GET",
-      `/keys/${siteKey}/analytics/top${qs({ range: "7d", dims: DIMS, limit: 60 })}`,
-    ),
-  ]);
+  const [week, cur] = await (weekRequest ??
+    Promise.all([
+      api("GET", `/keys/${siteKey}/analytics${qs({ range: "7d" })}`),
+      api(
+        "GET",
+        `/keys/${siteKey}/analytics/top${qs({ range: "7d", dims: DIMS, limit: 60 })}`,
+      ),
+    ]));
   const r = week?.range;
   if (week?.error || cur?.error || !r) {
     rising = { failed: true };
@@ -372,8 +392,9 @@ const tabsFor = (t) => ({
       icon: flagIcon,
       image: (r) => flagUrl(r.value),
       risk: true,
-      empty: "No location data in this period",
-      body: !geo && t?.country?.length === 0 ? geoOff : undefined,
+      empty: geo
+        ? "No location data in this period"
+        : "Countries need visitor location, which is off",
     },
     {
       id: "networks",
@@ -384,8 +405,9 @@ const tabsFor = (t) => ({
       name: (r) => r.value,
       icon: asnIcon,
       risk: true,
-      empty: "No network data in this period",
-      body: !geo && t?.asn_org?.length === 0 ? geoOff : undefined,
+      empty: geo
+        ? "No network data in this period"
+        : "Networks need visitor location, which is off",
     },
     {
       id: "languages",
@@ -407,7 +429,7 @@ const tabsFor = (t) => ({
       risk: true,
       empty: "No language data in this period",
     },
-  ],
+  ].sort((a, b) => (geo ? 0 : (b.id === "languages") - (a.id === "languages"))),
   threats: [
     {
       id: "flags",
@@ -417,7 +439,7 @@ const tabsFor = (t) => ({
       rows: t?.flag?.filter((r) => !r.value.startsWith("rule:")),
       name: (r) => signalInfo(r.value).text,
       risk: true,
-      empty: "No risk flags in this period.",
+      empty: "No risk flags in this period",
     },
     {
       id: "agents",
@@ -490,6 +512,7 @@ const tabsFor = (t) => ({
 });
 
 const tabs = $derived(tabsFor(top));
+const showPlaces = $derived(geo || !top || top.lang?.length > 0);
 const flat = (t) => Object.values(t).flat();
 
 const MAP_METRICS = [
@@ -517,7 +540,8 @@ const mapOf = (ins) => {
   const describe = (code) => {
     const r = rows[code];
     if (!r) return prev[code] ? `none now, ${n(prev[code])} before` : "";
-    if (mapMetric === "volume") return `${n(r.n)} events`;
+    if (mapMetric === "volume")
+      return `${n(r.n)} ${r.n === 1 ? "event" : "events"}`;
     if (mapMetric === "blocked")
       return `${Math.round(((r.blocked + r.flagged) / r.n) * 100)}% flagged or blocked of ${n(r.n)}`;
     const p = prev[code];
@@ -546,7 +570,7 @@ const mapOf = (ins) => {
 {/snippet}
 
 {#snippet asnIcon(r)}
-  <span class="flex size-4 shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>
+  <span class="flex w-[18px] shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>
 {/snippet}
 
 {#snippet osIcon(r)}
@@ -585,8 +609,9 @@ const mapOf = (ins) => {
 
 <svelte:window onkeydown={onKeydown} />
 
-<PageHeader title="Overview">
-  {#snippet actions()}
+<PageHeader title="Overview" actions={bare ? undefined : headerActions} />
+
+{#snippet headerActions()}
     {#if live != null}
       <a
         href={keyHref("events", ["range:1h"])}
@@ -597,11 +622,11 @@ const mapOf = (ins) => {
       </a>
     {/if}
     <RangePicker value={range} ranges={RANGES} {custom} onchange={setRange} oncustom={setCustom} />
-  {/snippet}
-</PageHeader>
+{/snippet}
 
 <div class="flex flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
-  {#await onboarding then { default: Onboarding }}<Onboarding />{/await}
+  <Onboarding />
+  {#if !bare}
   {#if failed && data}
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover px-4 py-3" role="status">
       <p class="text-sm text-muted-foreground">Some overview data could not be refreshed.</p>
@@ -610,7 +635,7 @@ const mapOf = (ins) => {
   {/if}
   {#if failed && !data}
     <section class="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-popover p-6 text-center">
-      <p class="text-sm font-medium" role="status">Could not load overview data.</p>
+      <p class="text-sm font-medium" role="status">Couldn't load the overview.</p>
       <Button size="sm" loading={loading} onclick={load}>Try again</Button>
     </section>
   {:else}
@@ -639,7 +664,7 @@ const mapOf = (ins) => {
         <Skeleton data={summary} skeleton={visitorsSkeleton}>
           {#snippet children(s)}
             <p class="flex items-center gap-4 text-sm text-muted-foreground">
-              <span><Odometer class="font-medium text-foreground" value={s.clients} format={n} /> visitors</span>
+              <span><Odometer class="font-medium text-foreground" value={s.clients} format={n} /> {s.clients === 1 ? "visitor" : "visitors"}</span>
               {#if s.agents}<span><Odometer class="font-medium text-foreground" value={s.agents} format={n} /> AI agents</span>{/if}
             </p>
           {/snippet}
@@ -673,7 +698,7 @@ const mapOf = (ins) => {
   <div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
     <InsightCard title="Where traffic comes from" class="lg:col-span-2 {loading && insights ? 'opacity-60' : ''}">
       {#snippet tabs()}
-        <SlidingTabs tabs={MAP_METRICS} bind:value={mapMetric} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
+        <SlidingTabs label="Map metric" tabs={MAP_METRICS} bind:value={mapMetric} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
       {/snippet}
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading map">
         {#snippet children(i)}
@@ -708,30 +733,32 @@ const mapOf = (ins) => {
         {/snippet}
       </Skeleton>
     </InsightCard>
+    {#if comparable}
     <InsightCard title="Changes from last week">
       {#if rising?.failed}
-        <p class="text-sm text-muted-foreground">Could not load this week's changes.</p>
-      {:else if rising?.young || (retention && retention < 14)}
-        <p class="text-sm text-muted-foreground">{rising?.young ? "Cap needs two full weeks of events to compare." : `Cap keeps ${retention} days of events, which is too short to compare two weeks.`}</p>
+        <p class="text-sm text-muted-foreground">Couldn't load this week's changes.</p>
       {:else}
         <Skeleton data={rising} skeleton={risingSkeleton} label="Loading changes">
           {#snippet children(p)}{#await moversView then { default: Movers }}<Movers now={p.now} before={p.before} totals={p.totals} href={(f) => keyHref("events", [...f, "range:7d"])} />{/await}{/snippet}
         </Skeleton>
       {/if}
     </InsightCard>
-    <Breakdown visible={7} tabs={tabs.threats} stale={loading && !!top} href={link} />
-    <Breakdown tabs={tabs.locations} stale={loading && !!top} href={link} onpeek={(field, v) => (peek = field === "country" ? v : null)} />
-    <Breakdown tabs={tabs.clients} stale={loading && !!top} href={link} />
-    <InsightCard title={INSIGHTS.find((t) => t.id === insight).label} class="{loading && insights ? 'opacity-60' : ''}">
+    {/if}
+    <Breakdown label="Threats" visible={7} tabs={tabs.threats} stale={loading && !!top} href={link} />
+    {#if showPlaces}
+      <Breakdown label="Locations" tabs={tabs.locations} stale={loading && !!top} href={link} onpeek={(field, v) => (peek = field === "country" ? v : null)} />
+    {/if}
+    <Breakdown label="Clients" tabs={tabs.clients} stale={loading && !!top} href={link} />
+    <InsightCard title={INSIGHTS.find((t) => t.id === insight).label} class="{!showPlaces ? 'lg:col-span-2' : comparable && !shared ? 'lg:col-span-2 xl:col-span-3' : ''} {loading && insights ? 'opacity-60' : ''}">
       {#snippet tabs()}
-        <SlidingTabs tabs={INSIGHTS} bind:value={insight} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
+        <SlidingTabs label="Insight" tabs={INSIGHTS} bind:value={insight} flat pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
       {/snippet}
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading chart">
         {#snippet children(i)}
           {#await panels then { Flow, WeekHeatmap, ScoreChart, SolveChart }}
             {#if insight === "flow"}<Flow href={link} flow={i.flow} previous={i.previousFlow} />
             {:else if insight === "hours"}
-              <SlidingTabs tabs={[{ id: "all", label: "All traffic" }, { id: "bad", label: "Flagged and blocked" }]} bind:value={heatMode} flat pillClass="rounded-md bg-muted" activeTabClass="text-foreground" tabClass="rounded-md px-2.5 py-1 text-sm" class="self-start" />
+              <SlidingTabs label="Traffic" tabs={[{ id: "all", label: "All traffic" }, { id: "bad", label: "Flagged and blocked" }]} bind:value={heatMode} flat pillClass="rounded-md bg-muted" activeTabClass="text-foreground" tabClass="rounded-md px-2.5 py-1 text-sm" class="self-start" />
               <WeekHeatmap hours={i.hours} mode={heatMode} onpick={openEvents} />
             {:else if insight === "scores"}<ScoreChart rows={i.scores} />
             {:else}<SolveChart solve={i.solve} />{/if}
@@ -739,11 +766,14 @@ const mapOf = (ins) => {
         {/snippet}
       </Skeleton>
     </InsightCard>
-    <InsightCard title="Browsers behind many addresses" class="xl:col-span-2 {loading && insights ? 'opacity-60' : ''}">
+    {#if shared}
+    <InsightCard title="Browsers behind many addresses" class="{comparable ? 'xl:col-span-2' : 'lg:col-span-2 xl:col-span-3'} {loading && insights ? 'opacity-60' : ''}">
       <Skeleton class="skeleton-fill" data={insights} sample={samples.insights} label="Loading browsers">
         {#snippet children(i)}{#await sharedView then { default: SharedClients }}<SharedClients rows={i.shared} href={link} />{/await}{/snippet}
       </Skeleton>
     </InsightCard>
+    {/if}
   </div>
+  {/if}
   {/if}
 </div>

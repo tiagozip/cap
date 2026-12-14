@@ -10,7 +10,7 @@ import {
 import Icon from "../../components/Icon.svelte";
 import { CopyButton, SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
-import { reasonLabel } from "../../lib/catalog.svelte.js";
+import { fetchRules, reasonLabel } from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
 import { app, go, navigate, pageHref } from "../../lib/state.svelte.js";
@@ -36,9 +36,9 @@ import { rangeIn, setAccountRange } from "./range.svelte.js";
 import Threats from "./Threats.svelte";
 
 const STATUS = {
-  ok: ["Done", "check", "text-success"],
+  ok: ["Done", "check", "text-success-ink"],
   missing: ["Missing", "x", "text-destructive"],
-  warning: ["Check", "info", "text-warning"],
+  warning: ["Check", "info", "text-warning-ink"],
   recommended: ["Recommended", "plus", "text-faint-foreground"],
   waiting: ["Waiting", "clock", "text-faint-foreground"],
   info: ["Observing", "eye", "text-info"],
@@ -149,10 +149,15 @@ $effect(() => {
 api("GET", "/about").then((r) => {
   supported = r?.runtime !== "cloudflare-workers";
 });
+let integrationSettled = $state(false);
+setTimeout(() => {
+  integrationSettled = true;
+}, 1500);
 api("GET", `/keys/${siteKey}/accounts/integration`).then((r) => {
   if (r?.checks) integration = r;
+  integrationSettled = true;
 });
-api("GET", `/keys/${siteKey}/rules`).then((r) => {
+fetchRules(siteKey).then((r) => {
   if (Array.isArray(r))
     ruleNames = Object.fromEntries(r.map((x) => [x.id, x.name || x.id]));
 });
@@ -202,11 +207,18 @@ const trend = (now, before) => {
       ? `Down ${compact(-pct)}%`
       : "Flat";
 };
+const unreported = $derived(
+  integration?.checks.find((c) => c.id === "report")?.status === "missing",
+);
 const summary = $derived(
   insight
     ? [
-        ["Succeeded", insight.current.succeeded, null],
-        ["Failed", insight.current.failed, null],
+        ...(unreported
+          ? []
+          : [
+              ["Succeeded", insight.current.succeeded, null],
+              ["Failed", insight.current.failed, null],
+            ]),
         ["Asked for a code", insight.current.challenged, "var(--warning)"],
         ["Denied", insight.current.denied, "var(--destructive)"],
       ]
@@ -429,7 +441,7 @@ const pickList = ([f]) => {
       <p class="max-w-2xl text-sm text-pretty text-muted-foreground">Paste this prompt into a coding agent to set up account checks for this key.</p>
     {/if}
     {#if !checksOpen}
-      <p class="flex items-center gap-2 text-sm text-muted-foreground"><Icon name="check" size={16} class="shrink-0 text-success" />Every check passes.</p>
+      <p class="flex items-center gap-2 text-sm text-muted-foreground"><Icon name="check" size={16} class="shrink-0 text-success-ink" />Every check passes.</p>
     {:else}
       <EntityList size={integration.checks.length}>
         {#each integration.checks as c (c.id)}
@@ -448,8 +460,8 @@ const pickList = ([f]) => {
   {#snippet meta()}
     {#if threatStatus}
       <span class="flex items-center gap-1.5 {threatStatus === 'live' ? 'font-medium text-destructive' : 'text-muted-foreground'}" role="status" title={threatStatus === "live" ? "Cap challenges logins from unknown networks until it stops" : threatStatus === "seen" ? `Attacks earlier in ${rangeInfo.long}, none right now` : "No account attacks"}>
-        <Icon name={threatStatus === "live" ? "alert" : threatStatus === "seen" ? "clock" : "check"} size={14} class="shrink-0 {threatStatus === 'clear' ? 'text-success' : ''}" />
-        <span class="max-sm:sr-only">{threatStatus === "live" ? "Credential stuffing right now" : threatStatus === "seen" ? `Attacks earlier in ${rangeInfo.long}, none right now` : "No account attacks"}</span>
+        <Icon name={threatStatus === "live" ? "alert" : threatStatus === "seen" ? "clock" : "check"} size={14} class="shrink-0 {threatStatus === 'clear' ? 'text-success-ink' : ''}" />
+        <span class="whitespace-nowrap max-sm:sr-only @max-2xl/header:sr-only">{threatStatus === "live" ? "Credential stuffing right now" : threatStatus === "seen" ? `Attacks earlier in ${rangeInfo.long}, none right now` : "No account attacks"}</span>
       </span>
     {/if}
   {/snippet}
@@ -463,6 +475,8 @@ const pickList = ([f]) => {
     <Empty art="people" title="Account checks need Valkey or Redis">
       The Workers build doesn't run them. Run capd on Bun instead.
     </Empty>
+  {:else if !integrationSettled}
+    <div class="min-h-dvh" aria-busy="true"></div>
   {:else if fresh}
     <AccountsScene prompt={integration?.prompt} />
   {:else}
@@ -484,11 +498,11 @@ const pickList = ([f]) => {
     <div class="flex min-w-0 flex-col gap-4">
     <InsightCard title="Account activity">
       {#snippet tabs()}
-        <SlidingTabs tabs={EVENTS.map(([id, text]) => ({ id, label: text }))} flat bind:value={event} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
+        <SlidingTabs label="Chart" tabs={EVENTS.map(([id, text]) => ({ id, label: text }))} flat bind:value={event} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
       {/snippet}
       <div class="grid min-w-0 gap-5">
         {#if insight}
-          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span class="text-[2rem] font-semibold leading-none tracking-tight tabular-nums">{compact(insight.current.attempts)}</span><span class="text-sm text-muted-foreground">{noun}</span>{#if change}<span class="ms-auto text-xs text-muted-foreground tabular-nums">{change} vs. previous period</span>{/if}</div>
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span class="text-[2rem] font-semibold leading-none tabular-nums">{compact(insight.current.attempts)}</span><span class="text-sm text-muted-foreground">{noun}</span>{#if change}<span class="ms-auto text-xs text-muted-foreground tabular-nums">{change} vs. previous period</span>{/if}</div>
         {/if}
         <div class="flex min-w-0 flex-col gap-2 transition-opacity duration-200 {(insightLoading || loading) && chart ? 'opacity-60' : ''}">
         {#if insightError && !chart}
@@ -521,14 +535,14 @@ const pickList = ([f]) => {
           {/if}
         </div>
         {#if summary.length}
-          <dl class="grid grid-cols-4 border-t border-border pt-3 max-sm:grid-cols-2 max-sm:gap-y-3">{#each summary as [label,value,color] (label)}<div class="flex flex-col justify-between gap-1 ps-3 first:ps-0 not-first:border-s not-first:border-border max-sm:nth-3:border-s-0 max-sm:nth-3:ps-0"><dt class="text-xs text-muted-foreground">{#if color}<span class="me-1.5 inline-block size-2 rounded-[2px]" style:background={color} aria-hidden="true"></span>{/if}{label}</dt><dd class="text-base font-medium tabular-nums">{compact(value ?? 0)}</dd></div>{/each}</dl>
+          <dl class="grid {summary.length > 2 ? 'grid-cols-4 max-sm:grid-cols-2' : 'grid-cols-2'} border-t border-border pt-3 max-sm:gap-y-3">{#each summary as [label,value,color] (label)}<div class="flex flex-col justify-between gap-1 ps-3 first:ps-0 not-first:border-s not-first:border-border max-sm:nth-3:border-s-0 max-sm:nth-3:ps-0"><dt class="text-xs text-muted-foreground">{#if color}<span class="me-1.5 inline-block size-2 rounded-[2px]" style:background={color} aria-hidden="true"></span>{/if}{label}</dt><dd class="text-base font-medium tabular-nums">{#if value == null && unreported}<span class="text-faint-foreground" title="Your server hasn't reported any login results">–</span>{:else}{compact(value ?? 0)}{/if}</dd></div>{/each}</dl>
         {/if}
       </div>
     </InsightCard>
     <RiskSpread {siteKey} {range} />
         <InsightCard title="Top {topList.label.toLowerCase()}" class="[&_li_button]:min-h-6 [&_ul+button]:min-h-7 {insightLoading && insight ? 'opacity-60' : ''}">
           {#snippet tabs()}
-            <SlidingTabs tabs={lists.map((l) => ({ id: l.id, label: l.label }))} flat bind:value={topTab} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-sm:[&_button]:px-1.5" />
+            <SlidingTabs label="Top lists" tabs={lists.map((l) => ({ id: l.id, label: l.label }))} flat bind:value={topTab} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-sm:[&_button]:px-1.5" />
           {/snippet}
           {#if Object.keys(insightErrors).length && !topList.rows}<div role="status" class="flex items-center justify-between gap-3 text-sm text-muted-foreground"><span class="min-w-0 flex-1 text-pretty">Couldn't load {topList.label.toLowerCase()}. {String(Object.values(insightErrors)[0]).replace(/\.+$/, "")}.</span><Button size="sm" variant="secondary" onclick={() => insightRetries++}>Try again</Button></div>
           {:else if topList.rows}
@@ -544,8 +558,9 @@ const pickList = ([f]) => {
         </InsightCard>
     </div>
     <aside class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] items-start gap-4" aria-label="Risk investigations">
+      {#if !risk || riskUsers.length || !riskDevices.length}
       <InsightCard title="Risky users" aside={usersAside} class="[&_li_a]:min-h-6 [&_li_a]:leading-5 [&_ul+button]:min-h-7 {loading && risk ? 'opacity-60' : ''}">
-          {#if sameScore(shownUsers)}{@const [label, value] = topScore(scoresOf(shownUsers[0]))}<span class="text-xs text-muted-foreground tabular-nums">Every user here has a {label.toLowerCase()} score of {value}</span>{/if}
+          {#if sameScore(shownUsers)}{@const [label, value] = topScore(scoresOf(shownUsers[0]))}<span class="text-xs text-muted-foreground tabular-nums">Every user here has {"aeiou".includes(label[0].toLowerCase()) ? "an" : "a"} {label.toLowerCase()} score of {value}</span>{/if}
           {#if overviewError && !risk}
             {@render loadFailed("risky users")}
           {:else if risk}
@@ -561,7 +576,9 @@ const pickList = ([f]) => {
             <div class="h-40 animate-pulse rounded-md bg-muted motion-reduce:animate-none"></div>
           {/if}
       </InsightCard>
+      {/if}
 
+      {#if !risk || riskDevices.length || !riskUsers.length}
       <InsightCard title="Risky devices" aside={devicesAside} class="[&_li_a]:min-h-6 [&_ul+button]:min-h-7 {loading && risk ? 'opacity-60' : ''}">
           {#if overviewError && !risk}
             {@render loadFailed("risky devices")}
@@ -570,7 +587,7 @@ const pickList = ([f]) => {
               {#each shownDevices as d (d.fp)}
                 <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" scores={scoresOf(d)}>
                   {#snippet lead()}<DeviceIcon device={d} />{/snippet}
-                  {#snippet sub()}<span class={d.accounts > 1 ? "text-warning" : ""}>{d.accounts} {d.accounts === 1 ? "user" : "users"}</span>{`, ${compact(d.n)} ${d.n === 1 ? "event" : "events"}`}{/snippet}
+                  {#snippet sub()}<span class={d.accounts > 1 ? "text-warning-ink" : ""}>{d.accounts} {d.accounts === 1 ? "user" : "users"}</span>{`, ${compact(d.n)} ${d.n === 1 ? "event" : "events"}`}{/snippet}
                 </EntityRow>
               {/each}
             </EntityList>
@@ -578,6 +595,7 @@ const pickList = ([f]) => {
             <div class="h-24 animate-pulse rounded-md bg-muted motion-reduce:animate-none"></div>
           {/if}
         </InsightCard>
+      {/if}
 
     </aside>
     </div>

@@ -77,7 +77,7 @@ async function remove() {
     <Button
       size="sm"
       variant={app.key?.secretOutdated ? "danger" : "secondary"}
-      class="self-start md:self-auto {app.key?.secretOutdated ? '' : 'text-destructive'}"
+      class="self-start @2xl/row:self-auto {app.key?.secretOutdated ? '' : 'text-destructive'}"
       onclick={openRotate}
     >
       Reset secret key
@@ -86,7 +86,7 @@ async function remove() {
   <Row label="Delete key" help="Sites using this key stop working.">
     <Button
       size="sm"
-      class="self-start text-destructive md:self-auto"
+      class="self-start text-destructive @2xl/row:self-auto"
       onclick={() => {
         typed = "";
         deleting = true;

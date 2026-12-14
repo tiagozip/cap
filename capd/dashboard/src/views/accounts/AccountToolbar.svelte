@@ -65,7 +65,7 @@ const base =
   <Tip side="bottom">
     {#snippet content()}{@render trail(flagged ? "Click to remove the flag" : block?.action === "block" ? "Flag as suspicious. The block stays" : "Flag as suspicious, so the next login asks for a code")}{/snippet}
     {#snippet children(props)}
-      <Button {...mergeProps(props, item)} variant="ghost" size="sm" aria-pressed={flagged} class="gap-1.5 ps-2.5 pe-3 {flagged ? (review.verdict === 'fraud' ? 'text-destructive' : 'text-warning') : base}" onclick={flagged ? onundo : onflag}>
+      <Button {...mergeProps(props, item)} variant="ghost" size="sm" aria-pressed={flagged} class="gap-1.5 ps-2.5 pe-3 {flagged ? (review.verdict === 'fraud' ? 'text-destructive' : 'text-warning-ink') : base}" onclick={flagged ? onundo : onflag}>
         <Icon name={flagged ? "flagFill" : "flag"} size={15} />
         {flagged ? (review.verdict === "fraud" ? "Flagged as fraud" : "Flagged") : "Flag"}
       </Button>
@@ -77,7 +77,7 @@ const base =
     {#snippet children(item)}
   <Tip side="bottom" label={safe ? "Click to remove the safe mark" : "Let this user skip every account rule"}>
     {#snippet children(props)}
-      <Button {...mergeProps(props, item)} variant="ghost" size="sm" aria-pressed={safe} class="gap-1.5 ps-2.5 pe-3 {safe ? 'text-success' : base}" onclick={safe ? onundo : onsafe}>
+      <Button {...mergeProps(props, item)} variant="ghost" size="sm" aria-pressed={safe} class="gap-1.5 ps-2.5 pe-3 {safe ? 'text-success-ink' : base}" onclick={safe ? onundo : onsafe}>
         <Icon name="check" size={15} />
         {safe ? "Marked safe" : "Mark safe"}
       </Button>
@@ -91,7 +91,7 @@ const base =
         {#snippet children(item)}
       <Tip side="bottom" label={block ? blockSummary(block) : "Block this user or ask them for a code"}>
         {#snippet children(tipProps)}
-          <Button {...mergeProps(menuProps, tipProps, item, { id: menuProps.id })} variant="ghost" size="sm" class="gap-1.5 ps-2.5 pe-2 {block ? (block.action === 'challenge' ? 'text-warning' : 'text-destructive') : base}">
+          <Button {...mergeProps(menuProps, tipProps, item, { id: menuProps.id })} variant="ghost" size="sm" class="gap-1.5 ps-2.5 pe-2 {block ? (block.action === 'challenge' ? 'text-warning-ink' : 'text-destructive') : base}">
             <Icon name="ban" size={15} />
             {block ? (block.action === "challenge" ? "Asking for a code" : "Blocked") : "Block"}
             <Icon name="down" size={13} class="opacity-60" />

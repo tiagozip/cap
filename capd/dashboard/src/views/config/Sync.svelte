@@ -324,13 +324,14 @@ function detail(r) {
     <p class="py-4 text-sm text-destructive" role="alert">{loadError}</p>
   {:else if feeds.length}
     <div class="-mx-5">
+      <div class="@container/feed">
       <Table flush>
         <TableHeader>
           <TableRow>
             <TableHead>Feed</TableHead>
-            <TableHead class="max-md:hidden">Does</TableHead>
-            <TableHead class="w-px whitespace-nowrap max-lg:hidden">Secret</TableHead>
-            <TableHead class="w-px whitespace-nowrap max-sm:hidden">Last run</TableHead>
+            <TableHead class="@max-2xl/feed:hidden">Does</TableHead>
+            <TableHead class="w-px whitespace-nowrap @max-3xl/feed:hidden">Secret</TableHead>
+            <TableHead class="min-w-48 whitespace-nowrap @max-md/feed:hidden">Last run</TableHead>
             <TableHead class="w-px"><span class="sr-only">On</span></TableHead>
             <TableHead class="w-px"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -345,16 +346,16 @@ function detail(r) {
                   <span class="truncate text-xs text-muted-foreground" title={f.url}>{f.url.replace(/^https?:\/\//, "")}</span>
                 </span>
               </TableCell>
-              <TableCell class="whitespace-nowrap max-md:hidden">
+              <TableCell class="whitespace-nowrap @max-2xl/feed:hidden">
                 <span class="flex flex-col gap-0.5">
                   <span>{DOES[f.action]} {KIND_NOUN[f.kind]}</span>
                   <span class="text-xs text-muted-foreground">{intervalText(f.interval)}</span>
                 </span>
               </TableCell>
-              <TableCell class="whitespace-nowrap max-lg:hidden">
+              <TableCell class="whitespace-nowrap @max-3xl/feed:hidden">
                 <code class="font-mono text-xs text-muted-foreground">{f.secretHint}</code>
               </TableCell>
-              <TableCell class="whitespace-nowrap max-sm:hidden">
+              <TableCell class="min-w-48 whitespace-normal @max-md/feed:hidden">
                 {#if running[f.id]}
                   <span class="flex items-center gap-2 text-muted-foreground">
                     <Spinner class="size-3.5" label="Running feed" />
@@ -393,6 +394,7 @@ function detail(r) {
           {/each}
         </TableBody>
       </Table>
+      </div>
     </div>
   {/if}
 </Group>
@@ -465,7 +467,7 @@ function detail(r) {
         }}>Add a header</Button>
       {/if}
       {#if resets}
-        <p class="text-sm text-pretty text-warning">Cap removes this feed's current entries and fetches it again with the new setting.</p>
+        <p class="text-sm text-pretty text-warning-ink">Cap removes this feed's current entries and fetches it again with the new setting.</p>
       {/if}
       {#if editing.error}<p id="feedError" class="text-sm text-destructive" role="alert">{editing.error}</p>{/if}
     </form>

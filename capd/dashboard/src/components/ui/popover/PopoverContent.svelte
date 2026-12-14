@@ -10,6 +10,7 @@ let {
   alignOffset = 0,
   side = "bottom",
   sideOffset = 8,
+  collisionPadding = 12,
   arrow = true,
   portalProps,
   ref = $bindable(null),
@@ -25,6 +26,7 @@ let {
     {alignOffset}
     {side}
     {sideOffset}
+    {collisionPadding}
     arrowPadding={14}
     data-slot="popover-content"
     class={cn(

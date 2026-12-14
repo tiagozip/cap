@@ -103,7 +103,7 @@ const phase = $derived(
       <span class:joined={linked} style:--join="{charged - 100}ms" class="consent-tile from-start grid size-14 place-items-center rounded-2xl bg-muted ring-1 ring-foreground/10">
         {#if request}<AgentIcon id={brand} size={28} />{/if}
       </span>
-      <span class:opacity-0={linked} style:transition-delay={linked ? `${charged + 200}ms` : null} class="consent-link flex items-center gap-2 transition-[color,opacity] {phase === 'allowed' ? 'text-success' : 'text-faint-foreground'} duration-300">
+      <span class:opacity-0={linked} style:transition-delay={linked ? `${charged + 200}ms` : null} class="consent-link flex items-center gap-2 transition-[color,opacity] {phase === 'allowed' ? 'text-success-ink' : 'text-faint-foreground'} duration-300">
         <span class="consent-wire origin-left w-4 border-t border-current {phase === 'allowed' ? '' : 'border-dashed'}"></span>
         <span class="grid size-6 place-items-center">
           {#key phase}
@@ -184,7 +184,7 @@ const phase = $derived(
                   />
                   <label for="consent-{p.id}" class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-sm">
                     <span class="truncate">{p.name}</span>
-                    <span class="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">{p.keys.length} key{p.keys.length === 1 ? "" : "s"}</span>
+                    <span class="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">{app.projects.filter((o) => o.name === p.name).length > 1 ? p.keys.map((k) => k.siteKey).join(", ") : `${p.keys.length} ${p.keys.length === 1 ? "key" : "keys"}`}</span>
                   </label>
                 </div>
               {:else}

@@ -39,7 +39,7 @@ const headline = (x, sum) => {
   if (bad / sum >= 0.5)
     return [`${pct(bad, sum)}% stopped`, "text-destructive"];
   if ((x.flagged ?? 0) / sum >= 0.25)
-    return [`${pct(x.flagged, sum)}% flagged`, "text-warning"];
+    return [`${pct(x.flagged, sum)}% flagged`, "text-warning-ink"];
   const flagged = x.flagged ? `, ${pct(x.flagged, sum)}% flagged` : "";
   return [
     `${pct(x.solved ?? 0, sum)}% solved${flagged}`,
@@ -71,7 +71,7 @@ const rows = $derived.by(() => {
         "first",
         !merged &&
           ctx.ip.visitors > 1 &&
-          `${compact(ctx.ip.visitors)} visitors`,
+          `${compact(ctx.ip.visitors)} ${ctx.ip.visitors === 1 ? "visitor" : "visitors"}`,
         ctx.ip.keys > 1 && `seen on ${ctx.ip.keys} keys`,
       ],
     ],
@@ -150,7 +150,7 @@ const rows = $derived.by(() => {
         <li>
           <a
             href={pageHref(`/settings/lists`)}
-            class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs outline-none transition-[background-color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+            class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs outline-none duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
           >
             <Icon name="list" size={12} class="text-muted-foreground" />
             <span class="text-muted-foreground">On</span>{l.name}
@@ -161,9 +161,9 @@ const rows = $derived.by(() => {
         <li>
           <a
             href={pageHref(`/keys/${siteKey}/protection`)}
-            class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs outline-none transition-[background-color] duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted {r.enabled ? '' : 'opacity-60'}"
+            class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs outline-none duration-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted {r.enabled ? '' : 'opacity-60'}"
           >
-            <Icon name={r.action === "block" ? "ban" : r.action === "allow" ? "check" : "flag"} size={12} class={r.action === "block" ? "text-destructive" : r.action === "allow" ? "text-success" : "text-warning"} />
+            <Icon name={r.action === "block" ? "ban" : r.action === "allow" ? "check" : "flag"} size={12} class={r.action === "block" ? "text-destructive" : r.action === "allow" ? "text-success-ink" : "text-warning-ink"} />
             <span class="text-muted-foreground">Matches</span>{r.name}{r.enabled ? "" : ", off"}
           </a>
         </li>

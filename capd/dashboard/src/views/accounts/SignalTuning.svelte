@@ -124,7 +124,7 @@ async function reset() {
           {#if dirty}
             <span class="text-muted-foreground" title="With saved weights">{nf.format(preview.risky.before)}</span>
             <span class="mx-1 text-muted-foreground" aria-label="changes to">→</span>
-            <span class="font-medium {preview.risky.after > preview.risky.before ? 'text-destructive' : preview.risky.after < preview.risky.before ? 'text-success' : ''}" title="With these weights">{nf.format(preview.risky.after)}</span>
+            <span class="font-medium {preview.risky.after > preview.risky.before ? 'text-destructive' : preview.risky.after < preview.risky.before ? 'text-success-ink' : ''}" title="With these weights">{nf.format(preview.risky.after)}</span>
           {:else}
             {nf.format(preview.risky.before)}
           {/if}

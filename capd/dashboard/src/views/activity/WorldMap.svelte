@@ -521,7 +521,7 @@ const loadWorld = () => {
       }}
       bind:offsetWidth={tipSize.w}
       bind:offsetHeight={tipSize.h}
-      class="map-tip pointer-events-none fixed z-50 rounded-lg border border-border/50 bg-popover/85 text-xs text-popover-foreground shadow-xl backdrop-blur-md {rich && !hover.dot ? 'w-60 p-2.5' : 'flex items-center gap-1.5 px-2.5 py-1.5 whitespace-nowrap'}"
+      class="map-tip pointer-events-none fixed z-50 rounded-lg ring ring-border/50 bg-popover/85 text-xs text-popover-foreground shadow-xl backdrop-blur-md {rich && !hover.dot ? 'w-60 p-2.5' : 'flex items-center gap-1.5 px-2.5 py-1.5 whitespace-nowrap'}"
       style:left="{tipPos.left}px"
       style:top="{tipPos.top}px"
       style:transform-origin={tipPos.origin}

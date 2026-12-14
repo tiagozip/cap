@@ -69,6 +69,7 @@ const hasAny = $derived(root.items.length > 0);
   <PopoverContent
     align="start"
     sideOffset={6}
+    collisionPadding={16}
     arrow={false}
     class="z-[95] w-[min(22rem,calc(100vw-2rem))] rounded-xl p-3"
     onOpenAutoFocus={(e) => matchMedia("(pointer: coarse)").matches && e.preventDefault()}

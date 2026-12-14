@@ -8,6 +8,7 @@ let {
   class: className,
   side = "top",
   sideOffset = 6,
+  collisionPadding = 8,
   align = "center",
   alignOffset = 0,
   arrow = false,
@@ -23,6 +24,7 @@ let {
     bind:ref
     {side}
     {sideOffset}
+    {collisionPadding}
     {align}
     {alignOffset}
     data-slot="tooltip-content"

@@ -271,7 +271,7 @@ const cell = "w-16 shrink-0 text-end text-[13px] tabular-nums";
               <Checkbox label="Select {name}" disabled={loading} checked={selected.has(c.id)} onchange={(on) => (on ? selected.add(c.id) : selected.delete(c.id))} />
               <span class="grid size-6 shrink-0 place-items-center rounded-md bg-foreground/8 text-muted-foreground @max-[520px]:hidden" aria-hidden="true"><Icon name="affiliate" size={13} /></span>
             {/snippet}
-            {#snippet sub()}{#if c.ring}<span class="text-destructive">Likely ring</span>{", "}{/if}<span title={linkText(c.links)}>{c.ring ? linkText(c.links).replace(/^./, (letter) => letter.toLowerCase()) : linkText(c.links)}</span>{#if c.infra}{", "}<span class="text-warning">{nf.format(c.infra)} datacenter or proxy {c.infra === 1 ? "IP" : "IPs"}</span>{/if}{/snippet}
+            {#snippet sub()}{#if c.ring}<span class="text-destructive">Likely ring</span>{", "}{/if}<span title={linkText(c.links)}>{c.ring ? linkText(c.links).replace(/^./, (letter) => letter.toLowerCase()) : linkText(c.links)}</span>{#if c.infra}{", "}<span class="text-warning-ink">{nf.format(c.infra)} datacenter or proxy {c.infra === 1 ? "IP" : "IPs"}</span>{/if}{/snippet}
             {#snippet end()}
               {#if cols.size}<span class="{cell} @max-[400px]:hidden">{nf.format(c.size)}</span>{/if}
               {#if cols.risky}<span class="{cell} @max-[520px]:hidden {c.risky ? 'text-destructive' : 'text-faint-foreground'}">{nf.format(c.risky)}</span>{/if}
@@ -287,6 +287,7 @@ const cell = "w-16 shrink-0 text-end text-[13px] tabular-nums";
       {#if data.total > PAGE}
         <div class="flex items-center gap-3 border-t border-border pt-3 text-sm">
           <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
+          {#if pages > 1}
           <Pagination class="mx-0 w-auto">
             <PaginationContent>
               <PaginationItem>
@@ -297,6 +298,7 @@ const cell = "w-16 shrink-0 text-end text-[13px] tabular-nums";
               </PaginationItem>
             </PaginationContent>
           </Pagination>
+          {/if}
         </div>
       {/if}
       </div>

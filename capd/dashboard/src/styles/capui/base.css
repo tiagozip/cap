@@ -68,15 +68,12 @@
   button:not(:disabled, [aria-disabled="true"]),
   select:not(:disabled),
   :is(
-      [role="button"],
-      [role="checkbox"],
-      [role="radio"],
-      [role="switch"],
-      [role="tab"]
-    ):not(
-      [aria-disabled="true"],
-      [data-disabled]:not([data-disabled="false"])
-    ) {
+    [role="button"],
+    [role="checkbox"],
+    [role="radio"],
+    [role="switch"],
+    [role="tab"]
+  ):not([aria-disabled="true"], [data-disabled]:not([data-disabled="false"])) {
     cursor: pointer;
   }
   button,

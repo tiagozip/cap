@@ -228,7 +228,7 @@ const failure = (status) =>
     {/each}
   </div>
 {:else if !grants.length}
-  <Empty art="link" class="pt-6 pb-10" title="No apps yet">Add the server to your agent with the setup above, then approve it here.</Empty>
+  <p class="pt-1 pb-3 text-[13px] text-pretty text-muted-foreground">Agents you connect with the setup above show up here for approval.</p>
 {:else}
   <ul class="flex flex-col pb-3">
     {#each grants as g (g.id)}
@@ -363,7 +363,7 @@ const failure = (status) =>
               {@const ok = c.status < 400}
               <li class="flex items-start gap-3 py-2" class:call-new={fresh.has(c.id)}>
                 <span class="flex h-lh items-center" aria-hidden="true">
-                  <span class="grid size-5 place-items-center rounded-full {ok ? 'bg-success/12 text-success' : 'bg-destructive/12 text-destructive'}">
+                  <span class="grid size-5 place-items-center rounded-full {ok ? 'bg-success/12 text-success-ink' : 'bg-destructive/12 text-destructive'}">
                     <Icon name={ok ? "check" : "x"} size={12} />
                   </span>
                 </span>
@@ -379,6 +379,7 @@ const failure = (status) =>
                       {/if}
                     </span>
                   {/if}
+                  {#if !ok && c.error}<span class="text-xs text-pretty text-muted-foreground [overflow-wrap:anywhere]">{c.error}</span>{/if}
                 </div>
                 <time class="text-xs whitespace-nowrap text-muted-foreground tabular-nums" datetime={new Date(c.t).toISOString()} title={time.format(c.t)}>{ago(c.t)}</time>
               </li>

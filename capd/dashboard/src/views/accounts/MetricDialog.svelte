@@ -35,18 +35,19 @@ let draft = $state(
 );
 let busy = $state(false);
 let error = $state("");
-let nameError = $state("");
-let nameInput = $state(null);
 
-const body = $derived({
-  name: draft.name.trim(),
+const shape = $derived({
   count: draft.count,
   per: draft.per,
   window: draft.window,
   ...(draft.count === "distinct" && { of: draft.of }),
   ...(draft.event.trim() && { event: draft.event.trim() }),
 });
-const sentence = $derived(metricSentence(body));
+const sentence = $derived(metricSentence(shape));
+const body = $derived({
+  name: draft.name.trim() || sentence.slice(0, 80),
+  ...shape,
+});
 const changed = $derived(
   !!metric &&
     ["count", "of", "per", "event", "window"].some(
@@ -55,11 +56,6 @@ const changed = $derived(
 );
 
 async function save() {
-  if (!body.name) {
-    nameError = "Give the metric a name so rules can show it.";
-    nameInput?.focus();
-    return;
-  }
   if (body.count === "distinct" && body.of === body.per) {
     error = "Count a different field than the one it's kept per.";
     return;
@@ -88,16 +84,12 @@ async function save() {
 
 <Dialog title={metric ? "Edit metric" : "Add metric"} size="md" guard {onclose}>
   <div class="flex flex-col gap-4">
-    <Field label="Name" for="metricName" error={nameError}>
+    <Field label="Name" for="metricName" optional>
       <Input
         id="metricName"
         maxlength={80}
-        placeholder="Failed logins per device in 5 minutes"
-        bind:ref={nameInput}
+        placeholder={sentence}
         bind:value={draft.name}
-        invalid={!!nameError}
-        aria-describedby={nameError ? "metricName-error" : undefined}
-        oninput={() => (nameError = "")}
       />
     </Field>
 
@@ -152,7 +144,7 @@ async function save() {
   </div>
 
   {#snippet footer()}
-    <Button onclick={onclose}>Cancel</Button>
+    <Button variant="ghost" onclick={onclose}>Cancel</Button>
     <Button variant="primary" loading={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={save}>{metric ? "Save metric" : "Add metric"}</Button>
   {/snippet}
 </Dialog>

@@ -65,6 +65,10 @@ const SHORT_KINDS = {
   proxy: "Proxy",
 };
 
+const ipTail = (org) => {
+  const tail = [org, placeOf(data.countries)].filter(Boolean).join(", ");
+  return tail ? [`, ${tail}`] : [];
+};
 const score = (id) => data.scores?.[id]?.latest ?? null;
 const ato = $derived(score("account_takeover"));
 const abuse = $derived(score("account_abuse"));
@@ -213,8 +217,8 @@ const verdict = $derived.by(() => {
 
 const TONE = {
   destructive: "text-destructive",
-  warning: "text-warning",
-  success: "text-success",
+  warning: "text-warning-ink",
+  success: "text-success-ink",
   muted: "text-muted-foreground",
 };
 
@@ -284,10 +288,7 @@ const facts = $derived.by(() => {
     if (ip)
       out.push([
         "Connected from",
-        [
-          { text: ip.ip, href: ipHref(ip.ip) },
-          `, ${[ip.org, placeOf(data.countries)].filter(Boolean).join(", ")}`,
-        ],
+        [{ text: ip.ip, href: ipHref(ip.ip) }, ...ipTail(ip.org)],
       ]);
     else if (totals.ips)
       out.push([
@@ -317,10 +318,7 @@ const facts = $derived.by(() => {
     out.push([
       "Connected from",
       lone
-        ? [
-            { text: lone.ip, href: ipHref(lone.ip) },
-            `, ${[lone.org, placeOf(data.countries)].filter(Boolean).join(", ")}`,
-          ]
+        ? [{ text: lone.ip, href: ipHref(lone.ip) }, ...ipTail(lone.org)]
         : [
             [
               `${plural(totals.ips, "IP")} on ${plural(totals.networks, "network")}`,
@@ -374,17 +372,13 @@ const facts = $derived.by(() => {
       ]);
     out.push(["Active", [spanText(totals.first, totals.last)]]);
     const only = data.devices.length === 1 ? data.devices[0] : null;
-    out.push([
-      "Devices",
-      only
-        ? [
-            {
-              device: only,
-              href: deviceHref(only.fp),
-            },
-          ]
-        : [plural(totals.devices, "device")],
-    ]);
+    if (only || totals.devices)
+      out.push([
+        "Devices",
+        only
+          ? [{ device: only, href: deviceHref(only.fp) }]
+          : [plural(totals.devices, "device")],
+      ]);
     if (!data.explain && data.signals?.length)
       out.push([
         "Top signals",
@@ -409,40 +403,42 @@ const ringKeys = {
 };
 const ringIds = { ato: "account_takeover", abuse: "account_abuse", bot: "bot" };
 
-const stats = $derived([
-  { label: "Events", value: totals.events ?? 0 },
-  { label: "Failed", value: totals.failed ?? 0, tone: "text-destructive" },
-  {
-    label: "Asked for a code",
-    value: outcomes.challenge ?? 0,
-    tone: "text-warning",
-  },
-  { label: "Denied", value: outcomes.block ?? 0, tone: "text-destructive" },
-  kind === "user"
-    ? {
-        label: "Devices",
-        value: totals.devices ?? 0,
-        onclick: () =>
-          document
-            .getElementById("userDevices")
-            ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      }
-    : {
-        label: "Users",
-        value: totals.accounts ?? 0,
-        onclick: totals.accounts
-          ? () =>
-              document
-                .getElementById(kind === "ip" ? "ipUsers" : "deviceUsers")
-                ?.scrollIntoView({ behavior: "smooth", block: "start" })
-          : undefined,
-      },
-  {
-    label: "Last seen",
-    value: totals.last ? ago(totals.last) : "Never",
-    title: totals.last ? fullDate(totals.last) : undefined,
-  },
-]);
+const stats = $derived(
+  [
+    { label: "Events", value: totals.events ?? 0 },
+    { label: "Failed", value: totals.failed ?? 0, tone: "text-destructive" },
+    {
+      label: "Asked for a code",
+      value: outcomes.challenge ?? 0,
+      tone: "text-warning-ink",
+    },
+    { label: "Denied", value: outcomes.block ?? 0, tone: "text-destructive" },
+    kind === "user"
+      ? {
+          label: "Devices",
+          value: totals.devices ?? 0,
+          onclick: () =>
+            document
+              .getElementById("userDevices")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+        }
+      : {
+          label: "Users",
+          value: totals.accounts ?? 0,
+          onclick: totals.accounts
+            ? () =>
+                document
+                  .getElementById(kind === "ip" ? "ipUsers" : "deviceUsers")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            : undefined,
+        },
+    {
+      label: "Last seen",
+      value: totals.last ? ago(totals.last) : "Never",
+      title: totals.last ? fullDate(totals.last) : undefined,
+    },
+  ].filter((s) => s.label !== "Devices" || s.value),
+);
 
 const reasons = $derived(
   SCORES.map(([id, label]) => {

@@ -22,6 +22,7 @@ import {
   EVENT_TYPES,
   loadCatalog,
   reasonLabel,
+  ruleName,
   signalInfo,
 } from "../../lib/catalog.svelte.js";
 import { ago, compact, fullFmt, latency } from "../../lib/format.js";
@@ -58,6 +59,7 @@ let {
 } = $props();
 
 const ipMap = import("./IpMap.svelte");
+let mapFailed = $state(null);
 
 let res = $state(null);
 let ctx = $state(null);
@@ -115,8 +117,18 @@ const DECISIONS = {
     "bg-muted text-muted-foreground",
   ],
   issued: ["Issued", "text-muted-foreground", "radar", "bg-info/12 text-info"],
-  pass: ["Allowed", "text-foreground", "check", "bg-success/12 text-success"],
-  flagged: ["Flagged", "text-warning", "flag", "bg-warning/15 text-warning"],
+  pass: [
+    "Allowed",
+    "text-foreground",
+    "check",
+    "bg-success/12 text-success-ink",
+  ],
+  flagged: [
+    "Flagged",
+    "text-warning-ink",
+    "flag",
+    "bg-warning/15 text-warning-ink",
+  ],
   fail: [
     "Failed",
     "text-muted-foreground",
@@ -143,16 +155,16 @@ const DECISIONS = {
   ],
   challenge: [
     "Asked for a code",
-    "text-warning",
+    "text-warning-ink",
     "shield",
-    "bg-warning/15 text-warning",
+    "bg-warning/15 text-warning-ink",
   ],
 };
 const KINDS = {
   challenge: ["Challenge issued", "radar", "bg-info/12 text-info"],
   redeem: ["Challenge solved", "check", "bg-primary/12 text-primary"],
-  siteverify: ["Token verified", "key", "bg-success/12 text-success"],
-  account: ["Account check", "shield", "bg-warning/12 text-warning"],
+  siteverify: ["Token verified", "key", "bg-success/12 text-success-ink"],
+  account: ["Account check", "shield", "bg-warning/12 text-warning-ink"],
   gate: ["Page request", "globe", "bg-muted text-muted-foreground"],
 };
 const GATE_DECISIONS = {
@@ -164,7 +176,12 @@ const GATE_DECISIONS = {
     "ban",
     "bg-destructive/12 text-destructive",
   ],
-  maze: ["Sent to maze", "text-warning", "ban", "bg-warning/15 text-warning"],
+  maze: [
+    "Sent to maze",
+    "text-warning-ink",
+    "ban",
+    "bg-warning/15 text-warning-ink",
+  ],
 };
 const ORDER = { challenge: 0, redeem: 1, siteverify: 2, account: 3 };
 const issued = (x) => x.type === "challenge" && x.outcome === "pass";
@@ -202,13 +219,13 @@ const kindOf = (x) =>
 const stepMark = (x) =>
   x.type !== "account"
     ? x.outcome === "pass"
-      ? ["check", "bg-success/15 text-success"]
+      ? ["check", "bg-success/15 text-success-ink"]
       : ["x", "bg-destructive/15 text-destructive"]
     : x.action?.includes(":failed") || x.outcome === "block"
       ? ["x", "bg-destructive/15 text-destructive"]
       : x.outcome === "challenge"
-        ? ["shield", "bg-warning/15 text-warning"]
-        : ["check", "bg-success/15 text-success"];
+        ? ["shield", "bg-warning/15 text-warning-ink"]
+        : ["check", "bg-success/15 text-success-ink"];
 
 const stepNote = (x) =>
   x.type === "account" && x.action?.includes(":failed")
@@ -697,7 +714,7 @@ const shortcut = (ev) => {
   docked
   title={!solve && !timedOut && e && issued(e) ? kind[0] : decision ? decision[0] : "Event"}
   titleClass={!solve && !timedOut && e && issued(e) ? "" : decision ? decision[1] : ""}
-  description={e ? (solve || issued(e) ? shortFmt.format(new Date(e.ts)) : `${kind[0]}, ${shortFmt.format(new Date(e.ts))}`) : "Loading the event"}
+  description={e ? (solve || issued(e) ? shortFmt.format(new Date(e.ts)) : `${(e.rule && ruleName(e.rule)) || kind[0]}, ${shortFmt.format(new Date(e.ts)).replaceAll(" ", "\u00a0")}`) : "Loading the event"}
 >
   {#snippet actions()}
     {#if onstep}
@@ -740,7 +757,7 @@ const shortcut = (ev) => {
                     {#snippet children(props)}
                       <Button {...props} size="sm" class="rounded-e-none {blocked ? '' : 'text-destructive'}" aria-pressed={blocked} onclick={() => toggleBlock("ip")}>
                         {#key blocked}
-                          <span class="ed-swap flex"><Icon name={blocked ? "check" : "ban"} size={14} class={blocked ? "text-success" : ""} /></span>
+                          <span class="ed-swap flex"><Icon name={blocked ? "check" : "ban"} size={14} class={blocked ? "text-success-ink" : ""} /></span>
                         {/key}
                         {blocked ? "Blocked" : "Block this IP"}
                       </Button>
@@ -830,11 +847,13 @@ const shortcut = (ev) => {
               {/if}
 
               {#each impact as [label, list] (label)}
+                {@const shared = list.length > 1 && list.every((x) => (x.group ?? "Signal") === (list[0].group ?? "Signal")) ? (list[0].group ?? "Signal") : null}
                 <section class="-mx-5 flex flex-col border-t border-border px-5 py-4" aria-label={label}>
                   <h3 class="flex items-center gap-2 pb-1.5 text-sm font-semibold">
                     <span class="size-2 rounded-full {label === 'High impact' ? 'bg-destructive' : label === 'Medium impact' ? 'bg-warning' : 'bg-muted-foreground'}" aria-hidden="true"></span>
                     {label}
                     <span class="font-normal text-muted-foreground tabular-nums">{list.length}</span>
+                    {#if shared}<span class="ms-auto truncate text-xs font-normal text-muted-foreground">{shared}</span>{/if}
                   </h3>
                   <ul class="-mx-2 flex flex-col">
                     {#each list as s, i (s.id)}
@@ -847,7 +866,7 @@ const shortcut = (ev) => {
                         >
                           <span class="flex min-w-0 flex-1 flex-col">
                             <span class="text-pretty">{s.text}</span>
-                            <span class="text-xs text-muted-foreground">{s.group ?? "Signal"}</span>
+                            {#if !shared}<span class="text-xs text-muted-foreground">{s.group ?? "Signal"}</span>{/if}
                           </span>
                           {#if s.w != null}
                             <span class="flex h-lh shrink-0 items-center text-xs whitespace-nowrap text-muted-foreground tabular-nums">Weight {s.w}</span>
@@ -952,7 +971,7 @@ const shortcut = (ev) => {
                 {@const hasMap = e.lat != null && e.lon != null}
                 <section class="@container -mx-5 flex flex-col border-t border-border px-5 py-4" aria-labelledby="ed-ip">
                   <h3 id="ed-ip" class="pb-2 text-sm font-semibold">IP</h3>
-                  <div class="grid gap-4 {hasMap ? '@[30rem]:grid-cols-[minmax(0,1fr)_11rem]' : ''}">
+                  <div class="grid gap-4 {hasMap && mapFailed !== e.id ? '@[30rem]:grid-cols-[minmax(0,1fr)_11rem]' : ''}">
                     <div class="flex min-w-0 flex-col gap-3">
                     <dl class="flex min-w-0 flex-col">
                       {#snippet fact(label, value)}
@@ -974,7 +993,7 @@ const shortcut = (ev) => {
                           {#if e.asn}<span class="shrink-0 text-faint-foreground tabular-nums">AS{e.asn}</span>{/if}
                         {:else}<span class="text-muted-foreground">Unknown</span>{/if}
                       {/snippet}
-                      {@render fact("Network", network)}
+                      {#if e.asn_org}{@render fact("Network", network)}{/if}
                       {#snippet location()}
                         {#if e.country}
                           {#if flagUrl(e.country)}<img src={flagUrl(e.country)} alt="" class="h-3.5 w-[18px] shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" width="18" height="14" />{/if}
@@ -983,32 +1002,35 @@ const shortcut = (ev) => {
                             <Tip side="top">
                               {#snippet content()}<span class="block max-w-56 text-pretty">The IP belongs to a {relay.join(" or ").toLowerCase()} network, so the visitor is likely somewhere else.</span>{/snippet}
                               {#snippet children(props)}
-                                <button {...props} type="button" class="flex shrink-0 cursor-default rounded-sm text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="The IP belongs to a {relay.join(' or ').toLowerCase()} network, so the visitor is likely somewhere else."><Icon name="alert" size={14} /></button>
+                                <button {...props} type="button" class="flex shrink-0 cursor-default rounded-sm text-warning-ink outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="The IP belongs to a {relay.join(' or ').toLowerCase()} network, so the visitor is likely somewhere else."><Icon name="alert" size={14} /></button>
                               {/snippet}
                             </Tip>
                           {/if}
                         {:else}<span class="text-muted-foreground">Unknown</span>{/if}
                       {/snippet}
-                      {@render fact("Location", location)}
+                      {#if e.country}{@render fact("Location", location)}{/if}
                     </dl>
                     <ul class="grid grid-cols-2 overflow-hidden rounded-lg border border-border" aria-label="IP checks">
                       {#each [...Object.entries(RELAYS).map(([k, label]) => [k, { tor: "lock", vpn: "shield", proxy: "server", datacenter: "database" }[k], kinds.includes(k), `${label} detected`, `No ${k === "vpn" || k === "tor" ? label : label.toLowerCase()}`]), ["clock", "clock", clockOff, "Clock is off", "Clock matches"]] as [k, icon, hit, yes, no] (k)}
-                        <li class="flex min-w-0 items-center gap-2 border-border px-3 py-1.5 text-xs not-last:border-b odd:not-last:border-e last:odd:col-span-2 {hit ? 'font-medium text-warning' : 'text-muted-foreground'}">
+                        <li class="flex min-w-0 items-center gap-2 border-border px-3 py-1.5 text-xs not-last:border-b odd:not-last:border-e last:odd:col-span-2 {hit ? 'font-medium text-warning-ink' : 'text-muted-foreground'}">
                           <Icon name={icon} size={14} class="shrink-0" />
-                          <span class="min-w-0 flex-1 truncate">{hit ? yes : no}</span>
-                          {#if !hit}<Icon name="check" size={13} class="shrink-0 text-success" />{/if}
+                          <span class="min-w-0 flex-1 text-pretty">{hit ? yes : no}</span>
+                          {#if !hit}<Icon name="check" size={13} class="shrink-0 text-success-ink" />{/if}
                         </li>
                       {/each}
                     </ul>
                     </div>
                     {#if hasMap}
-                      <figure class="flex min-h-40 flex-col overflow-hidden rounded-lg border border-border">
-                        <div class="relative flex-1 bg-foreground/[0.03]">
-                          {#await ipMap then { default: IpMap }}
-                            <div class="absolute inset-0"><IpMap lat={e.lat} lon={e.lon} label={e.city || countryName(e.country)} /></div>
-                          {/await}
-                        </div>
-                        <figcaption class="flex items-center justify-between gap-2 border-t border-border px-2.5 py-1.5 text-xs">
+                      {@const mapGone = mapFailed === e.id}
+                      <figure class="flex flex-col overflow-hidden rounded-lg border border-border {mapGone ? '' : 'min-h-40'}">
+                        {#if !mapGone}
+                          <div class="relative flex-1 bg-foreground/[0.03]">
+                            {#await ipMap then { default: IpMap }}
+                              <div class="absolute inset-0"><IpMap lat={e.lat} lon={e.lon} label={e.city || countryName(e.country)} onfail={() => (mapFailed = e.id)} /></div>
+                            {/await}
+                          </div>
+                        {/if}
+                        <figcaption class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs {mapGone ? '' : 'border-t border-border'}">
                           <span class="tabular-nums">{Math.abs(e.lat).toFixed(2)} {e.lat >= 0 ? "N" : "S"}, {Math.abs(e.lon).toFixed(2)} {e.lon >= 0 ? "E" : "W"}</span>
                           <a class="flex items-center text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" href="https://www.openstreetmap.org/?mlat={e.lat}&mlon={e.lon}#map=10/{e.lat}/{e.lon}" target="_blank" rel="noreferrer" aria-label="Open in OpenStreetMap" title="Open in OpenStreetMap"><Icon name="external" size={13} /></a>
                         </figcaption>
@@ -1121,7 +1143,7 @@ const shortcut = (ev) => {
                   {/snippet}
                   {@render row("Account", accountValue, `account:${account}`)}
                 {/if}
-                {#if e.reason && e.reason !== "rate_limited"}
+                {#if e.reason && e.reason !== "rate_limited" && e.reason !== `rule:${e.rule}`}
                   {#snippet reason()}{reasonLabel(e.reason)}{/snippet}
                   {@render row("Reason", reason, `reason:${e.reason}`)}
                 {/if}
@@ -1134,14 +1156,14 @@ const shortcut = (ev) => {
                   {@render row("Verdict", verdict)}
                 {/if}
                 {#if e.rule}
-                  {#snippet rule()}{e.rule}{/snippet}
+                  {#snippet rule()}{ruleName(e.rule) ?? e.rule}{/snippet}
                   {@render row("Rule", rule, `rule:${e.rule}`)}
                 {/if}
                 {#if metricValues.length}
                   {#snippet metrics()}
                     {#each metricValues as m (m.id)}
                       <span class="flex items-baseline justify-between gap-3">
-                        <a href={pageHref(`/keys/${siteKey}/metrics`)} class="min-w-0 truncate outline-none focus-visible:underline [@media(hover:hover)]:hover:underline" title={catalog.fields[`metric:${m.metric}`]?.label ?? m.metric}>{catalog.fields[`metric:${m.metric}`]?.label ?? m.metric}</a>
+                        <a href={pageHref(`/keys/${siteKey}/metrics`)} class="min-w-0 truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" title={catalog.fields[`metric:${m.metric}`]?.label ?? m.metric}>{catalog.fields[`metric:${m.metric}`]?.label ?? m.metric}</a>
                         <span class="shrink-0 font-medium tabular-nums">{m.value}</span>
                       </span>
                     {/each}

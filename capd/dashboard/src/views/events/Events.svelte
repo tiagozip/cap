@@ -39,6 +39,7 @@ import {
   agentName,
   loadCatalog,
   reasonLabel,
+  ruleName,
   signalInfo,
 } from "../../lib/catalog.svelte.js";
 import { compact, fullFmt, latency } from "../../lib/format.js";
@@ -57,6 +58,7 @@ import TopView, {
   TOP_DIMS,
   TOP_SAMPLE,
 } from "../../polish/events/TopView.svelte";
+import { setup } from "../../polish/first-run/setup.svelte.js";
 import Peek from "../accounts/Peek.svelte";
 import AsnIcon from "../activity/AsnIcon.svelte";
 import WorldMap from "../activity/WorldMap.svelte";
@@ -80,18 +82,18 @@ const DECISIONS = {
   issued: ["Issued", "text-muted-foreground"],
   timeout: ["Not solved", "text-muted-foreground"],
   pass: ["Allowed", "text-foreground"],
-  flagged: ["Flagged", "font-medium text-warning"],
+  flagged: ["Flagged", "font-medium text-warning-ink"],
   fail: ["Failed", "font-medium text-muted-foreground"],
   failBad: ["Failed", "font-medium text-destructive"],
   block: ["Blocked", "font-medium text-destructive"],
   limit: ["Rate limited", "font-medium text-violet"],
   challenge: ["Challenged", "text-foreground"],
-  maze: ["Sent to maze", "font-medium text-warning"],
+  maze: ["Sent to maze", "font-medium text-warning-ink"],
 };
 const KINDS = {
   challenge: ["Challenge issued", "radar", "bg-info/12 text-info"],
   redeem: ["Challenge solved", "check", "bg-primary/12 text-primary"],
-  siteverify: ["Token verified", "key", "bg-success/12 text-success"],
+  siteverify: ["Token verified", "key", "bg-success/12 text-success-ink"],
   gate: ["Page request", "globe", "bg-muted text-muted-foreground"],
 };
 const clock = new Intl.DateTimeFormat(undefined, {
@@ -119,7 +121,7 @@ const dayOf = (ts) => new Date(ts).toDateString();
 const decisionNote = (e) => {
   if (e.type === "gate")
     return e.reason === "trapped" ? "Trapped crawler" : (e.rule ?? "");
-  if (e.rule) return "Matched a rule";
+  if (e.rule) return ruleName(e.rule) ?? "Matched a rule";
   if (e.agent) return agentName(e.agent);
   if (e.reason && e.reason !== "rate_limited") return reasonLabel(e.reason);
   if (e.flags?.length)
@@ -204,11 +206,15 @@ let filters = $state(initial.rest);
 let q = $state(new URLSearchParams(written).get("q") ?? "");
 let expanded = $state(new Set());
 let rows = $state([]);
+const anyRow = (test) => rows.some((r) => test(r) || r.events?.some?.(test));
+const showRisk = $derived(!rows.length || anyRow((e) => e.score != null));
+const showPlace = $derived(!rows.length || anyRow((e) => e.country));
 let cursor = $state(null);
 let trail = $state([null]);
 let page = $state(0);
 let before = $state([]);
 let loading = $state(true);
+let failed = $state("");
 let loadingMore = $state(false);
 let overview = $state(null);
 let custom = $state(null);
@@ -397,6 +403,12 @@ const queryFilters = $derived(
       : [...filters, `outcome:${outcome}`],
 );
 const narrowed = $derived(outcome !== "all" || filters.length > 0 || !!q);
+const fresh = $derived.by(() => {
+  const s = setup[sk];
+  if (!s || s.hidden || s.startedDone || narrowed || custom) return false;
+  const c = s.counts;
+  return !!c && c.challenges + c.solved + c.verified === 0;
+});
 const summary = $derived(overview?.summary);
 const COUNTS = {
   all: (x) => x.total,
@@ -426,6 +438,14 @@ const clientOf = (id) => {
 const pageAll = $derived(
   solves.length > 0 && solves.every((g) => chosen.has(g.main.id)),
 );
+const pickPage = (v) => {
+  const next = new Map(chosen);
+  for (const g of solves) {
+    if (v) next.set(g.main.id, g.client);
+    else next.delete(g.main.id);
+  }
+  chosen = next;
+};
 const sampleSolves = groupSolves(samples.events);
 
 async function fetchPage(params, limit) {
@@ -443,7 +463,11 @@ async function fetchPage(params, limit) {
     found = [...found, ...keep(res.events ?? [])];
     pages++;
   }
-  return { events: found, next: res.next ?? null };
+  return {
+    events: found,
+    next: res.next ?? null,
+    error: found.length ? "" : (res.error ?? ""),
+  };
 }
 
 const totalsOnly = $derived(
@@ -464,6 +488,7 @@ async function load() {
     api("GET", `/keys/${sk}/analytics${qs(params)}`),
   ]);
   if (my !== seq) return;
+  failed = res.error;
   rows = res.events;
   cursor = res.next;
   trail = [null];
@@ -522,6 +547,7 @@ async function pickBucket(from, to) {
     ),
   ]);
   if (my !== seq) return;
+  failed = res.error;
   rows = res.events;
   cursor = res.next;
   trail = [null];
@@ -959,7 +985,7 @@ const rowClick = (id) => (node) => {
 </script>
 
 {#snippet ring(score)}
-  {@const tone = score >= 70 ? "text-destructive" : score >= 40 ? "text-warning" : "text-muted-foreground/60"}
+  {@const tone = score >= 70 ? "text-destructive" : score >= 40 ? "text-warning-ink" : "text-muted-foreground/60"}
   <span class="relative inline-flex size-7 items-center justify-center" title="Risk {score} of 100">
     <svg viewBox="0 0 28 28" class="absolute inset-0 -rotate-90" aria-hidden="true">
       <circle cx="14" cy="14" r="12" fill="none" stroke="var(--border)" stroke-width="2.5" />
@@ -973,7 +999,7 @@ const rowClick = (id) => (node) => {
   {@const r = g.events.find((x) => x.type === "redeem")}
   {@const c = g.events.find((x) => x.type === "challenge")}
   {@const note = [r?.outcome === "pass" && r.solve_ms && `in ${latency(r.solve_ms)}`, (c ?? r)?.origin && `on ${(c ?? r).origin}`].filter(Boolean).join(" ")}
-  {#if note}<span class="ev-sub truncate text-xs text-muted-foreground max-sm:hidden">{note}</span>{/if}
+  {#if note}<span class="ev-sub truncate text-xs text-muted-foreground max-lg:hidden">{note}</span>{/if}
 {/snippet}
 
 {#snippet line(e, g, child, open)}
@@ -993,7 +1019,7 @@ const rowClick = (id) => (node) => {
     class="ev-row cursor-pointer {child ? 'ev-child bg-muted/40' : ''} {born ? 'ev-fresh' : ''}"
     {@attach rowClick(e.id)}
   >
-    <TableCell class="whitespace-nowrap text-muted-foreground tabular-nums max-sm:hidden" title={fullFmt.format(new Date(e.ts))}>
+    <TableCell class="whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden" title={fullFmt.format(new Date(e.ts))}>
       <span class="flex items-center gap-1.5">
         {#if g && g.events.length > 1}
           <button
@@ -1016,16 +1042,16 @@ const rowClick = (id) => (node) => {
         {clock.format(new Date(g ? g.ts : e.ts))}
       </span>
     </TableCell>
-    <TableCell class="whitespace-nowrap max-sm:hidden">
+    <TableCell class="whitespace-nowrap max-lg:hidden">
       {#if !child}
         <span class="block {decision[1]}">{decision[0]}</span>
         {#if note && !g?.timedOut && e.type !== "gate" && !e.rule && e.agent}
-          <span class="ev-sub flex max-w-36 items-center gap-1.5 text-xs text-muted-foreground" title={note}><AgentIcon id={e.agent} size={12} /><span class="truncate">{note}</span></span>
-        {:else if note}<span class="ev-sub block max-w-36 truncate text-xs text-muted-foreground" title={note}>{note}</span>{/if}
+          <span class="ev-sub flex max-w-28 min-[1360px]:max-w-36 items-center gap-1.5 text-xs text-muted-foreground" title={note}><AgentIcon id={e.agent} size={12} /><span class="truncate">{note}</span></span>
+        {:else if note}<span class="ev-sub block max-w-28 min-[1360px]:max-w-36 truncate text-xs text-muted-foreground" title={note}>{note}</span>{/if}
       {/if}
     </TableCell>
-    <TableCell class="py-1.5! max-md:hidden">{#if score != null && !child}{@render ring(score)}{/if}</TableCell>
-    <TableCell class="w-full max-w-0 min-w-56 max-sm:ps-6 max-sm:min-w-0">
+    {#if showRisk}<TableCell class="py-1.5! max-lg:hidden">{#if score != null && !child}{@render ring(score)}{/if}</TableCell>{/if}
+    <TableCell class="w-full max-w-0 min-w-44 max-lg:ps-6 max-lg:min-w-0 xl:min-w-56">
       <button
         type="button"
         class="ev-main flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none {child ? 'ps-[38px]' : ''}"
@@ -1040,15 +1066,23 @@ const rowClick = (id) => (node) => {
           {#if g && g.events.length > 1}
             {@render steps(g)}
           {:else if child}
-            {#if childNote(e)}<span class="ev-sub truncate text-xs text-muted-foreground max-sm:hidden">{childNote(e)}</span>{/if}
+            {#if childNote(e)}<span class="ev-sub truncate text-xs text-muted-foreground max-lg:hidden" title={childNote(e)}>{childNote(e)}</span>{/if}
           {:else if kindNote(e)}
-            <span class="ev-sub truncate text-xs text-muted-foreground max-sm:hidden">{kindNote(e)}</span>
+            <span class="ev-sub truncate text-xs text-muted-foreground max-lg:hidden" title={kindNote(e)}>{kindNote(e)}</span>
           {/if}
-          <span class="truncate text-xs sm:hidden"><span class={decision[1]}>{decision[0]}</span><span class="text-muted-foreground">, {clock.format(new Date(g ? g.ts : e.ts))}</span></span>
+          <span class="truncate text-xs lg:hidden"><span class={decision[1]}>{decision[0]}</span><span class="text-muted-foreground">, {clock.format(new Date(g ? g.ts : e.ts))}</span></span>
         </span>
+        {#if !child && who.ip && who.type !== "siteverify"}
+          <span class="ms-auto flex min-w-0 shrink-0 items-center gap-1.5 ps-2 text-xs text-muted-foreground lg:hidden">
+            {#if who.country && flagUrl(who.country)}
+              <img src={flagUrl(who.country)} alt={countryName(who.country)} class="h-2.5 w-3.5 shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" width="14" height="10" />
+            {/if}
+            <span class="max-w-32 truncate font-mono max-[374px]:hidden">{who.ip}</span>
+          </span>
+        {/if}
       </button>
     </TableCell>
-    <TableCell class="whitespace-nowrap max-md:hidden">
+    <TableCell class="whitespace-nowrap max-lg:hidden">
       {#if !child}
       {#if who.ip && who.type !== "siteverify"}
         <span class="flex min-w-0 flex-col">
@@ -1067,13 +1101,13 @@ const rowClick = (id) => (node) => {
                 src={flagUrl(who.country)}
                 alt={countryName(who.country)}
                 title={countryName(who.country)}
-                class="h-2.5 w-3.5 shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 xl:hidden dark:outline-white/10"
+                class="h-2.5 w-3.5 shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 min-[1360px]:hidden dark:outline-white/10"
                 width="14"
                 height="10"
               />
             {/if}
             {#if who.asn}
-              <span class="flex shrink-0 max-xl:hidden" title={who.asn_org ?? `AS${who.asn}`}><AsnIcon asn={who.asn} size={14} /></span>
+              <span class="flex shrink-0 max-[1359px]:hidden" title={who.asn_org ?? `AS${who.asn}`}><AsnIcon asn={who.asn} size={14} /></span>
             {/if}
             {#if accountsOn(sk)}
               <Peek kind="ip" value={who.ip}>{#snippet children(props)}{@render ipButton(props)}{/snippet}</Peek>
@@ -1081,14 +1115,14 @@ const rowClick = (id) => (node) => {
               {@render ipButton()}
             {/if}
           </span>
-          {#if who.browser}<span class="ev-sub text-xs text-muted-foreground {who.asn ? 'xl:ps-5' : ''} {who.country && flagUrl(who.country) ? 'max-xl:ps-5' : ''}">{who.browser}{who.os ? ` on ${who.os}` : ""}</span>{/if}
+          {#if who.browser}<span class="ev-sub truncate text-xs text-muted-foreground {who.asn ? 'min-[1360px]:ps-5' : ''} {who.country && flagUrl(who.country) ? 'max-[1359px]:ps-5' : ''}">{who.browser}{who.os ? ` on ${who.os}` : ""}</span>{/if}
         </span>
       {:else}
         <span class="text-muted-foreground">{who.type === "siteverify" ? "Your server" : "No IP"}</span>
       {/if}
       {/if}
     </TableCell>
-    <TableCell class="whitespace-nowrap max-xl:hidden">
+    {#if showPlace}<TableCell class="whitespace-nowrap max-[1359px]:hidden {drawerOpen ? 'max-[1800px]:hidden' : ''}">
       {#if !child}
       {#if who.country}
         <span class="flex items-center gap-2.5">
@@ -1123,7 +1157,7 @@ const rowClick = (id) => (node) => {
         <span class="text-faint-foreground">Unknown</span>
       {/if}
       {/if}
-    </TableCell>
+    </TableCell>{/if}
     <TableCell class="w-px ps-0 pe-4 md:pe-5">
       {#if !child}
         <span
@@ -1148,6 +1182,7 @@ const rowClick = (id) => (node) => {
 
 <PageHeader title="Events">
   {#snippet actions()}
+  {#if !fresh}
   <div class="flex items-center" role="group" aria-label="Live updates and time range">
       <Toggle variant="outline" size="lg" class="-me-px rounded-s-[calc(var(--radius)-4px)] rounded-e-none focus-visible:z-10" bind:pressed={live} title={live ? "Stop following new events" : "Show new events as they come in"}>
         <span class="relative flex size-2">
@@ -1171,9 +1206,18 @@ const rowClick = (id) => (node) => {
         oncustom={(c) => pickBucket(c.from, c.to)}
       />
     </div>
+  {/if}
   {/snippet}
 </PageHeader>
 
+{#if fresh}
+  <div class="grid min-h-[60vh] place-items-center px-4 md:px-5">
+    <Empty title="No events yet">
+      Events show up here as soon as the widget on your site asks for a challenge.
+      {#snippet action()}<Button size="sm" onclick={() => navigate({ view: "key", siteKey: sk, tab: "activity" })}>Finish setup</Button>{/snippet}
+    </Empty>
+  </div>
+{:else}
 <div id="evSticky" class="sticky top-12 z-10 bg-background md:top-0 md:-mt-11 md:pt-11">
 {#if pending.length && view === "list"}
   <div class="pointer-events-none absolute inset-x-0 top-full flex justify-center pt-3">
@@ -1225,7 +1269,7 @@ const rowClick = (id) => (node) => {
   bind:value={outcome}
   onchange={refresh}
   items={[
-    { id: "all", label: "All events", count: summary && compact(COUNTS.all(summary)) },
+    { id: "all", label: "All", count: summary && compact(COUNTS.all(summary)) },
     { id: "pass", label: "Allowed", count: summary && compact(COUNTS.pass(summary)) },
     { id: "flagged", label: "Flagged", count: summary && compact(COUNTS.flagged(summary)) },
     { id: "fail", label: "Failed", count: summary && compact(COUNTS.fail(summary)) },
@@ -1237,7 +1281,7 @@ const rowClick = (id) => (node) => {
     <Menu width="w-40">
       {#snippet trigger(props)}
         <Button {...props} variant="ghost" size="sm" class="gap-1.5 pe-1.5" aria-label="View by {VIEWS[view]}">
-          <span class="text-muted-foreground max-sm:sr-only">View by</span>
+          <span class="text-muted-foreground max-xl:sr-only">View by</span>
           {VIEWS[view]}
           <Icon name="selector" size={13} class="text-muted-foreground" />
         </Button>
@@ -1264,7 +1308,7 @@ const rowClick = (id) => (node) => {
 </Tabs>
 </div>
 
-<div class="px-4 pt-5 pb-4 md:px-5">
+<div class="px-4 pt-5 pb-4 md:px-5 {failed ? 'hidden' : ''}">
   <Skeleton data={overview} sample={samples.overview} label="Loading chart">
     {#snippet children(o)}
       <Histogram
@@ -1323,7 +1367,7 @@ const rowClick = (id) => (node) => {
             values={Object.fromEntries(countries.map((r) => [r.value, r.n]))}
             describe={(code) => {
               const r = countries.find((x) => x.value === code);
-              return r ? `${n(r.n)} events` : "";
+              return r ? `${n(r.n)} ${r.n === 1 ? "event" : "events"}` : "";
             }}
             onpick={pickCountry}
             points={(w.city ?? []).map((r) => ({ name: r.value, country: r.label, lat: r.lat, lon: r.lon, n: r.n }))}
@@ -1352,7 +1396,7 @@ const rowClick = (id) => (node) => {
                           {#if flagUrl(r.value)}<img src={flagUrl(r.value)} alt="" class="relative h-3.5 w-[18px] rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" width="18" height="14" />{/if}
                           <span class="relative truncate">{countryName(r.value) || r.value}</span>
                         {:else}
-                          <span class="relative flex size-4 shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>
+                          <span class="relative flex w-[18px] shrink-0 items-center justify-center"><AsnIcon asn={r.label} /></span>
                           <span class="relative truncate">{r.value}</span>
                         {/if}
                         <span class="relative ms-auto font-medium tabular-nums">{compact(r.n)}</span>
@@ -1371,6 +1415,12 @@ const rowClick = (id) => (node) => {
   <Skeleton data={loading && !rows.length ? null : solves} sample={sampleSolves} empty={!loading && !rows.length} preload={[...new Set(rows.map((r) => flagUrl(r.country)))]} label="Loading events">
     {#snippet emptyMessage()}
       <div class="border-t border-border px-4 md:px-5">
+        {#if failed}
+          <Empty art="offline" title="Couldn't load events">
+            {failed}
+            {#snippet action()}<Button onclick={refresh}>Try again</Button>{/snippet}
+          </Empty>
+        {:else}
         <Empty title={totalsOnly ? "Cap isn't keeping single events" : custom ? "Nothing in this slice" : narrowed ? "No events match" : "No events yet"}>
           {#if totalsOnly}
             {overview?.storage === "off" ? "Cap was started with ANALYTICS=off, so it doesn't store events." : "Cap was started with ANALYTICS=redis, so it only counts totals for the overview."} Start it with ANALYTICS=duckdb or CLICKHOUSE_URL to see each event here.
@@ -1393,31 +1443,25 @@ const rowClick = (id) => (node) => {
             {/if}
           {/snippet}
         </Empty>
+        {/if}
       </div>
     {/snippet}
     {#snippet children(list)}
       <Table flush id="evTable" class="{dense ? 'ev-dense' : ''} {chosen.size ? 'ev-picking' : ''} scroll-mt-40 border-t md:scroll-mt-28 border-border transition-opacity duration-200 {loading && rows.length ? 'opacity-60' : ''}">
-        <TableHeader class="max-sm:hidden">
+        <TableHeader class="max-lg:hidden">
           <TableRow>
-            <TableHead class="w-px max-sm:hidden">Time</TableHead>
-            <TableHead class="w-px max-sm:hidden">Decision</TableHead>
-            <TableHead class="w-px max-md:hidden" title="Risk score from 0 to 100">Risk</TableHead>
+            <TableHead class="w-px max-lg:hidden">Time</TableHead>
+            <TableHead class="w-px max-lg:hidden">Decision</TableHead>
+            {#if showRisk}<TableHead class="w-px max-lg:hidden" title="Risk score from 0 to 100">Risk</TableHead>{/if}
             <TableHead>Event</TableHead>
-            <TableHead class="max-md:hidden">Visitor</TableHead>
-            <TableHead class="max-xl:hidden">Location</TableHead>
+            <TableHead class="max-lg:hidden">Visitor</TableHead>
+            {#if showPlace}<TableHead class="max-[1359px]:hidden {drawerOpen ? 'max-[1800px]:hidden' : ''}">Location</TableHead>{/if}
             <TableHead class="w-px ps-0 pe-4 md:pe-5">
               <span class="ev-pick flex items-center justify-end">
                 <Checkbox
                   checked={pageAll}
                   label={pageAll ? "Clear the selection" : "Select every event on this page"}
-                  onchange={(v) => {
-                    const next = new Map(chosen);
-                    for (const g of solves) {
-                      if (v) next.set(g.main.id, g.client);
-                      else next.delete(g.main.id);
-                    }
-                    chosen = next;
-                  }}
+                  onchange={pickPage}
                 />
               </span>
             </TableHead>
@@ -1440,9 +1484,10 @@ const rowClick = (id) => (node) => {
       {#if chosen.size}
         <div class="pointer-events-none sticky bottom-4 z-20 flex justify-center px-4" transition:rise>
           <div class="pointer-events-auto flex items-center gap-1 rounded-xl bg-popover p-1.5 ps-3.5 text-sm text-popover-foreground shadow-overlay" role="toolbar" aria-label="Selected events">
-            <span class="me-2 font-medium tabular-nums">{n(chosen.size)} selected</span>
+            <span class="me-2 font-medium whitespace-nowrap tabular-nums">{n(chosen.size)} selected</span>
             <Button size="sm" variant="ghost" onclick={copyIps} disabled={!chosenIps.length}>Copy IPs</Button>
             <Button size="sm" variant="ghost" onclick={addChosen} disabled={!chosenIps.length}>Add IPs to list</Button>
+            {#if !pageAll}<Button size="sm" variant="ghost" class="lg:hidden" onclick={() => pickPage(true)}>Select all</Button>{/if}
             <Button size="sm" variant="ghost" icon aria-label="Clear the selection" title="Clear the selection" onclick={() => (chosen = new Map())}>
               <Icon name="x" size={14} />
             </Button>
@@ -1457,6 +1502,7 @@ const rowClick = (id) => (node) => {
         <span class="hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex" aria-hidden="true">
           <Kbd>j</Kbd><Kbd>k</Kbd> to move, <Kbd>x</Kbd> to select, <Kbd>/</Kbd> to search
         </span>
+        {#if page || cursor}
         <Pagination class="mx-0 w-auto">
           <PaginationContent>
             <PaginationItem>
@@ -1467,9 +1513,11 @@ const rowClick = (id) => (node) => {
             </PaginationItem>
           </PaginationContent>
         </Pagination>
+        {/if}
       </div>
     {/snippet}
   </Skeleton>
+{/if}
 {/if}
 
 {#if listing}
@@ -1527,7 +1575,7 @@ const rowClick = (id) => (node) => {
     }
   }
 
-  @media (width >= 40rem) {
+  @media (width >= 64rem) {
     :global(.ev-dense .ev-sub) {
       display: none;
     }

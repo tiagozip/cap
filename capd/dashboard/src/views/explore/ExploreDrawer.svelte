@@ -177,7 +177,7 @@ const keys = (ev) => {
             {:else}
               Cap's built-in checks decided this.
             {/if}
-            {#if e.reason}
+            {#if e.reason && e.outcome !== "pass" && !eventName(e).toLowerCase().includes(reasonLabel(e.reason).toLowerCase())}
               <span class="block">Because of {reasonLabel(e.reason).replace(/^\p{Lu}\p{Ll}/u, (c) => c.toLowerCase())}</span>
             {/if}
           </span>
@@ -247,7 +247,7 @@ const keys = (ev) => {
             {#if e.browser}{@render value("browser", e.browser, `${e.browser}${e.os ? ` on ${e.os}` : ""}`)}{:else}<span class="text-muted-foreground">Unknown browser</span>{/if}
           {/snippet}
           {@render item("Browser", browser)}
-          {#snippet fp()}{@render value("fp", e.fp, e.fp, "tabular-nums")}{/snippet}
+          {#snippet fp()}{@render value("fp", e.fp, valueLabel("fp", e.fp))}{/snippet}
           {#if e.fp}{@render item("Pawprint", fp)}{/if}
           {#snippet platform()}{@render value("platform", e.platform, e.platform)}{/snippet}
           {#if e.platform}{@render item("Device type", platform)}{/if}

@@ -57,16 +57,17 @@ export function sessionTitle(s) {
 
 export function decisionOf(s) {
   if (s.decision === "block") return ["Denied by a rule", "text-destructive"];
-  if (s.decision === "challenge") return ["Asked for a code", "text-warning"];
+  if (s.decision === "challenge")
+    return ["Asked for a code", "text-warning-ink"];
   if (s.observed === "challenge")
     return ["Would have asked for a code", "text-info"];
   if (s.observed === "deny") return ["Would have denied", "text-info"];
-  if (s.decision === "pass") return ["Allowed", "text-success"];
+  if (s.decision === "pass") return ["Allowed", "text-success-ink"];
   return null;
 }
 
 export const CODE_RESULTS = {
-  confirmed: ["Code confirmed", "text-success"],
+  confirmed: ["Code confirmed", "text-success-ink"],
   wrong: ["Wrong code typed", "text-destructive"],
   locked: ["Code locked after 5 tries", "text-destructive"],
 };

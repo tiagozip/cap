@@ -13,6 +13,7 @@ let {
   stale = false,
   figure,
   stack = false,
+  fit = false,
   onhover,
   class: className = "",
 } = $props();
@@ -75,6 +76,7 @@ const pct = (n) => {
     {:else}
     <div class="min-w-0 overflow-x-auto px-1 pb-1">
       <SlidingTabs
+        label="Breakdown"
         tabs={tabs.map((t) => ({ id: t.id, label: t.label }))}
         bind:value={() => tab.id, (v) => (picked = v)}
         flat
@@ -87,7 +89,7 @@ const pct = (n) => {
     {#if note}<span class="ms-auto shrink-0 pb-1 text-sm text-muted-foreground">{note}</span>{/if}
   </div>
 
-  <div class="flex flex-1 flex-col gap-4 rounded-lg bg-background p-3 transition-opacity duration-200 {rows?.length === 0 ? '' : 'lg:min-h-72'} {figure && !stack && rows?.length !== 0 ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:items-center lg:gap-8 lg:p-5' : ''} {stale ? 'opacity-60' : ''}">
+  <div class="flex flex-1 flex-col gap-4 rounded-lg bg-background p-3 transition-opacity duration-200 {rows?.length === 0 || fit ? '' : 'lg:min-h-72'} {figure && !stack && rows?.length !== 0 ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:items-center lg:gap-8 lg:p-5' : ''} {stale ? 'opacity-60' : ''}">
     {#if figure}{@render figure(rows)}{/if}
     <Skeleton class="skeleton-fill" data={rows} sample={samples.breakdown} empty={rows?.length === 0} preload={tab.image && rows?.slice(0, VISIBLE + 2).map(tab.image)} label="Loading {tab.label.toLowerCase()}">
       {#snippet emptyMessage()}

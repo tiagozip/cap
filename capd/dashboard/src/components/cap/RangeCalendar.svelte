@@ -29,7 +29,7 @@ const nav =
   maxValue={today(tz)}
   weekdayFormat="short"
   fixedWeeks
-  class="w-[15.5rem] select-none"
+  class="w-[15.5rem] select-none max-sm:w-full"
   onValueChange={(v) => {
     if (!v.start || !v.end) return;
     onpick({
@@ -131,14 +131,22 @@ const nav =
       font-size: 0.875rem;
       font-variant-numeric: tabular-nums;
       outline: none;
-      transition-property: background-color, color;
-      transition-duration: 120ms;
     }
 
     .rc-day:focus-visible {
       box-shadow: 0 0 0 2px var(--color-ring);
     }
 
+    @media (width < 40rem) {
+      .rc-cell {
+        height: 2.75rem;
+      }
+
+      .rc-day {
+        width: 2.5rem;
+        height: 2.5rem;
+      }
+    }
     .rc-day[data-today] {
       font-weight: 600;
     }

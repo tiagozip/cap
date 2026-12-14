@@ -73,7 +73,7 @@ const rows = $derived(allRows ? hubs : hubs.slice(0, ROWS));
 <div class="flex min-w-0 flex-col">
   <ul class="flex min-w-0 flex-col" aria-label="Devices, IPs and emails shared by these accounts">
     {#each rows as h (h.id)}
-      <li class="row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]">
+      <li class="row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2 sm:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_auto]">
         <span class="flex min-w-0 items-center gap-2.5">
           {#if h.kind === "device"}
             <DeviceIcon device={h.device} />
@@ -86,7 +86,7 @@ const rows = $derived(allRows ? hubs : hubs.slice(0, ROWS));
             {:else}
               <span class="truncate text-[13px] font-medium" title={h.label}>{h.label}</span>
             {/if}
-            <span class="truncate text-xs text-muted-foreground" title={[h.flagged, h.sub].filter(Boolean).join(", ")}>{#if h.flagged}<span class="text-warning">{h.flagged}</span>{#if h.sub}{", "}{/if}{/if}{h.sub}</span>
+            <span class="truncate text-xs text-muted-foreground" title={[h.flagged, h.sub].filter(Boolean).join(", ")}>{#if h.flagged}<span class="text-warning-ink">{h.flagged}</span>{#if h.sub}{", "}{/if}{/if}{h.sub}</span>
           </span>
         </span>
         <span class="col-span-full row-start-2 h-1.5 min-w-0 overflow-hidden rounded-full bg-foreground/8 sm:col-span-1 sm:col-start-2 sm:row-start-1" aria-hidden="true">

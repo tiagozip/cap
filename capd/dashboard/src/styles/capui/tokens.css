@@ -86,7 +86,17 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-success: var(--success);
+  --color-success-ink: color-mix(
+    in oklab,
+    var(--success) 60%,
+    var(--foreground)
+  );
   --color-warning: var(--warning);
+  --color-warning-ink: color-mix(
+    in oklab,
+    var(--warning) 60%,
+    var(--foreground)
+  );
 }
 
 :root {

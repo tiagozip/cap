@@ -163,7 +163,7 @@ $effect(() => {
       <Button size="sm" variant="secondary" onclick={onretry}>Try again</Button>
     </div>
   {:else if !partial && !error}
-    <div class="h-[5.25rem] animate-pulse rounded-lg bg-muted motion-reduce:animate-none" aria-busy="true"></div>
+    <div class="h-49 animate-pulse rounded-xl bg-muted sm:h-24.5 motion-reduce:animate-none" aria-busy="true"></div>
   {:else}
     <Card variant="layered">
     <div class="grid gap-1 sm:grid-cols-3">
@@ -174,7 +174,7 @@ $effect(() => {
           <span class="min-w-0 text-xs text-muted-foreground sm:order-3">{t.n ? t.note : "Not seen"}</span>
           <span class="col-start-2 row-span-2 row-start-1 self-center text-end sm:order-2 sm:text-start"><span class="text-xl font-semibold tabular-nums {t.now ? 'text-destructive' : t.n ? '' : 'text-faint-foreground'}">{compact(t.n)}</span>{#if t.unit}{" "}<span class="text-xs text-muted-foreground">{t.unit}</span>{/if}</span>
         {/snippet}
-        {#if t.onclick}<button type="button" class="grid cursor-pointer grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-lg bg-background px-4 py-3 text-start outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:flex sm:flex-col sm:items-start sm:[&>span]:self-start [@media(hover:hover)]:hover:bg-background/60" title={t.title || 'View matching activity'} onclick={t.onclick}>{@render content()}</button>
+        {#if t.onclick}<button type="button" class="grid cursor-pointer grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-lg bg-background px-4 py-3 text-start outline-none duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:flex sm:flex-col sm:items-start sm:[&>span]:self-start [@media(hover:hover)]:hover:bg-background/60" title={t.title || 'View matching activity'} onclick={t.onclick}>{@render content()}</button>
         {:else}<div class="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-lg bg-background px-4 py-3 sm:flex sm:flex-col sm:items-start sm:[&>span]:self-start">{@render content()}</div>{/if}
         {:else}
           <div class="flex flex-col gap-1 rounded-lg bg-background px-4 py-3"><span class="text-sm font-medium">{label}</span><span class="text-xs text-muted-foreground" role="status">{error ? "Unavailable" : "Loading"}</span>{#if error}<Button size="sm" variant="ghost" class="-ms-2 w-fit" onclick={onretry}>Try again</Button>{/if}</div>

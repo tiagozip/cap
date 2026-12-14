@@ -85,7 +85,7 @@ const save = async () => {
 <div class="flex flex-col divide-y divide-border">
   <Row label="Your proxy or CDN" help="So Cap sees each visitor's real IP.">
     <Segmented
-      class="self-start md:self-auto"
+      class="self-start @2xl/row:self-auto"
       label="Proxy or CDN"
       value={preset}
       options={presets.map(([id, label]) => [id, label])}
@@ -95,14 +95,14 @@ const save = async () => {
       }}
     />
     {#snippet below()}
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 md:justify-end">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @2xl/row:justify-end">
         {#if !preset}<span class="text-sm text-muted-foreground">Using your own header names</span>{/if}
         <Button variant="link" class="px-0" aria-expanded={editHeaders} onclick={() => (editHeaders = !editHeaders)}>
           {editHeaders ? "Hide header names" : "Edit header names"}
         </Button>
       </div>
       {#if editHeaders}
-        <div class="flex w-full flex-col gap-4 md:max-w-sm">
+        <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
           <Field label="Visitor IP header" for="ip-header">
             <Input id="ip-header" mono placeholder="CF-Connecting-IP" bind:value={form.ipHeader} />
           </Field>
@@ -136,7 +136,7 @@ const save = async () => {
       : "Uses the country your proxy sends."}
   >
     <Segmented
-      class="self-start md:self-auto"
+      class="self-start @2xl/row:self-auto"
       label="Location source"
       bind:value={source}
       options={[
@@ -147,11 +147,11 @@ const save = async () => {
     {#snippet below()}
       {#if source === "headers"}
         {#if saved.countryHeader}
-          <p class="text-sm text-muted-foreground md:text-end">
+          <p class="text-sm text-muted-foreground @2xl/row:text-end">
             Country from <code class="font-mono text-sm text-foreground">{saved.countryHeader}</code>{#if saved.asnHeader}, network from <code class="font-mono text-sm text-foreground">{saved.asnHeader}</code>{/if}.
           </p>
         {:else}
-          <p class="text-sm text-muted-foreground md:text-end">Pick your proxy above and save first.</p>
+          <p class="text-sm text-muted-foreground @2xl/row:text-end">Pick your proxy above and save first.</p>
         {/if}
       {/if}
     {/snippet}

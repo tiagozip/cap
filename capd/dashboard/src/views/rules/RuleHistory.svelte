@@ -1,5 +1,5 @@
 <script>
-import { Button, Drawer, Icon } from "../../components/cap/index.js";
+import { Button, Drawer, Empty, Icon } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { ago, fullFmt } from "../../lib/format.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
@@ -123,7 +123,7 @@ const liveNamed = (names) =>
             <h3 class="text-sm font-medium">What restoring changes</h3>
             <ul class="flex flex-col gap-1.5 text-sm">
               {#each named(diff.removed) as r (r.id)}
-                <li class="flex gap-2"><span class="w-20 shrink-0 text-success">Brings back</span><span class="min-w-0 [overflow-wrap:anywhere]"><span class="font-medium">{r.name}</span><span class="block text-xs text-muted-foreground">{ruleSentence(r, lists)}</span></span></li>
+                <li class="flex gap-2"><span class="w-20 shrink-0 text-success-ink">Brings back</span><span class="min-w-0 [overflow-wrap:anywhere]"><span class="font-medium">{r.name}</span><span class="block text-xs text-muted-foreground">{ruleSentence(r, lists)}</span></span></li>
               {/each}
               {#each liveNamed(diff.added) as r (r.id)}
                 <li class="flex gap-2"><span class="w-20 shrink-0 text-destructive">Removes</span><span class="min-w-0 [overflow-wrap:anywhere]"><span class="font-medium">{r.name}</span><span class="block text-xs text-muted-foreground">{ruleSentence(r, lists)}</span></span></li>
@@ -132,7 +132,7 @@ const liveNamed = (names) =>
                 {@const was = picked.live.find((r) => r.name === c.name)}
                 {@const then = picked.rules.find((r) => r.name === c.name)}
                 <li class="flex gap-2">
-                  <span class="w-20 shrink-0 text-warning">Changes</span>
+                  <span class="w-20 shrink-0 text-warning-ink">Changes</span>
                   <span class="min-w-0 [overflow-wrap:anywhere]">
                     <span class="font-medium">{c.name}</span>
                     {#if c.fields?.includes("on or off")}
@@ -170,7 +170,7 @@ const liveNamed = (names) =>
   {:else if error}
     <p class="text-sm text-destructive" role="alert">{error}</p>
   {:else if !list.length}
-    <p class="text-sm text-muted-foreground">Each time someone saves the rules, Cap keeps a copy here that you can compare and restore.</p>
+    <Empty art="history" title="No saved versions yet">Save the rules once and you can compare and restore versions here.</Empty>
   {:else}
     <ol class="-mx-2 flex flex-col">
       {#each list as rev (rev.n)}

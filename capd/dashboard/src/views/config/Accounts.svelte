@@ -380,7 +380,7 @@ const limitsShown = $derived(limitsOpen || hasError(CODE_LIMIT_FIELDS));
   </Row>
   <Row label="Sensitivity" help={LEVELS[level] ?? "Some thresholds below differ from every preset."}>
     <Segmented
-      class="self-start md:self-auto"
+      class="self-start @2xl/row:self-auto"
       label="Sensitivity"
       bind:value={() => level, (l) => setLevel(l)}
       options={[
@@ -398,7 +398,7 @@ const limitsShown = $derived(limitsOpen || hasError(CODE_LIMIT_FIELDS));
   >
     <Select
       id="cfgAccountMaxFactor"
-      class="w-full md:w-48"
+      class="w-full @2xl/row:w-48"
       options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, n === 1 ? "The normal puzzle" : `${n}x the normal puzzle`])}
       bind:value={form.accountMaxFactor}
     />
@@ -475,9 +475,9 @@ const limitsShown = $derived(limitsOpen || hasError(CODE_LIMIT_FIELDS));
 {#snippet limit(row)}
   {@const error = fieldsOf(row).map((k) => errors[`account.${k}`]).find(Boolean)}
   <Row label={row.label} help={row.help}>
-    <div class="flex flex-col gap-1.5 md:items-end">
-      <div class="flex items-center gap-2 md:justify-end">
-      <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground max-md:flex-1 md:justify-end">
+    <div class="flex flex-col gap-1.5 @2xl/row:items-end">
+      <div class="flex items-center gap-2 @2xl/row:w-[23rem]">
+      <div class="flex flex-1 flex-wrap items-center gap-2 text-sm text-muted-foreground">
         {#each fieldsOf(row) as part, i (part)}
           <span class="flex items-center gap-2">
             <div class="w-24 shrink-0">
@@ -513,7 +513,7 @@ const limitsShown = $derived(limitsOpen || hasError(CODE_LIMIT_FIELDS));
       label="Ask for proof on these changes"
       help="Untrusted browsers need a code first."
     >
-      <fieldset class="grid w-full grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-6 gap-y-2.5 md:max-w-sm">
+      <fieldset class="min-w-0 grid w-full grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-6 gap-y-2.5 @2xl/row:max-w-sm">
         <legend class="sr-only">Sensitive changes</legend>
         {#each Object.entries(SENSITIVE_EVENT_NAMES) as [id, name] (id)}
           <label class="flex min-w-0 cursor-pointer items-center gap-2.5 text-sm">

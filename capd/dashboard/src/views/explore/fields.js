@@ -223,7 +223,7 @@ export const DEFAULT_COLUMNS = [
 
 export const POLICY = {
   pass: ["Allowed", "text-foreground"],
-  challenge: ["Asked for a code", "font-medium text-warning"],
+  challenge: ["Asked for a code", "font-medium text-warning-ink"],
   block: ["Blocked", "font-medium text-destructive"],
   fail: ["Failed", "text-muted-foreground"],
   limit: ["Rate limited", "font-medium text-violet"],
@@ -231,9 +231,9 @@ export const POLICY = {
 
 export const RISK_LEVELS = [
   [70, "High risk", "text-destructive", "bg-destructive"],
-  [40, "Elevated", "text-warning", "bg-warning"],
+  [40, "Elevated", "text-warning-ink", "bg-warning"],
   [20, "Notice", "text-foreground", "bg-muted-foreground"],
-  [0, "Clean", "text-success", "bg-success"],
+  [0, "Clean", "text-success-ink", "bg-success"],
 ];
 
 export const riskLevel = (v) =>
@@ -245,7 +245,7 @@ export const scoreTone = (v) =>
     : v >= 70
       ? "font-medium text-destructive"
       : v >= 40
-        ? "font-medium text-warning"
+        ? "font-medium text-warning-ink"
         : "text-foreground";
 
 const WORDS = {

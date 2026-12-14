@@ -169,12 +169,12 @@ async function add() {
   {@const l = row?.latest ?? {}}
   {@const already = row?.lists?.some((x) => x.id === list.id)}
   <li>
-    <label class="trail flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-[background-color] duration-100 {already ? 'text-muted-foreground' : 'cursor-pointer [@media(hover:hover)]:hover:bg-muted'}">
+    <label class="trail flex h-11 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] duration-100 {already ? 'text-muted-foreground' : 'cursor-pointer [@media(hover:hover)]:hover:bg-muted'}">
       <Checkbox label={holds === "device" ? pawName(v) : label(v)} checked={on || already} disabled={already} onchange={() => toggle(v, row)} />
       {#if holds === "user"}<Avatar text={names[v]} account={v} />{/if}
       <span class="flex min-w-0 flex-1 flex-col">
         <span class="truncate {holds === 'user' && names[v] ? '' : 'tabular-nums'}">{holds === "device" ? pawName(v) : label(v)}</span>
-        <span class="truncate text-xs text-muted-foreground tabular-nums">{holds === "ip" ? (l.org || "Unknown network") : holds === "device" ? deviceName(l) : (userDetail(names[v], v) ?? (names[v] ? "User" : "No email synced"))}</span>
+        <span class="truncate text-xs text-muted-foreground tabular-nums">{holds === "ip" ? (l.org ?? "") : holds === "device" ? deviceName(l) : (userDetail(names[v], v) ?? (names[v] ? "User" : "No email synced"))}</span>
       </span>
       {#if already}<span class="shrink-0 text-xs text-muted-foreground">On this list</span>{:else if row?.last}<span class="shrink-0 text-xs text-muted-foreground">{ago(row.last)}</span>{/if}
     </label>

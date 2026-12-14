@@ -102,9 +102,9 @@ const settle = (_node, { out = false } = {}) =>
         {/snippet}
       </PopoverTrigger>
       <PopoverContent
-        side="right"
-        align="end"
-        sideOffset={12}
+        side={sidebar.isMobile ? "top" : "right"}
+        align={sidebar.isMobile ? "center" : "end"}
+        sideOffset={sidebar.isMobile ? 8 : 12}
         collisionPadding={12}
         arrow={false}
         class="z-[60] max-h-[min(46rem,calc(100dvh-1.5rem))] w-[min(30rem,calc(100vw-1.5rem))] gap-0 overflow-y-auto overscroll-contain rounded-xl p-0"

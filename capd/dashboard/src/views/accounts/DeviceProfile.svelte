@@ -34,7 +34,7 @@ import Section from "./Section.svelte";
 
 const OUTCOMES = {
   denied: ["Denied", "text-destructive"],
-  challenged: ["Asked for a code", "text-warning"],
+  challenged: ["Asked for a code", "text-warning-ink"],
   failed: ["Failed", "text-destructive"],
   succeeded: ["Logged in", "text-muted-foreground"],
   checked: ["Checked", "text-muted-foreground"],
@@ -143,9 +143,10 @@ let allUsers = $state(false);
     <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
     <Menu width="w-64">
       {#snippet trigger(props)}
-        <Button {...props} size="md" class="pe-3" disabled={!data}>
-          Actions
-          <Icon name="down" size={14} class="text-muted-foreground" />
+        <Button {...props} size="md" class="pe-3 max-sm:px-2 @max-2xl/header:px-2" aria-label="Actions" disabled={!data}>
+          <span class="max-sm:hidden @max-2xl/header:hidden">Actions</span>
+          <Icon name="down" size={14} class="text-muted-foreground max-sm:hidden @max-2xl/header:hidden" />
+          <Icon name="more" size={16} class="hidden max-sm:block @max-2xl/header:block" />
         </Button>
       {/snippet}
       {#each picks as s (s.menu)}
@@ -224,7 +225,7 @@ let allUsers = $state(false);
           <Section id="deviceUsers" title="Users on this device" count={data.totals.accounts}>
             <EntityList size={data.accounts.length} more={allUsers ? 0 : data.accounts.length - 12} onmore={() => (allUsers = true)} empty="No account events from this device in {rangeLong}. It has only solved challenges so far.">
               {#each allUsers ? data.accounts : data.accounts.slice(0, 12) as a (a.account)}
-                {@const [word, tone] = a.outcome !== "succeeded" && a.succeeded > 0 ? [`${OUTCOMES[a.outcome]?.[0] ?? "Checked"}, then logged in`, a.outcome === "failed" ? "text-muted-foreground" : "text-warning"] : (OUTCOMES[a.outcome] ?? OUTCOMES.checked)}
+                {@const [word, tone] = a.outcome !== "succeeded" && a.succeeded > 0 ? [`${OUTCOMES[a.outcome]?.[0] ?? "Checked"}, then logged in`, a.outcome === "failed" ? "text-muted-foreground" : "text-warning-ink"] : (OUTCOMES[a.outcome] ?? OUTCOMES.checked)}
                 {@const lists = a.lists.filter((l) => !isKeyList(siteKey, l.id)).map((l) => l.name).join(", ")}
                 <EntityRow href={pageHref(`/keys/${siteKey}/users/${a.account}`)} primary={nameOf(a)} title="{nameOf(a)}, {a.account}" scores={a.scores}>
                   {#snippet lead()}<Avatar text={a.label} account={a.account} src={a.avatar} />{/snippet}

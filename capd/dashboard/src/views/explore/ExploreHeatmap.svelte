@@ -62,7 +62,7 @@ const shown = $derived(hover ?? (total ? busiest : null));
       <span class="h-4 overflow-visible text-[11px] whitespace-nowrap text-muted-foreground tabular-nums" aria-hidden="true">{h % 6 ? "" : hourFmt.format(at(0, h))}</span>
     {/each}
   </div>
-  <p class="flex min-h-5 items-baseline gap-2 ps-[2.25rem] text-xs text-muted-foreground" aria-hidden="true">
+  <p class="flex min-h-5 flex-wrap items-baseline gap-x-2 gap-y-0.5 ps-[2.25rem] text-xs text-muted-foreground [&>span]:whitespace-nowrap" aria-hidden="true">
     {#if shown != null}
       <span>{hover == null ? "Busiest hour" : describe(shown)}</span>
       {#if hover == null}<span>{describe(shown)}</span>{/if}

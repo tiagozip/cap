@@ -144,18 +144,18 @@ const check = async () => {
       label="Versions"
       help="Built with widget {status.builtWith.widget} and WebAssembly {status.builtWith.wasm}."
     >
-      <div class="flex w-full flex-col gap-3 md:max-w-xs">
+      <div class="flex w-full flex-col gap-3 @2xl/row:max-w-xs">
         <div class="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-2">
           <label for="assets-widget" class="text-sm text-muted-foreground">Widget</label>
           <Input id="assets-widget" mono bind:value={form.widget} invalid={!!error} />
           <label for="assets-wasm" class="text-sm text-muted-foreground">WebAssembly</label>
           <Input id="assets-wasm" mono bind:value={form.wasm} invalid={!!error} />
         </div>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 md:justify-end">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @2xl/row:justify-end">
           {#if !builtIn}
             <Button
-              variant="link"
-              class="px-0"
+              variant="ghost"
+              size="sm"
               onclick={() => {
                 form.widget = status.builtWith.widget;
                 form.wasm = status.builtWith.wasm;
@@ -164,8 +164,8 @@ const check = async () => {
               Use built-in versions
             </Button>
           {/if}
-          <Button variant="link" class="px-0" disabled={checking} onclick={check}>
-            {checking ? "Checking" : "Check for newer versions"}
+          <Button loading={checking} onclick={check}>
+            Check for newer versions
           </Button>
         </div>
         <div
@@ -173,7 +173,7 @@ const check = async () => {
           inert={!newer}
         >
           <div class="min-h-0 overflow-hidden">
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-3 text-sm md:justify-end">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-3 text-sm @2xl/row:justify-end">
               <span class="text-muted-foreground tabular-nums">Newest on npm: widget {(newer ?? latest)?.widget}, WebAssembly {(newer ?? latest)?.wasm}</span>
               <Button
                 variant="link"
@@ -196,19 +196,19 @@ const check = async () => {
         label="Downloaded files"
         help="From {host}, checked every hour."
       >
-        <div class="flex flex-col gap-2 md:items-end">
+        <div class="flex flex-col gap-2 @2xl/row:items-end">
           {#if status.cached}
             <Health tone={status.error ? "bad" : status.cached.widget === status.widget && status.cached.wasm === status.wasm ? "ok" : "warn"} class="min-h-6 tabular-nums">
               Widget {status.cached.widget}, WebAssembly {status.cached.wasm}
             </Health>
-            <p class="text-sm text-muted-foreground md:text-end">
+            <p class="text-sm text-muted-foreground @2xl/row:text-end">
               Downloaded {ago(status.cached.at)} from {host}.{status.cached.hashwx ? "" : " This WebAssembly version has no HashWX file, so HashWX keys load it from jsDelivr."}
             </p>
           {:else}
             <Health tone={status.error ? "bad" : status.updating ? "warn" : "off"} class="min-h-6">{status.updating ? "Downloading" : "Nothing downloaded yet"}</Health>
           {/if}
           {#if status.error}
-            <p class="text-sm text-destructive md:text-end" role="alert">The last download failed: {status.error}</p>
+            <p class="text-sm text-destructive @2xl/row:text-end" role="alert">The last download failed: {status.error}</p>
           {/if}
           <Button size="sm" disabled={downloading} onclick={download}>
             {downloading ? "Downloading" : "Download again"}

@@ -23,6 +23,27 @@ let {
 } = $props();
 
 let dismissed = false;
+let edge = $state({ top: false, bottom: false });
+
+const watchEdges = (el) => {
+  const measure = () => {
+    edge = {
+      top: el.scrollTop > 0,
+      bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1,
+    };
+  };
+  measure();
+  el.addEventListener("scroll", measure, { passive: true });
+  const resize = new ResizeObserver(measure);
+  resize.observe(el);
+  const mutate = new MutationObserver(measure);
+  mutate.observe(el, { childList: true, subtree: true });
+  return () => {
+    el.removeEventListener("scroll", measure);
+    resize.disconnect();
+    mutate.disconnect();
+  };
+};
 
 const widths = {
   sm: "sm:max-w-md",
@@ -56,7 +77,7 @@ const widths = {
       {/if}
     </DialogHeader>
     {#if children}
-      <div class="-mx-7 -my-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-7 py-1">
+      <div {@attach watchEdges} class="-mx-7 -my-1 flex min-h-0 flex-col gap-4 overflow-y-auto border-y px-7 py-1 {edge.top ? 'border-t-border' : 'border-t-transparent'} {edge.bottom ? 'border-b-border' : 'border-b-transparent'}">
         {@render children()}
       </div>
     {/if}

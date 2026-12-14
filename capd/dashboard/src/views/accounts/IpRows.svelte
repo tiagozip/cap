@@ -15,12 +15,13 @@ const one = (fn) => {
 };
 const placeOf = (ip) =>
   [
-    ip.org || "Unknown network",
+    ip.org || (ip.asn ? `AS${ip.asn}` : null),
     ip.country && (countryName(ip.country) || ip.country),
   ]
     .filter(Boolean)
     .join(", ");
 const shared = $derived(shown.length > 1 ? one(placeOf) : null);
+const flagged = $derived(shown.some((ip) => flagUrl(ip.country)));
 </script>
 
 {#if shared}
@@ -35,7 +36,7 @@ const shared = $derived(shown.length > 1 ? one(placeOf) : null);
     {@const second = [!shared && placeOf(ip), ip.failed && `${compact(ip.failed)} failed`, lists && `on ${lists}`].filter(Boolean).join(", ")}
     <EntityRow href={pageHref(`/keys/${app.key.siteKey}/ips/${encodeURIComponent(ip.ip)}`)} primary={ip.ip} title="Open {ip.ip}" secondary={second} meta={`${plural(ip.n, "event")}, ${ago(ip.last)}`}>
       {#snippet lead()}
-        {#if !shared}<span class="grid w-4 shrink-0 place-items-center">{#if flagUrl(ip.country)}<img src={flagUrl(ip.country)} alt="" width="16" height="12" class="h-3 w-4 rounded-[2px] object-cover" />{/if}</span>{/if}
+        {#if !shared && flagged}<span class="grid w-4 shrink-0 place-items-center">{#if flagUrl(ip.country)}<img src={flagUrl(ip.country)} alt="" width="16" height="12" class="h-3 w-4 rounded-[2px] object-cover" />{/if}</span>{/if}
       {/snippet}
     </EntityRow>
   {/each}

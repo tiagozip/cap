@@ -54,6 +54,7 @@ let errors = $state({});
 let originBad = $state({});
 let saving = $state("");
 let hooks = $state(null);
+let hooksError = $state("");
 let demoOpen = $state(false);
 let bar = $state();
 let turningOff = $state(false);
@@ -86,6 +87,7 @@ async function copySettings(from) {
 const loadHooks = () =>
   api("GET", `/keys/${app.key.siteKey}/webhooks`).then((h) => {
     hooks = Array.isArray(h) ? h : [];
+    hooksError = Array.isArray(h) ? "" : (h?.error ?? "Something went wrong");
   });
 loadCatalog().then(loadHooks);
 
@@ -429,7 +431,7 @@ $effect(() => {
     <div id="sec-general" class="scroll-mt-20">
     <Group id="cfgGeneral" title="General">
       <Row label="Key name" for="cfgName">
-        <div class="flex w-full flex-col gap-1.5 md:max-w-sm">
+        <div class="flex w-full flex-col gap-1.5 @2xl/row:max-w-sm">
           <Input
             id="cfgName"
             type="text"
@@ -446,7 +448,7 @@ $effect(() => {
         <Row label="Copy settings from" for="cfgCopyFrom">
           <Select
             id="cfgCopyFrom"
-            class="w-full md:w-64"
+            class="w-full @2xl/row:w-64"
             options={[["", "Choose a key"], ...others]}
             bind:value={
               () => copyFrom,
@@ -501,7 +503,7 @@ $effect(() => {
 
   {#if hooks}
     <div id="sec-webhooks" class="scroll-mt-20">
-      <Webhooks siteKey={app.key.siteKey} bind:hooks onchange={loadHooks} />
+      <Webhooks siteKey={app.key.siteKey} bind:hooks error={hooksError} onchange={loadHooks} />
     </div>
     <div id="sec-sync" class="scroll-mt-20">
       <Sync {hooks} />
