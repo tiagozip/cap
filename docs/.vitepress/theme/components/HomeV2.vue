@@ -605,7 +605,7 @@ html.home-v2-active main.main {
   font-family: var(--font-sans);
   font-weight: 400;
   font-size: 1rem;
-  font-feature-settings: "cv11", "ss03";
+  font-feature-settings: "ss03";
   line-height: 1.5;
   overflow-x: clip;
 }
