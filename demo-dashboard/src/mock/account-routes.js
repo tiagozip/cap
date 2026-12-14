@@ -2990,6 +2990,12 @@ export function accountRoutes({
     withKey(({ params, body }) => {
       const def = CONNECTORS[params.id];
       if (!def) return fail("Connector not found");
+      if (
+        def.fields?.some((f) => f.secret && !f.optional) &&
+        !body?.secret &&
+        !store.connectors[params.id]?.secret
+      )
+        return fail("Add a key to test the connector");
       if (def.kind === "device" && !body?.device_token)
         return fail("Send a device token from a real page load to test");
       const sample = {

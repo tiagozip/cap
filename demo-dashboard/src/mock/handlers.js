@@ -2768,7 +2768,11 @@ const grants = () => {
         call(9, "get_top", 200, shop),
         call(14, "block_ip", 200, shop),
         call(15, "get_rules", 200, shop),
-        call(16, "set_rules", 400, shop),
+        {
+          ...call(16, "set_rules", 400, shop),
+          error:
+            'Rule "Block disposable emails" points at a list that doesn\'t exist',
+        },
         call(18, "set_rules", 200, shop),
         call(64, "get_analytics", 200, docs),
         call(66, "list_site_keys"),
