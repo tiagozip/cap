@@ -40,14 +40,21 @@ export async function signalNames() {
 
 export async function evaluateInstr(instrPayload, variant) {
   const [{ data }, instr, behavior, agents] = await load();
-  const r = instr.verifyInstrumentationResult(data[variant].meta, instrPayload);
+  const { meta } = data[variant];
+  const r = instr.verifyInstrumentationResult(meta, instrPayload);
   const trace = r.trace ?? null;
   const pre = trace ? behavior.analyzeBehavior(trace, {}) : null;
   const evidence = trace && !behavior.validateTrace(trace) ? agents.agentFromTrace(trace) : [];
   const seen = new Set(evidence.map((e) => e.evidence));
   evidence.push(...agents.agentFromCodes(r.agent?.all ?? []).filter((e) => !seen.has(e.evidence)));
   evidence.push(...agents.agentFromHeaders({ "user-agent": navigator.userAgent }));
-  return { result: r, behavior: pre, agent: agents.summarizeAgent(evidence, null) };
+  const ly = meta.binding?.ly;
+  let sent = null;
+  try {
+    const parsed = JSON.parse(ly ? instr.openLayout(ly, instrPayload.d) : instrPayload.d);
+    sent = ly ? instr.closeLayout(ly, parsed) : parsed;
+  } catch {}
+  return { result: r, behavior: pre, agent: agents.summarizeAgent(evidence, null), sent };
 }
 
 const show = async (reason, ids, agent) => {

@@ -624,10 +624,6 @@ onMounted(async () => {
   category.value = cat;
   phase.value = "failed";
 
-  let instrData = null;
-  try {
-    instrData = out.redeemBody?.instr?.d ? JSON.parse(out.redeemBody.instr.d) : null;
-  } catch {}
   const payload = {
     reason: out.widgetError?.code ?? r?.reason ?? (agent?.detected ? "behavior_agent" : "unknown"),
     category: cat,
@@ -640,7 +636,7 @@ onMounted(async () => {
     verdict: r && { valid: r.valid, reason: r.reason ?? null, riskFlags: r.riskFlags ?? [], checks: r.checks ?? null },
     agentSummary: agent,
     telemetry: await collect(),
-    instr: instrData,
+    instr: evaluation?.sent ?? null,
     nativesProbe:
       out.widgetError?.code === "instr_natives_tampered"
         ? await new Promise((resolve) => {

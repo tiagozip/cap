@@ -483,33 +483,39 @@ export function openLayout(ly, d) {
   ) {
     return null;
   }
-  const buf = Buffer.from(d, "base64");
-  const out = Buffer.alloc(buf.length);
+  let bin;
+  try {
+    bin = atob(d);
+  } catch {
+    return null;
+  }
+  const out = new Uint8Array(bin.length);
   let x = ly[1] | 0;
   let c = ly[2];
-  for (let i = 0; i < buf.length; i++) {
+  for (let i = 0; i < bin.length; i++) {
+    const b = bin.charCodeAt(i);
     x ^= x << 13;
     x ^= x >>> 17;
     x ^= x << 5;
-    out[i] = buf[i] ^ (x & 255) ^ c;
-    c = buf[i];
+    out[i] = b ^ (x & 255) ^ c;
+    c = b;
   }
-  return out.toString("utf8");
+  return new TextDecoder().decode(out);
 }
 
 export function encryptLayout(ly, text) {
-  const buf = Buffer.from(text, "utf8");
-  const out = Buffer.alloc(buf.length);
+  const buf = new TextEncoder().encode(text);
   let x = ly[1] | 0;
   let c = ly[2];
+  let bin = "";
   for (let i = 0; i < buf.length; i++) {
     x ^= x << 13;
     x ^= x >>> 17;
     x ^= x << 5;
     c = buf[i] ^ (x & 255) ^ c;
-    out[i] = c;
+    bin += String.fromCharCode(c);
   }
-  return out.toString("base64");
+  return btoa(bin);
 }
 
 export function aliasLayout(ly, data) {
@@ -748,7 +754,7 @@ const WASM_PROBE = `(function(){try{return new WebAssembly.Module(new Uint8Array
 const NATIVE_PRELUDE = String.raw`var $ap,$keys,$isArr,$sort,$cca,$fcc,$nts,$pnow,$pobj,$P,$ce=0;
 var $ok=(function(){try{var $fts=Function.prototype.toString,$app=Reflect.apply,$idx=String.prototype.indexOf;
 var $nat=function($f){return typeof $f==="function"&&$app($idx,$app($fts,$f,[]),["[native code]"])>0};
-var $list=[$fts,$app,$idx,Object.keys,Array.isArray,Array.prototype.sort,Array.prototype.slice,Array.prototype.indexOf,Array.prototype.push,String.prototype.charCodeAt,String.fromCharCode,Number.prototype.toString,Object.freeze,Object.defineProperty,Performance.prototype.now,JSON.parse,Math.round,Math.max,Math.min,eval,Function,EvalError,Object.getOwnPropertyDescriptor(Event.prototype,"timeStamp").get];
+var $list=[$fts,$app,$idx,Object.keys,Array.isArray,Array.prototype.sort,Array.prototype.slice,Array.prototype.indexOf,Array.prototype.push,String.prototype.charCodeAt,String.fromCharCode,Number.prototype.toString,Object.freeze,Object.defineProperty,Performance.prototype.now,Math.round,Math.max,Math.min,eval,Function,EvalError,Object.getOwnPropertyDescriptor(Event.prototype,"timeStamp").get];
 if(typeof EventTarget.prototype.addEventListener!=="function")return false;
 for(var $i=0;$i<$list.length;$i++)if(!$nat($list[$i]))return false;
 var $EE=EvalError,$ev=null,$fn=null;
@@ -821,6 +827,15 @@ function buildClientScript({
   layout,
 }) {
   const TA = layout ? (k) => layoutAlias(layout[0], "t:", k) : (k) => k;
+  const literal = (v) => {
+    if (Array.isArray(v)) return `[${v.map(literal).join(",")}]`;
+    if (isPlain(v)) {
+      return `{${Object.entries(v)
+        .map(([k, x]) => `[${JSON.stringify(k)}]:${literal(x)}`)
+        .join(",")}}`;
+    }
+    return JSON.stringify(v);
+  };
   const PA = layout ? (k) => layoutAlias(layout[0], "p:", k) : (k) => k;
   const enc = rVar();
   const checkSeed2 = randomInt(1, 0x7fffffff);
@@ -913,7 +928,7 @@ function buildClientScript({
     : "";
 
   const post = (m) => `${N("$P")}.postMessage(${m},"*")`;
-  return `(function(){${prelude}if(!${N("$ok")}){parent.postMessage({type:"cap:error",nonce:${nonce},reason:"natives_tampered"},"*");return}${helpers}var ${iso}=0;try{${N("$P")}.document.nodeType}catch(e){${iso}=1}var ${t0}=${N("$now")}(),${fin},${finP}=new Promise(function(r){${fin}=r}),${col}=null;window.addEventListener("message",function(e){var d=e.data;if(e.source===${N("$P")}&&d&&d.type==="cap:finalize"&&d.nonce===${nonce})${fin}()});try{${col}=(${randomizeNames(`${COLLECTOR_HEAD}${cfg.bh ? COLLECTOR_TRACE : ""}${COLLECTOR_TAIL}`)})(${iso}?window:parent,window,JSON.parse(${JSON.stringify(JSON.stringify(cfg))}),${CDP_PROBE})}catch(e){${col}=null}window.addEventListener("pagehide",function(){try{if(${col})${col}.stop()}catch(e){}});${post(`{type:"cap:ready",nonce:${nonce},observe:${observe}}`)};window.onload=async function(){var ${dvKey}=null;try {var ${agAll}=[];${dvKey}=await (async function(){${shuffle(envChecks).join("")}${blockChecks}${agentScan}
+  return `(function(){${prelude}if(!${N("$ok")}){parent.postMessage({type:"cap:error",nonce:${nonce},reason:"natives_tampered"},"*");return}${helpers}var ${iso}=0;try{${N("$P")}.document.nodeType}catch(e){${iso}=1}var ${t0}=${N("$now")}(),${fin},${finP}=new Promise(function(r){${fin}=r}),${col}=null;window.addEventListener("message",function(e){var d=e.data;if(e.source===${N("$P")}&&d&&d.type==="cap:finalize"&&d.nonce===${nonce})${fin}()});try{${col}=(${randomizeNames(`${COLLECTOR_HEAD}${cfg.bh ? COLLECTOR_TRACE : ""}${COLLECTOR_TAIL}`)})(${iso}?window:parent,window,(${literal(cfg)}),${CDP_PROBE})}catch(e){${col}=null}window.addEventListener("pagehide",function(){try{if(${col})${col}.stop()}catch(e){}});${post(`{type:"cap:ready",nonce:${nonce},observe:${observe}}`)};window.onload=async function(){var ${dvKey}=null;try {var ${agAll}=[];${dvKey}=await (async function(){${shuffle(envChecks).join("")}${blockChecks}${agentScan}
       var ${vars[0]}=${initVals[0]};var ${vars[1]}=${initVals[1]};var ${vars[2]}=${initVals[2]};var ${vars[3]}=${initVals[3]};${clientEqs}
       var ${outKey}={};${outKey}["${vars[0]}"]=${vars[0]};${outKey}["${vars[1]}"]=${vars[1]};${outKey}["${vars[2]}"]=${vars[2]};${outKey}["${vars[3]}"]=${vars[3]};return ${outKey};})();if (!${dvKey} || typeof ${dvKey} !== 'object') throw 0;${buildProbe(pKey, sg, PA)}${encode}var ${emit}=function(${lw}){if(${col}){var ${mk}=${col}.marks();for(var i=0;i<${mk}.length;i++)if(${agAll}.indexOf(${mk}[i])<0)${agAll}.push(${mk}[i])}${agAll}.sort();var ${data}={${collected}};if(${lw}){${data}.${TA("ia")}=null;${data}.${TA("bh")}=null;${data}.${TA("lw")}=1}if(${iso}){${data}.${TA("ia")}=null;${data}.${TA("bh")}=null;${data}.${TA("is")}=1}var ${ser}=${N("$S")}(${data}),${g1}=${N("$H")}(${ser},(${seedKeys[0][1]}^${N("$H")}(${mix},${seedKeys[0][0]}))>>>0),${g2}=${N("$H")}(${ser},(${seedKeys[1][1]}^${N("$H")}(${mix},${seedKeys[1][0]}))>>>0),${st}={};${folds}return {i:${nonce},state:${st},d:${layout ? `${enc}(${ser})` : ser}}};${observe ? `${post(`{type:"cap:instr",nonce:${nonce},early:true,result:${emit}(1)}`)};await ${finP};` : ""}var ${res}=${emit}(0);if(${col})${col}.stop();${post(`{type:"cap:instr",nonce:${nonce},result:${res}}`)};} catch (e) {try{if(${col})${col}.stop()}catch(x){}${post(`{type:"cap:error",nonce:${nonce},reason:${dvKey}?"script_failed":"env_failed"}`)}}};})();`;
 }

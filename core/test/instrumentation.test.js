@@ -105,6 +105,22 @@ describe("verifyInstrumentationResult", () => {
     expect(result.valid).toBe(true);
   });
 
+  test("verifies sealed payloads in a browser without Buffer", async () => {
+    const r = await generateInstrumentation();
+    const payload = boundPayload(r, { el: 120 });
+    const { Buffer: saved } = globalThis;
+    delete globalThis.Buffer;
+    try {
+      expect(verifyInstrumentationResult(r, payload).valid).toBe(true);
+      expect(
+        verifyInstrumentationResult(r, { ...payload, d: `${payload.d}A` })
+          .valid,
+      ).toBe(false);
+    } finally {
+      globalThis.Buffer = saved;
+    }
+  });
+
   test("rejects wrong id", async () => {
     const r = await generateInstrumentation();
     const result = verifyInstrumentationResult(r, {

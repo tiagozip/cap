@@ -237,6 +237,14 @@ describe("script hardening", () => {
     expect(list).toContain('(Event.prototype,"timeStamp").get]');
     expect(src).toMatch(/Event\.prototype,"timeStamp"\)\.get;/);
   });
+
+  test("a wrapped JSON.parse is tolerated because the script never calls it", async () => {
+    const meta = await generateInstrumentation({ obfuscationLevel: 1 });
+    const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64"))
+      .toString()
+      .replace(SIGNALS, "");
+    expect(src).not.toContain("JSON.parse");
+  });
 });
 
 describe("client to server tampering", () => {
