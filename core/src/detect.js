@@ -304,7 +304,7 @@ export function detectAutomation(S, opts = {}) {
     !mobile &&
     S.maxTouchPoints === 0 &&
     S.engine?.hasChrome === false &&
-    !/QtWebEngine/i.test(ua);
+    !/QtWebEngine|\bXWEB\/\d/i.test(ua);
   add(
     "chrome_object_missing",
     !chromeMissing,
@@ -358,13 +358,23 @@ export function detectAutomation(S, opts = {}) {
       Number.isInteger(wn.hc) &&
       mn.hc <= 2 &&
       wn.hc > mn.hc;
+    const vivoPlatform =
+      /\bVivoBrowser\//.test(ua) &&
+      /^Linux( (arm|armv[678]l))?$/.test(mn.platform ?? "") &&
+      /^Linux (aarch64|armv[78]l)$/.test(wn.platform ?? "");
+    const operaBlankWorkerUa =
+      /\bOPR\/\d/.test(mn.ua ?? "") &&
+      wn.ua === "" &&
+      typeof mn.brands === "string" &&
+      mn.brands.includes("Opera/") &&
+      mn.brands === wn.brands;
     for (const f of fields) {
       const a = mn[f];
       const b = wn[f];
       if (a === null || a === undefined || b === null || b === undefined)
         continue;
-      if (f === "platform" && iosDesktop) continue;
-      if (f === "ua" && geckoDesktopMode) continue;
+      if (f === "platform" && (iosDesktop || vivoPlatform)) continue;
+      if (f === "ua" && (geckoDesktopMode || operaBlankWorkerUa)) continue;
       if (
         f === "hc" &&
         (noisedCores || vivoCores || (mn.ddg === true && (a === 4 || a === 8)))

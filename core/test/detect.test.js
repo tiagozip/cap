@@ -446,6 +446,56 @@ describe("detectAutomation humans", () => {
     }
   });
 
+  test("VivoBrowser's randomized page platform passes, other phones still block", () => {
+    const vivo =
+      "Mozilla/5.0 (Linux; Android 16; V2425A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36 VivoBrowser/29.8.3.0";
+    const chrome =
+      "Mozilla/5.0 (Linux; Android 16; V2425A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36";
+    for (const [ua, shown, real, blocked] of [
+      [vivo, "Linux armv6l", "Linux aarch64", false],
+      [vivo, "Linux armv7l", "Linux aarch64", false],
+      [vivo, "Linux arm", "Linux aarch64", false],
+      [vivo, "Linux", "Linux aarch64", false],
+      [vivo, "Linux armv8l", "Linux aarch64", false],
+      [vivo, "Win32", "Linux aarch64", true],
+      [vivo, "Linux armv7l", "Linux x86_64", true],
+      [chrome, "Linux armv6l", "Linux aarch64", true],
+    ]) {
+      const S = chromeHuman();
+      S.ua = ua;
+      S.mainNav = nav({ ua, platform: shown });
+      S.workerNav = nav({ ua, platform: real });
+      expect(
+        detectAutomation(S).checks.find((c) => c.id === "worker_mismatch")
+          .passed,
+      ).toBe(!blocked);
+    }
+  });
+
+  test("old Opera's blank worker user agent passes", () => {
+    const ua =
+      "Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/93.0.4577.63 Safari/537.36 OPR/79.0.4143.22";
+    const brands = " Not;A Brand/99,Opera/79,Chromium/93";
+    const run = (main, worker) => {
+      const S = chromeHuman();
+      S.ua = main.ua;
+      S.mainNav = nav(main);
+      S.workerNav = nav(worker);
+      return detectAutomation(S).checks.find((c) => c.id === "worker_mismatch");
+    };
+    expect(run({ ua, brands }, { ua: "", brands }).passed).toBe(true);
+    expect(
+      run({ ua, brands }, { ua: ua.replace(" OPR/79.0.4143.22", ""), brands })
+        .detail,
+    ).toBe("differs in worker: ua");
+    expect(
+      run({ ua, brands }, { ua: "", brands: "Chromium/93,Not;A Brand/99" })
+        .passed,
+    ).toBe(false);
+    const chrome = nav().ua;
+    expect(run({ ua: chrome }, { ua: "" }).passed).toBe(false);
+  });
+
   test("core counts Helium can't produce still block", () => {
     for (const [real, shown] of [
       [4, 8],
@@ -799,6 +849,20 @@ describe("detectAutomation bots", () => {
     const S = chromeHuman();
     S.engine.hasChrome = false;
     expect(detectAutomation(S).blockedBy).toEqual(["chrome_object_missing"]);
+  });
+
+  test("WeChat's built-in XWeb browser has no window.chrome and passes", () => {
+    const ua =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 NetType/WIFI MicroMessenger/7.0.20.1781(0x6700143B) WindowsWechat(0x63090a13) UnifiedPCWindowsWechat(0xf2541022) XWEB/16467 NT/6.1 Flue";
+    const S = chromeHuman();
+    S.ua = ua;
+    S.uaData = { mobile: false, brands: [] };
+    S.engine.hasChrome = false;
+    S.mainNav = nav({ ua, brands: "" });
+    S.workerNav = nav({ ua, brands: "" });
+    const r = detectAutomation(S);
+    expect(r.pass).toBe(true);
+    expect(r.riskFlags).toContain("ua_hints_blank");
   });
 
   test("playwright locale option leaks through the worker", () => {
