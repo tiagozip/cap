@@ -696,9 +696,7 @@ const navFor = (loc) => {
   const h = { ...homeV2Strings.en, ...homeV2Strings[loc === "root" ? "en" : loc] };
   const p = LOCALE_INFO[loc].prefix;
   return [
-    { text: h.navDocs, link: `${p}/guide/`, activeMatch: `^${p}/guide/(?!demo|alternatives)` },
-    { text: h.navDemo, link: `${p}/guide/demo.html`, activeMatch: `^${p}/guide/demo` },
-    { text: h.ftCompareLabel, link: `${p}/guide/alternatives.html`, activeMatch: `^${p}/guide/alternatives` },
+    { text: h.navDocs, link: `${p}/guide/`, activeMatch: `^${p}/guide/` },
   ];
 };
 
@@ -1079,7 +1077,7 @@ export default withMermaid({
     [
       "script",
       {
-        src: "https://cdn.jsdelivr.net/npm/cap-widget@0.1.65",
+        src: `https://cdn.jsdelivr.net/npm/cap-widget@${WIDGET_VERSION}`,
         async: true,
       },
     ],
