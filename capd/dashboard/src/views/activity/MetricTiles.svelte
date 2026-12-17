@@ -12,7 +12,6 @@ let {
   summary,
   previous,
   partial = false,
-  since = "",
   class: cls = "lg:grid-cols-6",
 } = $props();
 
@@ -82,7 +81,6 @@ const delta = (cur, prev) => {
         <span class="sr-only">{d.up ? "Up" : "Down"}</span>
       {/if}
       {d.text}
-      {#if since}<span class="ms-0.5 whitespace-nowrap text-muted-foreground">vs {since}</span>{/if}
       <span class="sr-only">from {format(prev)}</span>
     </span>
     <span aria-hidden="true" class="col-start-1 row-start-1 translate-y-1 text-muted-foreground opacity-0 motion-safe:transition-[opacity,translate] motion-safe:duration-200 motion-safe:ease-(--ease-out) [@media(hover:hover)]:group-hover/tile:translate-y-0 [@media(hover:hover)]:group-hover/tile:opacity-100">from {format(prev)}</span>

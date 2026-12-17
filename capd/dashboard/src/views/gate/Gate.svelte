@@ -217,7 +217,7 @@ const tabs = $derived(tabsFor(data?.top));
     {/if}
 
     <Card variant="layered" class="min-w-0" role="region" aria-label="Gate decisions">
-      <MetricTiles class="lg:grid-cols-4" metrics={METRICS} bind:metric summary={data?.totals} previous={custom ? null : data?.previous} since={custom ? "" : `prior ${rangeInfo.short}`} />
+      <MetricTiles class="lg:grid-cols-4" metrics={METRICS} bind:metric summary={data?.totals} previous={custom ? null : data?.previous} />
       <div class="flex flex-col gap-2 rounded-lg bg-background px-4 pt-4 pb-2 transition-opacity duration-200 {loading && data ? 'opacity-60' : ''}">
         <Skeleton {data} sample={samples.overview} label="Loading chart">
           {#snippet children(d)}

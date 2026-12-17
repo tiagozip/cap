@@ -649,7 +649,7 @@ const mapOf = (ins) => {
   {/if}
 
   <Card variant="layered" class="min-w-0" role="region" aria-label="Traffic">
-    <MetricTiles metrics={METRICS} bind:metric {summary} {previous} {partial} since={custom ? "previous period" : `prior ${rangeInfo.short}`} />
+    <MetricTiles metrics={METRICS} bind:metric {summary} {previous} {partial} />
     <div class="flex flex-col gap-2 rounded-lg bg-background px-4 pt-4 pb-2 transition-opacity duration-200 {loading && data ? 'opacity-60' : ''}">
       <Skeleton {data} sample={samples.overview} label="Loading chart">
         {#snippet children(d)}
