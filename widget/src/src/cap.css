@@ -6,8 +6,8 @@
   --_t-track: #ececef;
   --_t-link: #0b5cad;
   --_t-focus: #0066cc;
-  --_t-ok: #16a34a;
-  --_t-err: #dc2626;
+  --_t-ok: #00a67d;
+  --_t-err: #f55b50;
   --_t-inner-hi: rgba(255, 255, 255, 0.9);
   --_t-inner-lo: rgba(0, 0, 0, 0.09);
   --_t-inner-press: rgba(0, 0, 0, 0.16);
@@ -21,8 +21,6 @@
     --_t-track: light-dark(#ececef, #2f2f35);
     --_t-link: light-dark(#0b5cad, #7db3ff);
     --_t-focus: light-dark(#0066cc, #5aa2ff);
-    --_t-ok: light-dark(#16a34a, #22c55e);
-    --_t-err: light-dark(#dc2626, #f87171);
     --_t-inner-hi: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.06));
     --_t-inner-lo: light-dark(rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.35));
     --_t-inner-press: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.45));
@@ -41,8 +39,6 @@
   --_t-track: #2f2f35;
   --_t-link: #7db3ff;
   --_t-focus: #5aa2ff;
-  --_t-ok: #22c55e;
-  --_t-err: #f87171;
   --_t-inner-hi: rgba(255, 255, 255, 0.06);
   --_t-inner-lo: rgba(0, 0, 0, 0.35);
   --_t-inner-press: rgba(0, 0, 0, 0.45);
