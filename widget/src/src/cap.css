@@ -108,7 +108,7 @@
   color: var(--cap-color, var(--_t-text));
   font-family: var(
     --cap-font,
-    system,
+    system-ui,
     -apple-system,
     "BlinkMacSystemFont",
     ".SFNSText-Regular",
