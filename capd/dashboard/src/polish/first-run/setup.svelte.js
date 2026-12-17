@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { api, liveEvents, qs } from "../../lib/api.js";
 import { undoable } from "../../lib/ui.svelte.js";
 
@@ -69,37 +70,39 @@ async function check(sk) {
 
 export function watchSetup(sk, fast = false) {
   if (!sk) return () => {};
-  setup[sk] ??= {
-    counts: null,
-    startedDone: null,
-    hidden: (() => {
-      try {
-        return localStorage.getItem(storeKey(sk)) === "1";
-      } catch {
-        return false;
-      }
-    })(),
-  };
-  let w = watchers[sk];
-  if (!w) {
-    w = watchers[sk] = { count: 0, fast: 0, last: 0 };
-    const tick = () => check(sk);
-    const timer = setInterval(tick, 5000);
-    const stop = setup[sk].hidden ? () => {} : liveEvents(sk, tick);
-    w.stop = () => {
-      clearInterval(timer);
-      stop();
+  return untrack(() => {
+    setup[sk] ??= {
+      counts: null,
+      startedDone: null,
+      hidden: (() => {
+        try {
+          return localStorage.getItem(storeKey(sk)) === "1";
+        } catch {
+          return false;
+        }
+      })(),
     };
-  }
-  w.count++;
-  if (fast) w.fast++;
-  w.last = 0;
-  check(sk);
-  return () => {
-    w.count--;
-    if (fast) w.fast--;
-    if (w.count) return;
-    w.stop();
-    delete watchers[sk];
-  };
+    let w = watchers[sk];
+    if (!w) {
+      w = watchers[sk] = { count: 0, fast: 0, last: 0 };
+      const tick = () => check(sk);
+      const timer = setInterval(tick, 5000);
+      const stop = setup[sk].hidden ? () => {} : liveEvents(sk, tick);
+      w.stop = () => {
+        clearInterval(timer);
+        stop();
+      };
+    }
+    w.count++;
+    if (fast) w.fast++;
+    w.last = 0;
+    check(sk);
+    return () => {
+      w.count--;
+      if (fast) w.fast--;
+      if (w.count) return;
+      w.stop();
+      delete watchers[sk];
+    };
+  });
 }
