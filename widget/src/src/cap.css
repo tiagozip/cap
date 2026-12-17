@@ -1,5 +1,67 @@
 :host {
   display: inline-block;
+  --_t-bg: #fdfdfd;
+  --_t-text: #212121;
+  --_t-border: #dddddd8f;
+  --_t-track: #ececef;
+  --_t-link: #0b5cad;
+  --_t-focus: #0066cc;
+  --_t-ok: #16a34a;
+  --_t-err: #dc2626;
+  --_t-inner-hi: rgba(255, 255, 255, 0.9);
+  --_t-inner-lo: rgba(0, 0, 0, 0.09);
+  --_t-inner-press: rgba(0, 0, 0, 0.16);
+}
+
+@supports (color: light-dark(#000, #fff)) {
+  :host {
+    --_t-bg: light-dark(#fdfdfd, #1c1c1f);
+    --_t-text: light-dark(#212121, #ececef);
+    --_t-border: light-dark(#dddddd8f, #34343a);
+    --_t-track: light-dark(#ececef, #2f2f35);
+    --_t-link: light-dark(#0b5cad, #7db3ff);
+    --_t-focus: light-dark(#0066cc, #5aa2ff);
+    --_t-ok: light-dark(#16a34a, #22c55e);
+    --_t-err: light-dark(#dc2626, #f87171);
+    --_t-inner-hi: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.06));
+    --_t-inner-lo: light-dark(rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.35));
+    --_t-inner-press: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.45));
+  }
+}
+
+:host([data-cap-theme="light"]) {
+  color-scheme: light;
+}
+
+:host([data-cap-theme="dark"]) {
+  color-scheme: dark;
+  --_t-bg: #1c1c1f;
+  --_t-text: #ececef;
+  --_t-border: #34343a;
+  --_t-track: #2f2f35;
+  --_t-link: #7db3ff;
+  --_t-focus: #5aa2ff;
+  --_t-ok: #22c55e;
+  --_t-err: #f87171;
+  --_t-inner-hi: rgba(255, 255, 255, 0.06);
+  --_t-inner-lo: rgba(0, 0, 0, 0.35);
+  --_t-inner-press: rgba(0, 0, 0, 0.45);
+}
+
+.captcha,
+.cap-tip {
+  --_bg: var(--cap-background, var(--_t-bg));
+  --_text: var(--cap-color, var(--_t-text));
+  --_box: #a1a1a8;
+  --_box: color-mix(in oklab, var(--_text) 40%, var(--_bg));
+  --_box-hover: #6e6e76;
+  --_box-hover: color-mix(in oklab, var(--_text) 65%, var(--_bg));
+  --_track: var(--cap-spinner-background-color, var(--_t-track));
+  --_ink: var(--cap-spinner-color, var(--_text));
+  --_link: var(--cap-troubleshoot-color, var(--_t-link));
+  --_ok: var(--_t-ok);
+  --_err: var(--_t-err);
+  --_ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -35,18 +97,19 @@
   display: inline-block;
   width: var(--cap-widget-width, 260px);
   height: var(--cap-widget-height, 58px);
-  background-color: var(--cap-background, #fdfdfd);
-  border: 1px solid var(--cap-border-color, #dddddd8f);
+  background-color: var(--cap-background, var(--_t-bg));
+  border: 1px solid var(--cap-border-color, var(--_t-border));
   border-radius: var(--cap-border-radius, 14px);
   user-select: none;
   cursor: pointer;
   transition:
-    filter 0.2s,
-    transform 0.2s,
-    height 0.2s;
+    transform 150ms ease-out,
+    height 260ms var(--_ease),
+    border-color 260ms ease,
+    box-shadow 260ms ease;
   -webkit-tap-highlight-color: rgba(255, 255, 255, 0);
   overflow: hidden;
-  color: var(--cap-color, #212121);
+  color: var(--cap-color, var(--_t-text));
   font-family: var(
     --cap-font,
     system,
@@ -69,15 +132,20 @@
 }
 
 .captcha.has-troubleshoot .captcha-trigger {
-  inset-block-end: 26px;
+  inset-block-end: 32px;
 }
 
-.captcha:not([data-state]):active {
+.captcha.two-lines {
+  height: calc(var(--cap-widget-height, 58px) + 12px);
+}
+
+.captcha.has-troubleshoot.two-lines {
+  height: calc(var(--cap-widget-height, 58px) + 44px);
+}
+
+.captcha:not([data-state]):active,
+.captcha[data-state=""]:active {
   transform: scale(0.97);
-}
-
-.captcha:hover {
-  filter: brightness(98%);
 }
 
 .captcha-trigger {
@@ -88,24 +156,44 @@
   padding: var(--cap-widget-padding, 14px);
   gap: var(--cap-gap, 15px);
   border-radius: inherit;
-  transition: inset 0.2s;
+  transition: inset 260ms var(--_ease);
 }
 
 .captcha-trigger:focus-visible {
-  outline: 2px solid var(--cap-focus-ring, #0066cc);
+  outline: 2px solid var(--cap-focus-ring, var(--_t-focus));
   outline-offset: -3px;
 }
 
 .checkbox {
+  position: relative;
   width: var(--cap-checkbox-size, 25px);
   height: var(--cap-checkbox-size, 25px);
-  border: var(--cap-checkbox-border, 1px solid #aaaaaad1);
-  border-radius: var(--cap-checkbox-border-radius, 6px);
-  background-color: var(--cap-checkbox-background, #fafafa91);
-  transition: opacity 0.2s;
+  border: var(--cap-checkbox-border, 1.5px solid var(--_box));
+  border-radius: var(--cap-checkbox-border-radius, 7px);
+  background-color: var(--cap-checkbox-background, transparent);
+  transition:
+    border-radius 260ms var(--_ease),
+    border-color 200ms ease,
+    background-color 200ms ease;
   margin-top: var(--cap-checkbox-margin, 2px);
   margin-bottom: var(--cap-checkbox-margin, 2px);
   flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .captcha:not([data-state], .again):hover .checkbox,
+  .captcha[data-state=""]:not(.again):hover .checkbox {
+    border-color: var(--_box-hover);
+  }
+}
+
+.captcha[data-state="verifying"] .checkbox,
+.captcha[data-state="done"] .checkbox,
+.captcha[data-state="error"] .checkbox,
+.captcha.again .checkbox {
+  border-color: transparent;
+  border-radius: 50%;
+  background-color: transparent;
 }
 
 .captcha p {
@@ -125,33 +213,116 @@
   align-items: center;
 }
 
-.label-wrapper::before,
-.label-wrapper::after {
-  content: "";
-  pointer-events: none;
-  position: absolute;
-  inset-inline-start: 0;
-  width: 100%;
-  height: 0.6em;
-  z-index: 1;
-}
-
-.label-wrapper::before {
-  top: 0;
-  background: linear-gradient(
+.label-wrapper {
+  -webkit-mask-image: linear-gradient(
     to bottom,
-    var(--cap-background, #fdfdfd),
+    transparent,
+    #000 0.6em,
+    #000 calc(100% - 0.6em),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 0.6em,
+    #000 calc(100% - 0.6em),
     transparent
   );
 }
 
-.label-wrapper::after {
-  bottom: 0;
-  background: linear-gradient(
-    to top,
-    var(--cap-background, #fdfdfd),
-    transparent
-  );
+.captcha.two-lines .label-wrapper {
+  height: 2.7em;
+}
+
+.captcha.two-lines .label-wrapper:not(:has(.label.exit)) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.captcha.two-lines .label {
+  inset-inline: 0;
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.3;
+}
+
+.captcha.has-troubleshoot .label.active {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.captcha.retry .label-wrapper {
+  margin-inline-end: 20px;
+}
+
+.label.split {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.3em;
+}
+
+.label .act {
+  order: -1;
+  color: var(--_link);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(11, 92, 173, 0.45);
+  text-decoration-color: color-mix(in oklab, var(--_link) 45%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: auto;
+  transition: text-decoration-color 150ms ease;
+}
+
+.label .why {
+  font-weight: 400;
+  opacity: 0.64;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label .stop {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (hover: hover) {
+  .captcha.retry:hover .label .act {
+    text-decoration-color: var(--_link);
+  }
+}
+
+.captcha[data-state="verifying"] .label.active {
+  color: transparent;
+  background:
+    linear-gradient(
+      90deg,
+      var(--_text) 35%,
+      color-mix(in oklab, var(--_text) 38%, transparent) 50%,
+      var(--_text) 65%
+    )
+    100% 0 / 300% 100% no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: cap-shimmer 1.8s linear infinite;
+}
+
+@supports not (color: color-mix(in oklab, red, red)) {
+  .captcha[data-state="verifying"] .label.active {
+    color: inherit;
+    background: none;
+    animation: none;
+  }
+}
+
+@keyframes cap-shimmer {
+  to {
+    background-position: 0 0;
+  }
 }
 
 .label {
@@ -178,100 +349,327 @@
   filter: blur(2px);
 }
 
+.checkbox .progress-ring,
+.checkbox .mark {
+  position: absolute;
+  inset: -1.5px;
+  margin: -1.25px;
+  width: calc(100% + 5.5px);
+  height: calc(100% + 5.5px);
+  pointer-events: none;
+}
+
 .checkbox .progress-ring {
-  display: none;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
+  opacity: 0;
+  scale: 0.7;
+  transition:
+    opacity 180ms ease,
+    scale 320ms var(--_ease);
+}
+
+.captcha[data-state="verifying"] .checkbox .progress-ring {
+  opacity: 1;
+  scale: 1;
+}
+
+.captcha[data-state="done"] .checkbox .progress-ring,
+.captcha[data-state="error"] .checkbox .progress-ring {
+  opacity: 1;
+  scale: 1;
+  transition: none;
+}
+
+.captcha.direct .checkbox .progress-ring,
+.captcha.again .checkbox .progress-ring,
+.captcha.has-troubleshoot .checkbox .progress-ring {
+  opacity: 0;
 }
 
 .checkbox .progress-ring-bg {
   fill: none;
-  stroke: var(--cap-spinner-background-color, #eee);
+  stroke: var(--_track);
   stroke-width: var(--cap-spinner-thickness, 3);
 }
 
 .checkbox .progress-ring-circle {
   fill: none;
-  stroke: var(--cap-spinner-color, #000);
+  stroke: var(--_ink);
   stroke-width: var(--cap-spinner-thickness, 3);
   stroke-linecap: round;
   stroke-dasharray: 87.96;
   stroke-dashoffset: 87.96;
-  transition: stroke-dashoffset 0.3s ease;
+  transition: stroke-dashoffset 260ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
-.captcha[data-state="verifying"] .checkbox {
-  background: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform: scale(1.1);
-  border: none;
-  border-radius: 50%;
-  background-color: transparent;
+.captcha[data-state="done"] .progress-ring-circle,
+.captcha[data-state="error"] .progress-ring-circle {
+  opacity: 0;
 }
 
-.captcha[data-state="verifying"] .checkbox .progress-ring {
-  display: block;
+.captcha[data-state="done"] .progress-ring-bg,
+.captcha[data-state="error"] .progress-ring-bg {
+  opacity: 0;
+  transition: opacity 260ms ease;
 }
 
-.captcha[data-state="done"] .checkbox {
-  border: 1px solid transparent;
-  background-image: var(
-    --cap-checkmark,
-    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cstyle%3E%40keyframes%20anim%7B0%25%7Bstroke-dashoffset%3A23.21320343017578px%7Dto%7Bstroke-dashoffset%3A0%7D%7D%3C%2Fstyle%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22%2300a67d%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%222%22%20d%3D%22m5%2012%205%205L20%207%22%20style%3D%22stroke-dashoffset%3A0%3Bstroke-dasharray%3A23.21320343017578px%3Banimation%3Aanim%20.5s%20ease%22%2F%3E%3C%2Fsvg%3E")
-  );
-  background-size: cover;
+.captcha.instant .progress-ring,
+.captcha.instant .progress-ring-circle,
+.captcha.instant .checkbox {
+  transition: none !important;
 }
 
-.captcha[data-state="done"] .checkbox .progress-ring {
+.checkbox .mark {
+  overflow: visible;
+  transform-origin: 50% 50%;
+}
+
+.mark path {
+  display: none;
+  fill: none;
+  stroke-width: var(--cap-spinner-thickness, 3);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark .ok {
+  stroke: var(--_ok);
+}
+
+.mark .err {
+  stroke: var(--_err);
+}
+
+.captcha[data-state="done"] .mark .ok,
+.captcha[data-state="error"] .mark .err {
+  display: inline;
+}
+
+.mark .flow {
+  stroke-dasharray: var(--k) var(--L);
+  stroke-dashoffset: calc(0px - var(--s));
+  transition: stroke 160ms ease;
+}
+
+.captcha.sweeping .mark .flow {
+  stroke: var(--_ink);
+}
+
+.captcha.sweeping .progress-ring-bg {
+  opacity: 1;
+}
+
+.mark .flow.ok {
+  --L: 121.55px;
+  --k: 22.5px;
+  --s: 99.05px;
+}
+
+.mark .flow.err {
+  --L: 114.32px;
+  --k: 15.56px;
+  --s: 98.76px;
+}
+
+.mark .x2 {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+}
+
+.captcha[data-state="error"] .mark .x2 {
+  animation: cap-draw 160ms cubic-bezier(0.4, 0, 0.2, 1) 400ms backwards;
+}
+
+.captcha.direct[data-state] .mark .flow {
+  animation: cap-grow 240ms cubic-bezier(0.55, 0, 0.25, 1) backwards;
+}
+
+.captcha.direct[data-state="error"] .mark .x2 {
+  animation-delay: 180ms;
+}
+
+.mark .bang {
+  stroke: var(--_err);
+  stroke-width: 2.6;
+}
+
+.mark .ring {
+  stroke-width: 2;
+  stroke-dasharray: 1 1;
+}
+
+.captcha.has-troubleshoot .mark path:not(.bang) {
   display: none;
 }
 
-.captcha[data-state="error"] .checkbox {
-  border: 1px solid transparent;
-  background-image: var(
-    --cap-error-cross,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 24 24'%3E%3Cpath fill='%23f55b50' d='M11 15h2v2h-2zm0-8h2v6h-2zm1-5C6.47 2 2 6.5 2 12a10 10 0 0 0 10 10a10 10 0 0 0 10-10A10 10 0 0 0 12 2m0 18a8 8 0 0 1-8-8a8 8 0 0 1 8-8a8 8 0 0 1 8 8a8 8 0 0 1-8 8'/%3E%3C%2Fsvg%3E")
-  );
+.captcha.has-troubleshoot .mark .bang {
+  display: inline;
+  animation: cap-bang 220ms cubic-bezier(0.2, 0.6, 0.35, 1) 60ms backwards;
+}
+
+.captcha.has-troubleshoot .mark .dot {
+  animation-delay: 140ms;
+}
+
+.captcha.has-troubleshoot .mark .ring {
+  animation: cap-ring 360ms cubic-bezier(0.33, 1, 0.68, 1) backwards;
+}
+
+.captcha.has-troubleshoot .mark,
+.captcha.again .mark {
+  animation: none;
+}
+
+.mark .again {
+  stroke: var(--_link);
+  stroke-width: 2.4;
+  stroke-dasharray: 1 1;
+}
+
+.captcha.again .mark path:not(.again) {
+  display: none;
+}
+
+.captcha.again .mark .again {
+  display: inline;
+  animation: cap-draw 440ms cubic-bezier(0.33, 1, 0.68, 1) backwards;
+}
+
+.captcha.again .mark .head {
+  animation-delay: 300ms;
+  animation-duration: 160ms;
+}
+
+.captcha.again .mark {
+  transition: rotate 260ms var(--_ease);
+}
+
+@media (hover: hover) {
+  .captcha.again:hover .mark {
+    rotate: 30deg;
+  }
+}
+
+.captcha.custom-done[data-state="done"] .checkbox,
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot)
+  .checkbox {
+  border-radius: var(--cap-checkbox-border-radius, 7px);
   background-size: cover;
 }
 
-.captcha[data-state="error"] .checkbox .progress-ring {
+.captcha.custom-done[data-state="done"] .checkbox {
+  background-image: var(--cap-checkmark);
+}
+
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot)
+  .checkbox {
+  background-image: var(--cap-error-cross);
+}
+
+.captcha.custom-done[data-state="done"] .mark,
+.captcha.custom-done[data-state="done"] .progress-ring,
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot) .mark,
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot)
+  .progress-ring {
   display: none;
+}
+
+@keyframes cap-grow {
+  from {
+    stroke-dasharray: 0 var(--L);
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+}
+
+@keyframes cap-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@keyframes cap-ring {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+}
+
+@keyframes cap-bang {
+  from {
+    opacity: 0;
+    translate: 0 -2px;
+  }
 }
 
 .captcha.invalid {
-  animation: cap-shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
-  border-color: var(--cap-invalid-border-color, #f55b50);
-  box-shadow: 0 0 0 3px var(--cap-invalid-ring-color, rgba(245, 91, 80, 0.2));
+  border-color: var(--cap-invalid-border-color, var(--_link));
+  box-shadow: 0 0 0 3px var(--cap-invalid-ring-color, rgba(11, 92, 173, 0.22));
+  box-shadow: 0 0 0 3px
+    var(
+      --cap-invalid-ring-color,
+      color-mix(in oklab, var(--_link) 22%, transparent)
+    );
 }
 
-@keyframes cap-shake {
-  10%,
-  90% {
-    transform: translateX(-1px);
-  }
-  20%,
-  80% {
-    transform: translateX(2px);
-  }
-  30%,
-  50%,
-  70% {
-    transform: translateX(-4px);
-  }
-  40%,
-  60% {
-    transform: translateX(4px);
-  }
+.cap-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--_text);
+  color: var(--_bg);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 4px 12px rgba(0, 0, 0, 0.12);
+  transform-origin: 18px 100%;
+  opacity: 0;
+  scale: 0.96;
+  translate: 0 2px;
+  filter: blur(2px);
+  transition:
+    opacity 140ms ease,
+    scale 140ms ease,
+    translate 140ms ease,
+    filter 140ms ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .captcha.invalid {
-    animation: none !important;
-  }
+.cap-tip::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 13px;
+  border: 5px solid transparent;
+  border-block-start-color: var(--_text);
+}
+
+.cap-tip.on {
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+  filter: none;
+  transition:
+    opacity 200ms var(--_ease),
+    scale 200ms var(--_ease),
+    translate 200ms var(--_ease),
+    filter 200ms var(--_ease);
 }
 
 .captcha-trigger[disabled] {
@@ -292,7 +690,7 @@
   inset-inline-end: 6px;
   font-size: 12px !important;
   line-height: 1;
-  color: var(--cap-color, #212121);
+  color: var(--cap-color, var(--_t-text));
   opacity: 0.8 !important;
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -311,42 +709,120 @@
 }
 
 .credits:focus-visible {
-  outline: 2px solid var(--cap-focus-ring, #0066cc);
+  outline: 2px solid var(--cap-focus-ring, var(--_t-focus));
   outline-offset: 2px;
   opacity: 1 !important;
 }
 
 .cap-troubleshoot-link {
+  --_inner-hi: var(--_t-inner-hi);
+  --_inner-lo: var(--_t-inner-lo);
+  --_inner-press: var(--_t-inner-press);
   position: absolute;
-  inset-block-end: 4px;
-  inset-inline-start: 14px;
+  inset-block-end: 11px;
+  inset-inline-start: calc(var(--cap-checkbox-size, 25px) + 29px);
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
-  padding: 4px 6px;
+  gap: 3px;
+  padding: 5px 9px 5px 11px;
   min-width: 24px;
   min-height: 24px;
-  color: var(--cap-troubleshoot-color, #0050a0);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-  text-decoration-thickness: 0.08em;
+  color: var(--_link);
+  text-decoration: none;
   cursor: pointer;
-  font-weight: 500;
-  font-size: 13px;
-  border-radius: 4px;
+  font-weight: 600;
+  font-size: 14px;
+  border-radius: 6px;
   z-index: 2;
+}
+
+.cap-troubleshoot-link::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: #f3f6fa;
+  background: color-mix(in oklab, var(--_link) 5%, var(--_bg));
+  box-shadow:
+    inset 0 0 0 1px rgba(11, 92, 173, 0.35),
+    inset 0 1px 0 1px var(--_inner-hi),
+    inset 0 -2px 0 var(--_inner-lo);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--_link) 35%, transparent),
+    inset 0 1px 0 1px var(--_inner-hi),
+    inset 0 -2px 0 var(--_inner-lo);
+  transition:
+    scale 150ms ease-out,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+.cap-troubleshoot-link::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  translate: 0 -0.5px;
+  background: currentColor;
+  -webkit-mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5V8M9.5 2.5l-7 7'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5V8M9.5 2.5l-7 7'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transition: translate 150ms ease-out;
+}
+
+.cap-troubleshoot-link:active::before {
+  scale: 0.97;
+  background: color-mix(in oklab, var(--_link) 10%, var(--_bg));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--_link) 45%, transparent),
+    inset 0 2px 4px var(--_inner-press);
+  transition:
+    scale 150ms ease-out,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .cap-troubleshoot-link:hover::before {
+    background: color-mix(in oklab, var(--_link) 8%, var(--_bg));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--_link) 60%, transparent),
+      inset 0 1px 0 1px var(--_inner-hi),
+      inset 0 -2px 0 var(--_inner-lo);
+  }
+
+  .cap-troubleshoot-link:hover:active::before {
+    background: color-mix(in oklab, var(--_link) 10%, var(--_bg));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--_link) 60%, transparent),
+      inset 0 2px 4px var(--_inner-press);
+  }
+
+  .cap-troubleshoot-link:hover::after {
+    translate: 1px -1.5px;
+  }
 }
 
 .cap-troubleshoot-link[hidden] {
   display: none;
 }
 
-.cap-troubleshoot-link:hover {
-  opacity: 0.85;
+.cap-troubleshoot-link:focus-visible {
+  outline: 2px solid var(--cap-focus-ring, var(--_t-focus));
+  outline-offset: 2px;
 }
 
-.cap-troubleshoot-link:focus-visible {
-  outline: 2px solid var(--cap-focus-ring, #0066cc);
-  outline-offset: 2px;
+@media (prefers-reduced-motion: reduce) {
+  .cap-tip,
+  .cap-tip.on {
+    scale: 1;
+    translate: none;
+    transition: opacity 140ms ease !important;
+  }
 }
 
 @media (forced-colors: active) {
@@ -371,7 +847,15 @@
     border-color: Mark;
     box-shadow: none;
   }
+  .cap-tip {
+    border: 1px solid CanvasText;
+  }
   .credits {
     opacity: 1 !important;
   }
+}
+
+.captcha.theme-switch,
+.captcha.theme-switch * {
+  transition: none !important;
 }
