@@ -305,8 +305,6 @@ onBeforeUnmount(() => {
             </a>
             <nav class="top-links">
               <a class="nav-link" :href="`${lp}/guide/`" data-cta="docs" data-cta-location="nav">{{ t.navDocs }}</a>
-              <a class="nav-link" :href="`${lp}/guide/demo.html`" data-cta="demo" data-cta-location="nav">{{ t.navDemo }}</a>
-              <a class="nav-link" :href="`${lp}/guide/alternatives.html`">{{ t.ftCompareLabel }}</a>
             </nav>
           </div>
           <VPNavBarSearch class="homev2-search" />
