@@ -124,6 +124,54 @@ if (!redisAvailable) {
       expect(second.body.success).toBe(false);
     });
 
+    test("a proxy verifies through headers, and every failure is a 403", async () => {
+      const r = await redeem(SITE_A);
+      const check = async (method, headers) => {
+        const res = await app.handle(
+          new Request(`http://localhost/${SITE_A}/siteverify`, {
+            method,
+            headers,
+          }),
+        );
+        return {
+          status: res.status,
+          cache: res.headers.get("cache-control"),
+          body: await res.json(),
+        };
+      };
+      for (const headers of [
+        {},
+        { "x-cap-secret": SECRET_A, "x-cap-token": "junk" },
+        { "x-cap-secret": SECRET_B, "x-cap-token": r.body.token },
+        { "x-cap-secret": SECRET_A, "x-cap-token": `${SITE_A}:x:y` },
+      ]) {
+        const res = await check("GET", headers);
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+        expect(res.cache).toBe("no-store");
+      }
+      const ok = await check("GET", {
+        "x-cap-secret": SECRET_A,
+        "x-cap-token": r.body.token,
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body.success).toBe(true);
+      expect(ok.cache).toBe("no-store");
+      const again = await check("POST", {
+        "x-cap-secret": SECRET_A,
+        "x-cap-token": r.body.token,
+      });
+      expect(again.status).toBe(403);
+    });
+
+    test("json bodies keep their status codes", async () => {
+      const res = await post(`/${SITE_A}/siteverify`, {
+        secret: SECRET_A,
+        response: `${SITE_A}:x:y`,
+      });
+      expect(res.status).toBe(404);
+    });
+
     test("a token cannot be verified with another key's secret or path", async () => {
       const r = await redeem(SITE_A);
       const wrongSecret = await post("/siteverify", {

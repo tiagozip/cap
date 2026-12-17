@@ -84,7 +84,29 @@ A valid token returns `{ "success": true }`. A token can be verified once, and i
 | 404 | `Token not found` | The token was already used or never existed |
 | 403 | `Token expired` | The token is older than 2 hours |
 
-`/siteverify` accepts 1,000 requests per 10 seconds from each IP address. To manage keys from scripts or an AI agent, use the [REST API](./options.md#api) or the [MCP server](./options.md#mcp-server).
+### Verify from a reverse proxy {#verify-from-a-proxy}
+
+Auth hooks like nginx `auth_request`, Envoy `ext_authz`, Traefik `forwardAuth` and Caddy `forward_auth` can't build a JSON body, so `/siteverify` also takes the secret and the token as headers, with `GET` or `POST`. The proxy adds `X-Cap-Secret` from its own config, and your page sends the widget's token as `X-Cap-Token` with the protected request. In this mode every failure is a 403, so the hook denies it.
+
+```nginx
+location = /_cap {
+    internal;
+    proxy_pass https://cap.example.com/abc123/siteverify;
+    proxy_set_header X-Cap-Secret "<secret key>";
+    proxy_set_header X-Cap-Token $http_x_cap_token;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+}
+
+location /signup {
+    auth_request /_cap;
+    proxy_pass http://app;
+}
+```
+
+A plain HTML form can't set a header, so the page has to send the request with `fetch`. [Account checks](./account-siteverify.md) need the JSON body and don't work in this mode.
+
+To manage keys from scripts or an AI agent, use the [REST API](./options.md#api) or the [MCP server](./options.md#mcp-server).
 
 ## Updates
 
