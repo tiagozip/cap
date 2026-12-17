@@ -75,12 +75,6 @@ if (!process.env.CAP_WORKERD_CHILD) {
         return { success: true };
       },
     },
-    SITEVERIFY_LIMIT: {
-      limit: async ({ key }) => {
-        limited.push(["siteverify", key]);
-        return { success: true };
-      },
-    },
   };
   const ctx = () => {
     const pending = [];
@@ -178,25 +172,26 @@ if (!process.env.CAP_WORKERD_CHILD) {
     const worker = await load();
     const shared = { "cf-connecting-ip": "2a06:98c0:3600::103" };
     await worker.fetch(
-      request("/key/siteverify", { ...shared, "cf-worker": "a.example" }),
+      request("/key/challenge", { ...shared, "cf-worker": "a.example" }),
       env,
       ctx(),
     );
     await worker.fetch(
-      request("/key/siteverify", { ...shared, "cf-worker": "b.example" }),
+      request("/key/challenge", { ...shared, "cf-worker": "b.example" }),
       env,
       ctx(),
     );
-    await worker.fetch(request("/key/siteverify", shared), env, ctx());
+    await worker.fetch(request("/key/challenge", shared), env, ctx());
     await worker.fetch(
       request("/key/challenge", { "cf-worker": "spoofed.example" }),
       env,
       ctx(),
     );
+    await worker.fetch(request("/key/siteverify", shared), env, ctx());
     expect(limited).toEqual([
-      ["siteverify", "2a06:98c0:3600:0::/64|a.example"],
-      ["siteverify", "2a06:98c0:3600:0::/64|b.example"],
-      ["siteverify", "2a06:98c0:3600:0::/64"],
+      ["edge", "2a06:98c0:3600:0::/64|a.example"],
+      ["edge", "2a06:98c0:3600:0::/64|b.example"],
+      ["edge", "2a06:98c0:3600:0::/64"],
       ["edge", "203.0.113.7"],
     ]);
   });

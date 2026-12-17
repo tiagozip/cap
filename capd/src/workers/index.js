@@ -63,9 +63,8 @@ export default {
       ctx.waitUntil(loadSettingsCaches().catch(() => {}));
     }
     const ip = getClientIp(request);
-    const limiter = new URL(request.url).pathname.endsWith("/siteverify")
-      ? env.SITEVERIFY_LIMIT
-      : env.EDGE_LIMIT;
+    const limiter =
+      !new URL(request.url).pathname.endsWith("/siteverify") && env.EDGE_LIMIT;
     if (ip && limiter) {
       const bucket = rateLimitBucket(ip);
       const worker =

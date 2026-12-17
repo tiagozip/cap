@@ -79,7 +79,7 @@ Most of capd works the same on Workers.
 | Instance settings | Apply within 10 seconds |
 | Key settings and lists | Apply within 5 seconds |
 | `/siteverify` CORS origins | Apply within 60 seconds |
-| Rate limits | On top of capd's own limits, Cloudflare allows 60 requests per 10 seconds from each IP, or 1,000 per 10 seconds for `/siteverify` |
+| Rate limits | On top of capd's own limits, Cloudflare allows 60 requests per 10 seconds from each IP, and `/siteverify` has no limit |
 | Background jobs | Event pruning, widget file updates, update checks and feeds run every 30 minutes |
 | Webhook retries | 2, within about 5 seconds |
 | Event exports | 20,000 rows instead of 100,000 |
