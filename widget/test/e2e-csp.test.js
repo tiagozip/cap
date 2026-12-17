@@ -158,7 +158,7 @@ w.addEventListener("error", (e) => {
       rejected: { code: "instr_csp_blocked", error: true },
     });
     expect(out.ms).toBeLessThan(5_000);
-    expect(out.label).toBe("Blocked by this page");
+    expect(out.label).toBe("Blocked by this website");
     expect(
       out.logs.some(
         (l) =>

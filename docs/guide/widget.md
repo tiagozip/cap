@@ -164,6 +164,20 @@ Each event is a `CustomEvent` that bubbles and crosses the shadow DOM boundary.
 
 A token from capd is valid for 2 hours. When it expires, the widget empties the hidden input and fires `reset`.
 
+## States
+
+| State | What the visitor sees |
+| --- | --- |
+| Ready | An empty checkbox and **Verify you're human**. |
+| Verifying | The checkbox turns into a ring that fills as solving progresses, next to **Verifying...**. After 5 seconds the label changes to **Still working on it…**. |
+| Verified | The ring closes into a green check, next to **You're a human**. |
+| Failed | A red cross and the reason, such as **Something went wrong. Retry** or **No connection. Retry**. Clicking the widget starts a new attempt. |
+| Expired | **Expired. Verify again**, once the token runs out. |
+| Blocked | The reason, such as **Couldn't verify this browser**, with a **Get help** link to the [troubleshooting page](#attributes). |
+| Submitted without verifying | When `required` blocks a submit, the widget scrolls into view, takes focus and gets a blue outline, and **Please verify you're human** appears above it. Both last 4 seconds or until verification starts. |
+
+When the visitor's system asks for reduced motion, the widget switches between states without any animation.
+
 ## Attributes
 
 | Attribute | Default | What it does |
@@ -173,11 +187,12 @@ A token from capd is valid for 2 hours. When it expires, the widget empties the 
 | `data-cap-hidden-field-name` | `cap-token` | Name of the hidden form input. |
 | `data-cap-lang` | The browser's language | Forces a [language](#languages), such as `de`. |
 | `data-cap-i18n-<key>` | | Replaces one [label](#labels). |
-| `data-cap-troubleshooting-url` | Cap's troubleshooting page | Where the **Troubleshoot** link points when a solve is blocked or rejected. |
+| `data-cap-troubleshooting-url` | Cap's troubleshooting page | Where the **Get help** link points when a solve is blocked or rejected. |
 | `data-cap-disable-haptics` | Off | Turns off vibration on phones. |
+| `data-cap-theme` | Your page's `color-scheme` | Pins the [theme](#styling) to `light` or `dark`. |
 | `required` | Off | Blocks form submission until the widget is solved. |
 
-The default **Troubleshoot** link passes Cap's troubleshooting page a diagnostic report in the URL fragment, with the widget version, page address, browser, attributes and failure reason. A custom URL gets no report.
+The default **Get help** link passes Cap's troubleshooting page a diagnostic report in the URL fragment, with the widget version, page address, browser, attributes and failure reason. A custom URL gets no report.
 
 ## Languages
 
@@ -203,51 +218,62 @@ To change a label, set its `data-cap-i18n-<key>` attribute. The attribute replac
 | --- | --- | --- |
 | `initial-state` | Verify you're human | Before the visitor clicks |
 | `verifying-label` | Verifying... | While solving |
+| `slow-label` | Still working on it… | While solving, after 5 seconds |
 | `solved-label` | You're a human | After a solve |
-| `error-label` | Error. Try again. | After a failed solve |
-| `csp-error-label` | Blocked by this page | When the page's [policy](#content-security-policy) blocks the instrumentation frame |
-| `required-label` | Please verify you're human | The browser's message when `required` blocks a submit |
-| `troubleshooting-label` | Troubleshoot | The link under a blocked solve |
+| `failed-label` | Something went wrong | After a failed solve. `error-label` also sets it. |
+| `offline-label` | No connection | After a solve fails because the visitor is offline |
+| `timeout-label` | Took too long | After the instrumentation check times out |
+| `retry-label` | Retry | After a failed solve, next to the reason |
+| `expired-label` | Expired | After the token expires |
+| `verify-again-label` | Verify again | After the token expires, next to **Expired** |
+| `blocked-label` | Couldn't verify this browser | When the server rejects the solve and gives a reason |
+| `instr-error-label` | Couldn't start verification | When the instrumentation check fails to run |
+| `unavailable-label` | Verification unavailable | When the endpoint is missing or refuses the challenge request |
+| `csp-error-label` | Blocked by this website | When the page's [policy](#content-security-policy) blocks the instrumentation frame |
+| `required-label` | Please verify you're human | The browser's message and the tip above the checkbox when `required` blocks a submit |
+| `troubleshooting-label` | Get help | The link under a blocked solve |
 | `wasm-disabled` | Enable WASM for significantly faster solving | Banner shown when the browser has WebAssembly turned off. It has no translations. |
 | `group-aria-label` | Cap verification | Screen readers, the widget as a whole |
 | `verify-aria-label` | Click to verify you're a human | Screen readers, before the click |
 | `verifying-aria-label` | Verifying you're a human, please wait | Screen readers, while solving |
 | `verified-aria-label` | We have verified you're a human, you may now continue | Screen readers, after a solve |
 | `error-aria-label` | An error occurred, please try again | Screen readers, after a failed solve |
+| `expired-aria-label` | Verification expired, click to verify again | Screen readers, after the token expires |
 
 ## Styling
 
-The widget draws itself in a shadow root, and you style it with CSS variables on `cap-widget`. It has no dark theme of its own. This example switches to dark colors when the visitor's system is in dark mode:
+The widget draws itself in a shadow root, so the page's own CSS doesn't reach it. It's light unless your page opts into dark with the CSS `color-scheme` property or a `color-scheme` meta tag. With `color-scheme: light dark`, it follows the visitor's system setting. With `color-scheme: dark`, it's always dark. If your site has its own theme switch, pin the widget to match with `data-cap-theme="light"` or `data-cap-theme="dark"`.
+
+To restyle it, set CSS variables on `cap-widget`. A variable set this way applies to both themes, so put dark colors under a selector that matches only your dark theme:
 
 ```css
-@media (prefers-color-scheme: dark) {
-  cap-widget {
-    --cap-background: #1c1c1e;
-    --cap-border-color: #3a3a3c;
-    --cap-color: #f2f2f7;
-    --cap-checkbox-background: #2c2c2e;
-    --cap-spinner-color: #f2f2f7;
-    --cap-spinner-background-color: #3a3a3c;
-  }
+cap-widget {
+  --cap-border-radius: 8px;
+  --cap-spinner-color: #4f46e5;
+}
+
+.dark cap-widget {
+  --cap-spinner-color: #a5b4fc;
 }
 ```
 
-| Variable | Default | What it styles |
+| Variable | Default, light / dark | What it styles |
 | --- | --- | --- |
-| `--cap-background`, `--cap-color` | `#fdfdfd`, `#212121` | Background and text |
-| `--cap-border-color`, `--cap-border-radius` | `#dddddd8f`, `14px` | Widget border |
+| `--cap-background`, `--cap-color` | `#fdfdfd`, `#212121` / `#1c1c1f`, `#ececef` | Background and text |
+| `--cap-border-color`, `--cap-border-radius` | `#dddddd8f` / `#34343a`, radius `14px` | Widget border |
 | `--cap-widget-width`, `--cap-widget-height` | `260px`, `58px` | Widget size |
 | `--cap-widget-padding`, `--cap-gap` | `14px`, `15px` | Space inside the widget, and between the checkbox and the label |
 | `--cap-font` | The system font | Text |
-| `--cap-font-size`, `--cap-font-weight` | `15px`, `500` | Label text |
+| `--cap-font-size`, `--cap-font-weight` | `15px`, `500` | Label text. A label too long for one line wraps onto a second. |
 | `--cap-checkbox-size`, `--cap-checkbox-margin` | `25px`, `2px` | Checkbox size and the space above and below it |
-| `--cap-checkbox-border`, `--cap-checkbox-border-radius` | `1px solid #aaaaaad1`, `6px` | Checkbox border |
-| `--cap-checkbox-background` | `#fafafa91` | Checkbox background |
-| `--cap-spinner-color`, `--cap-spinner-background-color` | `#000`, `#eee` | Progress ring and the track behind it |
+| `--cap-checkbox-border`, `--cap-checkbox-border-radius` | `1.5px solid`, in the text color mixed 40% into the background, radius `7px` | Checkbox border |
+| `--cap-checkbox-background` | `transparent` | Checkbox background |
+| `--cap-spinner-color`, `--cap-spinner-background-color` | The text color, `#ececef` / `#2f2f35` | Progress ring and the track behind it |
 | `--cap-spinner-thickness` | `3` | Stroke width of the progress ring, without a unit |
-| `--cap-focus-ring` | `#0066cc` | Keyboard focus outline |
-| `--cap-troubleshoot-color` | `#0050a0` | **Troubleshoot** link |
-| `--cap-invalid-border-color`, `--cap-invalid-ring-color` | `#f55b50`, `rgba(245, 91, 80, 0.2)` | Border and ring when `required` blocks a submit |
+| `--cap-checkmark`, `--cap-error-cross` | Built-in animated marks | Images shown after a solve and after a failure, as CSS `url()` values |
+| `--cap-focus-ring` | `#0066cc` / `#5aa2ff` | Keyboard focus outline |
+| `--cap-troubleshoot-color` | `#0b5cad` / `#7db3ff` | **Get help** link, and the outline when `required` blocks a submit |
+| `--cap-invalid-border-color`, `--cap-invalid-ring-color` | The link color, and the link color at 22% | Border and ring when `required` blocks a submit |
 
 For anything the variables don't cover, select one of the four shadow parts with `::part()`: `trigger`, `checkbox`, `label` and `troubleshoot`.
 

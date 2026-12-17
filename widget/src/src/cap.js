@@ -602,6 +602,22 @@
     #abort = null;
     #idleRefreshes = 0;
     #refreshOnVisible = false;
+    #shownState = "";
+    #flowAnim = null;
+    #slowTimer = null;
+    #invalidTimer = null;
+    #schemeQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
+    #handleScheme = () => {
+      if (!this.#div) return;
+      this.#div.classList.add("theme-switch");
+      this.#div.offsetWidth;
+      requestAnimationFrame(() => this.#div.classList.remove("theme-switch"));
+    };
+    #verifyingAt = 0;
+    #slow = false;
+    #tip = null;
+    #tipTimer = null;
+    #challengeStatus = 0;
 
     get #hasHaptics() {
       return (
@@ -716,6 +732,7 @@
         );
       }
       const pending = (async () => {
+        this.#challengeStatus = 0;
         const raw = await capFetch(`${apiEndpoint}challenge${wasmCompiles ? "" : "?wasm=0"}`, {
           method: "POST",
           signal: signal ?? this.#abort?.signal,
@@ -726,6 +743,7 @@
         } catch {
           throw _err("challenge_parse_error", "Failed to parse challenge response from server");
         }
+        this.#challengeStatus = raw.status ?? 0;
         if (resp.error) throw _err("network_error", resp.error);
         resp._apiEndpoint = apiEndpoint;
         if (this.#speculative !== spec) return resp;
@@ -1074,7 +1092,7 @@
       this.#tokenExpires = this.#speculative.tokenExpires;
       const expiresIn = this.#speculative.tokenExpires - Date.now();
       if (this.#resetTimer) clearTimeout(this.#resetTimer);
-      this.#resetTimer = setTimeout(() => this.reset(), expiresIn);
+      this.#resetTimer = setTimeout(() => this.#expire(), expiresIn);
 
       this.#trigger.setAttribute(
         "aria-label",
@@ -1106,6 +1124,7 @@
         "data-cap-worker-count",
         "data-cap-i18n-initial-state",
         "required",
+        "data-cap-theme",
       ];
     }
 
@@ -1190,6 +1209,10 @@
       if (name === "required") {
         this.#updateValidity();
       }
+
+      if (name === "data-cap-theme") {
+        this.#handleScheme();
+      }
     }
 
     async connectedCallback() {
@@ -1207,6 +1230,7 @@
       this.addEventListeners();
       this.initialize();
       this.#trigger.removeAttribute("disabled");
+      this.#trigger.removeAttribute("aria-disabled");
 
       const workers = this.getAttribute("data-cap-worker-count");
       const parsedWorkers = workers ? parseInt(workers, 10) : null;
@@ -1223,6 +1247,7 @@
 
       this.addEventListener("invalid", this.#handleInvalid);
       document.addEventListener("visibilitychange", this.#handleVisibility);
+      this.#schemeQuery?.addEventListener("change", this.#handleScheme);
     }
 
     #handleVisibility = () => {
@@ -1231,17 +1256,26 @@
       this.#prefetch();
     };
 
-    #handleInvalid = () => {
+    #handleInvalid = (e) => {
       if (!this.#div) return;
-      try {
-        this.scrollIntoView({ behavior: "smooth", block: "center" });
-      } catch {
-        this.scrollIntoView();
+      if (this.#tip?.showPopover && !this.#shownState) {
+        e?.preventDefault();
+        this.#showTip();
+      }
+      const r = this.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight) {
+        try {
+          this.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+        } catch {
+          this.scrollIntoView();
+        }
       }
       this.#div.classList.remove("invalid");
       void this.#div.offsetWidth;
       this.#div.classList.add("invalid");
-      setTimeout(() => this.#div?.classList.remove("invalid"), 1500);
+      this.#trigger?.focus({ preventScroll: true });
+      clearTimeout(this.#invalidTimer);
+      this.#invalidTimer = setTimeout(() => this.#div?.classList.remove("invalid"), 4000);
     };
 
     solve() {
@@ -1482,6 +1516,7 @@
             }).catch(() => {});
 
             const csp = instrFail.__error === "csp_blocked";
+            const timedOut = !instrFail.__error && !instrFail.__blocked;
             this.#lastServerFailure = {
               instrFailure: {
                 error: instrFail.__error ?? null,
@@ -1490,22 +1525,28 @@
                 blockReason: instrFail.blockReason ?? null,
               },
             };
-            this.updateUIBlocked(
-              csp
-                ? this.getI18nText(
-                    "csp-error-label",
-                    this.#i18n?.["error-label"] || "Blocked by this page",
-                  )
-                : this.getI18nText("error-label", "Error"),
-              true,
+            const errorAria = this.getI18nText(
+              "error-aria-label",
+              "An error occurred, please try again",
             );
-            this.#trigger.setAttribute(
-              "aria-label",
-              this.getI18nText(
-                "error-aria-label",
-                "An error occurred, please try again",
-              ),
-            );
+            if (timedOut) {
+              this.#showRetry(
+                "error",
+                this.getI18nText("retry-label", "Retry"),
+                this.getI18nText("timeout-label", "Took too long"),
+                errorAria,
+              );
+            } else {
+              this.updateUIBlocked(
+                csp
+                  ? this.getI18nText("csp-error-label", "Blocked by this website")
+                  : instrFail.__blocked
+                    ? this.getI18nText("blocked-label", "Couldn't verify this browser")
+                    : this.getI18nText("instr-error-label", "Couldn't start verification"),
+                true,
+              );
+              this.#trigger.setAttribute("aria-label", errorAria);
+            }
             const instrCode = instrFail.__error
               ? `instr_${instrFail.__error}`
               : instrFail.__blocked
@@ -1588,7 +1629,7 @@
           this.#tokenExpires = new Date(resp.expires).getTime();
           const expiresIn = this.#tokenExpires - Date.now();
           if (expiresIn > 0 && expiresIn < 24 * 60 * 60 * 1000) {
-            this.#resetTimer = setTimeout(() => this.reset(), expiresIn);
+            this.#resetTimer = setTimeout(() => this.#expire(), expiresIn);
           } else {
             this.error("Invalid expiration time", "invalid_expires");
           }
@@ -1967,7 +2008,8 @@
       );
       this.#trigger.setAttribute("aria-live", "polite");
       this.#trigger.setAttribute("disabled", "true");
-      this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></svg></div><p part="label" class="label-wrapper"><span class="label active"></span></p>`;
+      this.#trigger.setAttribute("aria-disabled", "true");
+      this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(-90 16 16)"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></g></svg><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path class="flow ok" d="M16 2A14 14 0 1 1 16 30A14 14 0 1 1 16 2C20 2 21.5 6.56 23.8 9.2L13.4 20.6L8.4 15.6"></path><path class="flow err" d="M16 2A14 14 0 1 1 16 30A14 14 0 1 1 16 2C20 2 19 8 21.5 10.5L10.5 21.5"></path><path class="x2 err" pathLength="1" d="M10.5 10.5L21.5 21.5"></path><path class="bang ring" pathLength="1" d="M16 3.5a12.5 12.5 0 1 1 0 25a12.5 12.5 0 1 1 0-25"></path><path class="bang" pathLength="1" d="M16 10v7"></path><path class="bang dot" pathLength="1" d="M16 21.6v.1"></path><path class="again" pathLength="1" d="M25 16a9 9 0 1 1-2.64-6.36L25 12.3"></path><path class="again head" pathLength="1" d="M25 6.8v5.5h-5.5"></path></svg></div><p part="label" class="label-wrapper"><span class="label active"></span></p>`;
       this.#trigger.querySelector(".label").textContent = this.getI18nText(
         "initial-state",
         "Verify you're human",
@@ -1995,10 +2037,16 @@
       this.#credits.textContent = "Cap";
       this.#div.appendChild(this.#credits);
 
+      this.#tip = document.createElement("div");
+      this.#tip.className = "cap-tip";
+      this.#tip.setAttribute("role", "status");
+      if (this.#tip.showPopover) this.#tip.popover = "manual";
+      this.#shownState = "";
+
       const style = document.createElement("style");
       if (pageString("CAP_CSS_NONCE")) style.nonce = pageString("CAP_CSS_NONCE");
       style.textContent = `%%capCSS%%`;
-      this.#shadow.replaceChildren(style, this.#div);
+      this.#shadow.replaceChildren(style, this.#div, this.#tip);
 
       this.#enforceCredits();
       setTimeout(() => this.#enforceCredits(), 100);
@@ -2029,6 +2077,7 @@
       this.#trigger.addEventListener("click", () => {
         if (!this.#trigger.hasAttribute("disabled")) this.solve().catch(() => {});
       });
+      this.#trigger.addEventListener("pointerdown", () => this.#hideTip());
       this.#trigger.addEventListener("mousedown", () => {
         if (!this.#trigger.hasAttribute("disabled") && this.#hasHaptics) {
           navigator.vibrate(5);
@@ -2094,6 +2143,7 @@
       if (prefersReducedMotion()) {
         const current = wrapper.querySelector(".label.active");
         if (current) {
+          current.className = "label active";
           current.textContent = text;
         } else {
           const span = document.createElement("span");
@@ -2105,6 +2155,7 @@
       }
 
       const current = wrapper.querySelector(".label.active");
+      if (current && current.textContent === text) return;
 
       const next = document.createElement("span");
       next.className = "label";
@@ -2117,10 +2168,197 @@
       if (current) {
         current.classList.remove("active");
         current.classList.add("exit");
-        current.addEventListener("transitionend", () => current.remove(), {
-          once: true,
-        });
+        const drop = () => current.remove();
+        current.addEventListener("transitionend", drop, { once: true });
+        setTimeout(drop, 550);
       }
+    }
+
+    #enterState(state) {
+      const from = this.#shownState;
+      this.#shownState = state;
+      this.#div.classList.remove("retry", "again");
+      this.#hideTip();
+      if (state) {
+        clearTimeout(this.#invalidTimer);
+        this.#div.classList.remove("invalid");
+      }
+      if (from === state) return;
+
+      this.#flowAnim?.cancel();
+      this.#flowAnim = null;
+      this.#div.classList.remove("sweeping");
+      const cs = getComputedStyle(this.#div);
+      this.#div.classList.toggle("custom-done", !!cs.getPropertyValue("--cap-checkmark").trim());
+      this.#div.classList.toggle("custom-error", !!cs.getPropertyValue("--cap-error-cross").trim());
+      const flow = state === "done" || state === "error"
+        ? this.#trigger.querySelector(`.mark .flow.${state === "done" ? "ok" : "err"}`)
+        : null;
+      const swept = from === "verifying" && performance.now() - this.#verifyingAt > 180;
+      this.#div.classList.toggle("direct", !!flow && !swept);
+      const circle = this.#trigger.querySelector(".progress-ring-circle");
+      const x2 = this.#trigger.querySelector(".mark .x2");
+      if (x2) x2.style.animationDelay = "";
+      if (flow && circle && swept && !prefersReducedMotion() && flow.animate) {
+        const C = 2 * Math.PI * 14;
+        const L = state === "done" ? 121.55 : 114.32;
+        const k = state === "done" ? 22.5 : 15.56;
+        const off = Number.parseFloat(getComputedStyle(circle).strokeDashoffset);
+        const left = Number.isNaN(off) ? 0 : Math.min(1, Math.max(0, off / C));
+        const head = C * (1 - left);
+        const early = left > 0.02;
+        const fill = early ? Math.round(110 + 170 * left) : 0;
+        const span = fill + 420;
+        const base = state === "done" ? 520 : 480;
+        const extra = span - base;
+        const frame = (lo, hi, offset, easing) => ({
+          strokeDasharray: `${hi - lo}px ${L}px`,
+          strokeDashoffset: `${-lo}px`,
+          offset,
+          easing,
+        });
+        const sweep = "cubic-bezier(0.4, 0.12, 0.25, 1)";
+        this.#flowAnim = flow.animate(
+          early
+            ? [
+                frame(0, head, 0, "cubic-bezier(0.3, 0.7, 0.4, 1)"),
+                frame(0, C, fill / span, sweep),
+                frame(L - k, L, 1),
+              ]
+            : [frame(0, head, 0, sweep), frame(L - k, L, 1)],
+          { duration: span, fill: "backwards" },
+        );
+        if (x2) x2.style.animationDelay = `${400 + extra}ms`;
+        if (early) {
+          const anim = this.#flowAnim;
+          flow.style.transition = "none";
+          this.#div.classList.add("sweeping");
+          void flow.getBoundingClientRect();
+          flow.style.transition = "";
+          const watch = () => {
+            if (this.#flowAnim !== anim) return;
+            const cs = getComputedStyle(flow);
+            const end = Number.parseFloat(cs.strokeDasharray) - Number.parseFloat(cs.strokeDashoffset);
+            if (end < C - 1.5 && anim.playState === "running") return requestAnimationFrame(watch);
+            this.#div.classList.remove("sweeping");
+          };
+          requestAnimationFrame(watch);
+        }
+      }
+      if (circle && (state === "" || (state === "verifying" && from !== ""))) {
+        this.#div.classList.add("instant");
+        circle.style.strokeDashoffset = "87.96";
+        void circle.getBoundingClientRect();
+        this.#div.classList.remove("instant");
+      }
+
+      clearTimeout(this.#slowTimer);
+      this.#slow = false;
+      if (state === "verifying") {
+        this.#verifyingAt = performance.now();
+        this.#slowTimer = setTimeout(() => {
+          if (this.#shownState !== "verifying") return;
+          this.#slow = true;
+          this.animateLabel(this.getI18nText("slow-label", "Still working on it…"));
+        }, 5000);
+      }
+    }
+
+    #fitLabel() {
+      const wrapper = this.#trigger?.querySelector(".label-wrapper");
+      const label = wrapper?.querySelector(".label.active");
+      if (!label) return;
+      let two = false;
+      if (this.#div.classList.contains("has-troubleshoot") || this.#div.classList.contains("retry")) {
+        this.#div.classList.remove("two-lines");
+        const st = getComputedStyle(label);
+        const ctx = document.createElement("canvas").getContext("2d");
+        if (ctx) {
+          ctx.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+          two = ctx.measureText(label.textContent).width > wrapper.clientWidth;
+        }
+      }
+      this.#div.classList.toggle("two-lines", two);
+    }
+
+    #showRetry(state, act, why, aria, again = false) {
+      if (!this.#div || !this.#trigger) return;
+      this.updateUI(state, `${why}. ${act}`);
+      this.#div.classList.add("retry");
+      this.#div.classList.toggle("again", again);
+      const label = this.#trigger.querySelector(".label-wrapper .label.active");
+      if (label) {
+        const w = document.createElement("span");
+        w.className = "why";
+        w.textContent = why;
+        const stop = document.createElement("span");
+        stop.className = "stop";
+        stop.textContent = ". ";
+        const a = document.createElement("span");
+        a.className = "act";
+        a.textContent = act;
+        label.classList.add("split");
+        label.replaceChildren(w, stop, a);
+      }
+      this.#trigger.setAttribute("aria-label", aria);
+      this.#fitLabel();
+    }
+
+    #expire() {
+      this.reset();
+      this.#showRetry(
+        "",
+        this.getI18nText("verify-again-label", "Verify again"),
+        this.getI18nText("expired-label", "Expired"),
+        this.getI18nText("expired-aria-label", "Verification expired, click to verify again"),
+        true,
+      );
+    }
+
+    #showTip() {
+      const tip = this.#tip;
+      const box = this.#trigger?.querySelector(".checkbox");
+      if (!tip?.showPopover || !box || this.#shownState) return;
+      tip.textContent = this.getI18nText("required-label", "Please verify you're human");
+      clearTimeout(this.#tipTimer);
+      try {
+        tip.showPopover();
+      } catch {
+        return;
+      }
+      this.#placeTip();
+      void tip.offsetWidth;
+      tip.classList.add("on");
+      this.#tipTimer = setTimeout(() => this.#hideTip(), 4000);
+      window.addEventListener("scroll", this.#placeTip, { passive: true, capture: true });
+      window.addEventListener("resize", this.#hideTipNow, { once: true });
+      window.addEventListener("pointerdown", this.#hideTipNow, { once: true, capture: true });
+    }
+
+    #placeTip = () => {
+      const tip = this.#tip;
+      const b = this.#trigger?.querySelector(".checkbox")?.getBoundingClientRect();
+      if (!tip || !b) return;
+      const rtl = getComputedStyle(this.#div).direction === "rtl";
+      tip.style.left = `${rtl ? b.right + 6 - tip.offsetWidth : b.left - 6}px`;
+      tip.style.top = `${this.#div.getBoundingClientRect().top - tip.offsetHeight - 10}px`;
+    };
+
+    #hideTipNow = () => this.#hideTip();
+
+    #hideTip() {
+      const tip = this.#tip;
+      clearTimeout(this.#tipTimer);
+      if (!tip?.classList.contains("on")) return;
+      tip.classList.remove("on");
+      window.removeEventListener("scroll", this.#placeTip, { capture: true });
+      window.removeEventListener("resize", this.#hideTipNow);
+      window.removeEventListener("pointerdown", this.#hideTipNow, { capture: true });
+      this.#tipTimer = setTimeout(() => {
+        try {
+          tip.hidePopover();
+        } catch {}
+      }, 160);
     }
 
     updateUI(state, text, disabled = false) {
@@ -2128,15 +2366,19 @@
 
       this.#div.setAttribute("data-state", state);
       this.#div.classList.remove("has-troubleshoot");
+      this.#enterState(state);
 
       this.animateLabel(text);
+      this.#fitLabel();
 
       if (this.#troubleshootLink) this.#troubleshootLink.hidden = true;
 
       if (disabled) {
         this.#trigger.setAttribute("disabled", "true");
+        this.#trigger.setAttribute("aria-disabled", "true");
       } else {
         this.#trigger.removeAttribute("disabled");
+        this.#trigger.removeAttribute("aria-disabled");
       }
     }
 
@@ -2145,15 +2387,15 @@
 
       this.#div.setAttribute("data-state", "error");
       this.#trigger.removeAttribute("disabled");
-
-      this.animateLabel(label);
+      this.#trigger.removeAttribute("aria-disabled");
+      this.#enterState("error");
 
       if (this.#troubleshootLink) {
         if (showTroubleshooting) {
           this.#troubleshootLink.setAttribute("href", this.#troubleshootHref());
           this.#troubleshootLink.textContent = this.getI18nText(
             "troubleshooting-label",
-            "Troubleshoot",
+            "Get help",
           );
           this.#troubleshootLink.hidden = false;
           this.#div.classList.add("has-troubleshoot");
@@ -2162,6 +2404,9 @@
           this.#div.classList.remove("has-troubleshoot");
         }
       }
+
+      this.animateLabel(label);
+      this.#fitLabel();
     }
 
     handleProgress(event) {
@@ -2181,8 +2426,11 @@
       const wrapper = this.#trigger.querySelector(".label-wrapper");
       if (wrapper) {
         const activeLabel = wrapper.querySelector(".label.active");
-        if (activeLabel) {
-          activeLabel.textContent = `${this.getI18nText("verifying-label", "Verifying...")}`;
+        const text = this.#slow
+          ? this.getI18nText("slow-label", "Still working on it…")
+          : this.getI18nText("verifying-label", "Verifying...");
+        if (activeLabel && this.#shownState === "verifying" && activeLabel.textContent !== text) {
+          activeLabel.textContent = text;
         }
       }
 
@@ -2259,25 +2507,44 @@
     }
 
     handleError(event) {
-      this.updateUI(
-        "error",
-        this.getI18nText("error-label", "Error. Try again."),
-      );
+      const code = event?.detail?.code;
+      const message = `${event?.detail?.message ?? ""}`;
+      const status = this.#challengeStatus;
+      const aria = this.getI18nText("error-aria-label", "An error occurred, please try again");
       if (
-        event?.detail?.code === "invalid_solution" &&
+        code === "missing_endpoint" ||
+        code === "challenge_unsupported" ||
+        (code === "network_error" && [400, 401, 403, 404].includes(status))
+      ) {
+        this.updateUIBlocked(this.getI18nText("unavailable-label", "Verification unavailable"), true);
+        this.#troubleshootLink?.setAttribute(
+          "href",
+          this.#troubleshootHref({ code, message, status }),
+        );
+      } else if (
+        code === "invalid_solution" &&
         this.#lastServerFailure?.reason &&
         this.#troubleshootLink
       ) {
+        this.updateUIBlocked(this.getI18nText("blocked-label", "Couldn't verify this browser"), true);
         this.#troubleshootLink.setAttribute(
           "href",
-          this.#troubleshootHref({ code: event.detail.code, message: event.detail.message }),
+          this.#troubleshootHref({ code, message }),
         );
-        this.#troubleshootLink.textContent = this.getI18nText(
-          "troubleshooting-label",
-          "Troubleshoot",
+      } else {
+        const offline =
+          navigator.onLine === false ||
+          (code === "network_error" && !status) ||
+          (code === "solve_failed" && /fetch|network|load failed/i.test(message));
+        this.#showRetry(
+          "error",
+          this.getI18nText("retry-label", "Retry"),
+          offline
+            ? this.getI18nText("offline-label", "No connection")
+            : this.getAttribute("data-cap-i18n-error-label") ||
+                this.getI18nText("failed-label", "Something went wrong"),
+          aria,
         );
-        this.#troubleshootLink.hidden = false;
-        this.#div?.classList.add("has-troubleshoot");
       }
       this.executeAttributeCode("onerror", event);
 
@@ -2285,7 +2552,7 @@
     }
 
     handleReset(event) {
-      this.updateUI("", this.getI18nText("initial-state", "I'm a human"));
+      this.updateUI("", this.getI18nText("initial-state", "Verify you're human"));
       this.#trigger?.setAttribute(
         "aria-label",
         this.getI18nText("verify-aria-label", "Click to verify you're a human"),
@@ -2344,7 +2611,10 @@
 
     disconnectedCallback() {
       this.#abort?.abort();
+      clearTimeout(this.#slowTimer);
+      this.#hideTip();
       document.removeEventListener("visibilitychange", this.#handleVisibility);
+      this.#schemeQuery?.removeEventListener("change", this.#handleScheme);
       this.removeEventListener("progress", this.boundHandleProgress);
       this.removeEventListener("solve", this.boundHandleSolve);
       this.removeEventListener("error", this.boundHandleError);
