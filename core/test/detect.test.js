@@ -1156,6 +1156,27 @@ describe("detectAutomation headless research checks", () => {
     expect(r.riskFlags).toEqual(["document_intercepted", "cdp_console_trap"]);
   });
 
+  test("driver click markers and chromedriver globals fail", () => {
+    for (const [au, id] of [
+      [1, "driver_flash"],
+      [2, "chromedriver_globals"],
+    ]) {
+      const S = human();
+      S.host.au = au;
+      const r = detectAutomation(S);
+      expect(r.pass).toBe(false);
+      expect(r.blockedBy).toEqual([id]);
+    }
+  });
+
+  test("a clean or missing driver bitmask passes", () => {
+    for (const au of [0, undefined, "1", null]) {
+      const S = human();
+      S.host.au = au;
+      expect(detectAutomation(S).pass).toBe(true);
+    }
+  });
+
   test("a worker reporting another webgl renderer is a mismatch", () => {
     const S = human();
     S.mainNav = nav({ gl: "Intel Iris OpenGL Engine" });
