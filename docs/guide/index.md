@@ -150,6 +150,16 @@ A valid token returns `{ "success": true }`. On keys with behavior scoring or ru
 
 If you're moving from reCAPTCHA, `/siteverify` takes the same `secret` and `response` fields, so your verification code only needs the new URL.
 
+### Actions {#actions}
+
+Without an action, a token solved on your newsletter form also passes `/siteverify` on your login endpoint. Give each widget a [`data-cap-action`](./widget.md#attributes), such as `data-cap-action="login"`, and send the action you expect with the check:
+
+```json
+{ "secret": "<secret>", "response": "<token>", "action": "login" }
+```
+
+A token solved for another action, or for none, fails with `Action mismatch`. Every successful response also includes the token's `action`, so you can compare it yourself instead. With [header verification](./capd/index.md#verify-from-a-proxy), send the expected action as `X-Cap-Action`. Actions need capd, since `capjs-core` on its own has no `/siteverify`.
+
 ### Verification errors
 
 A failed check returns `success: false` and an `error` message:

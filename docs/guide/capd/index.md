@@ -86,7 +86,7 @@ A valid token returns `{ "success": true }`. A token can be verified once, and i
 
 ### Verify from a reverse proxy {#verify-from-a-proxy}
 
-Auth hooks like nginx `auth_request`, Envoy `ext_authz`, Traefik `forwardAuth` and Caddy `forward_auth` can't build a JSON body, so `/siteverify` also takes the secret and the token as headers, with `GET` or `POST`. The proxy adds `X-Cap-Secret` from its own config, and your page sends the widget's token as `X-Cap-Token` with the protected request. In this mode every failure is a 403, so the hook denies it.
+Auth hooks like nginx `auth_request`, Envoy `ext_authz`, Traefik `forwardAuth` and Caddy `forward_auth` can't build a JSON body, so `/siteverify` also takes the secret and the token as headers, with `GET` or `POST`. The proxy adds `X-Cap-Secret` from its own config, and your page sends the widget's token as `X-Cap-Token` with the protected request. In this mode every failure is a 403, so the hook denies it. To accept only tokens solved for one [action](../index.md#actions), the proxy also adds `X-Cap-Action`.
 
 ```nginx
 location = /_cap {

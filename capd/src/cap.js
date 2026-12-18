@@ -358,7 +358,13 @@ export const capServer = new Elysia({
             ? hashwxD / baseD
             : count / baseCount) * 10,
         ) / 10;
+      const action =
+        typeof query?.action === "string" &&
+        /^[\w./-]{1,64}$/.test(query.action)
+          ? query.action
+          : null;
       const extra = {
+        ...(action && { a: action }),
         ...(paid > 1 && { hx: paid }),
         ...(network.skipped && { hs: 1 }),
         ...(paid < factor - 0.05 && { hc: 1 }),
@@ -850,6 +856,7 @@ export const capServer = new Elysia({
           ? decision.rule.id
           : (decision.matched[0] ?? "");
       const record = JSON.stringify({
+        ...(typeof claims?.x?.a === "string" && { ac: claims.x.a }),
         e: tokenExpires,
         f: flags,
         ...(behavior && { s: behavior.score, v: behavior.verdict }),
