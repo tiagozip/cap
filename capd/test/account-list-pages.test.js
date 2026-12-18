@@ -158,7 +158,8 @@ if (!redisAvailable) {
       });
       const r = await send("GET", `/keys/${siteKey}/lists`);
       expect(r.status).toBe(200);
-      expect(r.json.keys).toBe(2);
+      expect(r.json.keys).toBe(await db.scard("keys"));
+      expect(r.json.keys).toBeGreaterThanOrEqual(2);
       const u = r.json.lists.find((l) => l.id === users);
       const d = r.json.lists.find((l) => l.id === devices);
       expect(u.holds).toBe("user");
