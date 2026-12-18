@@ -733,7 +733,12 @@
       }
       const pending = (async () => {
         this.#challengeStatus = 0;
-        const raw = await capFetch(`${apiEndpoint}challenge${wasmCompiles ? "" : "?wasm=0"}`, {
+        const query = new URLSearchParams();
+        if (!wasmCompiles) query.set("wasm", "0");
+        const action = this.getAttribute("data-cap-action");
+        if (action) query.set("action", action);
+        const qs = query.toString();
+        const raw = await capFetch(`${apiEndpoint}challenge${qs ? `?${qs}` : ""}`, {
           method: "POST",
           signal: signal ?? this.#abort?.signal,
         });
@@ -2676,6 +2681,10 @@
 
       if (config.apiEndpoint) {
         widget.setAttribute("data-cap-api-endpoint", config.apiEndpoint);
+      }
+
+      if (config.action) {
+        widget.setAttribute("data-cap-action", config.action);
       }
 
       if (!el && !widget.hasAttribute("data-cap-disable-haptics")) {
