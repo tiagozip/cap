@@ -185,6 +185,7 @@ When the visitor's system asks for reduced motion, the widget switches between s
 | `data-cap-api-endpoint` | None | Your server's endpoint. Required unless you set [`CAP_CUSTOM_FETCH`](#options). |
 | `data-cap-worker-count` | The number of CPU cores, or 8 if the browser doesn't report it | Number of Web Workers that solve in parallel. Values above the number of cores or above 16 are ignored. |
 | `data-cap-hidden-field-name` | `cap-token` | Name of the hidden form input. |
+| `data-cap-action` | None | Names the form, such as `login` or `signup`. capd signs it into the token, so `/siteverify` can [reject a token solved on another form](./index.md#actions). Letters, digits, `_`, `.`, `/` and `-`, up to 64 characters. |
 | `data-cap-lang` | The browser's language | Forces a [language](#languages), such as `de`. |
 | `data-cap-i18n-<key>` | | Replaces one [label](#labels). |
 | `data-cap-troubleshooting-url` | Cap's troubleshooting page | Where the **Get help** link points when a solve is blocked or rejected. |
