@@ -201,6 +201,8 @@ if (!redisAvailable) {
     });
 
     test("rejects a malformed nonce alongside valid ones", async () => {
+      const body = await mint();
+      const valid = asSolutions(await solveAll(body));
       for (const bad of [
         "-1",
         "1.5",
@@ -209,12 +211,20 @@ if (!redisAvailable) {
         null,
         "99999999999999999999999",
       ]) {
-        const body = await mint();
-        const solutions = asSolutions(await solveAll(body));
-        solutions[0] = { protocol: "hashwx", nonce: bad };
+        const solutions = [
+          { protocol: "hashwx", nonce: bad },
+          ...valid.slice(1),
+        ];
         const res = await redeem({ token: body.token, format: 2, solutions });
         expect(res.success).toBeFalsy();
+        expect(res.error).toMatch(/^Invalid solutions?$/);
       }
+      const ok = await redeem({
+        token: body.token,
+        format: 2,
+        solutions: valid,
+      });
+      expect(ok.success).toBe(true);
     });
 
     test("rejects a replayed token", async () => {
