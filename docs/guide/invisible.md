@@ -64,7 +64,7 @@ Without `element`, Cap creates a hidden `<cap-widget>`, adds it to the page and 
 
 | Member | What it does |
 | --- | --- |
-| `cap.solve(options?)` | Fetches and solves a challenge. Resolves to `{ success, token }`. `options.action` sets the [action](./index.md#actions) for this solve and later ones, so one instance can serve several forms. A held token is only reused for the same action. |
+| `cap.solve(options?)` | Fetches and solves a challenge. Resolves to `{ success, token }`. `options.action` overrides the [action](./index.md#actions) for this call only, so one instance can serve several forms. A held token is only reused for the same action. |
 | `cap.token` | The token from the last solve, or `null`. |
 | `cap.reset()` | Clears the token. |
 | `cap.widget` | The `<cap-widget>` element behind the instance. |
