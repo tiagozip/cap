@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
                     ><template v-for="{ w, i } in line" :key="i"><span class="w" :style="`--i: ${i}`">{{ w }}</span>{{ " " }}</template></span
                   >
                 </h1>
-                <p class="lead">{{ t.heroLead }}</p>
+                <p class="lead"><span>{{ t.heroLead }}</span> <span>{{ t.heroLeadEnd }}</span></p>
                 <div class="actions">
                   <button type="button" class="btn btn-ghost prompt-btn" :class="{ 'is-copied': promptCopied }" @click="copyPrompt">
                     <span class="pb-stack" aria-hidden="true">
@@ -1191,6 +1191,11 @@ html.home-v2-active main.main {
   font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.1875rem);
   color: #a6adc8;
   text-wrap: balance;
+}
+@media (min-width: 768px) {
+  #homev2 .lead > span {
+    display: block;
+  }
 }
 #homev2 .hero-copy .actions {
   justify-content: center;
