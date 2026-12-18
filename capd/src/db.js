@@ -10,7 +10,8 @@ const redisUrl = valkeyUrl();
 const sentinels = valkeySentinels();
 const clientOptions = {
   ...valkeyOptions(),
-  ...(sentinels && { autoReconnect: false, enableOfflineQueue: false }),
+  autoReconnect: false,
+  enableOfflineQueue: false,
 };
 const prefix = process.env.REDIS_PREFIX || "";
 const hidden = (url) => url.replace(/\/\/[^@/]*@/, "//");
