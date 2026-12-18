@@ -591,6 +591,7 @@
     #field;
     #solving = false;
     #inflight = null;
+    #callAction = null;
     #eventHandlers;
     #internals;
 
@@ -735,7 +736,7 @@
         this.#challengeStatus = 0;
         const query = new URLSearchParams();
         if (!wasmCompiles) query.set("wasm", "0");
-        const action = this.getAttribute("data-cap-action");
+        const action = this.#callAction ?? this.getAttribute("data-cap-action");
         if (action) query.set("action", action);
         const qs = query.toString();
         const raw = await capFetch(`${apiEndpoint}challenge${qs ? `?${qs}` : ""}`, {
@@ -1284,15 +1285,13 @@
     };
 
     solve(options) {
-      const action = options?.action;
-      if (
-        typeof action === "string" &&
-        action !== (this.getAttribute("data-cap-action") ?? "")
-      ) {
+      const fallback = this.getAttribute("data-cap-action") ?? "";
+      const want =
+        typeof options?.action === "string" ? options.action : fallback;
+      if (want !== (this.#callAction ?? fallback)) {
         if (this.#inflight)
           return this.#inflight.catch(() => {}).then(() => this.solve(options));
-        if (action) this.setAttribute("data-cap-action", action);
-        else this.removeAttribute("data-cap-action");
+        this.#callAction = want === fallback ? null : want;
         if (this.token || this.#speculative) this.reset();
       }
       if (this.token && this.#tokenExpires - Date.now() > 5000)

@@ -54,28 +54,32 @@ if (process.env.SKIP_E2E || !chromium) {
     server?.stop(true);
   });
 
-  test("solve takes an action and only reuses a token solved for the same one", async () => {
+  test("an action passed to solve applies to that call only", async () => {
     const page = await browser.newPage();
     await page.goto(baseUrl);
-    const tokens = await page.evaluate(async () => {
+    const r = await page.evaluate(async () => {
       const cap = new Cap({ apiEndpoint: "/cap/", action: "login" });
       const a = (await cap.solve()).token;
       const b = (await cap.solve({ action: "login" })).token;
       const c = (await cap.solve({ action: "signup" })).token;
       const d = (await cap.solve()).token;
-      const e = (await cap.solve({ action: "" })).token;
-      return { a, b, c, d, e };
+      const e = (await cap.solve()).token;
+      const f = (await cap.solve({ action: "" })).token;
+      const attr = cap.widget.getAttribute("data-cap-action");
+      const bare = new Cap({ apiEndpoint: "/cap/" });
+      await bare.solve({ action: "login" });
+      await bare.solve();
+      return { a, b, c, d, e, f, attr, bareAttr: bare.widget.getAttribute("data-cap-action") };
     });
-    expect(tokens.a).toBeTruthy();
-    expect(tokens.b).toBe(tokens.a);
-    expect(tokens.c).not.toBe(tokens.a);
-    expect(tokens.d).toBe(tokens.c);
-    expect(tokens.e).not.toBe(tokens.c);
-    expect(actions).toEqual([
-      "login",
-      "signup",
-      null,
-    ]);
+    expect(r.a).toBeTruthy();
+    expect(r.b).toBe(r.a);
+    expect(r.c).not.toBe(r.a);
+    expect(r.d).not.toBe(r.c);
+    expect(r.e).toBe(r.d);
+    expect(r.f).not.toBe(r.d);
+    expect(r.attr).toBe("login");
+    expect(r.bareAttr).toBeNull();
+    expect(actions).toEqual(["login", "signup", "login", null, "login", null]);
     await page.close();
   }, 30_000);
 }
