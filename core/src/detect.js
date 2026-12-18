@@ -928,6 +928,20 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
+  const au = isNum(host?.au) ? host.au : 0;
+  add(
+    "driver_flash",
+    !(au & 1),
+    au & 1
+      ? "nodriver or zendriver drew its click marker in the page"
+      : "absent",
+  );
+  add(
+    "chromedriver_globals",
+    !(au & 2),
+    au & 2 ? "chromedriver read its cdc_ globals" : "absent",
+  );
+
   add(
     "webmcp_testing",
     S.mct !== true,
