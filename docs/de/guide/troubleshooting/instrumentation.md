@@ -1,6 +1,6 @@
 ---
 layout: false
-title: Troubleshooting
+title: Browser-Prüfung
 description: "Finde heraus, warum Cap deinen Browser blockiert hat. Diese Seite prüft deinen Browser und sagt dir, was du tun kannst."
 head:
   - - meta

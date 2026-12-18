@@ -1,6 +1,6 @@
 ---
 layout: false
-title: Troubleshooting
+title: 浏览器检查
 description: "了解 Cap 为什么拦截了你的浏览器。此页面会检查你的浏览器并告诉你该怎么做。"
 head:
   - - meta
