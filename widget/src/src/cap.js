@@ -1283,7 +1283,18 @@
       this.#invalidTimer = setTimeout(() => this.#div?.classList.remove("invalid"), 4000);
     };
 
-    solve() {
+    solve(options) {
+      const action = options?.action;
+      if (
+        typeof action === "string" &&
+        action !== (this.getAttribute("data-cap-action") ?? "")
+      ) {
+        if (this.#inflight)
+          return this.#inflight.catch(() => {}).then(() => this.solve(options));
+        if (action) this.setAttribute("data-cap-action", action);
+        else this.removeAttribute("data-cap-action");
+        if (this.token || this.#speculative) this.reset();
+      }
       if (this.token && this.#tokenExpires - Date.now() > 5000)
         return Promise.resolve({ success: true, token: this.token });
       if (this.token) this.reset();
