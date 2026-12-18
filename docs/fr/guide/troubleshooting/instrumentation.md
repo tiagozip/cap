@@ -1,6 +1,6 @@
 ---
 layout: false
-title: Troubleshooting
+title: Vérification du navigateur
 description: "Découvrez pourquoi Cap a bloqué votre navigateur. Cette page vérifie votre navigateur et vous dit quoi essayer."
 head:
   - - meta
