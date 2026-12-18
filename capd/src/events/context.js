@@ -37,8 +37,9 @@ export function getClientIp(request, srv) {
   return socketIp ? unmapIpv4(socketIp) : null;
 }
 
-export function parseUA(ua) {
-  if (!ua) return { platform: null, os: null, browser: null };
+export function parseUA(raw) {
+  if (!raw) return { platform: null, os: null, browser: null };
+  const ua = String(raw).slice(0, 512);
 
   let os = null;
   if (/iPad/.test(ua)) os = "iPadOS";
@@ -61,7 +62,7 @@ export function parseUA(ua) {
   else if (/SamsungBrowser\//.test(ua)) browser = "Samsung Internet";
   else if (/\bFirefox\/|\bFxiOS\//.test(ua)) browser = "Firefox";
   else if (/\bChrome\/|\bCriOS\//.test(ua)) browser = "Chrome";
-  else if (/\bVersion\/[\d.]+.*Safari\//.test(ua)) browser = "Safari";
+  else if (/\bVersion\/\d/.test(ua) && /Safari\//.test(ua)) browser = "Safari";
   else if (/^Mozilla\//.test(ua)) browser = "Other";
   else browser = "Non-browser";
 
@@ -101,7 +102,7 @@ export function setVisitorSalt(value) {
 
 export async function requestContext(request, srv) {
   const ip = getClientIp(request, srv) || "";
-  const ua = request.headers.get("user-agent") || "";
+  const ua = (request.headers.get("user-agent") || "").slice(0, 512);
   const hs = proxyHeaders();
   let country = hs.countryHeader ? request.headers.get(hs.countryHeader) : null;
   let asnRaw = hs.asnHeader ? request.headers.get(hs.asnHeader) : null;
