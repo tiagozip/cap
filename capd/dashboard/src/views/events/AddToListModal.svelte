@@ -106,7 +106,6 @@ async function add() {
     }
     id = created.id;
     lists = [...lists, { id, name, count: 0 }];
-    listLimit = lists.length;
     pick = id;
     cache = null;
   }
