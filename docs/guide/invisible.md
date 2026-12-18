@@ -46,6 +46,7 @@ Invisible solves have no click on a widget, so [behavior scoring](./instrumentat
 | Key | What it does |
 | --- | --- |
 | `apiEndpoint` | Your server's endpoint. Required unless you set [`CAP_CUSTOM_FETCH`](./widget.md#options), even when you pass an `element`. Without either, the constructor throws. |
+| `action` | Same as [`data-cap-action`](./index.md#actions). |
 | Any `data-cap-*` attribute | Set on the widget as an attribute. |
 
 For example, this limits the solve to 4 workers:
