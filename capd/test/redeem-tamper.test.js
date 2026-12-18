@@ -164,6 +164,38 @@ if (!redisAvailable) {
       expect(again.status).toBe(403);
     });
 
+    test("an ext_authz proxy that appends the request path still verifies", async () => {
+      const r = await redeem(SITE_A);
+      const send = (path, method, token, body) =>
+        app.handle(
+          new Request(`http://localhost${path}`, {
+            method,
+            headers: {
+              "x-cap-secret": SECRET_A,
+              "x-cap-token": token,
+              "content-type": "application/json",
+            },
+            body,
+          }),
+        );
+      const bad = await send(
+        `/${SITE_B}/siteverify/signup`,
+        "POST",
+        r.body.token,
+      );
+      expect(bad.status).toBe(403);
+      const ok = await send(
+        `/${SITE_A}/siteverify/signup/step`,
+        "PUT",
+        r.body.token,
+        JSON.stringify({ secret: "x", response: "y" }),
+      );
+      expect(ok.status).toBe(200);
+      expect((await ok.json()).success).toBe(true);
+      const again = await send(`/siteverify/signup`, "DELETE", r.body.token);
+      expect(again.status).toBe(403);
+    });
+
     test("json bodies keep their status codes", async () => {
       const res = await post(`/${SITE_A}/siteverify`, {
         secret: SECRET_A,

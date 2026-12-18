@@ -104,6 +104,8 @@ location /signup {
 }
 ```
 
+Envoy, Istio and kgateway append the original request path to `path_prefix`, so with `path_prefix: /abc123/siteverify` a check for `POST /signup` arrives as `POST /abc123/siteverify/signup`. capd accepts any method and any path after `/siteverify/` in header mode, and ignores the request body there.
+
 A plain HTML form can't set a header, so the page has to send the request with `fetch`. [Account checks](./account-siteverify.md) need the JSON body and don't work in this mode.
 
 To manage keys from scripts or an AI agent, use the [REST API](./options.md#api) or the [MCP server](./options.md#mcp-server).

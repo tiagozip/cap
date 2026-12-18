@@ -171,4 +171,6 @@ export const siteverifyServer = new Elysia({
   },
 })
   .post("/:siteKey?/siteverify", verify)
-  .get("/:siteKey?/siteverify", verify);
+  .get("/:siteKey?/siteverify", verify)
+  .all("/siteverify/*", (ctx) => verify({ ...ctx, body: null }))
+  .all("/:siteKey/siteverify/*", (ctx) => verify({ ...ctx, body: null }));
