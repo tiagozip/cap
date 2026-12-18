@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hands</title>
+<base href="/hands/">
+<link rel="icon" href="data:,">
+<script>
+  addEventListener('DOMContentLoaded', () => {
+    const box = document.querySelector('.copy');
+    const caption = parent !== window ? parent.document.querySelector('.tb-c-mcp .mcp-copy') : null;
+    const mirror = () => {
+      if (!caption || !frameElement) return;
+      const c = caption.getBoundingClientRect();
+      const f = frameElement.getBoundingClientRect();
+      Object.assign(box.style, {
+        left: `${c.left - f.left}px`, top: `${c.top - f.top}px`,
+        width: `${c.width}px`, height: `${c.height}px`
+      });
+      window.handsRelayout?.();
+    };
+    if (caption) new ResizeObserver(mirror).observe(caption);
+    addEventListener('resize', mirror);
+    mirror();
+    const stage = document.querySelector('.stage');
+    const done = () => stage.matches('[data-live], [data-error]');
+    const tell = () => parent.postMessage('hands-ready', location.origin);
+    if (done()) return tell();
+    new MutationObserver((_, seen) => {
+      if (!done()) return;
+      seen.disconnect();
+      tell();
+    }).observe(stage, { attributeFilter: ['data-live', 'data-error'] });
+  });
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "/hands/three/build/three.module.min.js",
+  "/hands/three/build/three.core.js": "/hands/three/build/three.core.min.js",
+  "three/addons/": "/hands/three/examples/jsm/"
+} }
+</script>
+<style>
+  @font-face { font-family: "OpenMono"; src: url("/mono-normal.woff2") format("woff2"); font-display: swap; }
+  :root {
+    --surface: #1a1a29; --ink: #cdd6f4; --mid: #a6adc8; --light: #7f849c; --faint: #45475a;
+    --label: #6c7086; --part: #585b70; --sheet: #6c7086; --sheet-key: #45475a; --rule: #2c2d40;
+    --accent: #89b4fa; --hair: 1px; --margin: 28px;
+    --mono: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: dark;
+  }
+  @media (resolution >= 2dppx) { :root { --hair: 0.5px; } }
+  * { box-sizing: border-box; letter-spacing: 0.02em; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+  body { font: 400 12px/1.25 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+  .hero { position: relative; height: 100%; }
+  .stage {
+    position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: pan-y;
+    &[data-dragging] { cursor: grabbing; }
+    & canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  }
+  .cursor {
+    position: absolute; inset: 0; pointer-events: none;
+    &::before, &::after {
+      content: ''; position: absolute;
+      background: color-mix(in srgb, var(--ink) 10%, transparent);
+    }
+    &::before { top: 0; bottom: 0; left: 0; width: var(--hair); transform: translateX(var(--x)); }
+    &::after { left: 0; right: 0; top: 0; height: var(--hair); transform: translateY(var(--y)); }
+    & span {
+      position: absolute;
+      left: min(calc(var(--x) + 6px), calc(100% - 84px));
+      top: min(calc(var(--y) + 4px), calc(100% - 16px));
+      font-size: 10px; white-space: nowrap; color: var(--sheet);
+    }
+  }
+  .copy { position: absolute; pointer-events: none; }
+  .stage canvas, .overlay { opacity: 0; transition: opacity 0.6s; }
+  .stage[data-live] canvas { opacity: 1; }
+  .overlay { display: none; }
+  .notice { display: none; }
+  .overlay {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; overflow: visible; user-select: none; -webkit-user-select: none;
+    font-family: var(--mono); font-variant-numeric: tabular-nums;
+    & .label { font-size: 9px; fill: var(--label); pointer-events: auto; }
+    & .part { font-size: 8px; fill: var(--part); }
+    & .leader { fill: none; stroke: var(--rule); stroke-width: var(--hair); stroke-dasharray: 3 2; }
+    & .marker { fill: var(--surface); stroke: var(--part); stroke-width: var(--hair); }
+    & .leader.active, & .marker.active { stroke: var(--accent); }
+    & .marker.active { fill: var(--accent); }
+    & text.active, & text.active .part { fill: var(--ink); }
+    & .sheet, & .sheet-datum, & .sheet-leader {
+      fill: none; stroke: var(--rule); stroke-width: var(--hair);
+    }
+    & .sheet-datum { stroke-dasharray: 12 3 2 3; }
+    & .sheet-leader { stroke-dasharray: 3 2; }
+    & .sheet-fill { fill: var(--surface); }
+    & .sheet-text, & .sheet-key { font-size: 10px; fill: var(--sheet); }
+    & .sheet-key { fill: var(--sheet-key); }
+  }
+  @media (width < 960px) { :root { --margin: 16px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .stage canvas, .overlay { transition: none; }
+  }
+</style>
+</head>
+<body>
+<section class="hero">
+  <div class="stage" role="img" aria-label="Line drawing of a robotic hand and a human hand reaching for each other">
+    <canvas></canvas>
+    <p class="notice" hidden></p>
+    <div class="cursor" hidden><span></span></div>
+  </div>
+  <div class="copy"></div>
+</section>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
