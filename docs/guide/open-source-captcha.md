@@ -65,6 +65,8 @@ More detail is in [Cap vs ALTCHA](./alternatives/altcha.md).
 
 mCAPTCHA uses the same variable-difficulty proof-of-work idea. Its core is licensed under AGPL-3.0, and its client libraries use permissive licenses. It is still before version 1.0, releases are infrequent, and its widget bundle is larger than Cap's or ALTCHA's.
 
+More detail is in [Cap vs mCAPTCHA](./alternatives/mcaptcha.md).
+
 ### Anubis
 
 Anubis is an open-source proof-of-work check that sits in front of a whole site or path at the reverse proxy, mainly to stop AI crawlers. It isn't a form CAPTCHA and doesn't include a standalone verification server. You can run Anubis in front of a site and put Cap's widget on the forms inside it.
