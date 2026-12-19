@@ -420,6 +420,7 @@ const compareSidebar = (loc) => {
         ["Altcha", "altcha"],
         ["FriendlyCaptcha", "friendlycaptcha"],
         ["SilentShield", "silentshield"],
+        ["mCaptcha", "mcaptcha"],
         ["Anubis", "anubis"],
       ].map(([text, slug]) => ({ text, link: `${p}/guide/alternatives/${slug}.md` })),
     },
@@ -816,6 +817,7 @@ export default withMermaid({
               "guide/alternatives/altcha",
               "guide/alternatives/friendlycaptcha",
               "guide/alternatives/silentshield",
+              "guide/alternatives/mcaptcha",
               "guide/alternatives/anubis",
               "about",
             ].map((page) => ({ text: page, link: `/${page}.md` })),
@@ -864,7 +866,12 @@ export default withMermaid({
     const canonical = `https://trycap.dev/${pageData.relativePath}`
       .replace(/index\.md$/, "")
       .replace(/\.md$/, ".html");
+    const markdownHref = canonical.endsWith("/")
+      ? "https://trycap.dev/llms.txt"
+      : canonical.replace(/\.html$/, ".md");
     const head = [
+      ["link", { rel: "alternate", type: "text/markdown", href: markdownHref }],
+      ["link", { rel: "alternate", type: "text/plain", title: "llms.txt", href: "https://trycap.dev/llms.txt" }],
       ["meta", { property: "og:title", content: title }],
       ["meta", { property: "og:description", content: description }],
       ["meta", { property: "og:url", content: canonical }],

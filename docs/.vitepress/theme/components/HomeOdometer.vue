@@ -118,9 +118,9 @@ onBeforeUnmount(() => {
       ><template v-for="(p, i) in parts" :key="'d' in p ? `d${p.place}` : `s${i}`"
         ><span v-if="'d' in p" class="odo-col"
           ><span class="odo-strip" :data-place="p.place" :style="{ '--o': p.d, '--p': p.place }"
-            ><span v-for="n in 20" :key="n">{{ (n - 1) % 10 }}</span></span
+            ><span v-for="n in 20" :key="n" :data-d="(n - 1) % 10"></span></span
           ></span
-        ><span v-else class="odo-sep">{{ p.s }}</span></template
+        ><span v-else class="odo-sep" :data-s="p.s"></span></template
       ></span
     >
   </span>
@@ -148,6 +148,12 @@ onBeforeUnmount(() => {
 }
 #homev2 .odo-sep {
   font-variant-numeric: normal;
+}
+#homev2 .odo-sep::before {
+  content: attr(data-s);
+}
+#homev2 .odo-strip > span::before {
+  content: attr(data-d);
 }
 #homev2 .odo-col {
   display: inline-block;
