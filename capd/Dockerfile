@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG BUN_VERSION=1.4.5
+ARG BUN_VERSION=1.5.0
 
 FROM oven/bun:${BUN_VERSION}-slim AS base
 WORKDIR /usr/src/app
