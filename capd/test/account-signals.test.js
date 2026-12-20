@@ -25,6 +25,9 @@ describe("ip kinds", () => {
     ]);
     expect(ipKinds({ ip: "193.32.249.1", asn: 39351 })).toEqual(["vpn"]);
     expect(ipKinds({ ip: "185.220.101.5", asn: 64500 })).toEqual(["tor"]);
+    expect(
+      ipKinds({ ip: "2a00:da00:f460:f800::1", asn: 8560, country: "T1" }),
+    ).toEqual(["datacenter", "tor"]);
     expect(ipKinds({ ip: "109.70.100.2", asn: 208323 })).toEqual(["tor"]);
     expect(ipKinds({ ip: "81.84.1.1", asn: 2860, asn_org: "NOS" })).toEqual([]);
   });

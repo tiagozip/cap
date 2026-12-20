@@ -206,7 +206,11 @@ export const countryNames = {
 };
 
 export const countryName = (code) =>
-  Object.hasOwn(countryNames, code) ? countryNames[code] : code;
+  code === "T1"
+    ? "Tor network"
+    : Object.hasOwn(countryNames, code)
+      ? countryNames[code]
+      : code;
 
 export const flagUrl = (code) =>
   /^[A-Za-z]{2}$/.test(code || "")
