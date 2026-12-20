@@ -69,8 +69,9 @@ export function parseIntel(text, kind) {
     .map((l) => (kind ? [kind, l] : l.split(/\s+/)));
 }
 
-export function ipKinds({ ip, asn, asn_org } = {}, headers) {
+export function ipKinds({ ip, asn, asn_org, country } = {}, headers) {
   const kinds = new Set();
+  if (country === "T1") kinds.add("tor");
   const addr = String(ip ?? "").toLowerCase();
   const n = Number(asn) || 0;
   for (const k of builtinAsns.get(n) ?? []) kinds.add(k);
