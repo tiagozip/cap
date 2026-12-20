@@ -253,6 +253,11 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       );
     if (!query.code_challenge || query.code_challenge_method !== "S256")
       return errorPage(set, "the app didn't send a PKCE S256 challenge.");
+    if (String(query.state ?? "").length > 4096)
+      return errorPage(
+        set,
+        "the app sent a state longer than 4096 characters.",
+      );
     const id = randomToken(18);
     await writeJson(
       `oauth:req:${id}`,
@@ -261,7 +266,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         clientName: client.client_name,
         redirectUri,
         challenge: String(query.code_challenge).slice(0, 128),
-        state: query.state ? String(query.state).slice(0, 500) : undefined,
+        state: query.state ? String(query.state) : undefined,
         readOnly: /(^|\s)read(\s|$)/.test(query.scope ?? ""),
         project: resourceProject(query.resource),
       },

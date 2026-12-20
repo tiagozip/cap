@@ -637,7 +637,7 @@ if (!redisAvailable) {
       .digest("base64url");
     const redirectUri = "http://127.0.0.1:33418/callback";
 
-    const authorize = async (scope) => {
+    const authorize = async (scope, state = "xyz", status = 302) => {
       const reg = await call("POST", "/oauth/register", {
         body: { client_name: "Test agent", redirect_uris: [redirectUri] },
       });
@@ -649,11 +649,12 @@ if (!redisAvailable) {
         redirect_uri: redirectUri.replace("33418", "40001"),
         code_challenge: challenge,
         code_challenge_method: "S256",
-        state: "xyz",
+        state,
         ...(scope && { scope }),
       });
       const go = await call("GET", `/oauth/authorize?${qs}`);
-      expect(go.status).toBe(302);
+      expect(go.status).toBe(status);
+      if (status !== 302) return {};
       const id = go.headers.get("location").split("/").pop();
       return { clientId, id };
     };
@@ -666,6 +667,17 @@ if (!redisAvailable) {
       expect(as.json.registration_endpoint).toBe(
         "http://localhost/oauth/register",
       );
+    });
+
+    test("the state comes back whole and oversized ones are refused", async () => {
+      const state = "s".repeat(978);
+      const { id } = await authorize(undefined, state);
+      const ok = await call("POST", `/server/oauth/requests/${id}`, {
+        auth: admin,
+        body: { allow: true, access: "read" },
+      });
+      expect(new URL(ok.json.redirect).searchParams.get("state")).toBe(state);
+      await authorize(undefined, "s".repeat(4097), 400);
     });
 
     test("an approved app signs in with PKCE and keeps access after a refresh", async () => {

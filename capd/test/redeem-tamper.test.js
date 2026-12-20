@@ -165,6 +165,16 @@ if (!redisAvailable) {
       expect(again.status).toBe(403);
     });
 
+    test("siteverify only answers on siteverify paths", async () => {
+      for (const method of ["GET", "POST"])
+        for (const path of ["/swagger", `/${SITE_A}`, "/server"]) {
+          const res = await app.handle(
+            new Request(`http://localhost${path}`, { method }),
+          );
+          expect(res.status).toBe(404);
+        }
+    });
+
     test("an ext_authz proxy that appends the request path still verifies", async () => {
       const r = await redeem(SITE_A);
       const send = (path, method, token, body) =>

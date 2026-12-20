@@ -34,7 +34,7 @@ const verify = async ({ body, headers, set, params }) => {
     return deny(400, "Missing required parameters");
   }
   const sitekey = parts[0];
-  if (params.siteKey && params.siteKey !== sitekey) {
+  if (params?.siteKey && params.siteKey !== sitekey) {
     return deny(404, "Invalid site key or secret");
   }
 
@@ -184,7 +184,9 @@ export const siteverifyServer = new Elysia({
     tags: ["Challenges"],
   },
 })
-  .post("/:siteKey?/siteverify", verify)
-  .get("/:siteKey?/siteverify", verify)
+  .post("/siteverify", verify)
+  .post("/:siteKey/siteverify", verify)
+  .get("/siteverify", verify)
+  .get("/:siteKey/siteverify", verify)
   .all("/siteverify/*", (ctx) => verify({ ...ctx, body: null }))
   .all("/:siteKey/siteverify/*", (ctx) => verify({ ...ctx, body: null }));
