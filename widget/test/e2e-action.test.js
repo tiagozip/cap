@@ -69,7 +69,16 @@ if (process.env.SKIP_E2E || !chromium) {
       const bare = new Cap({ apiEndpoint: "/cap/" });
       await bare.solve({ action: "login" });
       await bare.solve();
-      return { a, b, c, d, e, f, attr, bareAttr: bare.widget.getAttribute("data-cap-action") };
+      return {
+        a,
+        b,
+        c,
+        d,
+        e,
+        f,
+        attr,
+        bareAttr: bare.widget.getAttribute("data-cap-action"),
+      };
     });
     expect(r.a).toBeTruthy();
     expect(r.b).toBe(r.a);
@@ -80,6 +89,29 @@ if (process.env.SKIP_E2E || !chromium) {
     expect(r.attr).toBe("login");
     expect(r.bareAttr).toBeNull();
     expect(actions).toEqual(["login", "signup", "login", null, "login", null]);
+    await page.close();
+  }, 30_000);
+
+  test("prefetches after a solve call use the default action", async () => {
+    actions.length = 0;
+    const page = await browser.newPage();
+    await page.goto(baseUrl);
+    await page.evaluate(async () => {
+      const el = document.createElement("cap-widget");
+      el.setAttribute("data-cap-api-endpoint", "/cap/");
+      el.setAttribute("data-cap-action", "login");
+      document.body.append(el);
+      await new Promise((r) => setTimeout(r, 300));
+      await el.solve({ action: "signup" });
+      el.reset();
+    });
+    const before = actions.length;
+    await page.mouse.move(40, 40);
+    await page.mouse.move(80, 90);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(actions.slice(0, before)).toContain("signup");
+    expect(actions.length).toBeGreaterThan(before);
+    expect(actions.slice(before).every((a) => a === "login")).toBe(true);
     await page.close();
   }, 30_000);
 }
