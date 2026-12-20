@@ -1291,8 +1291,8 @@
       if (want !== (this.#callAction ?? fallback)) {
         if (this.#inflight)
           return this.#inflight.catch(() => {}).then(() => this.solve(options));
-        this.#callAction = want === fallback ? null : want;
         if (this.token || this.#speculative) this.reset();
+        this.#callAction = want === fallback ? null : want;
       }
       if (this.token && this.#tokenExpires - Date.now() > 5000)
         return Promise.resolve({ success: true, token: this.token });
@@ -1304,6 +1304,13 @@
             result ??
             Promise.reject(_err("solve_failed", "Cap couldn't get a token")),
         )
+        .catch((e) => {
+          if (this.#callAction !== null) {
+            this.#callAction = null;
+            if (this.#speculative) this.#resetSpeculativeState();
+          }
+          throw e;
+        })
         .finally(() => {
           if (this.#inflight === pending) this.#inflight = null;
         });
@@ -2613,6 +2620,7 @@
         clearTimeout(this.#speculativeTimer);
         this.#speculativeTimer = null;
       }
+      this.#callAction = null;
       if (this.#speculative) this.#resetSpeculativeState();
       this.token = null;
       this.#tokenExpires = 0;
