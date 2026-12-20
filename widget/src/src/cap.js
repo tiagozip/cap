@@ -719,10 +719,11 @@
       return session ? session.finalize() : Promise.resolve(null);
     }
 
-    #fetchChallenge(signal) {
+    #fetchChallenge(signal, action = this.getAttribute("data-cap-action")) {
       const spec = this.#speculative;
       if (!spec) return Promise.reject(_err("aborted", "aborted"));
       if (spec.fetchP) return spec.fetchP;
+      spec.action = action || null;
       const apiEndpoint = this.#endpoint();
       if (!apiEndpoint) {
         return Promise.reject(
@@ -736,7 +737,6 @@
         this.#challengeStatus = 0;
         const query = new URLSearchParams();
         if (!wasmCompiles) query.set("wasm", "0");
-        const action = this.#callAction ?? this.getAttribute("data-cap-action");
         if (action) query.set("action", action);
         const qs = query.toString();
         const raw = await capFetch(`${apiEndpoint}challenge${qs ? `?${qs}` : ""}`, {
@@ -1288,16 +1288,17 @@
       const fallback = this.getAttribute("data-cap-action") ?? "";
       const want =
         typeof options?.action === "string" ? options.action : fallback;
-      if (want !== (this.#callAction ?? fallback)) {
+      const action = want === fallback ? null : want;
+      if (action !== this.#callAction) {
         if (this.#inflight)
           return this.#inflight.catch(() => {}).then(() => this.solve(options));
-        if (this.token || this.#speculative) this.reset();
-        this.#callAction = want === fallback ? null : want;
+        if (this.token) this.reset();
       }
       if (this.token && this.#tokenExpires - Date.now() > 5000)
         return Promise.resolve({ success: true, token: this.token });
       if (this.token) this.reset();
       if (this.#inflight) return this.#inflight;
+      this.#callAction = action;
       const pending = this.#solve(false)
         .then(
           (result) =>
@@ -1305,10 +1306,7 @@
             Promise.reject(_err("solve_failed", "Cap couldn't get a token")),
         )
         .catch((e) => {
-          if (this.#callAction !== null) {
-            this.#callAction = null;
-            if (this.#speculative) this.#resetSpeculativeState();
-          }
+          this.#callAction = null;
           throw e;
         })
         .finally(() => {
@@ -1361,6 +1359,17 @@
 
           let solutions;
           let challengeResp;
+
+          const fallbackAction = this.getAttribute("data-cap-action") || null;
+          const action = (this.#callAction ?? fallbackAction) || null;
+          const specAction = this.#speculative.action;
+          if ((specAction === undefined ? fallbackAction : specAction) !== action) {
+            if (this.#speculativeTimer) {
+              clearTimeout(this.#speculativeTimer);
+              this.#speculativeTimer = null;
+            }
+            this.#resetSpeculativeState();
+          }
 
           if (
             this.#speculative.state === "done" &&
@@ -1472,7 +1481,7 @@
             }
           } else {
             if (!this.#speculative.challengeResp) {
-              await this.#fetchChallenge(signal);
+              await this.#fetchChallenge(signal, action);
             }
             if (signal?.aborted || !this.#speculative) return;
             challengeResp = this.#takeChallenge();

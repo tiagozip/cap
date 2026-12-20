@@ -114,4 +114,51 @@ if (process.env.SKIP_E2E || !chromium) {
     expect(actions.slice(before).every((a) => a === "login")).toBe(true);
     await page.close();
   }, 30_000);
+
+  test("a prefetch on returning to the tab ignores the last solve call's action", async () => {
+    actions.length = 0;
+    const page = await browser.newPage();
+    try {
+      await page.clock.install();
+      await page.goto(baseUrl);
+      await page.evaluate(() => {
+        const el = document.createElement("cap-widget");
+        el.id = "cap";
+        el.setAttribute("data-cap-api-endpoint", "/cap/");
+        el.setAttribute("data-cap-action", "login");
+        document.body.append(el);
+      });
+      const until = Date.now() + 5_000;
+      while (!actions.length && Date.now() < until) await Bun.sleep(50);
+      expect(actions).toEqual(["login"]);
+      await page.evaluate(() =>
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => true,
+        }),
+      );
+      await page.clock.fastForward(520_000);
+      await Bun.sleep(200);
+      expect(actions).toEqual(["login"]);
+      const token = await page.evaluate(
+        async () =>
+          (await document.getElementById("cap").solve({ action: "signup" }))
+            .token,
+      );
+      expect(token).toBeTruthy();
+      expect(actions).toEqual(["login", "signup"]);
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => false,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const later = Date.now() + 2_000;
+      while (actions.length < 3 && Date.now() < later) await Bun.sleep(50);
+      expect(actions).toEqual(["login", "signup", "login"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 }
