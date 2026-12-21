@@ -186,12 +186,13 @@ export async function setUpdateCheck({
 }) {
   await save({
     ...(enabled !== undefined && { enabled }),
+    ...(enabled === false && { lastSent: 0, failure: null }),
     ...(sidebar !== undefined && { sidebar }),
     ...(errorReports !== undefined && { errorReports }),
     ...(INTERVALS[interval] && { interval }),
   });
   forgetErrorSettings();
-  if (enabled === false) await db.send("DEL", [NOTICES]).catch(() => {});
+  if (enabled === false) await db.send("DEL", [NOTICES, LOCK]).catch(() => {});
   if (enabled === false || errorReports === false)
     await db.send("DEL", ["errors:pending", "errors:count"]).catch(() => {});
 }
