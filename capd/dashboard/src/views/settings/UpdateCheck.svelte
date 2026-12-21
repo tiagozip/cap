@@ -82,9 +82,11 @@ const state = $derived(
           : `${advisories.length} security fixes available`
         : notices?.latest
           ? `${notices.latest.version} is out`
-          : notices?.checkedAt
-            ? "Up to date"
-            : "First check in a minute",
+          : notices?.failure
+            ? "Last check failed"
+            : notices?.checkedAt
+              ? "Up to date"
+              : "First check in a minute",
 );
 
 const health = $derived(
@@ -96,7 +98,9 @@ const health = $derived(
         ? ["bad", "Security fix available"]
         : notices?.latest
           ? ["info", `${notices.latest.version} available`]
-          : ["ok", `Checked ${cadence}`],
+          : notices?.failure
+            ? ["warn", "Last check failed"]
+            : ["ok", `Checked ${cadence}`],
 );
 
 const save = async (body) => {
@@ -250,6 +254,13 @@ const release = () => {
           </dd>
           <dt class="text-muted-foreground">Last check</dt>
           <dd class="tabular-nums">{notices?.checkedAt ? ago(notices.checkedAt) : "Never"}</dd>
+          {#if notices?.failure}
+            <dt class="text-muted-foreground">Last failure</dt>
+            <dd class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+              <span class="tabular-nums">{ago(notices.failure.at)}</span>
+              <span class="text-muted-foreground">{notices.failure.reason}</span>
+            </dd>
+          {/if}
           <dt class="text-muted-foreground">Next check</dt>
           <dd class="tabular-nums">
             {#if !status.enabled}
