@@ -28,6 +28,7 @@ let ipdbSettings = null;
 let downloadProgress = { active: false, file: "", downloaded: 0, total: 0 };
 let lastDownloadError = null;
 let reloadTimer = null;
+const readerStamps = new Map();
 let intelStamp = "";
 let intelTimer = null;
 const RELOAD_INTERVAL = 2 * 60 * 60 * 1000;
@@ -108,18 +109,24 @@ export async function loadIPDB() {
   if (reloadTimer) clearInterval(reloadTimer);
   reloadTimer = setInterval(async () => {
     if (ipdbSettings?.mode && ipdbSettings.mode !== "ipinfo") {
-      console.log("[ipdb] Periodic reader reload");
-      await openReaders();
+      await openReaders({ onlyChanged: true });
     }
   }, RELOAD_INTERVAL);
 }
 
-async function openReaders() {
+async function openReaders({ onlyChanged = false } = {}) {
   let broken = false;
   const open = async (path, current) => {
     if (!existsSync(path)) return current;
+    const { mtimeMs, size } = statSync(path);
+    const stamp = `${mtimeMs}:${size}`;
+    if (onlyChanged && current && readerStamps.get(path) === stamp)
+      return current;
     try {
-      return await maxmind.open(path);
+      const reader = await maxmind.open(path);
+      readerStamps.set(path, stamp);
+      if (onlyChanged) console.log(`[ipdb] Reloaded ${path} after it changed`);
+      return reader;
     } catch (e) {
       console.warn(
         `[ipdb] ${path} is unreadable, downloading it again:`,
