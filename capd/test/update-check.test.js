@@ -233,6 +233,19 @@ if (!redisAvailable) {
       expect(n.advisories).toEqual([]);
     });
 
+    test("turning it back on checks again right away", async () => {
+      const before = pings.length;
+      await call("PUT", "/server/settings/update-check", {
+        body: { enabled: true },
+        auth: admin,
+      });
+      for (let i = 0; i < 50 && pings.length === before; i++)
+        await Bun.sleep(20);
+      await Bun.sleep(50);
+      expect(pings).toHaveLength(before + 1);
+      expect((await updateNotices()).checkedAt).toBeGreaterThan(0);
+    });
+
     test("CAP_UPDATE_CHECK=0 wins over the saved setting", async () => {
       await call("PUT", "/server/settings/update-check", {
         body: { enabled: true },
