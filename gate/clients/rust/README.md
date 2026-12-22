@@ -50,7 +50,7 @@ let layer = CapGateLayer::new(Options {
 | `prefix` | `CAP_GATE_PREFIX` or `/.cap/` | The gate's path prefix. Requests under it go straight to the gate. |
 | `timeout` | 3 seconds | Timeout for each call to the gate. |
 | `fail_open` | `true` | When the gate can't be reached, let the request through and log a warning with `tracing`. `false` answers 503. A gate that accepts the connection but times out always gets a 503. |
-| `skip` | none | Path prefixes that are never checked, such as health checks. |
+| `skip` | none | Path prefixes that are never checked, such as health checks. `/up` also skips `/upload`. |
 | `trusted_proxies` | none | CIDRs or IPs of your own reverse proxies. When the peer is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. An invalid entry panics in `CapGateLayer::new`. |
 
 ## Run the gate next to the app

@@ -24,6 +24,7 @@ public sealed class CapGateMiddleware(RequestDelegate next, IOptions<CapGateOpti
     };
 
     private static readonly Regex ValidHost = new(@"\A(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?\z", RegexOptions.CultureInvariant);
+    private static readonly Regex Ambiguous = new(@"%(?:2f|5c|2e|3b)|\\|;|//|/\.{1,2}(?:/|$)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private readonly CapGateOptions _options = options.Value;
 
@@ -35,7 +36,7 @@ public sealed class CapGateMiddleware(RequestDelegate next, IOptions<CapGateOpti
     public async Task InvokeAsync(HttpContext context)
     {
         var path = context.Request.Path.Value ?? "/";
-        if (_options.Skip.Any(s => path.StartsWith(s, StringComparison.Ordinal)))
+        if (_options.Skip.Any(s => path.StartsWith(s, StringComparison.Ordinal)) && !Ambiguous.IsMatch(path))
         {
             await next(context);
             return;

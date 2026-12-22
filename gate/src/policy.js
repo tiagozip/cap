@@ -166,6 +166,12 @@ const compileRule = (rule, options = {}) => {
       throw new Error(
         `rule "${rule.name}" uses ${key}, which Cap Gate doesn't support`,
       );
+  const lenient = action === "ALLOW" || Number(rule.weight?.adjust ?? 0) < 0;
+  const onEveryPath = (match) => async (r) => {
+    const matched = await match(r);
+    if (!r.plain || Boolean(matched) !== lenient) return matched;
+    return match(r.plain);
+  };
   const checks = [];
   if (rule.user_agent_regex != null) {
     const re = goRegex(rule.user_agent_regex);
@@ -173,7 +179,7 @@ const compileRule = (rule, options = {}) => {
   }
   if (rule.path_regex != null) {
     const re = goRegex(rule.path_regex);
-    checks.push((r) => re.test(r.path));
+    checks.push(onEveryPath((r) => re.test(r.path)));
   }
   if (rule.headers_regex) {
     const pairs = Object.entries(rule.headers_regex).map(([h, re]) => [
@@ -260,7 +266,7 @@ const compileRule = (rule, options = {}) => {
   }
   if (rule.expression) {
     const expr = compileExpression(rule.expression);
-    checks.push((r) => expr(r.env));
+    checks.push(onEveryPath((r) => expr(r.env)));
   }
   if (!checks.length)
     throw new Error(`rule "${rule.name}" has nothing to match on`);
@@ -322,6 +328,15 @@ const headerView = (headers) => ({
   get: (k) => headers.get(k) ?? "",
 });
 
+const plainPath = (path) =>
+  path
+    .replace(/%([0-9a-f]{2})/gi, (code, hex) => {
+      const char = String.fromCharCode(Number.parseInt(hex, 16));
+      return /[\w~-]/.test(char) ? char : code;
+    })
+    .replace(/;[^/]*/g, "")
+    .replace(/\/{2,}/g, "/");
+
 export const describeRequest = ({ url, method, headers, ip, host }) => {
   const u = new URL(url);
   const h = headerView(headers);
@@ -345,6 +360,8 @@ export const describeRequest = ({ url, method, headers, ip, host }) => {
     query: Object.fromEntries(u.searchParams),
     functions,
   };
+  const path = plainPath(r.path);
+  if (path !== r.path) r.plain = { ...r, path, env: { ...r.env, path } };
   return r;
 };
 

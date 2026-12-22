@@ -167,6 +167,16 @@ public sealed class GateTests(GateFixture fixture) : IClassFixture<GateFixture>
         var response = await _http.SendAsync(Get(Url(GateFixture.ClosedPort, "/healthz"), "curl/8"));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Theory]
+    [InlineData("/healthz;/admin")]
+    [InlineData("/healthz//admin")]
+    [InlineData("/healthz/%2F/admin")]
+    public async Task SkipIgnoresAmbiguousPaths(string path)
+    {
+        var response = await _http.SendAsync(Get(Url(GateFixture.ClosedPort, path), "curl/8"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
 }
 
 public sealed class HeaderTests : IAsyncLifetime

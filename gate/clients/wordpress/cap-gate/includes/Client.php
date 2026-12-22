@@ -79,6 +79,9 @@ final class Client
 
     public function isSkipped(string $path): bool
     {
+        if (preg_match('#%(?:2f|5c|2e|3b)|\\\\|;|//|/\.{1,2}(?:/|$)#i', $path)) {
+            return false;
+        }
         foreach ($this->skip as $prefix) {
             if (str_starts_with($path, $prefix)) {
                 return true;

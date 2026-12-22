@@ -67,6 +67,19 @@ describe("maze", () => {
     ).toBeNull();
   });
 
+  test("handles visitors that send no user agent", async () => {
+    const gate = await testGate({
+      maze: { enabled: true, path: "lore" },
+      policy: BROWSERS_ONLY,
+    });
+    const ip = "203.0.113.23";
+    const bare = (path) => new Request(`http://localhost${path}`);
+    expect(await gate.handle(bare("/"), { ip })).toBeNull();
+    await gate.handle(bare("/lore/x"), { ip });
+    const after = await gate.handle(bare("/pricing"), { ip });
+    expect(await after.text()).toContain('href="/lore/');
+  });
+
   test("leaves other user agents on a shared address alone", async () => {
     const gate = await testGate({
       maze: { enabled: true, path: "lore" },

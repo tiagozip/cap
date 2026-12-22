@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import http from "node:http";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv } from "../src/config.js";
@@ -166,6 +167,138 @@ describe("reverse proxy", () => {
       headers: { "user-agent": "curl/8" },
     });
     expect(res.body).toContain("Upstream page /plain");
+  });
+
+  test("refuses a raw path that servers read differently", async () => {
+    const { port } = gate.server.address();
+    const status = (path) =>
+      new Promise((resolve, reject) => {
+        const r = http.request(
+          { host: "127.0.0.1", port, path, headers: { "user-agent": UA } },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode);
+          },
+        );
+        r.on("error", reject);
+        r.end();
+      });
+    for (const path of ["/plain//../login", "/a%2Fb", "/%2e%2e/login"])
+      expect([path, await status(path)]).toEqual([path, 400]);
+    for (const path of ["/plain", "/a//b", "/a/../plain"])
+      expect(await status(path)).not.toBe(400);
+  });
+
+  test("a request with an impossible host doesn't take the server down", async () => {
+    const own = await startServer({
+      bind: "127.0.0.1:0",
+      target: `http://127.0.0.1:${wsUpstream.port}`,
+      gate: gateOptions,
+    });
+    const { port } = own.server.address();
+    const send = (lines) =>
+      new Promise((resolve) => {
+        let reply = "";
+        const socket = connect(port, "127.0.0.1", () =>
+          socket.write(`${lines.join("\r\n")}\r\n\r\n`),
+        );
+        socket.on("data", (d) => {
+          reply += d;
+        });
+        socket.on("close", () => resolve(reply));
+        socket.on("error", () => resolve(reply));
+      });
+    const upgrade = [
+      `User-Agent: ${UA}`,
+      "Connection: Upgrade",
+      "Upgrade: websocket",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+      "Sec-WebSocket-Version: 13",
+    ];
+    for (const host of ["a:99999", "[::zz]", "a b", "%"]) {
+      expect(
+        await send(["GET /ws HTTP/1.1", `Host: ${host}`, ...upgrade]),
+      ).not.toContain(" 101 ");
+      expect(
+        await send(["GET / HTTP/1.1", `Host: ${host}`, "Connection: close"]),
+      ).not.toContain(" 500 ");
+    }
+    const alive = await fetch(`http://127.0.0.1:${port}/`, {
+      headers: { "user-agent": UA, accept: "text/html" },
+    });
+    expect(alive.status).toBeLessThan(500);
+    own.server.close();
+  });
+
+  test("a dropped connection on either side closes the other one", async () => {
+    let streaming = 0;
+    const flaky = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", (d) => {
+        const path = `${d}`.split(" ")[1];
+        if (path === "/cut") {
+          socket.write(
+            "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial",
+          );
+          setTimeout(() => socket.destroy(), 30);
+          return;
+        }
+        streaming++;
+        socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+        const timer = setInterval(() => socket.write("2\r\nhi\r\n"), 10);
+        socket.on("close", () => {
+          streaming--;
+          clearInterval(timer);
+        });
+      });
+    });
+    await new Promise((resolve) => flaky.listen(0, "127.0.0.1", resolve));
+    const own = await startServer({
+      bind: "127.0.0.1:0",
+      target: `http://127.0.0.1:${flaky.address().port}`,
+      gate: gateOptions,
+    });
+    const visit = (path, leaveAfter) =>
+      new Promise((resolve) => {
+        const socket = connect(own.server.address().port, "127.0.0.1", () =>
+          socket.write(`GET ${path} HTTP/1.1\r\nHost: a\r\n\r\n`),
+        );
+        socket.on("data", () => {
+          if (leaveAfter) setTimeout(() => socket.destroy(), leaveAfter);
+        });
+        socket.on("error", () => {});
+        socket.on("close", resolve);
+      });
+    await visit("/cut");
+    await visit("/stream", 50);
+    for (let i = 0; i < 40 && streaming; i++) await Bun.sleep(25);
+    expect(streaming).toBe(0);
+    own.server.close();
+    flaky.close();
+  });
+
+  test("large bodies arrive whole in both directions", async () => {
+    const big = crypto.getRandomValues(new Uint8Array(65536));
+    const body = Buffer.concat(Array.from({ length: 200 }, () => big));
+    const echo = Bun.serve({
+      port: 0,
+      fetch: async (r) => new Response(await r.arrayBuffer()),
+    });
+    const own = await startServer({
+      bind: "127.0.0.1:0",
+      target: `http://127.0.0.1:${echo.port}`,
+      gate: {
+        ...gateOptions,
+        policy: "bots:\n  - name: all\n    path_regex: .*\n    action: ALLOW\n",
+      },
+    });
+    const res = await fetch(
+      `http://127.0.0.1:${own.server.address().port}/up`,
+      { method: "POST", body },
+    );
+    expect(Bun.hash(await res.arrayBuffer())).toBe(Bun.hash(body));
+    own.server.close();
+    echo.stop(true);
   });
 
   test("websockets are proxied after a pass", async () => {

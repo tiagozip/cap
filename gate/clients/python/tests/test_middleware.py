@@ -202,3 +202,47 @@ def test_timeout_fails_closed(make):
         assert status == 503
     finally:
         listener.close()
+
+
+def test_oversized_bodies_are_refused(make):
+    status, _, _ = make().request("POST", "/.cap/api/redeem", {"User-Agent": BROWSER}, b"a" * 70000)
+    assert status == 413
+
+
+@pytest.mark.parametrize("path", ["/healthz;/admin", "/healthz//admin", "/healthz/%2e%2e/admin", "/healthz/%5Cadmin"])
+def test_skip_ignores_ambiguous_paths(make, path):
+    status, _, _ = make(url=DEAD, fail_open=False, skip=["/healthz"]).request("GET", path)
+    assert status == 503
+
+
+def test_paths_that_look_like_a_host_are_checked(gate_url):
+    client = WSGIClient(gate_url, skip=["/healthz"])
+    status, _, _ = client.request("GET", "//x/healthz", {"User-Agent": "Mozilla/5.0 HeadlessChrome/131.0"})
+    client.close()
+    assert status == 403
+
+
+@pytest.mark.parametrize("agent,opened", [("curl/8", True), ("Mozilla/5.0 HeadlessChrome/131.0", False)])
+def test_websockets_are_checked(gate_url, agent, opened):
+    sent = []
+
+    async def app(scope, receive, send):
+        await send({"type": "websocket.accept"})
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(message):
+        sent.append(message["type"])
+
+    scope = {
+        "type": "websocket",
+        "scheme": "ws",
+        "path": "/ws",
+        "raw_path": b"/ws",
+        "query_string": b"",
+        "headers": [(b"host", b"app.test"), (b"user-agent", agent.encode()), (b"connection", b"Upgrade"), (b"upgrade", b"websocket")],
+        "client": ("127.0.0.1", 50000),
+    }
+    asyncio.run(CapGateASGI(app, url=gate_url)(scope, receive, send))
+    assert sent == (["websocket.accept"] if opened else ["websocket.close"])

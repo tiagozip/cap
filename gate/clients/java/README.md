@@ -10,7 +10,7 @@ Clone the repository and run `./mvnw install -DskipTests` in this folder, then a
 <dependency>
   <groupId>dev.trycap</groupId>
   <artifactId>cap-gate</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
 </dependency>
 ```
 
@@ -40,7 +40,7 @@ In `web.xml`, register `dev.trycap.gate.CapGateFilter` on `/*` and pass the sett
 | `cap.gate.prefix` | `prefix` | `CAP_GATE_PREFIX` | `/.cap/` | Requests under this path go straight to the gate. |
 | `cap.gate.timeout` | `timeoutMillis` | | `3s` | |
 | `cap.gate.fail-open` | `failOpen` | | `true` | With `false`, the app answers 503 when the gate can't be reached. A gate that accepts the connection but times out always gets a 503. |
-| `cap.gate.skip` | `skip` | | none | Comma-separated path prefixes that are never checked. |
+| `cap.gate.skip` | `skip` | | none | Comma-separated path prefixes that are never checked. `/up` also skips `/upload`. |
 | `cap.gate.trusted-proxies` | `trustedProxies` | | none | Comma-separated CIDRs or IPs of your own reverse proxies. When the peer is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. |
 | `cap.gate.order` | | | `Integer.MIN_VALUE + 10` | Filter order in Spring Boot. |
 

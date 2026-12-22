@@ -1,7 +1,8 @@
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { sendResponse, toRequest } from "./adapters/node.js";
+import { pipeline } from "node:stream";
+import { refuseUpgrade, sendResponse, toRequest } from "./adapters/node.js";
 import { createGate } from "./gate.js";
 
 const HOP = new Set([
@@ -130,18 +131,32 @@ export const startServer = async (config, { log = () => {} } = {}) => {
     });
   };
 
-  const server = http.createServer(async (req, res) => {
-    const path = req.url.split("?")[0];
-    let response;
-    let request;
+  const readRequest = (req, options) => {
     try {
-      request = toRequest(req, { withBody: gate.owns(path) });
-      response = await gate.handle(request, { ip: req.socket.remoteAddress });
-    } catch (e) {
-      log("error", `gate failed: ${e.stack ?? e}`);
-      res.writeHead(500, { "content-type": "text/plain" });
-      return res.end("Internal error");
+      return toRequest(req, options);
+    } catch {
+      return null;
     }
+  };
+
+  const failed = (res, e) => {
+    log("error", `gate failed: ${e.stack ?? e}`);
+    if (res.headersSent) return res.destroy();
+    res.writeHead(500, { "content-type": "text/plain" });
+    res.end("Internal error");
+  };
+
+  const serve = async (req, res) => {
+    const path = req.url.split("?")[0];
+    const request =
+      !gate.ambiguous(path) && readRequest(req, { withBody: gate.owns(path) });
+    if (!request) {
+      res.writeHead(400, { "content-type": "text/plain" });
+      return res.end("Bad request");
+    }
+    const response = await gate.handle(request, {
+      ip: req.socket.remoteAddress,
+    });
     if (response) return sendResponse(res, response);
     if (!target) {
       res.writeHead(200, {
@@ -153,6 +168,13 @@ export const startServer = async (config, { log = () => {} } = {}) => {
     const inject = gate.maze && config.gate?.maze?.inject;
     const outgoing = outgoingFor(req, request);
     if (inject) delete outgoing["accept-encoding"];
+    const unreachable = (e) => {
+      if (res.destroyed) return;
+      log("error", `upstream ${req.method} ${req.url}: ${e.message}`);
+      if (res.headersSent) return res.destroy();
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad gateway");
+    };
     const proxy = transport.request(
       upstream(req, { headers: outgoing }),
       (up) => {
@@ -164,9 +186,10 @@ export const startServer = async (config, { log = () => {} } = {}) => {
           /^text\/html/i.test(headers["content-type"] ?? "");
         if (!html) {
           res.writeHead(up.statusCode, up.statusMessage, headers);
-          return up.pipe(res);
+          return pipeline(up, res, () => {});
         }
         const chunks = [];
+        up.on("error", unreachable);
         up.on("data", (c) => chunks.push(c));
         up.on("end", () => {
           const body = Buffer.concat(chunks).toString("utf8");
@@ -182,28 +205,28 @@ export const startServer = async (config, { log = () => {} } = {}) => {
         });
       },
     );
-    proxy.on("error", (e) => {
-      log("error", `upstream ${req.method} ${req.url}: ${e.message}`);
-      if (!res.headersSent)
-        res.writeHead(502, { "content-type": "text/plain" });
-      res.end("Bad gateway");
+    proxy.on("error", unreachable);
+    res.on("close", () => {
+      if (!res.writableFinished) proxy.destroy();
     });
     req.pipe(proxy);
+  };
+
+  const server = http.createServer((req, res) => {
+    serve(req, res).catch((e) => failed(res, e));
   });
 
-  server.on("upgrade", async (req, socket, head) => {
-    socket.on("error", () => {});
-    const request = toRequest(req, { withBody: false });
-    const response = await gate
-      .handle(request, {
-        ip: req.socket.remoteAddress,
-      })
-      .catch(() => new Response("Internal error", { status: 500 }));
+  const upgrade = async (req, socket, head) => {
+    const request =
+      !gate.ambiguous(req.url.split("?")[0]) &&
+      readRequest(req, { withBody: false });
+    const response = request
+      ? await gate
+          .handle(request, { ip: req.socket.remoteAddress })
+          .catch(() => new Response("Internal error", { status: 500 }))
+      : new Response("Bad request", { status: 400 });
     if (response || !target) {
-      const r = response ?? new Response("Not found", { status: 404 });
-      socket.end(
-        `HTTP/1.1 ${r.status} ${r.statusText || "Error"}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`,
-      );
+      refuseUpgrade(socket, response ?? new Response(null, { status: 404 }));
       return;
     }
     const proxy = transport.request(
@@ -224,6 +247,8 @@ export const startServer = async (config, { log = () => {} } = {}) => {
       if (head?.length) upSocket.write(head);
       upSocket.pipe(socket).pipe(upSocket);
       upSocket.on("error", () => socket.destroy());
+      upSocket.on("close", () => socket.destroy());
+      socket.on("close", () => upSocket.destroy());
     });
     proxy.on("response", (up) => {
       socket.end(
@@ -231,7 +256,16 @@ export const startServer = async (config, { log = () => {} } = {}) => {
       );
     });
     proxy.on("error", () => socket.destroy());
+    socket.on("close", () => proxy.destroy());
     proxy.end();
+  };
+
+  server.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => {});
+    upgrade(req, socket, head).catch((e) => {
+      log("error", `gate failed: ${e.stack ?? e}`);
+      socket.destroy();
+    });
   });
 
   await new Promise((resolve, reject) => {

@@ -143,6 +143,17 @@ func TestFailOpen(t *testing.T) {
 	}
 }
 
+func TestSkipIgnoresAmbiguousPaths(t *testing.T) {
+	s := app(Options{GateURL: fmt.Sprintf("http://127.0.0.1:%d", deadPort), FailClosed: true, Skip: []string{"/healthz"}})
+	defer s.Close()
+	for path, want := range map[string]int{"/healthz": 200, "/healthz/../admin": 503, "/healthz/%2e%2e/admin": 503, "/healthz;/admin": 503, "/healthz//admin": 503} {
+		res, _ := get(t, s.URL+path, map[string]string{"User-Agent": "curl/8"})
+		if res.StatusCode != want {
+			t.Fatalf("%s got %d, want %d", path, res.StatusCode, want)
+		}
+	}
+}
+
 func TestFailClosed(t *testing.T) {
 	s := app(Options{GateURL: fmt.Sprintf("http://127.0.0.1:%d", deadPort), FailClosed: true})
 	defer s.Close()

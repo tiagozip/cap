@@ -80,6 +80,8 @@ The subscriber runs on `kernel.request` at priority 256, before the router.
 | Skip path prefixes | `skip` | | `CAP_GATE_SKIP` | none |
 | Trusted proxies | `trusted_proxies` | `CAP_GATE_TRUSTED_PROXIES` | `CAP_GATE_TRUSTED_PROXIES` | none |
 
+Skipped paths match by how they start, so `/up` also skips `/upload`.
+
 With fail open on, a request goes through to the app when the gate can't be reached and a warning goes to the PHP error log. With it off, visitors get a 503. A gate that accepts the connection but times out always gets a 503.
 
 Trusted proxies is a list of CIDRs or IPs of your own reverse proxies, such as `10.0.0.0/8`. When `REMOTE_ADDR` is in the list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. Laravel and Symfony pass the IP from `getClientIp()`, so their own trusted proxy settings apply first.

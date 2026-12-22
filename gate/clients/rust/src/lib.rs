@@ -8,9 +8,11 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode};
 use http_body::Body;
-use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Full};
+use http_body_util::{combinators::UnsyncBoxBody, BodyExt, Full, LengthLimitError, Limited};
 use tower_layer::Layer;
 use tower_service::Service;
+
+const MAX_BODY: usize = 65_536;
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub type GateBody = UnsyncBoxBody<Bytes, BoxError>;
@@ -280,6 +282,14 @@ fn peer_ip<B>(req: &Request<B>) -> Option<IpAddr> {
 #[derive(Clone, Copy, Debug)]
 pub struct ClientIp(pub std::net::IpAddr);
 
+fn ambiguous(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    ["%2f", "%5c", "%2e", "%3b", "\\", ";", "//"]
+        .iter()
+        .any(|s| path.contains(s))
+        || path.split('/').any(|s| s == "." || s == "..")
+}
+
 fn text(status: StatusCode, body: &'static str) -> Response<GateBody> {
     let mut res = Response::new(
         Full::new(Bytes::from_static(body.as_bytes()))
@@ -373,7 +383,7 @@ where
         let inner = self.inner.clone();
         Box::pin(async move {
             let path = req.uri().path().to_string();
-            if inner.skip.iter().any(|s| path.starts_with(s.as_str())) {
+            if inner.skip.iter().any(|s| path.starts_with(s.as_str())) && !ambiguous(&path) {
                 return service.call(req).await.map(boxed);
             }
             let uri = path_and_query(&req);
@@ -387,8 +397,11 @@ where
             if path.starts_with(&inner.prefix) {
                 let method = req.method().clone();
                 let headers = copy_headers(req.headers(), true, proto, &host, ip.as_deref());
-                let body = match req.into_body().collect().await {
+                let body = match Limited::new(req.into_body(), MAX_BODY).collect().await {
                     Ok(c) => c.to_bytes(),
+                    Err(e) if e.is::<LengthLimitError>() => {
+                        return Ok(text(StatusCode::PAYLOAD_TOO_LARGE, "too large"))
+                    }
                     Err(_) => return Ok(text(StatusCode::BAD_REQUEST, "bad request")),
                 };
                 let builder = inner

@@ -132,6 +132,15 @@ class CapGateFilterTest {
     }
 
     @Test
+    void oversizedBodiesAreRefused() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(open + "/.cap/api/redeem"))
+                .header("User-Agent", BROWSER)
+                .POST(HttpRequest.BodyPublishers.ofString("a".repeat(70000)))
+                .build();
+        assertEquals(413, HTTP.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
     void gateDownFailsOpen() throws Exception {
         String url = app(DOWN, true);
         HttpResponse<String> res = get(url + "/", "Mozilla/5.0 HeadlessChrome/131.0", null);
@@ -147,6 +156,12 @@ class CapGateFilterTest {
     @Test
     void skipBypassesGate() throws Exception {
         assertEquals(200, get(closed + "/healthz", "curl/8", null).statusCode());
+    }
+
+    @Test
+    void skipIgnoresAmbiguousPaths() throws Exception {
+        for (String path : List.of("/healthz;/admin", "/healthz//admin", "/healthz/%2e%2e/admin"))
+            assertNotEquals(200, get(closed + path, "curl/8", null).statusCode(), path);
     }
 
     static String recorder(BlockingQueue<Headers> seen) throws IOException {

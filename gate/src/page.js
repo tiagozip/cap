@@ -498,43 +498,43 @@ body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"S
 .logo img[hidden]{display:none}
 .name{min-width:0}
 .name b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.name span{display:block;font-size:13px;color:color-mix(in srgb,var(--fg) 56%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name span{display:block;font-size:13px;color:color-mix(in srgb,var(--fg) 64%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 cap-widget{display:block;height:58px;margin:0 -1px -1px;--cap-widget-width:calc(100% + 2px);--cap-border-radius:15px;--cap-border-color:var(--line);--cap-background:var(--bg);--cap-color:var(--fg)}
 .credit{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .foot{display:grid;justify-items:center;gap:calc(var(--z,1) * 10px)}
-.ray{margin:0;font-size:calc(var(--z,1) * 11.5px);color:color-mix(in srgb,var(--fg) 38%,transparent);opacity:0;translate:0 3px;transition:opacity 500ms ease,translate 500ms cubic-bezier(.22,1,.36,1)}
+.ray{margin:0;font-size:calc(var(--z,1) * 11.5px);color:color-mix(in srgb,var(--fg) 64%,transparent);opacity:0;translate:0 3px;transition:opacity 500ms ease,translate 500ms cubic-bezier(.22,1,.36,1)}
 .ray span{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;user-select:all}
 .ray.shown{opacity:1;translate:0 0}
 .notice{display:grid;grid-template-rows:0fr;margin:0 -1px -1px;transition:grid-template-rows 420ms cubic-bezier(.22,1,.36,1)}
 .notice>div{overflow:hidden;min-height:0}
-.notice-body{display:grid;gap:14px;padding:16px 14px 12px;background:var(--bg);border:1px solid var(--line);border-radius:15px;opacity:0;transition:opacity 260ms ease}
+.notice-body{display:grid;gap:14px;padding:16px 14px 12px;background:var(--bg);border:1px solid var(--line);border-radius:15px;opacity:0;visibility:hidden;transition:opacity 260ms ease,visibility 260ms}
 .notice-head{display:flex;align-items:flex-start;gap:15px}
 .notice svg{width:25px;height:25px;flex-shrink:0;fill:none;stroke:color-mix(in srgb,var(--fg) 55%,var(--bg));stroke-width:1.6;stroke-linecap:round}
 .notice-text{min-width:0;display:grid;gap:4px;padding-top:2px}
 .notice b{font-weight:500;font-size:15px;line-height:1.3}
 .why{margin:0;font-size:13.5px;line-height:1.45;color:color-mix(in srgb,var(--fg) 62%,var(--bg))}
 .again{width:100%;height:38px;font:inherit;font-size:14px;font-weight:500;color:var(--bg);background:var(--fg);border:0;border-radius:9px;cursor:pointer;transition:opacity 150ms ease,scale 150ms ease}
-.again:hover{opacity:.88}
+@media (hover:hover){.again:hover{opacity:.88}}
 .again:active{scale:.98}
 .again:focus-visible{outline:2px solid color-mix(in srgb,var(--fg) 45%,var(--bg));outline-offset:2px}
-.more{font-size:12px;color:color-mix(in srgb,var(--fg) 45%,var(--bg))}
+.more{font-size:12px;color:color-mix(in srgb,var(--fg) 64%,var(--bg))}
 .more summary{cursor:pointer;width:max-content;list-style:none;padding:2px 0}
 .more summary::-webkit-details-marker{display:none}
-.more summary::after{content:"";display:inline-block;width:5px;height:5px;margin:0 0 2px 7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate 200ms ease}
+.more summary::after{content:"";display:inline-block;width:5px;height:5px;margin-block:0 2px;margin-inline-start:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate 200ms ease}
 .more[open] summary::after{rotate:225deg;margin-bottom:-1px}
 .more p{margin:6px 0 2px}
 .more span{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;user-select:all;color:var(--fg)}
 .failed .notice{grid-template-rows:1fr}
-.failed .notice-body{opacity:1;transition-delay:120ms}
+.failed .notice-body{opacity:1;visibility:visible;transition-delay:120ms}
 cap-widget{transition:height 420ms cubic-bezier(.22,1,.36,1),opacity 90ms ease}
 .failed cap-widget{height:0;opacity:0;pointer-events:none}
 .nojs{grid-template-rows:1fr}
-.nojs .notice-body{opacity:1}
+.nojs .notice-body{opacity:1;visibility:visible}
 a.again{display:grid;place-items:center;text-decoration:none}
 .more ul{margin:8px 0 2px;padding-inline-start:16px;display:grid;gap:6px;line-height:1.45;color:color-mix(in srgb,var(--fg) 62%,var(--bg))}
 .foot{transition:opacity 300ms ease}
 body:has(.failed) .foot{opacity:0;visibility:hidden}
-.byline{margin:0;max-width:34ch;line-height:1.45;text-wrap:balance;font-size:calc(var(--z,1) * 13px);color:color-mix(in srgb,var(--fg) 50%,transparent);text-align:center}
+.byline{margin:0;max-width:34ch;line-height:1.45;text-wrap:balance;font-size:calc(var(--z,1) * 13px);color:color-mix(in srgb,var(--fg) 64%,transparent);text-align:center}
 @keyframes in{to{opacity:1;scale:1}}
 @media (prefers-reduced-motion:reduce){.ring{animation:none;opacity:1;scale:1}.ray,.notice,.notice-body,cap-widget,.foot{transition:none;translate:none}}${bgImage ? `\nbody{background:var(--bg) url("${bgImage}") center/cover fixed}\n.ring{background:var(--bg)}\n.foot p{background:var(--bg);padding:7px 12px;border-radius:11px}` : ""}${customCss ? `\n${customCss}` : ""}
 </style>${denied ? "" : `\n<noscript><style nonce="${nonce}">cap-widget,.notice:not(.nojs),.foot{display:none}</style></noscript>`}
@@ -596,9 +596,10 @@ let pre=wasm?c.challenge:null;
 if(!c.redeem)window.CAP_CUSTOM_FETCH=(u,o={})=>{
   const url=String(u);
   if(url.split("?")[0].endsWith("/challenge")){
-    if(pre){const b=pre;pre=null;return Promise.resolve(new Response(JSON.stringify(b),{headers:{"content-type":"application/json"}}))}
+    if(pre)return Promise.resolve(new Response(JSON.stringify(pre),{headers:{"content-type":"application/json"}}));
     if(fellBack)return fetch(url+(url.includes("?")?"&":"?")+"fallback=sha256",o);
   }
+  pre=null;
   const h=new Headers(o.headers);
   h.set("x-cap-ray",c.ray);
   return fetch(url,{...o,headers:h}).then((r)=>{
@@ -630,6 +631,7 @@ again.addEventListener("click",()=>{
   setTimeout(start,300);
 });
 const retry=()=>{
+  pre=null;
   if(++tries>2)return fail();
   w.reset?.();
   setTimeout(start,400*tries);

@@ -40,6 +40,8 @@ type Client struct {
 
 var validHost = regexp.MustCompile(`^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?$`)
 
+var ambiguous = regexp.MustCompile(`(?i)%(?:2f|5c|2e|3b)|\\|;|//|/\.{1,2}(?:/|$)`)
+
 func New(o Options) *Client {
 	c := &Client{
 		gateURL:    o.GateURL,
@@ -103,7 +105,7 @@ func New(o Options) *Client {
 func (c *Client) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, s := range c.skip {
-			if strings.HasPrefix(r.URL.Path, s) {
+			if strings.HasPrefix(r.URL.Path, s) && !ambiguous.MatchString(r.URL.EscapedPath()) {
 				next.ServeHTTP(w, r)
 				return
 			}

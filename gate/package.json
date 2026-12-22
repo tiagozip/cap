@@ -1,6 +1,6 @@
 {
   "name": "@cap.js/gate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Put Cap in front of any website: a short verification page for visitors, as a reverse proxy, forward auth or middleware.",
   "license": "Apache-2.0",
   "type": "module",

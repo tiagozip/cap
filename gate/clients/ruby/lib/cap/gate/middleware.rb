@@ -11,6 +11,8 @@ module Cap
       RESPONSE_SKIP = %w[connection keep-alive transfer-encoding x-cap-gate-status].freeze
       VALID_HOST = /\A(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?\z/.freeze
       UNREACHABLE = [Errno::ECONNREFUSED, Errno::ECONNRESET, SocketError, EOFError].freeze
+      MAX_BODY = 65_536
+      AMBIGUOUS = %r{%(?:2f|5c|2e|3b)|\\|;|//|/\.{1,2}(?:/|\z)}i.freeze
       TIMEOUTS = [Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout, Timeout::Error].freeze
 
       def initialize(app, gate_url: nil, prefix: nil, timeout: 3, fail_open: true, skip: [], logger: nil, pool_size: 8,
@@ -37,7 +39,7 @@ module Cap
         path = env["PATH_INFO"].to_s
         path = "/" if path.empty?
         full = "#{env['SCRIPT_NAME']}#{path}"
-        return @app.call(env) if @skip.any? { |s| full.start_with?(s) }
+        return @app.call(env) if @skip.any? { |s| full.start_with?(s) } && !AMBIGUOUS.match?(full)
         return [400, { "content-type" => "text/plain" }, ["bad request"]] unless valid_host?(host_of(env))
         return proxy(env, full) if full.start_with?(@prefix)
 
@@ -123,7 +125,9 @@ module Cap
       def proxy(env, full)
         headers = forwarded(env, request_headers(env, true))
         input = env["rack.input"]
-        body = input&.read
+        body = input&.read(MAX_BODY + 1)
+        return [413, { "content-type" => "text/plain" }, ["too large"]] if body && body.bytesize > MAX_BODY
+
         input.rewind if input.respond_to?(:rewind)
         body = nil if body&.empty?
         method = env["REQUEST_METHOD"]
