@@ -35,6 +35,8 @@ public class CapGateFilter implements Filter {
     private static final Set<String> HOP_BY_HOP = Set.of("connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer");
     private static final Set<String> RESTRICTED = Set.of("host", "content-length", "expect", "http2-settings");
     private static final Pattern VALID_HOST = Pattern.compile("(?:[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]+)?");
+    private static final int MAX_BODY = 65536;
+    private static final Pattern AMBIGUOUS = Pattern.compile("%(?:2f|5c|2e|3b)|\\\\|;|//|/\\.{1,2}(?:/|$)", Pattern.CASE_INSENSITIVE);
     private static final Pattern IPV4 = Pattern.compile("(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}");
     private static final Pattern IPV6 = Pattern.compile("[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*");
     private static final Set<String> RESPONSE_SKIP = Set.of("connection", "keep-alive", "transfer-encoding", ":status", "x-cap-gate-status");
@@ -100,7 +102,7 @@ public class CapGateFilter implements Filter {
         }
         if (client == null) init(null);
         String path = request.getRequestURI();
-        if (options.getSkip().stream().anyMatch(path::startsWith)) {
+        if (options.getSkip().stream().anyMatch(path::startsWith) && !AMBIGUOUS.matcher(path).find()) {
             chain.doFilter(request, response);
             return;
         }
@@ -201,8 +203,13 @@ public class CapGateFilter implements Filter {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(gateUrl + uri(request))).timeout(options.getTimeout());
         copyHeaders(request, builder, false);
         boolean hasBody = request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
+        byte[] sent = hasBody ? request.getInputStream().readNBytes(MAX_BODY + 1) : new byte[0];
+        if (sent.length > MAX_BODY) {
+            response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            return;
+        }
         HttpRequest.BodyPublisher body = hasBody
-                ? HttpRequest.BodyPublishers.ofByteArray(request.getInputStream().readAllBytes())
+                ? HttpRequest.BodyPublishers.ofByteArray(sent)
                 : HttpRequest.BodyPublishers.noBody();
         builder.method(request.getMethod(), body);
         HttpResponse<InputStream> gate;

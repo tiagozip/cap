@@ -37,7 +37,7 @@ Any other Rack app works the same way with `use Cap::Gate::Middleware` in `confi
 | `prefix` | `CAP_GATE_PREFIX` | `/.cap/` | Requests under this path go straight to the gate. |
 | `timeout` | | `3` | Seconds, for connecting to and reading from the gate. |
 | `fail_open` | | `true` | With `false`, the app answers 503 when the gate can't be reached. A gate that accepts the connection but times out always gets a 503. |
-| `skip` | | `[]` | Path prefixes that are never checked, such as health checks. |
+| `skip` | | `[]` | Path prefixes that are never checked, such as health checks. `/up` also skips `/upload`. |
 | `pool_size` | | `8` | Most keep-alive connections held open to the gate. |
 | `logger` | | `Logger.new($stderr)` | |
 | `trusted_proxies` | | `[]` | CIDRs or IPs of your own reverse proxies. When `REMOTE_ADDR` is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. |

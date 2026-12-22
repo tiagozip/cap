@@ -10,14 +10,14 @@ A client is a small middleware for a web framework that isn't JavaScript. Cap Ga
 | prefix | `/.cap/` | The gate's path prefix. Env var `CAP_GATE_PREFIX`. |
 | timeout | 3 seconds | For the check call. |
 | fail open | `true` | When the gate can't be reached, let the request through and log a warning. `false` answers 503 instead. |
-| skip | none | Optional list of path prefixes to never check, for health checks. |
+| skip | none | Optional list of path prefixes to never check, for health checks. A path with a `.` or `..` segment, `//`, `;`, a backslash, or an encoded `/`, `\`, `.` or `;` is always checked, because the app may resolve it to another page. |
 | trusted proxies | none | CIDRs or IPs of the app's own reverse proxies. When the peer is in the list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. Never the leftmost. |
 
 ## Per request
 
 Before either step, answer 400 if the `Host` isn't empty and doesn't match `^[A-Za-z0-9.-]+(:\d+)?$` or a bracketed IPv6 address with an optional port. In both steps, drop any `X-Forwarded-*`, `X-Real-IP`, `X-Original-*`, `Forwarded` and `X-Cap-*` header the visitor sent, except `X-Cap-Ray` in step 1, and replace it with the client's own value.
 
-1. If the request path starts with the prefix, proxy it to the gate unchanged: same method, path, query, headers and body. Add `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Real-IP`. Send the gate's response back as is: status, every header including each `Set-Cookie` separately, and the body. Don't follow redirects.
+1. If the request path starts with the prefix, proxy it to the gate unchanged: same method, path, query, headers and body. Add `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Real-IP`. Send the gate's response back as is: status, every header including each `Set-Cookie` separately, and the body. Don't follow redirects. If the client has to read the whole body before sending it, answer 413 past 64 KB, which is the most the gate accepts.
 2. Otherwise send `GET {gate URL}{prefix}check` with:
    - every header of the original request, minus hop-by-hop headers (`connection`, `keep-alive`, `transfer-encoding`, `upgrade`, `te`, `trailer`, `proxy-*`), `content-length` and `content-type`
    - `X-Cap-Inline: 1`

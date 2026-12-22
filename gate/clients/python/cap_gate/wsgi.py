@@ -1,6 +1,6 @@
 import urllib.parse
 
-from .core import Gate
+from .core import MAX_BODY, TOO_LARGE, Gate, path_of
 
 SAFE = "/;=,:@!$&'()*+~-._%"
 
@@ -42,7 +42,7 @@ class CapGateWSGI:
 
     def __call__(self, environ, start_response):
         gate = self.gate
-        path = urllib.parse.urlsplit(environ_uri(environ)).path
+        path = path_of(environ_uri(environ))
         if gate.skipped(path):
             return self.app(environ, start_response)
         method = environ.get("REQUEST_METHOD", "GET")
@@ -53,8 +53,11 @@ class CapGateWSGI:
         ip = environ.get("REMOTE_ADDR", "")
         if gate.is_gate_path(path):
             length = int(environ.get("CONTENT_LENGTH") or 0)
-            body = environ["wsgi.input"].read(length) if length > 0 else b""
-            res = gate.proxy(method, uri, headers, body, proto, host, ip)
+            if length > MAX_BODY:
+                res = TOO_LARGE
+            else:
+                body = environ["wsgi.input"].read(length) if length > 0 else b""
+                res = gate.proxy(method, uri, headers, body, proto, host, ip)
         else:
             res = gate.check(method, uri, headers, proto, host, ip)
         if res is None:

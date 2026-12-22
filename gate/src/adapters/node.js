@@ -1,3 +1,4 @@
+import { STATUS_CODES } from "node:http";
 import { Readable } from "node:stream";
 import { createGate } from "../gate.js";
 
@@ -12,9 +13,11 @@ export const toRequest = (req, { withBody = true } = {}) => {
     else if (v != null) headers.set(k, v);
   }
   const scheme = req.socket?.encrypted ? "https" : "http";
-  const host = HOST.test(req.headers.host ?? "")
-    ? req.headers.host
-    : "localhost";
+  const named = req.headers.host ?? "";
+  const host =
+    HOST.test(named) && URL.canParse(`${scheme}://${named}`)
+      ? named
+      : "localhost";
   const target = req.originalUrl ?? req.url;
   const url = `${scheme}://${host}${target.startsWith("/") ? target : `/${target}`}`;
   const hasBody = withBody && !["GET", "HEAD"].includes(req.method);
@@ -48,16 +51,29 @@ export const sendResponse = async (res, response) => {
   res.end();
 };
 
+export const refuseUpgrade = (socket, response) => {
+  const sent = response?.status ?? 500;
+  const status = sent < 400 ? 403 : sent;
+  socket.end(
+    `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? "Error"}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`,
+  );
+};
+
+const answer = (gate, req, { ip, withBody } = {}) => {
+  const path = (req.originalUrl ?? req.url).split("?")[0];
+  if (gate.ambiguous(path)) return new Response("Bad request", { status: 400 });
+  return gate.handle(
+    toRequest(req, { withBody: withBody ?? gate.owns(path) }),
+    { ip: ip ?? req.socket?.remoteAddress },
+  );
+};
+
 export const capGate = (options = {}) => {
   const ready = createGate(options);
-  return async (req, res, next) => {
+  const middleware = async (req, res, next) => {
     try {
       const gate = await ready;
-      const path = (req.originalUrl ?? req.url).split("?")[0];
-      const request = toRequest(req, { withBody: gate.owns(path) });
-      const response = await gate.handle(request, {
-        ip: req.socket?.remoteAddress,
-      });
+      const response = await answer(gate, req);
       if (!response) return next?.();
       await sendResponse(res, response);
     } catch (e) {
@@ -66,19 +82,30 @@ export const capGate = (options = {}) => {
       res.end("Internal error");
     }
   };
+  middleware.allowUpgrade = async (req, socket) => {
+    const ignore = () => {};
+    socket.on("error", ignore);
+    try {
+      const gate = await ready;
+      const response = await answer(gate, req, { withBody: false });
+      if (!response) {
+        socket.off("error", ignore);
+        return true;
+      }
+      refuseUpgrade(socket, response);
+    } catch {
+      refuseUpgrade(socket);
+    }
+    return false;
+  };
+  return middleware;
 };
 
 export const fastify = (options = {}) => {
   const ready = createGate(options);
   const plugin = async (app) => {
     app.addHook("onRequest", async (request, reply) => {
-      const gate = await ready;
-      const req = request.raw;
-      const path = req.url.split("?")[0];
-      const response = await gate.handle(
-        toRequest(req, { withBody: gate.owns(path) }),
-        { ip: req.socket?.remoteAddress },
-      );
+      const response = await answer(await ready, request.raw);
       if (!response) return;
       reply.hijack();
       await sendResponse(reply.raw, response);
@@ -91,11 +118,7 @@ export const fastify = (options = {}) => {
 export const koa = (options = {}) => {
   const ready = createGate(options);
   return async (ctx, next) => {
-    const gate = await ready;
-    const response = await gate.handle(
-      toRequest(ctx.req, { withBody: gate.owns(ctx.path) }),
-      { ip: ctx.req.socket?.remoteAddress },
-    );
+    const response = await answer(await ready, ctx.req);
     if (!response) return next();
     ctx.respond = false;
     await sendResponse(ctx.res, response);
@@ -107,15 +130,11 @@ export const h3 = (options = {}) => {
   return async (event) => {
     const gate = await ready;
     const raw = event.node?.req;
-    const request =
+    const ip = raw?.socket?.remoteAddress ?? event.context?.clientAddress;
+    const response =
       event.req instanceof Request
-        ? event.req
-        : toRequest(raw, {
-            withBody: gate.owns((raw.originalUrl ?? raw.url).split("?")[0]),
-          });
-    const response = await gate.handle(request, {
-      ip: raw?.socket?.remoteAddress ?? event.context?.clientAddress,
-    });
+        ? await gate.handle(event.req, { ip })
+        : await answer(gate, raw, { ip });
     return response ?? undefined;
   };
 };

@@ -43,7 +43,7 @@ The `CapGate` configuration section overrides the env vars, and the `AddCapGate`
 | `Prefix` | `CAP_GATE_PREFIX` | `/.cap/` | Requests under this path go straight to the gate. |
 | `Timeout` | | `00:00:03` | |
 | `FailOpen` | | `true` | With `false`, the app answers 503 when the gate can't be reached. A gate that accepts the connection but times out always gets a 503. |
-| `Skip` | | none | Path prefixes that are never checked. |
+| `Skip` | | none | Path prefixes that are never checked. `/up` also skips `/upload`. |
 | `TrustedProxies` | | none | CIDRs or IPs of your own reverse proxies. When the peer is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. |
 
 ## Running the gate

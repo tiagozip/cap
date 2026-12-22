@@ -4,7 +4,7 @@ Tags: bot protection, captcha, security, ai crawlers
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.1
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: Apache-2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -34,6 +34,10 @@ With fail open on, visitors reach the site when the gate can't be reached and a 
 Add the proxy's IP or CIDR under Trusted proxies in Settings > Cap Gate. The plugin then takes the visitor IP from the rightmost X-Forwarded-For entry that isn't a trusted proxy.
 
 == Changelog ==
+
+= 0.1.1 =
+* A path like /wp-login.php/wp-cron.php no longer skips the check.
+* Skipped paths no longer match a path with .., // or encoded slashes in it.
 
 = 0.1.0 =
 * First release.

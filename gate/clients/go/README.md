@@ -60,7 +60,7 @@ e.Use(echo.WrapMiddleware(gate.Middleware))
 | `Prefix` | `CAP_GATE_PREFIX` or `/.cap/` | The gate's path prefix. Requests under it go straight to the gate. |
 | `Timeout` | 3 seconds | Timeout for each call to the gate. |
 | `FailClosed` | `false` | When the gate can't be reached, answer 503 instead of letting the request through. A gate that accepts the connection but times out always gets a 503. |
-| `Skip` | none | Path prefixes that are never checked, such as health checks. |
+| `Skip` | none | Path prefixes that are never checked, such as health checks. `/up` also skips `/upload`. |
 | `Logger` | `log.Default()` | Where warnings about an unreachable gate go. |
 | `TrustedProxies` | none | CIDRs or IPs of your own reverse proxies. When the peer is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. An invalid entry panics in `New`. |
 

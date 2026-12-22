@@ -52,6 +52,11 @@ class GateTest < Minitest::Test
     assert JSON.parse(res.body).key?("token")
   end
 
+  def test_oversized_bodies_are_refused
+    res = stack(GATE).post("/.cap/api/redeem", env(BROWSER, input: "a" * 70_000))
+    assert_equal 413, res.status
+  end
+
   def test_gate_down_fails_open
     res = stack(DOWN).get("/", env("Mozilla/5.0 HeadlessChrome/131.0"))
     assert_equal 200, res.status
@@ -64,6 +69,12 @@ class GateTest < Minitest::Test
 
   def test_skip_bypasses_gate
     assert_equal 200, stack(DOWN, fail_open: false).get("/healthz", env("curl/8")).status
+  end
+
+  def test_skip_ignores_ambiguous_paths
+    ["/healthz/../admin", "/healthz;/admin", "/healthz//admin"].each do |path|
+      assert_equal 503, stack(DOWN, fail_open: false).get(path, env("curl/8")).status, path
+    end
   end
 
   def test_connection_reused

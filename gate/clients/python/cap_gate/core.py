@@ -12,6 +12,8 @@ log = logging.getLogger("cap_gate")
 
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer"}
 RESPONSE_DROP = HOP_BY_HOP | {"content-length"}
+MAX_BODY = 65536
+AMBIGUOUS = re.compile(r"%(?:2f|5c|2e|3b)|\\|;|//|/\.{1,2}(?:/|$)", re.I)
 VALID_HOST = re.compile(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?")
 
 
@@ -24,6 +26,12 @@ def forwardable(name, keep_ray=False):
     if is_hop(name) or name in ("forwarded", "x-real-ip") or name.startswith(("x-forwarded-", "x-original-")):
         return False
     return not name.startswith("x-cap-") or (keep_ray and name == "x-cap-ray")
+
+
+def path_of(uri):
+    if not uri.startswith("/"):
+        uri = urllib.parse.urlsplit(uri).path or "/"
+    return uri.split("?", 1)[0]
 
 
 def parse_ip(value):
@@ -56,6 +64,7 @@ class GateResponse:
 
 
 UNAVAILABLE = GateResponse(503, "Service Unavailable", [("Content-Type", "text/plain; charset=utf-8")], b"Service unavailable")
+TOO_LARGE = GateResponse(413, "Content Too Large", [("Content-Type", "text/plain; charset=utf-8")], b"Too large")
 BAD_REQUEST = GateResponse(400, "Bad Request", [("Content-Type", "text/plain; charset=utf-8")], b"Bad request")
 
 
@@ -78,7 +87,7 @@ class Gate:
         self._lock = threading.Lock()
 
     def skipped(self, path):
-        return any(path.startswith(p) for p in self.skip)
+        return any(path.startswith(p) for p in self.skip) and not AMBIGUOUS.search(path)
 
     def is_gate_path(self, path):
         return path.startswith(self.prefix)

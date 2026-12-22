@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Cap Gate
  * Description: Checks visitors with a Cap Gate running next to WordPress before the site loads.
- * Version: 0.1.0
+ * Version: 0.1.1
  * Requires at least: 6.0
  * Requires PHP: 8.1
  * License: Apache-2.0
@@ -82,17 +82,19 @@ function passthrough(): void
 function exempt(string $path): bool
 {
     $settings = settings();
-    if (PHP_SAPI === 'cli' || wp_doing_cron() || str_ends_with($path, '/wp-cron.php')) {
+    if (PHP_SAPI === 'cli' || wp_doing_cron()) {
         return true;
     }
     if ((is_admin() || wp_doing_ajax()) && current_user_can('manage_options')) {
         return true;
     }
-    $rest = str_starts_with($path, '/' . rest_get_url_prefix() . '/') || isset($_GET['rest_route']);
+    $route = $_GET['rest_route'] ?? '';
+    $rest = ($GLOBALS['pagenow'] ?? '') === 'index.php'
+        && (str_starts_with($path, '/' . rest_get_url_prefix() . '/') || (is_string($route) && $route !== ''));
     if ($rest && !$settings['protect_rest']) {
         return true;
     }
-    $xmlrpc = (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST) || str_ends_with($path, '/xmlrpc.php');
+    $xmlrpc = defined('XMLRPC_REQUEST') && XMLRPC_REQUEST;
     return $xmlrpc && !$settings['protect_xmlrpc'];
 }
 
@@ -152,7 +154,7 @@ function settings_page(): void
                     <th scope="row"><label for="cap-gate-skip">Skip paths</label></th>
                     <td>
                         <textarea id="cap-gate-skip" class="large-text code" rows="4" name="<?php echo esc_attr($name); ?>[skip]"><?php echo esc_textarea($s['skip']); ?></textarea>
-                        <p class="description">One path prefix per line, such as /healthz.</p>
+                        <p class="description">One path prefix per line, such as /healthz. /up also skips /upload.</p>
                     </td>
                 </tr>
                 <tr>

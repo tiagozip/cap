@@ -81,6 +81,14 @@ trait GateBehavior
         $this->assertStringStartsWith('app GET /healthz', $body);
     }
 
+    public function testSkipIgnoresAmbiguousPaths(): void
+    {
+        foreach (['/healthz/../admin', '/healthz/%2e%2e/admin', '/healthz;/admin', '/healthz//admin'] as $path) {
+            [$status] = $this->call('closed', 'GET', $path, ['User-Agent' => 'curl/8.5.0']);
+            $this->assertSame(503, $status, $path);
+        }
+    }
+
     public function testFailOpen(): void
     {
         [$status, , $body] = $this->call('open', 'GET', '/', ['User-Agent' => 'Mozilla/5.0 HeadlessChrome/131.0']);

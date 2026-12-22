@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import http from "node:http";
+import { connect } from "node:net";
 import { Elysia } from "elysia";
 import express from "express";
 import Fastify from "fastify";
@@ -49,6 +50,23 @@ const flow = async (base) => {
   expect(await after.text()).toBe("app:/dash");
 };
 
+const rawFlow = async (base) => {
+  const status = await new Promise((resolve, reject) => {
+    const { hostname, port } = new URL(base);
+    http
+      .get(
+        { hostname, port, path: "/a//../dash", headers: { "user-agent": UA } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      )
+      .on("error", reject);
+  });
+  expect(status).toBe(400);
+  await flow(base);
+};
+
 const listen = (server) =>
   new Promise((r) =>
     server.listen(0, "127.0.0.1", () =>
@@ -63,7 +81,56 @@ describe("adapters", () => {
     app.use(capGate(options));
     app.get("/dash", (req, res) => res.send(`app:${req.path}`));
     const server = http.createServer(app);
-    await flow(await listen(server));
+    await rawFlow(await listen(server));
+    server.close();
+  });
+
+  test("allowUpgrade lets a visitor with a pass open a WebSocket", async () => {
+    const gate = capGate(options);
+    const app = express();
+    app.use(gate);
+    const server = http.createServer(app);
+    let opened = 0;
+    server.on("upgrade", async (req, socket) => {
+      if (!(await gate.allowUpgrade(req, socket))) return;
+      opened++;
+      socket.end("HTTP/1.1 101 Switching Protocols\r\n\r\n");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const upgrade = (headers) =>
+      new Promise((resolve) => {
+        let reply = "";
+        const socket = connect(port, "127.0.0.1", () =>
+          socket.write(
+            `GET /ws HTTP/1.1\r\nUser-Agent: ${UA}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${headers}\r\n`,
+          ),
+        );
+        socket.on("data", (d) => {
+          reply += d;
+        });
+        socket.on("error", () => {});
+        socket.on("close", () => resolve(reply.split("\r\n")[0]));
+      });
+    const host = `Host: 127.0.0.1:${port}\r\n`;
+    expect(await upgrade(host)).toMatch(/^HTTP\/1\.1 4\d\d /);
+    expect(await upgrade("Host: a:99999\r\n")).toMatch(/^HTTP\/1\.1 4\d\d /);
+    expect(opened).toBe(0);
+    const base = `http://127.0.0.1:${port}`;
+    const challenge = await (
+      await fetch(`${base}/.cap/api/challenge`, {
+        method: "POST",
+        headers: { "user-agent": UA },
+      })
+    ).json();
+    const redeemed = await fetch(`${base}/.cap/api/redeem`, {
+      method: "POST",
+      headers: { "user-agent": UA, "content-type": "application/json" },
+      body: JSON.stringify(await solve(challenge)),
+    });
+    const cookie = redeemed.headers.get("set-cookie").split(";")[0];
+    expect(await upgrade(`${host}Cookie: ${cookie}\r\n`)).toContain(" 101 ");
+    expect(opened).toBe(1);
     server.close();
   });
 
@@ -72,7 +139,7 @@ describe("adapters", () => {
     const server = http.createServer((req, res) =>
       gate(req, res, () => res.end(`app:${req.url}`)),
     );
-    await flow(await listen(server));
+    await rawFlow(await listen(server));
     server.close();
   });
 
@@ -111,7 +178,7 @@ describe("adapters", () => {
     await app.register(fastify(options));
     app.get("/dash", async () => "app:/dash");
     const base = await app.listen({ port: 0, host: "127.0.0.1" });
-    await flow(base);
+    await rawFlow(base);
     await app.close();
   });
 
@@ -122,7 +189,7 @@ describe("adapters", () => {
       ctx.body = `app:${ctx.path}`;
     });
     const server = http.createServer(app.callback());
-    await flow(await listen(server));
+    await rawFlow(await listen(server));
     server.close();
   });
 
@@ -131,7 +198,7 @@ describe("adapters", () => {
     app.use(eventHandler(h3(options)));
     app.use(eventHandler((e) => `app:${e.path}`));
     const server = http.createServer(toNodeListener(app));
-    await flow(await listen(server));
+    await rawFlow(await listen(server));
     server.close();
   });
 

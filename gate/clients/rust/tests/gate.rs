@@ -62,6 +62,15 @@ async fn checks() {
     assert_eq!(res.text().await.unwrap(), "app ok");
 
     let res = http
+        .post(format!("{base}/.cap/api/redeem"))
+        .header("user-agent", BROWSER)
+        .body("a".repeat(70_000))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 413);
+
+    let res = http
         .get(format!("{base}/page?x=1"))
         .header("user-agent", BROWSER)
         .header("accept", "text/html")

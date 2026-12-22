@@ -408,6 +408,23 @@ describe("landing page and redirects", () => {
     expect(res.headers.get("location")).toBe("https://site.test/wiki");
   });
 
+  test("keeps the whole query when a proxy sends the address unencoded", async () => {
+    const gate = await testGate();
+    for (const redir of [
+      "/search?a=1&b=2",
+      encodeURIComponent("/search?a=1&b=2"),
+    ]) {
+      const html = await (
+        await gate.handle(req(`/.cap/?redir=${redir}`))
+      ).text();
+      expect(html).toMatch(/"redir":"[^"]*\/search\?a=1(&|\\u0026)b=2"/);
+    }
+    const html = await (
+      await gate.handle(req("/.cap/?redir=https://evil.example/x?a=1&b=2"))
+    ).text();
+    expect(html).toContain('"redir":"/"');
+  });
+
   test("redirects to other hosts are refused", async () => {
     const gate = await testGate();
     for (const bad of [
@@ -685,12 +702,53 @@ describe("prefixes", () => {
   });
 });
 
+describe("path spellings", () => {
+  const rules = (first, action) => ({
+    bots: [
+      { name: "first", action: first, path_regex: "^/login$" },
+      { name: "css", action: "ALLOW", expression: 'path.endsWith(".css")' },
+      { name: "rest", action, path_regex: ".*" },
+    ],
+  });
+  const answer = async (gate, path) =>
+    (await gate.handle(req(path)))?.headers.get("x-cap-gate-action") ?? "PASS";
+
+  test("a restricting rule catches every spelling of its path", async () => {
+    const gate = await testGate({ policy: rules("CHALLENGE", "ALLOW") });
+    for (const path of [
+      "/login",
+      "//login",
+      "/%6Cogin",
+      "/login;x",
+      "/a/../login",
+    ])
+      expect([path, await answer(gate, path)]).toEqual([path, "CHALLENGE"]);
+    expect(await answer(gate, "/logins")).toBe("PASS");
+  });
+
+  test("an allow rule needs both spellings to match", async () => {
+    const gate = await testGate({ policy: rules("ALLOW", "CHALLENGE") });
+    expect(await answer(gate, "/login")).toBe("PASS");
+    expect(await answer(gate, "/site.css")).toBe("PASS");
+    for (const path of ["//login", "/admin;.css", "/other"])
+      expect([path, await answer(gate, path)]).toEqual([path, "CHALLENGE"]);
+  });
+
+  test("a double slash before .. is ambiguous", async () => {
+    const gate = await testGate();
+    expect(gate.ambiguous("/api//../login")).toBe(true);
+    expect(gate.ambiguous("/api//login")).toBe(false);
+    expect(gate.ambiguous("/api/../login")).toBe(false);
+  });
+});
+
 describe("capd mode", () => {
   test("the page points at capd and passes go through siteverify", async () => {
     let seen;
     const capd = Bun.serve({
       port: 0,
       fetch: async (r) => {
+        if (!r.url.endsWith("/siteverify")) return new Response();
         seen = await r.json();
         return Response.json({ success: seen.response === "good-token" });
       },
@@ -717,6 +775,42 @@ describe("capd mode", () => {
     expect(seen).toEqual({ secret: "s3cret", response: "good-token" });
     const cookie = good.headers.get("set-cookie").split(";")[0];
     expect(await gate.handle(req("/", { headers: { cookie } }))).toBeNull();
+    capd.stop(true);
+  });
+
+  test("a capd that is slow or broken gives a clear answer and one warning", async () => {
+    let mode = "hang";
+    const capd = Bun.serve({
+      port: 0,
+      fetch: async () => {
+        if (mode === "hang") await Bun.sleep(1000);
+        return new Response("<h1>oops</h1>", { status: 502 });
+      },
+    });
+    const logs = [];
+    const gate = await testGate({
+      capd: {
+        endpoint: `http://localhost:${capd.port}/abc123/`,
+        secret: "s3cret",
+        timeoutMs: 50,
+      },
+      log: (level, message) => logs.push(`${level} ${message}`),
+    });
+    const redeem = () =>
+      gate.handle(
+        req("/.cap/pass", {
+          method: "POST",
+          body: JSON.stringify({ token: "any" }),
+        }),
+      );
+    const started = performance.now();
+    expect((await redeem()).status).toBe(503);
+    expect(performance.now() - started).toBeLessThan(700);
+    mode = "error";
+    expect((await redeem()).status).toBe(503);
+    expect(
+      logs.filter((l) => l.startsWith("warn capd didn't check")),
+    ).toHaveLength(1);
     capd.stop(true);
   });
 });

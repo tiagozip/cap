@@ -1,6 +1,6 @@
 [package]
 name = "cap-gate"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Tower middleware that puts Cap Gate in front of a Rust web app"
 license = "Apache-2.0"

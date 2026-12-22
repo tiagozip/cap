@@ -194,6 +194,7 @@ export const createGate = async (options = {}) => {
     ? {
         endpoint: options.capd.endpoint.replace(/\/?$/, "/"),
         secret: options.capd.secret,
+        timeoutMs: options.capd.timeoutMs ?? 10_000,
       }
     : null;
   const reporter =
@@ -259,8 +260,8 @@ export const createGate = async (options = {}) => {
   const trapMs = parseDuration(mazeOptions?.trapFor, 24 * 36e5);
   const trapped = new Map();
 
-  const trapKey = (ip, ua = "") =>
-    `${ipKey(ip)} ${ua.length}:${ua.slice(0, 160)}`;
+  const trapKey = (ip, ua) =>
+    `${ipKey(ip)} ${ua?.length ?? 0}:${ua?.slice(0, 160) ?? ""}`;
   const isTrapped = (ip, ua) => {
     const key = trapKey(ip, ua);
     const until = trapped.get(key);
@@ -339,7 +340,8 @@ export const createGate = async (options = {}) => {
     return hops.at(-1) || socketIp || "";
   };
 
-  const AMBIGUOUS_PATH = /%(?:2f|5c|2e|3b)|\\|\/\.{1,2};/i;
+  const AMBIGUOUS_PATH =
+    /%(?:2f|5c|2e|3b)|\\|\/\.{1,2};|\/\/(?:.*\/)?\.\.(?:\/|$)/i;
   const HOST =
     /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 
@@ -348,14 +350,19 @@ export const createGate = async (options = {}) => {
     const h = request.headers;
     const trusted = trustsHeaders(socketIp);
     const authHeaders = trusted && authRequest;
-    const proto =
-      (trusted && h.get("x-forwarded-proto")?.split(",")[0].trim()) ||
-      url.protocol.slice(0, -1);
+    const sentProto =
+      trusted && h.get("x-forwarded-proto")?.split(",")[0].trim();
+    const proto = /^(https?|wss?)$/i.test(sentProto)
+      ? sentProto
+      : url.protocol.slice(0, -1);
     const claimed =
       (trusted && h.get("x-forwarded-host")?.split(",")[0].trim()) ||
       h.get("host") ||
       url.host;
-    const host = HOST.test(claimed) ? claimed : url.host;
+    const host =
+      HOST.test(claimed) && URL.canParse(`${proto}://${claimed}`)
+        ? claimed
+        : url.host;
     const rawUri =
       (authHeaders && (h.get("x-forwarded-uri") || h.get("x-original-uri"))) ||
       `${url.pathname}${url.search}`;
@@ -692,6 +699,8 @@ export const createGate = async (options = {}) => {
     return text("Not found", 404);
   };
 
+  let warnedAt = 0;
+
   const pass = async (request, fwd) => {
     if (!capd || request.method !== "POST") return text("Not found", 404);
     let token;
@@ -704,9 +713,20 @@ export const createGate = async (options = {}) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ secret: capd.secret, response: token }),
-    }).catch(() => null);
-    const ok = r?.ok && (await r.json().catch(() => ({}))).success === true;
-    if (!ok) return Response.json({ success: false }, { status: 403 });
+      signal: AbortSignal.timeout(capd.timeoutMs),
+    }).catch((e) => ({ failed: e.message }));
+    if (r.failed || r.status >= 500) {
+      if (Date.now() - warnedAt > 60_000) {
+        warnedAt = Date.now();
+        warn(
+          `capd didn't check a visitor's token: ${r.failed ?? `it answered ${r.status}`}`,
+        );
+      }
+      return Response.json({ success: false }, { status: 503 });
+    }
+    const { success } = await r.json().catch(() => ({}));
+    if (success !== true)
+      return Response.json({ success: false }, { status: 403 });
     return Response.json(
       { success: true },
       {
@@ -720,7 +740,11 @@ export const createGate = async (options = {}) => {
 
   const landing = async (request, fwd) => {
     const url = new URL(request.url);
-    const redir = safeRedirect(url.searchParams.get("redir"), fwd);
+    const raw = url.search.match(/[?&]redir=(.*)$/)?.[1];
+    const redir = safeRedirect(
+      raw?.includes("?") ? raw : url.searchParams.get("redir"),
+      fwd,
+    );
     const pass = await hasPass(request);
     if (pass && !usePass(pass, null, false))
       return new Response(null, {
@@ -898,11 +922,13 @@ export const createGate = async (options = {}) => {
   };
 
   const owns = (path) => path.startsWith(prefix);
+  const ambiguous = (path) => AMBIGUOUS_PATH.test(path);
 
   return {
     handle,
     check,
     owns,
+    ambiguous,
     clientIp,
     forwarded,
     prefix,
