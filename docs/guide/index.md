@@ -167,6 +167,7 @@ A failed check returns `success: false` and an `error` message:
 | Status | `error` | What it means |
 | --- | --- | --- |
 | `400` | `Missing required parameters` | The request has no `secret` or `response`, or the token isn't in Cap's format. |
+| `403` | `Action mismatch` | The action provided does not correspond to the one required by the challenge. |
 | `403` | `Invalid site key or secret` | The secret doesn't belong to this site key. |
 | `404` | `Invalid site key or secret` | The site key in the URL or the token doesn't exist, or the token belongs to another site key. |
 | `404` | `Token not found` | The token was already verified, is more than 2 hours old, or never existed. |
