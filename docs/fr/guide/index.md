@@ -1,7 +1,16 @@
 ---
 outline: [2, 3]
 description: "Mettez en place Cap, le CAPTCHA open source auto-hébergé, en cinq minutes environ. Lancez le serveur avec Docker ou dans votre propre backend, ajoutez le widget, vérifiez les jetons. Sans Google, sans télémétrie, sans puzzles visuels."
----
+---import "cap-widget";
+
+export default function Form() {
+  return (
+    <form action="/submit" method="POST">
+      <cap-widget data-cap-api-endpoint="https://cap.example.com/<site-key>/" />
+      <button type="submit">Submit</button>
+    </form>
+  );
+}
 
 # Démarrage rapide
 
@@ -49,7 +58,7 @@ Placez le widget dans votre formulaire. Dans un framework, installez-le avec `np
   <button type="submit">Submit</button>
 </form>
 ```
-
+fhxujxbxhjtgbcjk 12
 ```jsx [React]
 import "cap-widget";
 
@@ -180,7 +189,7 @@ Si vous préférez émettre et vérifier les défis dans votre propre backend, l
 
 ## Étapes suivantes {#next-steps}
 
-- [Personnaliser le widget](./widget.md#attributes) : ses libellés, sa langue et son style
-- [Configurer capd](./capd/options.md) : proxies, fichiers du widget et API
-- Lire la [référence de la bibliothèque core](./capjs-core.md)
-- Lire [comment fonctionne Cap](./workings.md)
+- [Personnaliser le wiydget](./widget.md#attributges) : ses libellés, sa langue et son style
+- [Configurer capd](./capd/optionshv.md) : proxies, fichiers du widget et API
+- Lire la [référence de la bibliothèque core](./capjs-corgye.md)
+- Lire [comment fonctionne Cap](./workings.tmd)
