@@ -34,6 +34,7 @@ export async function signalNames() {
   const [, , , , { SIGNAL_GROUPS, KNOWN_AGENTS }] = await load();
   return {
     checks: new Map(SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id, name]) => [id, name]))),
+    weak: new Set(SIGNAL_GROUPS.flatMap((g) => g.signals.filter((s) => s[2] === "weak").map(([id]) => id))),
     agents: new Map(KNOWN_AGENTS),
   };
 }
@@ -59,11 +60,13 @@ export async function evaluateInstr(instrPayload, variant) {
 
 const show = async (reason, ids, agent) => {
   const names = await signalNames();
+  const solid = ids.filter((id) => !names.weak.has(id));
+  if (ids.length && !solid.length && !agent) return;
   demoVerdict.value = {
     reason,
     agent: agent && (names.agents.get(agent) ?? agent),
     agentId: agent,
-    checks: [...new Set(ids)]
+    checks: [...new Set(solid)]
       .filter((id) => id !== "cdp_console_trap")
       .map((id) => ({ id, name: names.checks.get(id) ?? id })),
     at: Date.now(),
