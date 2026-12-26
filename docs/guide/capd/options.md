@@ -84,7 +84,7 @@ After 10 wrong admin keys from one IP in 10 minutes, that IP can try once a seco
 
 ## Widget files {#asset-server}
 
-The widget loads its script and WebAssembly from jsDelivr unless you turn on **Instance settings > Widget files > Serve widget files from this server**, which serves the versions you pick there under `/assets/` and points each key's snippet at them.
+The widget loads its script, WebAssembly and pako fallback from jsDelivr unless you turn on **Instance settings > Widget files > Serve widget files from this server**, which serves the versions you pick there, plus `pako_inflate.min.js` at `/assets/pako_inflate.min.js`, and points each key's snippet at them (including `CAP_PAKO_URL`).
 
 ## IP databases
 

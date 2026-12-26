@@ -25,6 +25,10 @@ const FILES = [
     path: "/browser/hashwx.wasm",
     optional: true,
   },
+  {
+    key: "pako_inflate.min.js",
+    url: `${ASSET_SOURCE}/npm/pako@2.1.0/dist/pako_inflate.min.js`,
+  },
 ];
 
 let settings = { enabled: false, ...BUILT_WITH };
@@ -34,6 +38,7 @@ let refreshing = null;
 export const validVersion = (v) => typeof v === "string" && VERSION.test(v);
 
 const fileUrl = (file, versions) =>
+  file.url ??
   `${ASSET_SOURCE}/npm/@cap.js/${file.pkg}@${versions[file.pkg]}${file.path}`;
 
 const readCache = async () => {
@@ -112,7 +117,8 @@ export function refreshAssets({ force = false } = {}) {
     const current =
       cache.versions?.widget === versions.widget &&
       cache.versions?.wasm === versions.wasm &&
-      (await db.exists("asset:widget.js"));
+      (await db.exists("asset:widget.js")) &&
+      (await db.exists("asset:pako_inflate.min.js"));
     if (current && !force) return;
     const fetchFile = async (file) => {
       const r = await fetch(fileUrl(file, versions), {
@@ -128,6 +134,7 @@ export function refreshAssets({ force = false } = {}) {
     };
     try {
       const bodies = await Promise.all(FILES.map(fetchFile));
+      const hashwxIndex = FILES.findIndex((file) => file.key === "hashwx.wasm");
       await Promise.all(
         FILES.map((file, i) =>
           bodies[i]
@@ -140,7 +147,7 @@ export function refreshAssets({ force = false } = {}) {
         JSON.stringify({
           lastUpdate: Date.now(),
           versions,
-          hashwx: !!bodies.at(-1),
+          hashwx: !!bodies[hashwxIndex],
           error: null,
         }),
       );
@@ -216,6 +223,7 @@ const TYPES = {
   "cap_wasm.js": "text/javascript",
   "cap_wasm_bg.wasm": "application/wasm",
   "hashwx.wasm": "application/wasm",
+  "pako_inflate.min.js": "text/javascript",
 };
 
 export const assetsServer = new Elysia({
