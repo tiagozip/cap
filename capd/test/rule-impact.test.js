@@ -4,8 +4,8 @@ let impact;
 let checkRule;
 
 beforeAll(async () => {
-  globalThis.$state ??= Object.assign((v) => v, { raw: (v) => v });
-  globalThis.$derived ??= Object.assign((v) => v, { by: (fn) => fn() });
+  globalThis.$state = Object.assign((v) => v, { raw: (v) => v });
+  globalThis.$derived = Object.assign((v) => v, { by: (fn) => fn() });
   const { catalog } = await import("../dashboard/src/lib/catalog.svelte.js");
   const { RULE_FIELDS } = await import("../src/policy/rules.js");
   catalog.fields = RULE_FIELDS;

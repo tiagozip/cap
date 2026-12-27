@@ -4,7 +4,8 @@ ARG BUN_VERSION=1.5.0
 FROM oven/bun:${BUN_VERSION}-slim AS base
 WORKDIR /usr/src/app
 
-FROM base AS dashboard
+FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-slim AS dashboard
+WORKDIR /usr/src/app
 COPY capd/package.json capd/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY capd/vite.config.mjs ./
