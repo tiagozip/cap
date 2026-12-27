@@ -1,8 +1,9 @@
 import { db, hgetall } from "#db";
+import { runtime } from "#platform";
 import { getQueries, getStore } from "../events/index.js";
 import { forgetFeedAccount } from "../policy/feeds.js";
-import { listLists, projectLists, removeItems } from "../policy/lists.js";
-import { forgetProfile } from "./profiles.js";
+import { projectLists, removeItems } from "../policy/lists.js";
+import { openSecret } from "../secret-box.js";
 import { forgetVerdict } from "./review.js";
 import { keysOf } from "./scope.js";
 import { forgetAccount } from "./store.js";
@@ -42,7 +43,7 @@ export async function exportAccount(sk, identity) {
   ]);
   const record = { ...summary, ...live };
   const [lists, events] = await Promise.all([
-    listLists(),
+    projectLists(sk),
     getQueries()
       ?.accountTimeline(
         { siteKey: await keysOf(sk), from: 0, to: Date.now() },
@@ -59,6 +60,7 @@ export async function exportAccount(sk, identity) {
     account: short,
     exportedAt: Date.now(),
     profile: {
+      userId: openSecret(sk, record.uid),
       label: record.lb ?? null,
       firstSeen: time(record.first),
       lastSeen: time(record.last),
@@ -96,12 +98,8 @@ export async function exportAccount(sk, identity) {
 }
 
 export async function eraseAccount(sk, identity) {
-  await forgetProfile(sk, identity.account);
-  await forgetAccount(sk, identity);
-  await forgetVerdict(sk, identity.account?.slice(0, 16));
-  const shorts = [...new Set([identity.account, identity.ident])]
-    .filter(Boolean)
-    .map((h) => h.slice(0, 16));
+  const shorts = await forgetAccount(sk, identity);
+  for (const short of shorts) await forgetVerdict(sk, short);
   for (const list of await projectLists(sk))
     await removeItems(
       list.id,
@@ -110,27 +108,34 @@ export async function eraseAccount(sk, identity) {
   await forgetFeedAccount(sk, shorts);
   const store = getStore();
   let events = 0;
-  for (const h of new Set([identity.account, identity.ident]))
+  for (const short of shorts)
     for (const key of await keysOf(sk))
-      if (h && store?.deleteAccount)
-        events += Number(await store.deleteAccount(key, h.slice(0, 16))) || 0;
+      events += Number(await store?.deleteAccount?.(key, short)) || 0;
   return { events };
 }
 
+const ERASED = [
+  "ac*",
+  "rep",
+  "repu",
+  "reps",
+  "emrep*",
+  "connc",
+  "mt",
+  "mh",
+  "ms",
+  "ragentlog",
+];
+const ERASED_NAME = new RegExp(`^(${ERASED.join("|").replaceAll("*", ".*")})$`);
+
 export async function eraseSiteAccounts(sk) {
   let keys = 0;
-  for (const match of [
-    `ac*:${sk}`,
-    `ac*:${sk}:*`,
-    `rep:${sk}:*`,
-    `repu:${sk}:*`,
-    `reps:${sk}:*`,
-    `emrep*:${sk}:*`,
-    `connc:${sk}:*`,
-  ]) {
+  const matches =
+    runtime === "bun" ? [`*:${sk}*`] : ERASED.map((name) => `${name}:${sk}*`);
+  for (const match of matches) {
     let cursor = "0";
     do {
-      const [next, found] = await db.send("SCAN", [
+      const [next, listed] = await db.send("SCAN", [
         cursor,
         "MATCH",
         match,
@@ -138,11 +143,21 @@ export async function eraseSiteAccounts(sk) {
         "1000",
       ]);
       cursor = String(next);
+      const found = listed.filter((key) => {
+        const [name, owner] = key.split(":", 2);
+        return owner === sk && ERASED_NAME.test(name);
+      });
       if (found.length) keys += Number(await db.send("UNLINK", found)) || 0;
     } while (cursor !== "0");
   }
   keys +=
-    Number(await db.send("UNLINK", [`review:${sk}`, `reviewlog:${sk}`])) || 0;
+    Number(
+      await db.send("UNLINK", [
+        `review:${sk}`,
+        `reviewlog:${sk}`,
+        `reviewhint:${sk}`,
+      ]),
+    ) || 0;
   const store = getStore();
   let events = 0;
   for (const key of await keysOf(sk))

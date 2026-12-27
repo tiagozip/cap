@@ -1,8 +1,10 @@
-import { api } from "../../lib/api.js";
+import { api, qs } from "../../lib/api.js";
 import { navigate, pageHref, pageQuery } from "../../lib/state.svelte.js";
 
 export const KIND_TABS = { user: "users", device: "devices", ip: "ips" };
 export const LIST_KINDS = { user: "account", device: "visitor", ip: "ip" };
+
+export const LIST_RANGE = "7d";
 
 export const entityLists = $state({
   siteKey: null,
@@ -10,6 +12,13 @@ export const entityLists = $state({
   loaded: false,
   filter: "",
 });
+
+export const listPath = (
+  siteKey,
+  id,
+  { range, search = "", kind = "", page = 1 },
+) =>
+  `/keys/${siteKey}/lists/${encodeURIComponent(id)}${qs({ range, search, kind, page, limit: 50 })}`;
 
 let request = 0;
 
@@ -25,6 +34,9 @@ export async function loadEntityLists(siteKey) {
   entityLists.list = res.toSorted((a, b) => a.name.localeCompare(b.name));
   entityLists.loaded = true;
 }
+
+export const refreshEntityLists = (siteKey) =>
+  entityLists.siteKey === siteKey && loadEntityLists(siteKey);
 
 export const hashList = () => pageQuery().get("list") ?? "";
 

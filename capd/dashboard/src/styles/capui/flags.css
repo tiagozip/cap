@@ -1,0 +1,33 @@
+[data-flag] {
+  --flag-accent: var(--flag-light);
+  --flag-swatch: var(--flag-image) center / cover;
+  --flag-bad: #1a1b1f;
+  --flag-warn: #7d818c;
+  --flag-fail: #bfc2ca;
+  --flag-edge: rgb(0 0 0 / 0.16);
+}
+
+.dark[data-flag],
+.dark [data-flag] {
+  --flag-accent: var(--flag-dark);
+  --flag-bad: #ecedf1;
+  --flag-warn: #a3a7b3;
+  --flag-fail: #5c5f6a;
+  --flag-edge: rgb(255 255 255 / 0.18);
+}
+
+[data-flag] {
+  --chart-1: color-mix(in oklab, var(--flag-accent) 72%, var(--foreground));
+  --chart-3: var(--flag-accent);
+  --chart-4: color-mix(in oklab, var(--flag-accent) 80%, var(--background));
+  --chart-5: color-mix(in oklab, var(--flag-accent) 62%, var(--background));
+}
+
+[data-flag][data-flag=""] {
+  --flag-image: initial;
+  --flag-swatch: initial;
+  --flag-bad: initial;
+  --flag-warn: initial;
+  --flag-fail: initial;
+  --chart-3: var(--chart-plain);
+}

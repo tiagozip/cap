@@ -439,8 +439,8 @@ export const REASONS = {
     "The account was inactive for months and this login is from a new country",
   unfamiliar_login:
     "A browser the account hasn't proven, from a network provider and a country, OS or device type the account never used",
-  high_takeover_risk: "The takeover score reached 80",
-  high_abuse_risk: "The abuse score of a signup reached 80",
+  high_takeover_risk: "The takeover score reached the limit for a code",
+  high_abuse_risk: "The abuse score of a signup reached the limit for a code",
   new_device_login:
     "A password login from a new browser on an account that already has trusted browsers",
   dormant_new_network:

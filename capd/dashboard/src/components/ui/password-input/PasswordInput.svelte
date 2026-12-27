@@ -1,6 +1,5 @@
 <script>
 import { flushSync } from "svelte";
-import { cn } from "../../../lib/utils.js";
 import InputGroup from "../input-group/InputGroup.svelte";
 import InputGroupAddon from "../input-group/InputGroupAddon.svelte";
 import InputGroupButton from "../input-group/InputGroupButton.svelte";
@@ -9,7 +8,6 @@ import PasswordEye from "./PasswordEye.svelte";
 
 let {
   class: className,
-  strength = false,
   value = $bindable(""),
   ref = $bindable(null),
   ...rest
@@ -23,15 +21,23 @@ const easeOut = "cubic-bezier(0.23, 1, 0.32, 1)";
 const reduced = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const score = $derived.by(() => {
-  if (!value) return 0;
-  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) =>
-    pattern.test(value),
-  ).length;
-  if (value.length < 8 || classes < 2) return 1;
-  if (value.length < 12 || classes < 3) return 2;
-  return 3;
-});
+const swap = (input, next) => {
+  const { selectionStart, selectionEnd, selectionDirection } = input;
+  const scrolled = input.scrollLeft / input.scrollWidth;
+  flushSync(() => {
+    visible = next;
+  });
+  const left = scrolled * input.scrollWidth;
+  const restore = () => {
+    input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    input.scrollLeft = left;
+  };
+  restore();
+  if (document.activeElement === input) return;
+  requestAnimationFrame(() => {
+    if (document.activeElement !== input) restore();
+  });
+};
 
 const toggle = () => {
   const input = ref;
@@ -49,7 +55,7 @@ const toggle = () => {
   }
   for (const animation of input.getAnimations()) animation.cancel();
   if (next) {
-    visible = true;
+    swap(input, true);
     if (reduced()) return;
     const rtl = getComputedStyle(input).direction === "rtl";
     const mask = {
@@ -61,19 +67,19 @@ const toggle = () => {
         { ...mask, maskPosition: rtl ? "10% 0%" : "90% 0%" },
         { ...mask, maskPosition: rtl ? "100% 0%" : "0% 0%" },
       ],
-      { duration: 560, easing: "cubic-bezier(0.25, 0.15, 0.4, 1)" },
+      { duration: 180, easing: "cubic-bezier(0.25, 0.15, 0.4, 1)" },
     );
     input.animate(
       [
         { opacity: 0.8, filter: "blur(2px)" },
         { opacity: 1, filter: "blur(0px)" },
       ],
-      { duration: 280, easing: easeOut },
+      { duration: 180, easing: easeOut },
     );
     return;
   }
   if (reduced()) {
-    visible = false;
+    swap(input, false);
     return;
   }
   const animation = input.animate(
@@ -88,9 +94,7 @@ const toggle = () => {
     () => {
       if (hiding !== animation) return;
       hiding = null;
-      flushSync(() => {
-        visible = false;
-      });
+      swap(input, false);
       input.animate(
         [
           { opacity: 0, filter: "blur(2px)" },
@@ -105,32 +109,11 @@ const toggle = () => {
 };
 </script>
 
-{#snippet group()}
-  <InputGroup class={strength ? undefined : className}>
-    <InputGroupInput bind:ref bind:value type={visible ? "text" : "password"} {...rest} />
-    <InputGroupAddon align="inline-end">
-      <InputGroupButton size="icon-xs" aria-label={revealed ? "Hide password" : "Show password"} onclick={toggle}>
-        <PasswordEye {revealed} />
-      </InputGroupButton>
-    </InputGroupAddon>
-  </InputGroup>
-{/snippet}
-
-{#if strength}
-  <div class={cn("grid gap-2", className)}>
-    {@render group()}
-    <div class="flex items-center gap-1">
-      {#each [0, 1, 2] as segment (segment)}
-        <div
-          class={cn(
-            "h-1 flex-1 rounded-full transition-colors duration-300 ease-out",
-            segment < score ? ["", "bg-red-500", "bg-amber-500", "bg-emerald-500"][score] : "bg-input",
-          )}
-        ></div>
-      {/each}
-      <p aria-live="polite" class="sr-only">{["", "Weak", "Fair", "Strong"][score]}</p>
-    </div>
-  </div>
-{:else}
-  {@render group()}
-{/if}
+<InputGroup class={className}>
+  <InputGroupInput bind:ref bind:value type={visible ? "text" : "password"} {...rest} />
+  <InputGroupAddon align="inline-end">
+    <InputGroupButton size="icon-xs" class="text-muted-foreground" aria-label={revealed ? "Hide password" : "Show password"} onmousedown={(event) => event.preventDefault()} onclick={toggle}>
+      <PasswordEye {revealed} />
+    </InputGroupButton>
+  </InputGroupAddon>
+</InputGroup>

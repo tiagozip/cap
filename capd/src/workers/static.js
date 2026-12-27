@@ -11,16 +11,24 @@ const pagePolicy = (nonce) =>
     `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' 'wasm-unsafe-eval' ${WIDGET_CDN} ${PAKO}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
+    "media-src 'self' https: http://localhost:* http://127.0.0.1:*",
     "font-src 'self' data:",
     `connect-src 'self' ${WIDGET_CDN} https://tiles.openfreemap.org`,
     "worker-src 'self' blob:",
+    "frame-src https: http://localhost:* http://127.0.0.1:*",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
   ].join("; ");
 
-export const servePage = async (name, set, page, base) => {
+export const servePage = async (
+  name,
+  set,
+  page,
+  base,
+  nonce = randomBytes(16).toString("base64"),
+) => {
   set.headers["content-type"] = "text/html; charset=utf-8";
   set.headers["cache-control"] = "no-cache";
   set.headers["x-content-type-options"] = "nosniff";
@@ -31,7 +39,6 @@ export const servePage = async (name, set, page, base) => {
   );
   if (!res.ok)
     return "The dashboard isn't built yet. Run npm run deploy in the workers folder.";
-  const nonce = randomBytes(16).toString("base64");
   set.headers["content-security-policy"] = pagePolicy(nonce);
   return (await res.text())
     .replaceAll('"./assets/', '"./public/dist/assets/')

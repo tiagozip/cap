@@ -10,6 +10,29 @@ import { OLD_SECRET_ERROR } from "./hash-migration.js";
 import { isCurrentHash, verifySecret } from "./secret-hash.js";
 
 const ASSESS_MS = 1500;
+const REFUSAL_EVERY = 60_000;
+const refusals = new Map();
+
+const refused = (siteKey, reason) => {
+  const id = `${siteKey}:${reason}`;
+  const now = Date.now();
+  if (now - (refusals.get(id) ?? 0) < REFUSAL_EVERY) return;
+  if (refusals.size >= 5000)
+    for (const [k, at] of refusals)
+      if (now - at >= REFUSAL_EVERY) refusals.delete(k);
+  refusals.set(id, now);
+  recordEvent({
+    site_key: siteKey,
+    type: "siteverify",
+    outcome: "fail",
+    reason,
+  });
+};
+
+const secretProblem = (secret, siteKey) => {
+  if (secret === siteKey) return "secret_is_site_key";
+  return secret.startsWith("sk-") ? "secret_wrong" : "secret_not_a_secret";
+};
 
 const verify = async ({ body, headers, set, params }) => {
   const headerMode =
@@ -17,39 +40,54 @@ const verify = async ({ body, headers, set, params }) => {
   const secret = headerMode ? headers["x-cap-secret"] : body.secret;
   const response = headerMode ? headers["x-cap-token"] : body.response;
   set.headers["cache-control"] = "no-store";
-  const deny = (status, error) => {
+  const parts = typeof response === "string" ? response.split(":") : [];
+  const whole = parts.length === 3 && parts.every(Boolean);
+  const target = params?.siteKey || (whole ? parts[0] : "");
+  const [secretHash, savedConfig] = !target
+    ? []
+    : body?.account != null
+      ? await db.hmget(`key:${target}`, ["secretHash", "config"])
+      : [await db.hget(`key:${target}`, "secretHash")];
+  const deny = (status, error, reason) => {
     set.status = headerMode ? 403 : status;
+    if (headerMode)
+      set.headers["x-cap-error"] =
+        params?.siteKey && !secretHash ? "server" : reason;
     return { success: false, error };
   };
-  if (
-    typeof secret !== "string" ||
-    typeof response !== "string" ||
-    !secret ||
-    !response
-  ) {
-    return deny(400, "Missing required parameters");
-  }
-  const parts = response.split(":");
-  if (parts.length !== 3 || parts.some((part) => !part)) {
-    return deny(400, "Missing required parameters");
+  const missing =
+    typeof secret !== "string" || !secret
+      ? "secret_missing"
+      : whole
+        ? null
+        : "token_missing";
+  if (missing) {
+    if (secretHash) refused(target, missing);
+    const reason = response ? "invalid" : "missing";
+    return deny(
+      400,
+      "Missing required parameters",
+      missing === "secret_missing" ? "server" : reason,
+    );
   }
   const sitekey = parts[0];
-  if (params?.siteKey && params.siteKey !== sitekey) {
-    return deny(404, "Invalid site key or secret");
+  if (target !== sitekey) {
+    if (secretHash) refused(target, "token_other_key");
+    return deny(404, "Invalid site key or secret", "invalid");
   }
 
-  const secretHash = await db.hget(`key:${sitekey}`, "secretHash");
-
   if (!secretHash) {
-    return deny(404, "Invalid site key or secret");
+    return deny(404, "Invalid site key or secret", "invalid");
   }
 
   if (!isCurrentHash(secretHash)) {
-    return deny(403, OLD_SECRET_ERROR);
+    refused(sitekey, "secret_outdated");
+    return deny(403, OLD_SECRET_ERROR, "server");
   }
 
   if (!verifySecret(secret, secretHash)) {
-    return deny(403, "Invalid site key or secret");
+    refused(sitekey, secretProblem(secret, sitekey));
+    return deny(403, "Invalid site key or secret", "server");
   }
 
   const tokenKey = `token:${response}`;
@@ -82,7 +120,7 @@ const verify = async ({ body, headers, set, params }) => {
 
   if (!stored) {
     track("fail", "token_not_found").catch(() => {});
-    return deny(404, "Token not found");
+    return deny(404, "Token not found", "not_found");
   }
 
   let record = null;
@@ -95,7 +133,7 @@ const verify = async ({ body, headers, set, params }) => {
 
   if (!(Number(expires) >= Date.now())) {
     track("fail", "token_expired", record).catch(() => {});
-    return deny(403, "Token expired");
+    return deny(403, "Token expired", "expired");
   }
 
   const expected = headerMode ? headers["x-cap-action"] : body.action;
@@ -105,7 +143,7 @@ const verify = async ({ body, headers, set, params }) => {
     expected !== (record?.ac ?? "")
   ) {
     track("fail", "action_mismatch", record).catch(() => {});
-    return deny(403, "Action mismatch");
+    return deny(403, "Action mismatch", "invalid");
   }
 
   track("pass", "", record).catch(() => {});
@@ -116,9 +154,7 @@ const verify = async ({ body, headers, set, params }) => {
     try {
       let keyConfig = {};
       try {
-        keyConfig = JSON.parse(
-          (await db.hget(`key:${sitekey}`, "config")) || "{}",
-        );
+        keyConfig = JSON.parse(savedConfig || "{}");
       } catch {}
       const acctCfg = accountConfig(await projectConfig(sitekey, keyConfig));
       const event = String(body.account?.event ?? body.account?.type ?? "")

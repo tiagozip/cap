@@ -1,32 +1,29 @@
-export const DISPOSABLE_LIST = "l_disposable";
 export const VIP_LIST_NAME = "VIP accounts";
 
 export const ACCOUNT_TEMPLATES = [
   {
     id: "disposable-signups",
-    title: "Ask for a code on throwaway signups",
-    description:
-      "Signups with an email from a disposable provider confirm the mailbox first.",
-    needs: "disposable",
+    title: "Disposable email signups",
     rule: {
-      name: "Ask for a code on disposable email signups",
+      name: "Disposable email signups",
       action: "challenge",
       match: "all",
       conditions: [
         { field: "account_event", op: "eq", value: "signup" },
-        { field: "account_list", op: "in_list", value: DISPOSABLE_LIST },
+        {
+          field: "account_signal",
+          op: "has",
+          value: "disposable_email_domain",
+        },
       ],
     },
   },
   {
     id: "vip-allow",
-    title: "Always allow VIP accounts",
-    description:
-      "Accounts on your VIP list skip every account rule below this one.",
+    title: "VIP accounts",
     needs: "vip",
-    first: true,
     rule: {
-      name: "Always allow VIP accounts",
+      name: "VIP accounts",
       action: "allow",
       match: "all",
       conditions: [{ field: "account_list", op: "in_list", value: "" }],
@@ -34,11 +31,10 @@ export const ACCOUNT_TEMPLATES = [
   },
   {
     id: "new-country-failures",
-    title: "Ask for a code from a new country after failures",
-    description:
-      "A login from a country the account hasn't used, after 3 failed logins today.",
+    title: "New country after failed logins",
+    description: "3 or more failed logins in 24 hours",
     rule: {
-      name: "Ask for a code from a new country after failures",
+      name: "New country after failed logins",
       action: "challenge",
       match: "all",
       conditions: [
@@ -50,11 +46,10 @@ export const ACCOUNT_TEMPLATES = [
   },
   {
     id: "new-browser-failures",
-    title: "Ask for a code on a new browser after failures",
-    description:
-      "A login from an unknown browser on an account with 5 failed logins this hour.",
+    title: "New browser after failed logins",
+    description: "5 or more failed logins in an hour",
     rule: {
-      name: "Ask for a code on a new browser after failures",
+      name: "New browser after failed logins",
       action: "challenge",
       match: "all",
       conditions: [
@@ -66,11 +61,10 @@ export const ACCOUNT_TEMPLATES = [
   },
   {
     id: "ip-many-accounts",
-    title: "Ask for a code when one IP tries many accounts",
-    description:
-      "Logins from an IP that tried 10 or more accounts in the last hour.",
+    title: "One IP trying many accounts",
+    description: "10 or more accounts in an hour",
     rule: {
-      name: "Ask for a code when one IP tries many accounts",
+      name: "One IP trying many accounts",
       action: "challenge",
       match: "all",
       conditions: [
@@ -84,11 +78,10 @@ export const ACCOUNT_TEMPLATES = [
 export const REQUEST_TEMPLATES = [
   {
     id: "fast-repeat",
-    title: "Harder puzzles for fast repeat visitors",
-    description:
-      "IPs asking for more than 20 puzzles a minute get puzzles 4 times harder.",
+    title: "Fast repeat visitors",
+    description: "More than 20 puzzles a minute from one IP",
     rule: {
-      name: "Harder puzzles for fast repeat visitors",
+      name: "Fast repeat visitors",
       action: "harder",
       factor: 4,
       match: "all",
@@ -97,10 +90,10 @@ export const REQUEST_TEMPLATES = [
   },
   {
     id: "headless",
-    title: "Block headless browsers",
-    description: "Stops browsers that announce themselves as headless.",
+    section: "headless",
+    title: "Browsers that say they're headless",
     rule: {
-      name: "Block headless browsers",
+      name: "Browsers that say they're headless",
       action: "block",
       match: "any",
       conditions: [
@@ -111,10 +104,11 @@ export const REQUEST_TEMPLATES = [
   },
   {
     id: "suspicious",
-    title: "Flag suspicious interaction",
-    description: "Marks solves whose behavior score is 0.4 or higher.",
+    section: "interaction",
+    title: "Suspicious interaction",
+    description: "Behavior score of 0.4 or higher",
     rule: {
-      name: "Flag suspicious interaction",
+      name: "Suspicious interaction",
       action: "flag",
       match: "all",
       conditions: [{ field: "score", op: "gte", value: 0.4 }],
@@ -122,10 +116,10 @@ export const REQUEST_TEMPLATES = [
   },
   {
     id: "unverified-agents",
-    title: "Block unverified AI agents",
-    description: "Rejects AI agents that don't carry a verified signature.",
+    section: "agents",
+    title: "Unverified AI agents",
     rule: {
-      name: "Block unverified AI agents",
+      name: "Unverified AI agents",
       action: "block",
       match: "all",
       conditions: [
@@ -136,10 +130,11 @@ export const REQUEST_TEMPLATES = [
   },
   {
     id: "no-fetch-header",
-    title: "Block requests without a browser fetch header",
-    description: "Real browsers send sec-fetch-site, most scripts don't.",
+    section: "headless",
+    title: "No browser fetch header",
+    description: "Real browsers send sec-fetch-site, most scripts don't",
     rule: {
-      name: "Block requests without a browser fetch header",
+      name: "No browser fetch header",
       action: "block",
       match: "all",
       conditions: [

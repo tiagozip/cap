@@ -1,39 +1,33 @@
-import { api, liveEvents, qs } from "../../lib/api.js";
+import { liveEvents } from "../../lib/api.js";
+import { readProgress } from "../../polish/config-general/install-state.js";
+import { remembered } from "../../polish/config-general/remembered.js";
 
-const latest = async (siteKey, filters) => {
-  const r = await api(
-    "GET",
-    `/keys/${siteKey}/events${qs({ range: "30d", limit: 1, f: filters })}`,
-  );
-  return Array.isArray(r?.events) ? (r.events[0] ?? null) : undefined;
-};
+const SETUP_GAP = 3000;
+const WORKING_GAP = 15_000;
 
-export const watchProgress = (siteKey) => {
-  const state = $state({ loaded: false, solve: null, verify: null, now: 0 });
+export const watchProgress = (siteKey, first) => {
+  const known = remembered.get(`progress:${siteKey}`);
+  const state = $state({
+    loaded: !!known,
+    lost: false,
+    solve: known?.solve ?? null,
+    verify: known?.verify ?? null,
+    now: known ? Date.now() : 0,
+  });
   let busy = false;
   let again = false;
   let last = 0;
   let wait = null;
 
-  const load = async () => {
-    if (busy) {
-      again = true;
-      return;
-    }
+  const load = async (asked = readProgress(siteKey)) => {
     busy = true;
     last = Date.now();
-    const [solve, verify] = await Promise.all([
-      latest(siteKey, [
-        "type:redeem",
-        "outcome:pass",
-        `-origin:${location.host}`,
-      ]),
-      latest(siteKey, ["type:siteverify"]),
-    ]);
+    const next = await asked;
     busy = false;
-    if (solve !== undefined && verify !== undefined) {
-      state.solve = solve;
-      state.verify = verify;
+    state.lost = !next;
+    if (next) {
+      state.solve = next.solve;
+      state.verify = next.verify;
       state.loaded = true;
     }
     state.now = Date.now();
@@ -45,14 +39,22 @@ export const watchProgress = (siteKey) => {
 
   const queue = () => {
     if (wait) return;
-    const gap = Math.max(0, 3000 - (Date.now() - last));
-    wait = setTimeout(() => {
-      wait = null;
-      if (document.visibilityState === "visible") load();
-    }, gap);
+    if (busy) {
+      again = true;
+      return;
+    }
+    const gap =
+      state.solve && state.verify?.outcome === "pass" ? WORKING_GAP : SETUP_GAP;
+    wait = setTimeout(
+      () => {
+        wait = null;
+        load();
+      },
+      Math.max(0, last + gap - Date.now()),
+    );
   };
 
-  load();
+  load(first);
   const stop = liveEvents(siteKey, queue);
   const tick = setInterval(() => {
     state.now = Date.now();

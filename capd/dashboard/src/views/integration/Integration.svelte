@@ -10,18 +10,20 @@ import {
   Row,
   Segmented,
 } from "../../components/cap/index.js";
+import { writeClipboard } from "../../components/ui/copy-check/clipboard.js";
 import {
-  Collapsible,
-  CollapsibleContent,
   CopyCheck,
   createReceipt,
   PasswordEye,
 } from "../../components/ui/index.js";
 import { ago } from "../../lib/format.js";
-import { highlight } from "../../lib/highlight.js";
+import { locale } from "../../lib/locale.js";
 import { app, openEvents } from "../../lib/state.svelte.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
+import { readUnchecked } from "../../polish/config-general/install-state.js";
+import { remembered } from "../../polish/config-general/remembered.js";
 import { promptText, setupPrompt } from "../../polish/first-run/prompt.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 import {
   currentSecret,
   loadSecret,
@@ -36,7 +38,7 @@ import {
 import { watchProgress } from "./progress.svelte.js";
 import { STACKS, stackCode } from "./stacks.js";
 
-let { onreset } = $props();
+let { first, onreset } = $props();
 
 const sk = app.key.siteKey;
 const origin = location.origin;
@@ -67,9 +69,7 @@ const FRAMEWORKS = [
 ];
 const FRAMEWORK_KEY = "cap_embed_framework";
 let framework = $state(remember(FRAMEWORK_KEY, FRAMEWORKS, "html"));
-let switched = $state(false);
 const pickFramework = (id) => {
-  switched = true;
   try {
     localStorage.setItem(FRAMEWORK_KEY, id);
   } catch {}
@@ -79,7 +79,7 @@ const install = $derived(`npm i cap-widget@${widgetFiles.widget}`);
 const selfHostedLines = (indent) => {
   if (!widgetFiles.selfHosted) return "";
   const base = `${origin}/assets`;
-  return `\n\n${indent}window.CAP_CUSTOM_WASM_URL = "${base}/cap_wasm_bg.wasm";\n${indent}window.CAP_CUSTOM_HASHWX_URL = "${base}/hashwx.wasm";`;
+  return `\n\n${indent}window.CAP_CUSTOM_WASM_URL = "${base}/cap_wasm_bg.wasm";\n${indent}window.CAP_CUSTOM_HASHWX_URL = "${base}/hashwx.wasm";\n${indent}window.CAP_PAKO_URL = "${base}/pako_inflate.min.js";`;
 };
 const component = $derived(
   {
@@ -135,11 +135,9 @@ const envHtml = $derived(
 
 const STACK_KEY = "cap_server_stack";
 let stack = $state(remember(STACK_KEY, STACKS, "node"));
-let stackSwitched = $state(false);
 let widgetCode = $state(false);
 let serverCode = $state(false);
 const pickStack = (id) => {
-  stackSwitched = true;
   try {
     localStorage.setItem(STACK_KEY, id);
   } catch {}
@@ -155,7 +153,10 @@ const aiPromptText = async () => {
     : null;
 };
 
-const progress = watchProgress(sk);
+const progress = watchProgress(
+  sk,
+  untrack(() => first?.progress),
+);
 onDestroy(progress.stop);
 const live = progress.state;
 let settled = $state(false);
@@ -170,6 +171,14 @@ const since = (ts) => live.now && ago(ts);
 const FAILURES = {
   token_not_found: "the token was already used or never issued",
   token_expired: "the token expired",
+  action_mismatch: "the token was solved for another action",
+  secret_missing: "your server sent no secret key",
+  secret_wrong: "your server sent the wrong secret key",
+  secret_is_site_key: "your server sent the site key as the secret",
+  secret_not_a_secret: "your server sent something that isn't a secret key",
+  secret_outdated: "the secret key needs a reset",
+  token_missing: "your server sent no token",
+  token_other_key: "the token came from another site key",
 };
 const solveStatus = $derived.by(() => {
   if (!live.loaded) return null;
@@ -181,7 +190,6 @@ const solveStatus = $derived.by(() => {
     events: ["type:redeem", `-origin:${location.host}`, "range:30d"],
   };
 });
-const widgetShown = $derived(widgetCode);
 const verifyStatus = $derived.by(() => {
   if (!live.loaded) return null;
   const v = live.verify;
@@ -204,7 +212,19 @@ const verifyStatus = $derived.by(() => {
     text: `Last check failed ${since(v.ts)}, ${FAILURES[v.reason] ?? "the token was rejected"}`,
   };
 });
-const serverShown = $derived(serverCode);
+
+let unchecked = $state(remembered.get(`unchecked:${sk}`) ?? null);
+untrack(() => first?.unchecked ?? readUnchecked(sk)).then((sites) => {
+  unchecked = sites;
+});
+
+let stepsOpen = $state(false);
+const working = $derived(
+  live.loaded &&
+    solveStatus?.tone === "done" &&
+    verifyStatus?.tone === "done" &&
+    !unchecked?.length,
+);
 
 const prompt = createReceipt(2000);
 
@@ -212,7 +232,7 @@ const copy = async (text, done) => {
   try {
     const value = typeof text === "function" ? await text() : text;
     if (!value) return;
-    await navigator.clipboard.writeText(value);
+    await writeClipboard(value);
     toast(done);
   } catch {
     toast("Couldn't copy", "error");
@@ -242,7 +262,6 @@ $effect(() =>
     ]),
   ),
 );
-let revealArmed = $state(false);
 </script>
 
 {#snippet codeToggle(shown, id, toggle)}
@@ -254,17 +273,17 @@ let revealArmed = $state(false);
     onclick={toggle}
   >
     {shown ? "Hide code" : "Show code"}
-    <Icon name="down" size={14} class="transition-[rotate] duration-150 motion-reduce:transition-none {shown ? 'rotate-180' : ''}" />
+    <Icon name="down" size={14} class="chevron {shown ? 'rotate-180' : ''}" />
   </button>
 {/snippet}
 
 {#snippet status(st)}
-  <p class="flex min-h-5 items-start pt-1 text-[13px] leading-5 text-pretty {st?.tone === 'warn' ? 'text-warning-ink' : st?.tone === 'fail' ? 'text-destructive' : st?.tone === 'done' ? 'text-foreground/85' : 'text-muted-foreground'}">
+  <p class="flex min-h-6 items-start pt-1 text-[13px] leading-5 text-pretty {st?.tone === 'warn' ? 'text-warning-ink' : st?.tone === 'fail' ? 'text-destructive' : st?.tone === 'done' ? 'text-foreground/85' : 'text-muted-foreground'}">
     {#if st}
       <span class="min-w-0">
         {st.text}
         {#if st.events}
-          <button type="button" class="ms-1.5 rounded-[4px] whitespace-nowrap text-foreground underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" onclick={() => openEvents(st.events)}>View events</button>
+          <button type="button" class="ms-1.5 cursor-pointer rounded-[4px] whitespace-nowrap text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground" onclick={() => openEvents(st.events)}>View events</button>
         {/if}
       </span>
     {/if}
@@ -282,7 +301,7 @@ let revealArmed = $state(false);
         try {
           const text = await aiPromptText();
           if (!text) return;
-          await navigator.clipboard.writeText(text);
+          await writeClipboard(text);
         } catch {
           return;
         }
@@ -294,10 +313,10 @@ let revealArmed = $state(false);
       <span class="sr-only" role="status">{prompt.copied ? "Copied" : ""}</span>
     </Button>
   {/snippet}
-  <Row label="Site key" help="Public, it goes in your page.">
+  <Row label="Site key">
     <div class="w-full @2xl/row:max-w-sm"><CopyText value={sk} label="Copy site key" /></div>
   </Row>
-  <Row label="Secret key" help="Private, only your server should have it.">
+  <Row label="Secret key">
     {#if app.key?.secretOutdated || entry.error}
       <div class="flex w-full flex-col gap-2 @2xl/row:max-w-sm">
         <p class="text-sm text-pretty {app.key?.secretOutdated ? 'text-destructive' : 'text-muted-foreground'}" role="status">
@@ -308,75 +327,79 @@ let revealArmed = $state(false);
         <Button size="sm" class="self-start" onclick={() => onreset?.()}>Go to reset</Button>
       </div>
     {:else}
-      <div class="flex h-9 w-full min-w-0 items-center gap-1 rounded-[10px] bg-muted pr-1 pl-3 @2xl/row:max-w-sm">
-        {#key shown}
-          <code
-            class="min-w-0 flex-1 truncate font-mono text-sm {revealArmed ? 'secret-swap' : ''}"
-            title={shown ? entry.value : undefined}
-            aria-live="polite"
-          >
-            {shown ? entry.value : `sk-${"•".repeat(20)}`}
-          </code>
-        {/key}
+      <div class="flex h-9 w-full min-w-0 items-center gap-1 rounded-lg bg-muted pr-1 pl-3 @2xl/row:max-w-sm">
+        <code class="grid min-w-0 flex-1 font-mono text-sm" title={shown ? entry.value : undefined}>
+          <span class="secret-face" data-off={shown || undefined} aria-hidden={shown}>{`sk-${"•".repeat(20)}`}</span>
+          <span class="secret-face" data-off={!shown || undefined} aria-live="polite">{shown ? entry.value : ""}</span>
+        </code>
         <Button
           variant="ghost"
           size="sm"
           icon
-          class="size-7 rounded-[6px]"
+          class="size-7 rounded-[calc(var(--radius)-4px)]"
           aria-label={shown ? "Hide secret" : "Reveal secret"}
           aria-pressed={shown}
           disabled={entry.busy}
           onclick={() => {
-            revealArmed = true;
             toggleSecret();
           }}
         >
           <PasswordEye revealed={shown} />
         </Button>
-        <CopyButton text={loadSecret} label="Copy secret key" class="rounded-[6px]" />
+        <CopyButton text={loadSecret} label="Copy secret key" class="rounded-[calc(var(--radius)-4px)]" />
       </div>
     {/if}
   </Row>
-  <ol class="flex flex-col">
-    <li class="step">
+  {#if !live.lost && (!live.loaded || !unchecked)}
+    <div aria-busy="true"></div>
+  {/if}
+  {#if working}
+    <button
+      type="button"
+      class="flex min-h-13 w-full cursor-pointer items-center gap-2.5 rounded-sm py-2 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      aria-expanded={stepsOpen}
+      aria-controls="install-steps"
+      onclick={() => (stepsOpen = !stepsOpen)}
+    >
+      <Icon name="check" size={16} class="shrink-0 text-success-ink" />
+      <span class="font-medium">Installed</span>
+      <span class="min-w-0 flex-1 truncate text-end text-muted-foreground tabular-nums">Last check passed {since(live.verify.ts)}</span>
+      <Icon name="down" size={16} class="shrink-0 text-muted-foreground chevron {stepsOpen ? 'rotate-180' : ''}" />
+    </button>
+  {/if}
+  <Unfold open={!working || stepsOpen} id="install-steps">
+  <ol class="flex flex-col" class:settled>
+    <li class="step" data-done={solveStatus?.tone === "done"}>
       <span class="step-marker" data-done={solveStatus?.tone === "done"} aria-hidden="true">
         {#key solveStatus?.tone === "done"}
           <span class="step-glyph {settled ? 'glyph-swap' : ''}">{#if solveStatus?.tone === "done"}<Icon name="check" size={12} />{:else}1{/if}</span>
         {/key}
       </span>
       <div class="flex min-w-0 flex-col gap-3">
-        <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div class="flex min-w-0 flex-col gap-1">
             <h3 class="text-sm font-medium">Add the widget to your form</h3>
             <p class="text-sm text-pretty text-muted-foreground">
               {framework === "html" ? "Paste this into your page." : "Install the widget, then add it to your form."}
               <a
-                class="text-foreground underline underline-offset-2 [@media(hover:hover)]:hover:text-primary"
+                class="text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] [@media(hover:hover)]:hover:decoration-foreground"
                 href="https://trycap.dev/guide/widget.html#usage"
                 target="_blank"
-                rel="noreferrer">More details...</a>
+                rel="noreferrer">Widget guide</a>
             </p>
             {@render status(solveStatus)}
           </div>
-          {#if widgetShown}
-            <Segmented label="Framework" size="sm" options={FRAMEWORKS} bind:value={framework} onchange={pickFramework} />
-          {/if}
-        </div>
-        {@render codeToggle(widgetShown, "widget-code", () => (widgetCode = !widgetShown))}
-        <Collapsible open={widgetShown} class="contents">
-          <CollapsibleContent id="widget-code" class="-m-1 p-1">
-          {#key framework}
-            <div class="flex min-w-0 flex-col gap-3 {switched ? 'code-swap' : ''}">
+        {@render codeToggle(widgetCode, "widget-code", () => (widgetCode = !widgetCode))}
+        <Unfold open={widgetCode} id="widget-code" class="flex min-w-0 flex-col gap-3">
+          <Segmented label="Framework" size="sm" class="self-start" options={FRAMEWORKS} bind:value={framework} onchange={pickFramework} />
+            <div class="flex min-w-0 flex-col gap-3">
               {#if framework === "html"}
-                <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={widget} html={highlight(widget)} />
+                <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={widget} />
               {:else}
                 <CodeBlock class="min-w-0" filename="Terminal" language="sh" download={false} lineNumbers={false} code={install} />
-                <CodeBlock class="min-w-0" filename={component.filename} language={component.language} download={false} code={component.code} html={highlight(component.code)} />
+                <CodeBlock class="min-w-0" filename={component.filename} language={component.language} download={false} code={component.code} />
               {/if}
             </div>
-          {/key}
-          </CollapsibleContent>
-        </Collapsible>
+        </Unfold>
       </div>
     </li>
     <li class="step">
@@ -393,10 +416,18 @@ let revealArmed = $state(false);
             <code class="font-mono text-[0.9em] text-foreground">success</code> is true.
           </p>
           {@render status(verifyStatus)}
+          {#if live.verify}
+            {#each unchecked ?? [] as s (s.origin)}
+              {@render status({
+                tone: "warn",
+                text: `${s.origin} had ${s.solved.toLocaleString(locale)} solves in a day and your server checked none of them, so bots can skip the widget there.`,
+                events: ["type:redeem", `origin:${s.origin}`, "range:7d"],
+              })}
+            {/each}
+          {/if}
         </div>
-        {@render codeToggle(serverShown, "server-code", () => (serverCode = !serverShown))}
-        <Collapsible open={serverShown} class="contents">
-          <CollapsibleContent id="server-code" class="-m-1 p-1">
+        {@render codeToggle(serverCode, "server-code", () => (serverCode = !serverCode))}
+        <Unfold open={serverCode} id="server-code">
           <div class="flex min-w-0 flex-col gap-3">
           {#if !entry.error}
             <CodeBlock
@@ -420,7 +451,6 @@ let revealArmed = $state(false);
                   aria-pressed={shown}
                   disabled={entry.busy}
                   onclick={() => {
-                    revealArmed = true;
                     toggleSecret();
                   }}
                 >
@@ -433,18 +463,14 @@ let revealArmed = $state(false);
             <div class="-mx-1 -my-1 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <Segmented label="Server language" size="sm" class="w-max" options={STACKS} bind:value={stack} onchange={pickStack} />
             </div>
-            {#key stack}
-              <div class="flex min-w-0 flex-col {stackSwitched ? 'code-swap' : ''}">
-                <CodeBlock class="min-w-0" filename={server.filename} language={server.language} download={false} lineNumbers={stack !== "curl"} code={server.code} html={highlight(server.code)} />
-              </div>
-            {/key}
+                <CodeBlock class="min-w-0" filename={server.filename} language={server.language} download={false} lineNumbers={stack !== "curl"} code={server.code} />
           </div>
           </div>
-          </CollapsibleContent>
-        </Collapsible>
+        </Unfold>
       </div>
     </li>
   </ol>
+  </Unfold>
 </Group>
 
 <style>
@@ -467,6 +493,23 @@ let revealArmed = $state(false);
     pointer-events: none;
   }
 
+  .step:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: calc(1.25rem + 1.5rem + 0.125rem);
+    bottom: -0.875rem;
+    left: calc(0.75rem - 0.5px);
+    width: 1px;
+    background: var(--color-success);
+    transform: scaleY(0);
+    transform-origin: top;
+    pointer-events: none;
+  }
+
+  .step[data-done="true"]:not(:last-child)::after {
+    transform: none;
+  }
+
   .step-marker {
     display: flex;
     align-items: center;
@@ -475,6 +518,7 @@ let revealArmed = $state(false);
     height: 1.5rem;
     margin-top: -0.125rem;
     border-radius: 9999px;
+    corner-shape: round;
     box-shadow: inset 0 0 0 1px var(--color-border);
     background: var(--color-muted);
     color: var(--color-muted-foreground);
@@ -482,9 +526,6 @@ let revealArmed = $state(false);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     line-height: 1;
-    transition-property: background-color, color, box-shadow;
-    transition-duration: 300ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .step-marker[data-done="true"] {
@@ -499,12 +540,28 @@ let revealArmed = $state(false);
   }
 
 
+  .secret-face {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .secret-face[data-off] {
+    opacity: 0;
+    filter: blur(4px);
+    pointer-events: none;
+    user-select: none;
+  }
+
   @media (max-width: 40rem) {
     .step {
       grid-template-columns: minmax(0, 1fr);
     }
 
     .step::before,
+    .step::after,
     .step-marker {
       display: none;
     }
@@ -515,30 +572,31 @@ let revealArmed = $state(false);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .secret-swap {
-      animation: secret-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    .secret-face {
+      transition:
+        opacity 180ms var(--ease-out),
+        filter 180ms var(--ease-out);
     }
 
+    .settled .step::after {
+      transition: transform 180ms var(--ease-out);
+    }
+
+    .settled .step-marker {
+      transition-property: background-color, color, box-shadow;
+      transition-duration: 180ms;
+      transition-timing-function: var(--ease-out);
+    }
 
     .glyph-swap {
-      animation: glyph-in 320ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: glyph-in 180ms var(--ease-out);
     }
   }
 
   @keyframes glyph-in {
     from {
       opacity: 0;
-      transform: scale(0.5);
-      filter: blur(2px);
+      transform: scale(0.4);
     }
   }
-
-
-  @keyframes secret-in {
-    from {
-      opacity: 0;
-      filter: blur(4px);
-    }
-  }
-
 </style>

@@ -2,8 +2,9 @@ import { setHashwxModule } from "capjs-core";
 import hashwxModule from "capjs-core/hashwx.wasm";
 import { CloudflareAdapter } from "elysia/adapter/cloudflare-worker";
 import { sweepClusters } from "../account/clusters.js";
+import { runDueReviewAgents } from "../account/review-agent.js";
 import { createApp, loadSettingsCaches, startup } from "../app.js";
-import { refreshAssets } from "../assets.js";
+import { loadAssetSettings, updateAssets } from "../assets.js";
 import { getClientIp } from "../events/context.js";
 import { pruneEvents } from "../events/index.js";
 import { runDueFeeds } from "../policy/feeds.js";
@@ -26,6 +27,19 @@ let started = false;
 let booting = null;
 let bootingAt = 0;
 let settingsAt = 0;
+
+const withoutEmptyJson = async (request) => {
+  if (request.method !== "DELETE" || !request.headers.has("content-type"))
+    return request;
+  const body = await request.text();
+  const headers = new Headers(request.headers);
+  if (!body) headers.delete("content-type");
+  return new Request(request.url, {
+    method: "DELETE",
+    headers,
+    body: body || null,
+  });
+};
 
 const boot = (ctx) => {
   if (started) return null;
@@ -77,7 +91,7 @@ export default {
       if (!success)
         return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
     }
-    return app.fetch(request);
+    return app.fetch(await withoutEmptyJson(request));
   },
   async scheduled(_controller, _env, ctx) {
     ctx.waitUntil(
@@ -86,10 +100,11 @@ export default {
         Promise.resolve(boot(ctx)).then(() =>
           Promise.all([
             pruneEvents(),
-            refreshAssets(),
+            loadAssetSettings().then(() => updateAssets()),
             sendUpdateCheck().then(() => sendPendingErrors()),
             runDueFeeds(),
             sweepClusters(),
+            runDueReviewAgents(),
           ]),
         ),
       ]),

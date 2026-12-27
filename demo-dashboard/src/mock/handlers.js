@@ -8,14 +8,23 @@ import {
   risk,
   WEBHOOK_TRIGGERS,
 } from "virtual:cap-demo-server";
+import { botName } from "../../../capd/src/policy/bots.js";
 import { ipInCidr, isIp, parseCidr } from "../../../capd/src/policy/ip.js";
 import {
+  listOf,
+  orderRules,
+  ruleConditions,
+} from "../../../capd/src/policy/rule-order.js";
+import {
   cleanAgentActions,
+  cleanBypass,
+  cleanIgnore,
   cleanSignalActions,
   DEFAULT_OFF_SIGNALS,
   KNOWN_AGENTS,
   SIGNAL_GROUPS,
   SIGNED_AGENTS,
+  stopsBot,
 } from "../../../capd/src/policy/signals.js";
 import {
   cleanServiceConfig,
@@ -23,21 +32,30 @@ import {
   serviceLabel,
   WEBHOOK_SERVICES,
 } from "../../../capd/src/policy/webhook-services.js";
+import { strictActive, strictConfig } from "../../../capd/src/strict.js";
 import { accountRoutes } from "./account-routes.js";
 import { ACCOUNT_KEY, accountData } from "./accounts.js";
 import {
+  botIps,
+  botSources,
+  bots,
+  eachSeries,
   eventDetail,
-  insights,
   legacyKeyStats,
   listEvents,
   overview,
   parseFilters,
+  siteActivity,
   solvesByKey,
+  storedTotal,
   topDimensions,
 } from "./analytics.js";
-import { h2, MIN, modelFor, unit } from "./model.js";
+import { CHANGES, configSummary, entryText, ruleEntry } from "./audit.js";
+import { h2, MIN, modelFor, RULE_IDS, unit } from "./model.js";
+import { isAccountRule, syncPolicy } from "./policy.js";
 import {
   about,
+  CLAUDE_GRANT,
   keyDefaults,
   newBase64Url,
   newHex,
@@ -51,12 +69,28 @@ const fail = (error) => ({ success: false, error });
 const findKey = (sk) => state.keys.find((k) => k.siteKey === sk);
 const retention = () => state.settings.analytics.retentionDays || 365;
 
-const slug = (s) =>
-  String(s)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "rule";
+const randomHex = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+const hostName = (value) => {
+  const raw = String(value).toLowerCase();
+  try {
+    return new URL(raw.includes("://") ? raw : `http://${raw}`).hostname;
+  } catch {
+    return "";
+  }
+};
+
+const inEntry = (kind, value, entry) => {
+  if (kind === "origin") {
+    const host = hostName(value);
+    return host === entry || host.endsWith(`.${entry}`);
+  }
+  const tag = String(value).toLowerCase();
+  return tag === entry || tag.startsWith(`${entry}-`);
+};
 
 function normalizeEntry(kind, raw) {
   const value = String(raw ?? "").trim();
@@ -91,11 +125,20 @@ function normalizeEntry(kind, raw) {
       ? ["email_domain", domain]
       : null;
   }
+  if (kind === "origin") {
+    const host = hostName(value.replace(/^\*\./, ""));
+    return host ? ["origin", host] : null;
+  }
+  if (kind === "lang") {
+    const tag = value.toLowerCase().replaceAll("_", "-");
+    return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(tag) ? ["lang", tag] : null;
+  }
   return null;
 }
 
 const listSummary = (l) => ({
   id: l.id,
+  project: l.source ? null : l.project,
   name: l.name,
   description: l.description,
   created: l.created,
@@ -106,6 +149,7 @@ const listSummary = (l) => ({
 
 const listDetail = (l) => ({
   id: l.id,
+  project: l.source ? null : l.project,
   name: l.name,
   description: l.description,
   created: l.created,
@@ -124,6 +168,7 @@ const listDetail = (l) => ({
 
 function addItems(list, items) {
   const rejected = [];
+  const held = new Map(list.items.map((i) => [`${i.kind}:${i.value}`, i]));
   let added = 0;
   for (const raw of items ?? []) {
     const entry = normalizeEntry(raw.kind, raw.value);
@@ -132,10 +177,8 @@ function addItems(list, items) {
       continue;
     }
     const [kind, value] = entry;
-    list.items = list.items.filter(
-      (i) => !(i.kind === kind && i.value === value),
-    );
-    list.items.push({
+    held.delete(`${kind}:${value}`);
+    held.set(`${kind}:${value}`, {
       kind,
       value,
       note: raw.note ? String(raw.note).slice(0, 200) : "",
@@ -144,6 +187,7 @@ function addItems(list, items) {
     });
     added++;
   }
+  list.items = [...held.values()];
   return { success: true, added, rejected };
 }
 
@@ -263,11 +307,13 @@ function validateWebhook(input, current, scope) {
 function deliveries(sk, hook) {
   const own = state.deliveries[hook.id] ?? [];
   if (!hook.enabled || !modelFor(sk)) return own;
-  const busy = hook.triggers.includes("all")
-    ? 0.4
-    : hook.triggers.includes("agent")
-      ? 3
-      : 1.5;
+  const busy = hook.digest
+    ? hook.digest / 60
+    : hook.triggers.includes("all")
+      ? 0.4
+      : hook.triggers.includes("agent")
+        ? 3
+        : 1.5;
   const out = [];
   let at = Math.floor(Date.now() / MIN) * MIN;
   for (let i = 0; out.length < 50 - own.length && i < 400; i++) {
@@ -294,25 +340,150 @@ function deliveries(sk, hook) {
   return [...own, ...out].toSorted((a, b) => b.at - a.at).slice(0, 50);
 }
 
+const ruleOwner = (sk) => describeProject(sk)?.id ?? sk;
+
+const rulesIn = (rules, scope) =>
+  rules.filter((r) => isAccountRule(r) === (scope === "project"));
+
+const liveRules = (sk) =>
+  (state.rules[sk] ?? []).filter((r) => !r.expires || r.expires > Date.now());
+
+const scopedRules = (sk, scope) =>
+  rulesIn(liveRules(scope === "project" ? ruleOwner(sk) : sk), scope);
+
+const keyRules = (sk) =>
+  ruleOwner(sk) === sk
+    ? liveRules(sk)
+    : orderRules(
+        [...scopedRules(sk, "key"), ...scopedRules(sk, "project")],
+        isAccountRule,
+      );
+
+const setScopedRules = (sk, scope, rules) => {
+  const target = scope === "project" ? ruleOwner(sk) : sk;
+  if (JSON.stringify(scopedRules(sk, scope)) === JSON.stringify(rules)) return;
+  const live = liveRules(target);
+  ruleRevisions(target);
+  state.rules[target] = orderRules(
+    scope === "project"
+      ? [...rulesIn(live, "key"), ...rules]
+      : [...rules, ...rulesIn(live, "project")],
+    isAccountRule,
+  );
+  ruleRevisions(target);
+};
+
 const rulesOut = (rules) =>
   rules.map((r) => ({
     ...r,
-    stage: r.conditions.some(
-      (c) =>
-        RULE_FIELDS[c.field]?.stage === "account" ||
-        c.field.startsWith("metric:"),
-    )
+    scope: isAccountRule(r) ? "project" : "key",
+    stage: isAccountRule(r)
       ? "account"
       : r.conditions.every((c) => RULE_FIELDS[c.field]?.stage === "request")
         ? "challenge"
         : "redeem",
   }));
 
+const ACCOUNT_BLIND = new Set([
+  "origin",
+  "header",
+  "ip_velocity",
+  "visitor_velocity",
+  "agent",
+  "agent_confidence",
+  "agent_verified",
+  "solve_ms",
+]);
+
+function cleanConditions(name, input, patterns) {
+  const conditions = Array.isArray(input) ? input : [];
+  if (!conditions.length)
+    return { error: `Rule "${name}" needs at least one condition` };
+  if (conditions.length > 12)
+    return { error: `Rule "${name}" has too many conditions` };
+  const clean = [];
+  for (const c of conditions) {
+    const spec =
+      RULE_FIELDS[c?.field] ??
+      (/^metric:[a-z0-9_]{1,48}$/.test(c?.field ?? "")
+        ? { type: "metric", stage: "account", label: "A metric" }
+        : undefined);
+    if (!spec) return { error: `Rule "${name}" uses an unknown field` };
+    if (!OPS[spec.type].includes(c.op))
+      return {
+        error: `Rule "${name}": "${c.op}" doesn't work with ${spec.label}`,
+      };
+    const cond = { field: c.field, op: c.op };
+    if (spec.type === "header") {
+      const header = String(c.header ?? "")
+        .trim()
+        .toLowerCase();
+      const property = c.field === "account_property";
+      if (
+        !(property ? /^[a-z0-9_.-]{1,64}$/ : /^[a-z0-9-]{1,64}$/).test(header)
+      )
+        return {
+          error: `Rule "${name}" needs a ${property ? "property" : "header"} name`,
+        };
+      cond.header = header;
+    }
+    if (spec.type === "keyed") {
+      const key = String(c.header ?? "")
+        .trim()
+        .toLowerCase();
+      if (!/^[a-z0-9_]{1,32}\.[a-z0-9_]{1,32}$/.test(key))
+        return {
+          error: `Rule "${name}" needs a connector value, such as ipqs.fraud_score`,
+        };
+      cond.header = key;
+    }
+    if (!["exists", "not_exists", "is_true", "is_false"].includes(c.op)) {
+      if (c.op === "in" || c.op === "not_in") {
+        const values = (
+          Array.isArray(c.value) ? c.value : String(c.value ?? "").split(",")
+        )
+          .map((v) => String(v).trim())
+          .filter(Boolean)
+          .slice(0, 500);
+        if (!values.length)
+          return { error: `Rule "${name}" has an empty value list` };
+        cond.value = values;
+      } else if (spec.type === "number") {
+        const n = Number(c.value);
+        if (!Number.isFinite(n))
+          return { error: `Rule "${name}": ${spec.label} needs a number` };
+        cond.value = n;
+      } else {
+        const v = String(c.value ?? "");
+        if (!v) return { error: `Rule "${name}" has an empty value` };
+        if (v.length > 300)
+          return { error: `Rule "${name}" has a value over 300 characters` };
+        if (c.op === "matches") {
+          try {
+            new RegExp(v);
+          } catch {
+            return {
+              error: `Rule "${name}": the regular expression doesn't compile`,
+            };
+          }
+          patterns.add(v);
+          if (patterns.size > 100)
+            return { error: "At most 100 regular expressions per key" };
+        }
+        cond.value = v;
+      }
+    }
+    clean.push(cond);
+  }
+  return { clean };
+}
+
 function validateRules(input) {
   if (!Array.isArray(input)) return { error: "Rules must be an array" };
-  if (input.length > 100) return { error: "At most 100 rules per key" };
+  if (input.length > 2000) return { error: "At most 1000 rules per key" };
   const ids = new Set();
   const rules = [];
+  const patterns = new Set();
   for (const [i, r] of input.entries()) {
     const name = String(r?.name ?? "")
       .trim()
@@ -320,114 +491,97 @@ function validateRules(input) {
     if (!name) return { error: `Rule ${i + 1} needs a name` };
     if (!ACTIONS.includes(r.action))
       return { error: `Rule "${name}" has an unknown action` };
-    let id = r.id && /^[a-z0-9-]{1,48}$/.test(r.id) ? r.id : slug(name);
-    for (let n = 2; ids.has(id); n++) id = `${slug(name)}-${n}`;
+    const id =
+      /^[a-z0-9_-]{1,48}$/.test(r.id ?? "") && !ids.has(r.id)
+        ? r.id
+        : `r_${randomHex()}`;
     ids.add(id);
-    const conditions = Array.isArray(r.conditions) ? r.conditions : [];
-    if (!conditions.length)
-      return { error: `Rule "${name}" needs at least one condition` };
-    if (conditions.length > 12)
-      return { error: `Rule "${name}" has too many conditions` };
-    const clean = [];
-    for (const c of conditions) {
-      const spec =
-        RULE_FIELDS[c?.field] ??
-        (/^metric:[a-z0-9_]{1,48}$/.test(c?.field ?? "")
-          ? { type: "metric", stage: "account", label: "A metric" }
-          : undefined);
-      if (!spec) return { error: `Rule "${name}" uses an unknown field` };
-      if (!OPS[spec.type].includes(c.op))
-        return {
-          error: `Rule "${name}": "${c.op}" doesn't work with ${spec.label}`,
-        };
-      const cond = { field: c.field, op: c.op };
-      if (spec.type === "header") {
-        const header = String(c.header ?? "")
-          .trim()
-          .toLowerCase();
-        if (!/^[a-z0-9-]{1,64}$/.test(header))
-          return { error: `Rule "${name}" needs a header name` };
-        cond.header = header;
-      }
-      if (!["exists", "not_exists", "is_true", "is_false"].includes(c.op)) {
-        if (c.op === "in" || c.op === "not_in") {
-          const values = (
-            Array.isArray(c.value) ? c.value : String(c.value ?? "").split(",")
-          )
-            .map((v) => String(v).trim())
-            .filter(Boolean)
-            .slice(0, 500);
-          if (!values.length)
-            return { error: `Rule "${name}" has an empty value list` };
-          cond.value = values;
-        } else if (spec.type === "number") {
-          const n = Number(c.value);
-          if (!Number.isFinite(n))
-            return { error: `Rule "${name}": ${spec.label} needs a number` };
-          cond.value = n;
-        } else {
-          const v = String(c.value ?? "");
-          if (!v) return { error: `Rule "${name}" has an empty value` };
-          if (v.length > 300)
-            return { error: `Rule "${name}" has a value over 300 characters` };
-          if (c.op === "matches") {
-            try {
-              new RegExp(v);
-            } catch {
-              return {
-                error: `Rule "${name}": the regular expression doesn't compile`,
-              };
-            }
-          }
-          cond.value = v;
-        }
-      }
-      clean.push(cond);
+    const { clean, error } = cleanConditions(name, r.conditions, patterns);
+    if (error) return { error };
+    if (r.unless != null && !Array.isArray(r.unless))
+      return { error: `Rule "${name}": unless must be a list` };
+    if (r.unless?.length > 100)
+      return { error: `Rule "${name}" has too many exceptions` };
+    const unless = [];
+    for (const group of r.unless ?? []) {
+      const exception = cleanConditions(name, group?.conditions, patterns);
+      if (exception.error) return { error: exception.error };
+      unless.push({
+        match: group.match === "any" ? "any" : "all",
+        conditions: exception.clean,
+      });
     }
+    const checked = [...clean, ...unless.flatMap((group) => group.conditions)];
+    const accountRule = isAccountRule({ conditions: clean });
+    const blind =
+      accountRule && checked.find((c) => ACCOUNT_BLIND.has(c.field));
+    if (blind)
+      return {
+        error: `Rule "${name}" checks an account field, so it runs when your server reports the account, and Cap doesn't know ${RULE_FIELDS[blind.field].label} then. Move that condition to its own rule`,
+      };
+    if (!accountRule && isAccountRule({ conditions: checked }))
+      return {
+        error: `Rule "${name}" doesn't check an account field, so its exceptions can't either`,
+      };
+    if (r.action === "challenge" && !accountRule)
+      return {
+        error: `Rule "${name}" can only challenge when it checks an account field`,
+      };
+    if (r.action === "harder" && accountRule)
+      return {
+        error: `Rule "${name}" checks an account field, which Cap only knows after the puzzle is solved, so it can't make the puzzle harder`,
+      };
     rules.push({
       id,
       name,
       enabled: r.enabled !== false,
       match: r.match === "any" ? "any" : "all",
       conditions: clean,
+      ...(unless.length && { unless }),
       action: r.action,
       ...(r.action === "harder" && {
         factor: Math.min(10, Math.max(1.5, Number(r.factor) || 2)),
       }),
       ...(r.note && { note: String(r.note).slice(0, 300) }),
+      ...(r.expires && { expires: Number(r.expires) }),
     });
   }
-  return { rules };
+  return { rules: orderRules(rules, isAccountRule) };
 }
 
 function ensureBlocklist(sk) {
-  const id = `blk_${sk}`;
+  const project = describeProject(sk);
+  const id = `blk_${project.id}`;
   let list = state.lists.find((l) => l.id === id);
   if (!list) {
     list = {
       id,
-      name: `Blocked on ${findKey(sk)?.name || sk}`,
+      project: project.id,
+      name: `Blocked on ${project.name}`,
       description: "Created from this key's IP blocking rules",
       created: Date.now(),
       items: [],
     };
     state.lists.push(list);
   }
-  state.rules[sk] ??= [];
-  const rules = state.rules[sk];
-  if (
-    !rules.some((r) =>
-      r.conditions.some((c) => c.field === "list" && c.value === id),
+  for (const { siteKey } of project.keys) {
+    state.rules[siteKey] ??= [];
+    const rules = state.rules[siteKey];
+    if (
+      rules.some((r) =>
+        r.conditions.some((c) => c.field === "list" && c.value === id),
+      )
     )
-  )
+      continue;
     rules.unshift({
       id: "blocklist",
-      name: "Block entries on this key's blocklist",
+      name: "Block visitors and IPs on the block list",
       enabled: true,
       match: "all",
       conditions: [{ field: "list", op: "in_list", value: id }],
       action: "block",
     });
+  }
   return list;
 }
 
@@ -507,19 +661,27 @@ const assetStatus = () => {
             hashwx: true,
           }
         : null,
+    waiting: null,
     error: null,
     failedAt: null,
   };
 };
 
+let stored = null;
+const storedEvents = (days) => {
+  const size = `${days}:${state.keys.length}`;
+  if (stored?.size === size && Date.now() - stored.at < 60_000)
+    return stored.events;
+  const events = state.keys.reduce(
+    (sum, k) => sum + storedTotal(k.siteKey, days),
+    0,
+  );
+  stored = { size, at: Date.now(), events: Math.round(events) };
+  return stored.events;
+};
+
 const storageStatus = () => {
-  const days = retention();
-  let events = 0;
-  for (const k of state.keys) {
-    const m = modelFor(k.siteKey);
-    if (m) events += m.def.monthly * 2.95 * (days / 30);
-  }
-  events = Math.round(events);
+  const events = storedEvents(retention());
   return {
     backend: "clickhouse",
     configured: "clickhouse",
@@ -548,8 +710,10 @@ const route = (method, pattern, fn) => {
       return "([^/]+)";
     })}$`,
   );
-  routes.push({ method, re, keys, fn });
+  routes.push({ name: `${method} ${pattern}`, method, re, keys, fn });
 };
+
+const usable = (sk, l) => !!l.source || l.project === ruleOwner(sk);
 
 const withKey = (fn) => (ctx) => {
   const key = findKey(ctx.params.siteKey);
@@ -583,157 +747,131 @@ route("GET", "/keys", () =>
     }),
 );
 
-const AUDIT_SEED = [
-  [
-    "rules",
-    'Added the rule "Block users and devices on the block list"',
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    2,
-  ],
-  [
-    "blocks",
-    "Asked 45.89.76.90 for a code until unblocked",
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    5,
-  ],
-  [
-    "lists",
-    'Added 3 entries to "Block list"',
-    { type: "api", name: "Backend" },
-    9,
-  ],
-  [
-    "accounts",
-    "Marked omar.garcia7@gmx.de as suspicious",
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    26,
-  ],
-  [
-    "config",
-    "Turned on account protection",
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    50,
-  ],
-  [
-    "webhooks",
-    'Created the webhook "Slack alerts"',
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    74,
-  ],
-  [
-    "feeds",
-    'Subscribed to the ban feed "Spamhaus DROP"',
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    120,
-  ],
-  [
-    "lists",
-    'Removed 12 expired entries from "Block list"',
-    { type: "cap", name: "Cap" },
-    168,
-  ],
-  ["accounts", "Synced 276 users", { type: "sync" }, 190],
-  [
-    "rules",
-    'Changed the rule "Challenge new devices"',
-    { type: "mcp", name: "Claude" },
-    240,
-  ],
-  [
-    "keys",
-    'Renamed the key to "Account login"',
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    400,
-  ],
-  [
-    "apikeys",
-    'Created the API key "Backend"',
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    520,
-  ],
-  [
-    "keys",
-    'Created the key "Account login"',
-    {
-      type: "dashboard",
-      id: "s7f3a1c9e2b4d6",
-      name: "Dashboard",
-      via: "Admin key",
-      device: "Firefox on macOS",
-    },
-    700,
-  ],
-];
+route("GET", "/keys/activity", () =>
+  Object.fromEntries(
+    state.keys.map((key) => [key.siteKey, siteActivity(key.siteKey)]),
+  ),
+);
 
-const auditFor = (key) =>
-  AUDIT_SEED.map(([kind, summary, actor, hoursAgo], i) => {
-    const at = Date.now() - hoursAgo * 3_600_000;
-    return {
-      id: `${String(at).padStart(15, "0")}${String(i).padStart(3, "0")}${key.siteKey}`,
+const seedAudit = (key) => {
+  const revisions = ruleRevisions(key.siteKey);
+  const list = state.lists.find(
+    (l) => l.id === `blk_${ruleOwner(key.siteKey)}`,
+  );
+  const entries = [
+    [key.created, "keys", `created the site key "${key.name}"`],
+    ...revisions.slice(1).flatMap((rev, i) => {
+      return ["key", "project"].flatMap((scope) => {
+        const { summary, ...rest } = ruleEntry(
+          revDiff(
+            rulesIn(revisions[i].rules, scope),
+            rulesIn(rev.rules, scope),
+          ),
+          scope,
+        );
+        if (!summary) return [];
+        const shared = scope === "project" && {
+          siteKey: undefined,
+          keyName: undefined,
+          project: ruleOwner(key.siteKey),
+        };
+        return [[rev.at, "rules", summary, { ...rest, ...shared }]];
+      });
+    }),
+    ...(state.changes?.[key.siteKey] ?? []).map(({ at, changes }) => [
       at,
-      siteKey: key.siteKey,
-      keyName: key.name,
-      kind,
-      summary,
-      actor,
-    };
-  });
+      "config",
+      configSummary(changes),
+      { count: changes.length, detail: { changes } },
+    ]),
+    ...(state.webhooks[key.siteKey] ?? []).map((w) => [
+      w.created,
+      "webhooks",
+      `added webhook "${w.name}"`,
+    ]),
+    ...(state.shares[key.siteKey] ?? []).map((s) => [
+      s.created,
+      "shares",
+      `created share link "${s.name}"`,
+    ]),
+    ...(describeProject(key.siteKey)?.keys[0]?.siteKey === key.siteKey
+      ? (list?.items ?? [])
+      : []
+    ).map((i) => [
+      i.added,
+      "lists",
+      `added ${entryText(i)} to the list "${list.name}"`,
+      {
+        count: 1,
+        detail: { sample: [`${i.kind} ${i.value}`] },
+        siteKey: undefined,
+        keyName: undefined,
+        project: ruleOwner(key.siteKey),
+      },
+    ]),
+    ...(key.siteKey === ACCOUNT_KEY
+      ? [
+          [
+            Date.now() - 45 * 86_400_000,
+            "config",
+            "turned on account protection",
+          ],
+        ]
+      : []),
+  ];
+  return entries
+    .filter(([at]) => at >= key.created)
+    .map(([at, kind, summary, rest]) =>
+      auditEntry(at, {
+        siteKey: key.siteKey,
+        keyName: key.name,
+        kind,
+        summary,
+        ...rest,
+      }),
+    );
+};
+
+const auditEntry = (at, entry) => ({
+  id: `${String(Math.round(at)).padStart(15, "0")}${newHex(4)}`,
+  at: Math.round(at),
+  actor: REV_ACTOR,
+  ...entry,
+});
+
+const auditLog = () => {
+  state.audit ??= [
+    ...state.keys.flatMap(seedAudit),
+    ...state.apikeys.map((k) =>
+      auditEntry(k.created, {
+        kind: "apikeys",
+        summary: `created the API key "${k.name}"`,
+        ...(k.app && {
+          actor: { type: "mcp", id: k.app.grant, name: k.app.name },
+        }),
+      }),
+    ),
+  ];
+  return state.audit;
+};
+
+const inKeyLog = (e, sk) =>
+  e.siteKey
+    ? e.siteKey === sk
+    : e.kind === "rules" && !!e.project && e.project === ruleOwner(sk);
 
 const readAudit = (entries, query) => {
   const kinds = query.get("kind")?.split(",");
   const actor = query.get("actor");
-  const from = Number(query.get("from")) || 0;
+  const from = Math.max(
+    Number(query.get("from")) || 0,
+    Date.now() - 90 * 86_400_000,
+  );
   const to = Number(query.get("to")) || Infinity;
   const cursor = query.get("cursor");
   const limit = Number(query.get("limit")) || 50;
+  const siteKey = query.get("siteKey");
+  const needle = query.get("q")?.trim().toLowerCase();
   const list = entries
     .filter(
       (e) =>
@@ -741,9 +879,16 @@ const readAudit = (entries, query) => {
         e.at <= to &&
         (!kinds || kinds.includes(e.kind)) &&
         (!actor || e.actor.type === actor.split(":")[0]) &&
+        (!siteKey ||
+          (e.siteKey ?? "project") === siteKey ||
+          (siteKey !== "project" && inKeyLog(e, siteKey))) &&
+        (!needle ||
+          `${e.summary} ${e.keyName ?? ""} ${e.actor.name} ${JSON.stringify(e.detail ?? {})}`
+            .toLowerCase()
+            .includes(needle)) &&
         (!cursor || e.id < cursor),
     )
-    .toSorted((a, b) => b.at - a.at);
+    .toSorted((a, b) => (a.id < b.id ? 1 : -1));
   const page = list.slice(0, limit);
   return {
     entries: page,
@@ -751,28 +896,30 @@ const readAudit = (entries, query) => {
   };
 };
 
-route("GET", "/audit", ({ query }) =>
-  readAudit(
-    state.keys
-      .flatMap(auditFor)
-      .filter(
-        (e) =>
-          Number(e.id.slice(15, 18)) % state.keys.length ===
-          state.keys.findIndex((k) => k.siteKey === e.siteKey),
-      ),
-    query,
-  ),
-);
+route("GET", "/audit", ({ query }) => readAudit(auditLog(), query));
 
 route("GET", "/projects/:pid/audit", ({ params, query }) => {
-  const key = findKey(params.pid);
-  return readAudit(key ? auditFor(key) : [], query);
+  const project = describeProject(params.pid);
+  const keys = new Set(project?.keys.map((k) => k.siteKey));
+  return readAudit(
+    auditLog().filter((e) =>
+      e.siteKey
+        ? keys.has(e.siteKey)
+        : e.project === params.pid || keys.has(e.project),
+    ),
+    query,
+  );
 });
 
 route(
   "GET",
   "/keys/:siteKey/audit",
-  withKey(({ key, query }) => readAudit(auditFor(key), query)),
+  withKey(({ key, query }) =>
+    readAudit(
+      auditLog().filter((e) => inKeyLog(e, key.siteKey)),
+      query,
+    ),
+  ),
 );
 
 const feedsOf = (key) => {
@@ -982,10 +1129,15 @@ const describeProject = (pid) => {
   );
 };
 
+const accountsIn = (project) =>
+  project.keys.some((k) => k.siteKey === ACCOUNT_KEY)
+    ? accountData().accounts.size - state.accounts.removed.length
+    : 0;
+
 route("GET", "/projects/:pid", ({ params }) => {
   const project = describeProject(params.pid);
   if (!project) return fail("Project not found");
-  return { project, accounts: 0 };
+  return { success: true, project, accounts: accountsIn(project) };
 });
 
 route("POST", "/projects/:pid/keys", ({ params, body }) => {
@@ -995,11 +1147,22 @@ route("POST", "/projects/:pid/keys", ({ params, body }) => {
   if (!key) return fail("Key not found");
   if (key.siteKey === params.pid)
     return fail("This key is already in the project");
+  takeLists(key.siteKey, project.keys[0]?.siteKey ?? key.siteKey);
   key.project = project.name;
+  if (project.keys.length) moveLists(project.id, ruleOwner(key.siteKey));
   if (state.drafts?.some((d) => d.id === params.pid))
     state.drafts = state.drafts.filter((d) => d.id !== params.pid);
   save();
   return { project: describeProject(params.pid) ?? project };
+});
+
+route("DELETE", "/projects/:pid/keys/:sk", ({ params }) => {
+  const key = findKey(params.sk);
+  if (!key) return fail("Key not found");
+  takeLists(key.siteKey, key.siteKey);
+  key.project = key.name;
+  save();
+  return { success: true, project: describeProject(params.pid) };
 });
 
 route("GET", "/projects", () => [
@@ -1014,21 +1177,98 @@ route("POST", "/projects", ({ body }) => {
   return { project: { ...project, keys: [] } };
 });
 
+const usesList = (value, id) => JSON.stringify(value ?? []).includes(`"${id}"`);
+
+const swapLists = (value, ids) =>
+  value &&
+  JSON.parse(
+    Object.entries(ids).reduce(
+      (text, [from, to]) => text.replaceAll(`"${from}"`, `"${to}"`),
+      JSON.stringify(value),
+    ),
+  );
+
+const moveLists = (from, to) => {
+  const ids = {};
+  for (const list of state.lists) {
+    if (list.source || list.project !== from) continue;
+    const id = list.id.replace(
+      new RegExp(`^(blk|chl|alw|frd)_${from}$`),
+      `$1_${to}`,
+    );
+    if (id !== list.id) {
+      if (state.lists.some((l) => l.id === id)) continue;
+      ids[list.id] = id;
+      list.id = id;
+    }
+    list.project = to;
+  }
+  state.rules = swapLists(state.rules, ids);
+};
+
+const takeLists = (sk, to) => {
+  const { id, keys } = describeProject(sk);
+  const key = findKey(sk);
+  if (keys.length === 1) return moveLists(id, to);
+  const from = id === sk ? keys.find((k) => k.siteKey !== sk).siteKey : id;
+  if (from !== id) moveLists(id, from);
+  const ids = {};
+  for (const list of state.lists.filter(
+    (l) => l.project === from && !l.source && l.id.startsWith("l_"),
+  )) {
+    if (!usesList([state.rules[sk], key.views], list.id)) continue;
+    const id = `l_${newHex(5)}`;
+    ids[list.id] = id;
+    state.lists.push({ ...structuredClone(list), id, project: to });
+  }
+  state.rules[sk] = swapLists(state.rules[sk], ids);
+  key.views = swapLists(key.views, ids);
+};
+
+const deleteKey = (sk) => {
+  const project = describeProject(sk);
+  const next = project?.keys.find((k) => k.siteKey !== sk)?.siteKey;
+  if (project?.id === sk && next) {
+    moveLists(sk, next);
+    state.rules[next] = orderRules(
+      [...liveRules(next), ...scopedRules(sk, "project")],
+      isAccountRule,
+    );
+  }
+  state.keys = state.keys.filter((k) => k.siteKey !== sk);
+  for (const hook of state.webhooks[sk] ?? []) delete state.deliveries[hook.id];
+  delete state.rules[sk];
+  delete state.webhooks[sk];
+  delete state.shares[sk];
+  if (!next)
+    state.lists = state.lists.filter(
+      (l) => l.source || l.project !== project?.id,
+    );
+  for (const a of state.apikeys)
+    if (a.siteKeys) a.siteKeys = a.siteKeys.filter((s) => s !== sk);
+};
+
 route("DELETE", "/projects/:pid", ({ params }) => {
+  const project = describeProject(params.pid);
+  if (!project) return fail("Project not found");
+  const accounts = accountsIn(project);
+  for (const { siteKey } of project.keys) deleteKey(siteKey);
   state.drafts = (state.drafts ?? []).filter((d) => d.id !== params.pid);
   save();
-  return { success: true };
+  return { success: true, project, accounts };
 });
 
 route("POST", "/keys", ({ body }) => {
   const draft = state.drafts?.find((d) => d.id === body?.project);
   if (draft) state.drafts = state.drafts.filter((d) => d !== draft);
+  const project = draft ?? describeProject(body?.project);
   const siteKey = newHex(5);
   const secretKey = newSecret();
   const config = {
     ...keyDefaults,
     instrumentation: body?.instrumentation ?? true,
     blockAutomatedBrowsers: body?.blockAutomatedBrowsers ?? false,
+    obviousBots: body?.obviousBots ?? null,
     detectAutomatedInteractions: body?.detectAutomatedInteractions ?? false,
     blockAutomatedInteractions: body?.blockAutomatedInteractions ?? false,
     behavior: body?.behavior ?? keyDefaults.behavior,
@@ -1042,7 +1282,7 @@ route("POST", "/keys", ({ body }) => {
   state.keys.push({
     siteKey,
     name: body?.name || siteKey,
-    ...(draft && { project: draft.name }),
+    ...(project && { project: project.name }),
     created: Date.now(),
     secret: secretKey,
     config,
@@ -1060,6 +1300,7 @@ route(
       name: key.name,
       created: key.created,
       config: structuredClone(key.config),
+      ...(key.strictUntil > Date.now() && { strictUntil: key.strictUntil }),
     },
     ...legacyKeyStats(key.siteKey, query.get("chartDuration") || "today"),
   })),
@@ -1073,6 +1314,8 @@ route(
     for (const [k, v] of Object.entries(body ?? {})) {
       if (v === undefined) continue;
       if (k === "signalActions") next[k] = cleanSignalActions(v);
+      else if (k === "bypass" || k === "harder") next[k] = cleanBypass(v);
+      else if (k === "ignore") next[k] = cleanIgnore(v);
       else if (k === "agentActions") next[k] = cleanAgentActions(v);
       else if (k === "account")
         next[k] = {
@@ -1086,22 +1329,21 @@ route(
     if (body?.name) key.name = body.name;
     next.name = key.name;
     key.config = next;
+    if (body?.account)
+      for (const other of state.keys)
+        if (other !== key && key.project && other.project === key.project)
+          other.config = {
+            ...other.config,
+            account: structuredClone(next.account),
+          };
     save();
     return { success: true };
   }),
 );
 
 route("DELETE", "/keys/:siteKey", ({ params }) => {
-  const sk = params.siteKey;
-  if (!findKey(sk)) return fail("Key not found");
-  state.keys = state.keys.filter((k) => k.siteKey !== sk);
-  for (const hook of state.webhooks[sk] ?? []) delete state.deliveries[hook.id];
-  delete state.rules[sk];
-  delete state.webhooks[sk];
-  delete state.shares[sk];
-  state.lists = state.lists.filter((l) => l.id !== `blk_${sk}`);
-  for (const a of state.apikeys)
-    if (a.siteKeys) a.siteKeys = a.siteKeys.filter((s) => s !== sk);
+  if (!findKey(params.siteKey)) return fail("Key not found");
+  deleteKey(params.siteKey);
   save();
   return { success: true };
 });
@@ -1157,11 +1399,13 @@ route(
       name: body?.name?.trim() || "",
       created,
       expires: body?.expiresIn ? created + body.expiresIn * 1000 : null,
+      indexed: !!body?.indexed,
+      token: newBase64Url(24),
     };
     state.shares[key.siteKey] ??= [];
     state.shares[key.siteKey].push(share);
     save();
-    return { ...share, token: newBase64Url(24) };
+    return share;
   }),
 );
 
@@ -1198,7 +1442,9 @@ route(
     const value = body?.ip || body?.value;
     if (!value) return fail("Missing value");
     const entry = normalizeEntry(...legacyEntry(body.type || "ip", value));
-    const list = state.lists.find((l) => l.id === `blk_${key.siteKey}`);
+    const list = state.lists.find(
+      (l) => l.id === `blk_${ruleOwner(key.siteKey)}`,
+    );
     if (list && entry)
       list.items = list.items.filter(
         (i) => !(i.kind === entry[0] && i.value === entry[1]),
@@ -1209,7 +1455,9 @@ route(
 );
 
 route("GET", "/keys/:siteKey/blocked-ips", ({ params }) => {
-  const list = state.lists.find((l) => l.id === `blk_${params.siteKey}`);
+  const list = state.lists.find(
+    (l) => l.id === `blk_${ruleOwner(params.siteKey)}`,
+  );
   return (list ? listDetail(list).items : []).map((item) => ({
     ip: item.value,
     type: item.kind === "org" ? "asn" : item.kind,
@@ -1221,71 +1469,205 @@ route("GET", "/keys/:siteKey/blocked-ips", ({ params }) => {
 route(
   "GET",
   "/keys/:siteKey/analytics",
-  withKey(({ key, query }) =>
-    overview(key.siteKey, queryOpts(query), retention()),
-  ),
+  withKey(({ key, query }) => accounts.events.analytics(key.siteKey, query)),
 );
 
 route(
   "GET",
   "/keys/:siteKey/analytics/insights",
-  withKey(({ key, query }) =>
-    insights(key.siteKey, queryOpts(query), retention()),
-  ),
+  withKey(({ key, query }) => accounts.events.hourly(key.siteKey, query)),
 );
 
-const signupFlags = (query) => {
-  const span = { "24h": 1, "7d": 7, "30d": 30 }[query.get("range")] ?? 7;
-  const since = Date.now() - span * 86_400_000;
-  const counts = new Map();
-  for (const e of accountData().events)
-    if (e.action.startsWith("signup") && e.ts >= since)
-      for (const f of e.flags) counts.set(f, (counts.get(f) ?? 0) + 1);
-  return {
-    flag: [...counts]
-      .map(([value, n]) => ({ value, n, blocked: 0 }))
-      .sort((a, b) => b.n - a.n)
-      .slice(0, Number(query.get("limit")) || 10),
-  };
-};
+route(
+  "GET",
+  "/keys/:siteKey/bots",
+  withKey(async ({ key, query }) => {
+    const opts = queryOpts(query);
+    const config = strictActive(key.strictUntil)
+      ? strictConfig(key.config)
+      : key.config;
+    const found = await bots(key.siteKey, opts, retention(), {
+      rules: liveRules(key.siteKey).filter((r) => !isAccountRule(r)),
+      revisions: ruleRevisions(key.siteKey).toReversed(),
+    });
+    return {
+      ...found,
+      bots: found.bots.map((bot) => ({
+        ...bot,
+        setting: bot.block ? null : stopsBot(config, bot.marks),
+        ips: botIps(key.siteKey, bot.id, opts, retention()),
+      })),
+    };
+  }),
+);
+
+const SOURCE_KINDS = { ip: "ip", network: "asn", country: "country" };
+const blockedOn = (sk) =>
+  new Set(
+    (state.lists.find((l) => l.id === `blk_${ruleOwner(sk)}`)?.items ?? [])
+      .filter((i) => !i.expires || i.expires > Date.now())
+      .map((i) => `${i.kind}:${i.value}`),
+  );
+
+route(
+  "GET",
+  "/keys/:siteKey/bots/:id/sources",
+  withKey(({ key, params, query }) => {
+    const kind = SOURCE_KINDS[query.get("by")];
+    if (!kind) return fail("Unknown source");
+    const all = botSources(
+      key.siteKey,
+      params.id,
+      kind,
+      { ...queryOpts(query), passed: query.get("passed") === "true" },
+      retention(),
+    );
+    const page = Math.max(1, Number(query.get("page")) || 1);
+    const limit = Number(query.get("limit")) || 50;
+    const held = blockedOn(key.siteKey);
+    return {
+      total: all.length,
+      page,
+      limit,
+      rows: all.slice((page - 1) * limit, page * limit).map((row) => ({
+        ...row,
+        country: kind === "country" ? row.value : row.country,
+        blocked: held.has(`${kind}:${row.value}`),
+      })),
+    };
+  }),
+);
+
+route(
+  "POST",
+  "/keys/:siteKey/bots/:id/blocks",
+  withKey(({ key, params, body }) => {
+    const kind = SOURCE_KINDS[body?.by];
+    if (!kind) return fail("Unknown source");
+    const list = ensureBlocklist(key.siteKey);
+    if (body.action === "unblock") {
+      const back = (body.restore ?? []).filter(
+        ({ previous: p }) => !p.expiresAt || p.expiresAt > Date.now(),
+      );
+      const gone = new Set([
+        ...(body.values ?? []),
+        ...(body.restore ?? []).map((r) => r.value),
+      ]);
+      if (!gone.size) return fail("Pass the values to unblock");
+      list.items = list.items.filter(
+        (i) => !(i.kind === kind && gone.has(i.value)),
+      );
+      addItems(
+        list,
+        back.map(({ value, previous }) => ({
+          kind,
+          value,
+          ttl: previous.expiresAt
+            ? (previous.expiresAt - Date.now()) / 1000
+            : 0,
+          note: previous.note,
+        })),
+      );
+      save();
+      return { success: true, applied: gone.size };
+    }
+    const held = new Map(
+      list.items
+        .filter(
+          (i) => i.kind === kind && (!i.expires || i.expires > Date.now()),
+        )
+        .map((i) => [i.value, i]),
+    );
+    const values =
+      body.values ??
+      botSources(key.siteKey, params.id, kind, body, retention())
+        .filter((row) => !held.has(row.value))
+        .slice(0, 10_000)
+        .map((row) => row.value);
+    if (!values.length) return fail("All of them are already blocked");
+    const note = `Bot: ${botName(params.id)}`;
+    addItems(
+      list,
+      values.map((value) => ({
+        kind,
+        value,
+        ttl: body.expires || 0,
+        note,
+      })),
+    );
+    save();
+    return {
+      success: true,
+      applied: values.length,
+      changed: values.map((value) => {
+        const was = held.get(value);
+        return {
+          value,
+          previous: was
+            ? { action: "block", expiresAt: was.expires, note: was.note }
+            : null,
+        };
+      }),
+      skipped: [],
+    };
+  }),
+);
 
 route(
   "GET",
   "/keys/:siteKey/analytics/top",
-  withKey(({ key, query }) =>
-    key.siteKey === ACCOUNT_KEY &&
-    query.get("dims") === "flag" &&
-    query.getAll("f").includes("action:signup")
-      ? signupFlags(query)
-      : topDimensions(
-          key.siteKey,
-          {
-            ...queryOpts(query),
-            dims: (
-              query.get("dims") ??
-              "country,asn_org,flag,agent,reason,browser,os"
-            ).split(","),
-            limit: Number(query.get("limit")) || 10,
-          },
-          retention(),
-        ),
-  ),
+  withKey(({ key, query }) => accounts.events.top(key.siteKey, query)),
 );
 
 route(
   "GET",
   "/keys/:siteKey/events",
-  withKey(({ key, query }) =>
-    listEvents(
-      key.siteKey,
-      {
-        ...queryOpts(query),
-        cursor: query.get("cursor") ?? undefined,
-        limit: Number(query.get("limit")) || 50,
-      },
-      retention(),
-    ),
-  ),
+  withKey(({ key, query }) => {
+    const page = accounts.events.list(key.siteKey, query);
+    return query.get("lists") === "true"
+      ? {
+          ...page,
+          events: page.events.map((e) =>
+            accounts.withLists({ site_key: key.siteKey, ...e }),
+          ),
+        }
+      : page;
+  }),
+);
+
+route(
+  "GET",
+  "/keys/:siteKey/events/sample",
+  withKey(({ key, query }) => {
+    const opts = queryOpts(query);
+    const { range, series } = overview(key.siteKey, opts, retention());
+    const { from, to } = range;
+    const span = (to - from) / 12;
+    const totals = Array(12).fill(0);
+    for (const row of series) {
+      const at = Math.floor((row.b - from) / span);
+      if (at >= 0 && at < 12)
+        totals[at] +=
+          row.challenges + row.solved + row.failed + row.blocked + row.limited;
+    }
+    return {
+      from,
+      to,
+      windows: totals.map((total, i) => {
+        const { events } = listEvents(
+          key.siteKey,
+          {
+            ...opts,
+            from: from + i * span,
+            to: from + (i + 1) * span,
+            limit: 100,
+          },
+          retention(),
+        );
+        return { total: Math.max(total, events.length), events };
+      }),
+    };
+  }),
 );
 
 const EXPORT_COLUMNS = [
@@ -1330,28 +1712,28 @@ route(
   "GET",
   "/keys/:siteKey/events/export",
   withKey(({ key, query }) => {
-    const opts = queryOpts(query);
     const csv = query.get("format") !== "ndjson";
+    const whole = query.get("keys") === "all";
+    const columns = whole ? ["site_key", ...EXPORT_COLUMNS] : EXPORT_COLUMNS;
     const rows = [];
-    let cursor;
+    const paged = new URLSearchParams(query);
+    paged.set("limit", 200);
     while (rows.length < 5000) {
-      const page = listEvents(
-        key.siteKey,
-        { ...opts, cursor, limit: 200 },
-        retention(),
-      );
+      const page = accounts.events.list(key.siteKey, paged);
       rows.push(...page.events);
       if (!page.next) break;
-      cursor = page.next;
+      paged.set("cursor", page.next);
     }
     const lines = rows.map((e) =>
       csv
-        ? EXPORT_COLUMNS.map((c) =>
-            csvCell(c === "time" ? new Date(e.ts).toISOString() : e[c]),
-          ).join(",")
+        ? columns
+            .map((c) =>
+              csvCell(c === "time" ? new Date(e.ts).toISOString() : e[c]),
+            )
+            .join(",")
         : JSON.stringify(e),
     );
-    if (csv) lines.unshift(EXPORT_COLUMNS.join(","));
+    if (csv) lines.unshift(columns.join(","));
     const day = new Date(rows.at(-1)?.ts ?? Date.now())
       .toISOString()
       .slice(0, 10);
@@ -1366,20 +1748,28 @@ route(
   }),
 );
 
-route(
-  "GET",
-  "/keys/:siteKey/events/:id",
-  ({ params }) =>
-    (findKey(params.siteKey) &&
-      (eventDetail(params.siteKey, params.id) ??
-        accounts.eventDetail(params.siteKey, params.id))) ||
-    fail("Event not found"),
-);
+route("GET", "/keys/:siteKey/events/:id", ({ params, query }) => {
+  if (!findKey(params.siteKey)) return fail("Event not found");
+  const keys =
+    query.get("keys") === "all"
+      ? (describeProject(params.siteKey)?.keys ?? []).map((k) => k.siteKey)
+      : [params.siteKey];
+  for (const sk of keys) {
+    const found =
+      eventDetail(sk, params.id) ?? accounts.eventDetail(sk, params.id);
+    if (found)
+      return {
+        ...found,
+        event: accounts.withLists({ ...found.event, site_key: sk }),
+      };
+  }
+  return fail("Event not found");
+});
 
 route(
   "GET",
   "/keys/:siteKey/rules",
-  withKey(({ key }) => rulesOut(state.rules[key.siteKey] ?? [])),
+  withKey(({ key }) => rulesOut(keyRules(key.siteKey))),
 );
 
 const previewValue = (c, e) => {
@@ -1406,6 +1796,8 @@ const inPreviewList = (id, e) => {
     if (i.kind === "country") return e.country?.toLowerCase() === v;
     if (i.kind === "ua") return !!e.ua?.toLowerCase().includes(v);
     if (i.kind === "visitor") return e.fp === i.value;
+    if (i.kind === "origin" || i.kind === "lang")
+      return !!e[i.kind] && inEntry(i.kind, e[i.kind], v);
     return false;
   });
 };
@@ -1462,16 +1854,111 @@ const previewTest = (c, e) => {
   return false;
 };
 
-const previewHits = (rule, e) => {
-  for (const c of rule.conditions) {
-    const ok = previewTest(c, e);
-    if (rule.match === "all" && !ok) return false;
-    if (rule.match === "any" && ok) return true;
-  }
-  return rule.match === "all";
-};
+const requestOnly = (group) =>
+  group.conditions.every((c) => RULE_FIELDS[c.field]?.stage === "request");
+
+const groupHits = (group, e) =>
+  group.match === "any"
+    ? group.conditions.some((c) => previewTest(c, e))
+    : group.conditions.every((c) => previewTest(c, e));
+
+const previewHits = (rule, e, stage) =>
+  groupHits(rule, e) &&
+  !rule.unless?.some(
+    (group) =>
+      (stage !== "challenge" || requestOnly(group)) && groupHits(group, e),
+  );
 
 const PREVIEW_UNSEEN = new Set(["header", "ip_velocity", "visitor_velocity"]);
+
+const acceptedTokens = (siteKey, tokens) =>
+  new Set(
+    tokens.length
+      ? listEvents(
+          siteKey,
+          {
+            range: "30d",
+            filters: [
+              { field: "type", neg: false, value: "siteverify" },
+              { field: "outcome", neg: false, value: "pass" },
+              ...tokens.map((value) => ({
+                field: "token_id",
+                neg: false,
+                value,
+              })),
+            ],
+            limit: 200,
+          },
+          retention(),
+        ).events.map((e) => e.token_id)
+      : [],
+  );
+
+const previewVerified = (siteKey, passes) => {
+  const picked = passes
+    .toSorted(([a], [b]) => (a.token_id < b.token_id ? -1 : 1))
+    .slice(0, 200);
+  const accepted = acceptedTokens(
+    siteKey,
+    picked.map(([e]) => e.token_id),
+  );
+  const hits = picked.filter(([e]) => accepted.has(e.token_id));
+  const sum = (list) => list.reduce((n, [, w]) => n + w, 0);
+  return {
+    checked: picked.length,
+    accepted: hits.length,
+    estimate: Math.round(
+      picked.length ? (sum(passes) * sum(hits)) / sum(picked) : 0,
+    ),
+  };
+};
+
+const returnedVisitors = (siteKey, id, range) => {
+  const span = range === "30d" ? "7d" : range;
+  const find = (filters) =>
+    listEvents(
+      siteKey,
+      {
+        range: span,
+        filters: filters.map(([field, value]) => ({
+          field,
+          neg: false,
+          value,
+        })),
+        limit: 200,
+      },
+      retention(),
+    ).events;
+  const blocked = new Map();
+  for (const e of find([
+    ["rule", id],
+    ["outcome", "block"],
+  ]))
+    if (e.ip) blocked.set(`${e.ip} ${e.ua}`, e);
+  const passes = blocked.size
+    ? find([
+        ["type", "redeem"],
+        ["outcome", "pass"],
+        ...[...new Set([...blocked.values()].map((e) => e.ip))].map((ip) => [
+          "ip",
+          ip,
+        ]),
+      ]).filter((e) => blocked.get(`${e.ip} ${e.ua}`)?.ts < e.ts)
+    : [];
+  const accepted = acceptedTokens(
+    siteKey,
+    passes.map((e) => e.token_id).filter(Boolean),
+  );
+  return {
+    from: overview(siteKey, { range: span }, retention()).range.from,
+    visitors: blocked.size,
+    verified: new Set(
+      passes
+        .filter((e) => accepted.has(e.token_id))
+        .map((e) => `${e.ip} ${e.ua}`),
+    ).size,
+  };
+};
 
 function simulatePreview(rules, sample) {
   const per = new Map(
@@ -1488,6 +1975,7 @@ function simulatePreview(rules, sample) {
         visitors: new Set(),
         top: { ip: new Map(), country: new Map(), asn_org: new Map() },
         examples: [],
+        passes: [],
       },
     ]),
   );
@@ -1509,11 +1997,9 @@ function simulatePreview(rules, sample) {
     let flagged = false;
     let harder = false;
     for (const rule of rules) {
-      const requestOnly = rule.conditions.every(
-        (c) => RULE_FIELDS[c.field]?.stage === "request",
-      );
-      if (stage === "challenge" && !requestOnly) continue;
-      if (!previewHits(rule, e)) continue;
+      if (stage === "challenge" && !requestOnly(rule)) continue;
+      if (isAccountRule(rule)) continue;
+      if (!previewHits(rule, e, stage)) continue;
       const c = per.get(rule.id);
       c.matched++;
       c.estimate.matched += w;
@@ -1524,6 +2010,8 @@ function simulatePreview(rules, sample) {
       for (const f of ["ip", "country", "asn_org"])
         if (e[f]) c.top[f].set(e[f], (c.top[f].get(e[f]) ?? 0) + 1);
       if (c.examples.length < 5) c.examples.push(e);
+      if (stage === "redeem" && e.outcome === "pass" && e.token_id)
+        c.passes.push([e, w]);
       if (action || rule.enabled === false) continue;
       c.decided++;
       if (rule.action === "flag") flagged = true;
@@ -1559,12 +2047,18 @@ route(
   withKey(({ key, body }) => {
     const { rules, error } = validateRules(body?.rules);
     if (error) return fail(error);
-    const lists = new Set(state.lists.map((l) => l.id));
+    const lists = new Set(
+      state.lists.filter((l) => usable(key.siteKey, l)).map((l) => l.id),
+    );
     const missing = rules.find((r) =>
-      r.conditions.some((c) => c.field === "list" && !lists.has(c.value)),
+      ruleConditions(r).some(
+        (c) => RULE_FIELDS[c.field]?.type === "list" && !lists.has(c.value),
+      ),
     );
     if (missing)
-      return fail(`Rule "${missing.name}" points at a list that doesn't exist`);
+      return fail(
+        `Rule "${missing.name}" uses a list that isn't in this key's project`,
+      );
     const range = body?.range ?? "24h";
     const span = overview(key.siteKey, { range }, retention()).range;
     const windows = 12;
@@ -1614,14 +2108,14 @@ route(
           name: r.name,
           action: r.action,
           enabled: r.enabled !== false,
-          stage: r.conditions.every(
-            (x) => RULE_FIELDS[x.field]?.stage === "request",
-          )
-            ? "challenge"
-            : "redeem",
+          stage: isAccountRule(r)
+            ? "account"
+            : requestOnly(r)
+              ? "challenge"
+              : "redeem",
           unseen: [
             ...new Set(
-              r.conditions
+              ruleConditions(r)
                 .map((x) => x.field)
                 .filter((f) => PREVIEW_UNSEEN.has(f)),
             ),
@@ -1644,11 +2138,36 @@ route(
             asn_org: topOf(c.top.asn_org),
           },
           examples: c.examples,
+          verified: previewVerified(key.siteKey, c.passes),
         };
       }),
       totals: { draft: draft.totals, saved: saved.totals },
     };
   }),
+);
+
+route(
+  "PUT",
+  "/keys/:siteKey/strict",
+  withKey(({ key, body }) => {
+    key.strictUntil = Date.now() + body.hours * 3_600_000;
+    return { success: true, strictUntil: key.strictUntil };
+  }),
+);
+
+route(
+  "DELETE",
+  "/keys/:siteKey/strict",
+  withKey(({ key }) => {
+    key.strictUntil = null;
+    return { success: true };
+  }),
+);
+
+route(
+  "GET",
+  "/keys/:siteKey/analytics/unchecked-sites",
+  withKey(() => ({ sites: [] })),
 );
 
 route(
@@ -1666,7 +2185,7 @@ route(
     const dims = ["flag", "agent"];
     const now = topDimensions(
       key.siteKey,
-      { range, dims, limit: 40 },
+      { range, dims, limit: 100 },
       retention(),
     );
     const before = topDimensions(
@@ -1675,30 +2194,26 @@ route(
       retention(),
     );
     const total = (b) =>
-      b.challenges +
-      b.solved +
-      b.failed +
-      b.blocked +
-      b.limited +
-      b.verified +
-      (b.other ?? 0);
+      b.challenges + b.solved + b.failed + b.blocked + b.limited + b.verified;
     const build = (dim) => {
       const prev = new Map((before[dim] ?? []).map((r) => [r.value, r.n]));
       const out = {};
-      for (const row of now[dim] ?? []) {
-        if (dim === "flag" && String(row.value).startsWith("rule:")) continue;
-        const o = overview(
-          key.siteKey,
-          { range, filters: [{ field: dim, neg: false, value: row.value }] },
-          retention(),
-        );
+      const rows = (now[dim] ?? []).filter(
+        (row) => dim !== "flag" || !String(row.value).startsWith("rule:"),
+      );
+      const series = eachSeries(
+        key.siteKey,
+        range,
+        rows.map((row) => ({ field: dim, neg: false, value: row.value })),
+        retention(),
+      );
+      for (const [i, row] of rows.entries())
         out[row.value] = {
           n: row.n,
           blocked: row.blocked ?? 0,
           previous: prev.get(row.value) ?? 0,
-          series: o.series.map(total),
+          series: series[i].map(total),
         };
-      }
       for (const [value, n] of prev) {
         if (out[value] || (dim === "flag" && value.startsWith("rule:")))
           continue;
@@ -1728,13 +2243,16 @@ route("GET", "/lists/:id/hits", ({ params, query }) => {
   if (!list) return fail("List not found");
   const range = query.get("range") ?? "7d";
   const columns = { ip: "ip", asn: "asn", country: "country", visitor: "fp" };
+  const grouped = { org: "asn_org", origin: "origin", lang: "lang" };
   const now = Date.now();
-  const items = (list.items ?? [])
-    .filter((i) => !i.expires || i.expires > now)
+  const wanted = query.get("entries")?.split("\n");
+  const live = (list.items ?? []).filter((i) => !i.expires || i.expires > now);
+  const items = live
+    .filter((i) => !wanted || wanted.includes(`${i.kind}:${i.value}`))
     .slice(0, 1000);
   const byKind = new Map();
   for (const i of items) {
-    if (!columns[i.kind] && i.kind !== "org") continue;
+    if (!columns[i.kind] && !grouped[i.kind]) continue;
     byKind.set(i.kind, [...(byKind.get(i.kind) ?? []), String(i.value)]);
   }
   const hits = {};
@@ -1747,16 +2265,22 @@ route("GET", "/lists/:id/hits", ({ params, query }) => {
   let span = null;
   for (const key of state.keys) {
     for (const [kind, values] of byKind) {
-      if (kind === "org") {
+      const dim = grouped[kind];
+      if (dim) {
         const wanted = new Set(values.map((v) => v.toLowerCase()));
         const top = topDimensions(
           key.siteKey,
-          { range, dims: ["asn_org"], limit: 100 },
+          { range, dims: [dim], limit: 100 },
           retention(),
         );
-        for (const row of top.asn_org ?? [])
-          if (wanted.has(String(row.value).toLowerCase()))
-            add(`org:${String(row.value).toLowerCase()}`, row);
+        for (const row of top[dim] ?? []) {
+          const value = String(row.value).toLowerCase();
+          const entry =
+            kind === "org"
+              ? wanted.has(value) && value
+              : [...wanted].find((v) => inEntry(kind, value, v));
+          if (entry) add(`${kind}:${entry}`, row);
+        }
         continue;
       }
       const field = columns[kind];
@@ -1776,8 +2300,10 @@ route("GET", "/lists/:id/hits", ({ params, query }) => {
   }
   return {
     range: { from: span?.from ?? now, to: span?.to ?? now },
-    counted: items.filter((i) => i.kind !== "cidr" && i.kind !== "ua").length,
-    total: items.length,
+    counted: items.filter(
+      (i) => !["cidr", "ua", "email_domain"].includes(i.kind),
+    ).length,
+    total: live.length,
     uncounted: [
       ...new Set(
         items.map((i) => i.kind).filter((k) => k === "cidr" || k === "ua"),
@@ -1928,10 +2454,32 @@ route(
           : null,
         series,
         ...(!action && { removed: true }),
+        ...(action === "block" &&
+          ["7d", "30d"].includes(range) && {
+            returned: returnedVisitors(key.siteKey, id, range),
+          }),
       };
     }
     span ??= overview(key.siteKey, { range }, retention()).range;
-    return { range: span, rules: out };
+    if (key.siteKey === ACCOUNT_KEY) {
+      const width = span.to - span.from;
+      for (const e of accountData().events) {
+        const stats = out[e.rule];
+        if (!stats || e.ts >= span.to || e.ts < span.from - width) continue;
+        if (e.ts < span.from) {
+          stats.previous++;
+          continue;
+        }
+        stats.hits++;
+        stats.series[Math.floor((e.ts - span.from) / span.bucket)]++;
+        stats.first = Math.min(stats.first ?? e.ts, e.ts);
+        stats.last = Math.max(stats.last ?? 0, e.ts);
+      }
+    }
+    return {
+      range: span,
+      rules: out,
+    };
   }),
 );
 
@@ -1980,6 +2528,7 @@ route(
       ? overview(key.siteKey, { from: week, to }, retain).summary.total
       : 0;
     const lists = state.lists
+      .filter((l) => usable(key.siteKey, l))
       .map((l) => {
         const hit = (l.items ?? []).find(
           (i) =>
@@ -2029,29 +2578,44 @@ route(
   withKey(({ key, body }) => {
     const { rules, error } = validateRules(body?.rules);
     if (error) return fail(error);
-    const lists = new Set(state.lists.map((l) => l.id));
+    const lists = new Set(
+      state.lists.filter((l) => usable(key.siteKey, l)).map((l) => l.id),
+    );
     const missing = rules.find((r) =>
-      r.conditions.some(
+      ruleConditions(r).some(
         (c) => RULE_FIELDS[c.field]?.type === "list" && !lists.has(c.value),
       ),
     );
     if (missing)
-      return fail(`Rule "${missing.name}" points at a list that doesn't exist`);
+      return fail(
+        `Rule "${missing.name}" uses a list that isn't in this key's project`,
+      );
     const metrics = new Set(
       [...METRIC_PRESETS, ...(state.accounts?.metrics ?? [])].map(
         (m) => `metric:${m.id}`,
       ),
     );
     const stray = rules.find((r) =>
-      r.conditions.some(
+      ruleConditions(r).some(
         (c) => c.field.startsWith("metric:") && !metrics.has(c.field),
       ),
     );
     if (stray)
       return fail(`Rule "${stray.name}" uses a metric that doesn't exist`);
-    state.rules[key.siteKey] = rules;
+    const account = rulesIn(rules, "project");
+    const kept =
+      account.length || body?.clearAccountRules
+        ? 0
+        : scopedRules(key.siteKey, "project").length;
+    setScopedRules(key.siteKey, "key", rulesIn(rules, "key"));
+    if (!kept) setScopedRules(key.siteKey, "project", account);
     save();
-    return { success: true, rules };
+    return {
+      success: true,
+      rules: rulesOut(keyRules(key.siteKey)),
+      revision: ruleRevisions(key.siteKey).at(-1).n,
+      ...(kept && { keptAccountRules: kept }),
+    };
   }),
 );
 
@@ -2074,9 +2638,25 @@ route("GET", "/policy/catalog", () => ({
   ),
 }));
 
-route("GET", "/lists", () =>
-  state.lists.map(listSummary).toSorted((a, b) => b.created - a.created),
+route("GET", "/lists", ({ query }) =>
+  state.lists
+    .filter((l) => !query.get("project") || usable(query.get("project"), l))
+    .map(listSummary)
+    .toSorted((a, b) => b.created - a.created),
 );
+
+const LIST_KINDS = new Set([
+  "user",
+  "device",
+  "ip",
+  "asn",
+  "country",
+  "ua",
+  "email_domain",
+  "origin",
+  "lang",
+  "mixed",
+]);
 
 const DISPOSABLE_DOMAINS = [
   "10minutemail.com",
@@ -2143,20 +2723,32 @@ route("POST", "/lists", ({ body }) => {
   const name = String(body?.name ?? "").trim();
   if (!name || name.length > 80)
     return fail("Give the list a name of up to 80 characters");
+  const projects = projectGroups();
+  const project = body?.project
+    ? describeProject(body.project)?.id
+    : projects.length === 1 && projects[0].id;
+  if (!project)
+    return fail(
+      body?.project
+        ? "Project not found"
+        : "A list belongs to one project, and there are several here. Send project with a project ID or a site key from it.",
+    );
   if (
     state.lists.some(
       (l) =>
-        !/^(blk|chl|alw)_/.test(l.id) &&
+        l.project === project &&
+        !/^(blk|chl|alw|frd)_/.test(l.id) &&
         l.name.trim().toLowerCase() === name.toLowerCase(),
     )
   )
-    return fail("A list with this name already exists");
+    return fail("This project already has a list with this name");
   const list = {
     id: `l_${newHex(5)}`,
+    project,
     name,
     description: body?.description?.trim() ?? "",
     created: Date.now(),
-    ...(["user", "device", "ip"].includes(body?.kind) && { kind: body.kind }),
+    ...(LIST_KINDS.has(body?.kind) && { kind: body.kind }),
     items: [],
   };
   state.lists.push(list);
@@ -2195,14 +2787,20 @@ route(
   "/lists/:id",
   withList(({ list }) => {
     const used = Object.values(state.rules).some((rules) =>
-      rules.some((r) =>
-        r.conditions.some(
-          (c) => RULE_FIELDS[c.field]?.type === "list" && c.value === list.id,
-        ),
+      rules.some(
+        (r) =>
+          listOf(r) !== list.id &&
+          ruleConditions(r).some(
+            (c) => RULE_FIELDS[c.field]?.type === "list" && c.value === list.id,
+          ),
       ),
     );
     if (used)
-      return fail("A rule still uses this list. Remove the rule first.");
+      return fail(
+        "A rule or custom signal still uses this list. Remove the list from it first.",
+      );
+    for (const [key, rules] of Object.entries(state.rules))
+      state.rules[key] = rules.filter((r) => listOf(r) !== list.id);
     state.lists = state.lists.filter((l) => l !== list);
     save();
     return { success: true };
@@ -2405,16 +3003,11 @@ for (const [base, scopeOf] of [
   );
 }
 
-let serverSettings = {
-  webBotAuthHosts: [],
-  webhookAllowPrivate: false,
-  duckdbMemoryLimit: "256MB",
-  duckdbThreads: 2,
-};
-route("GET", "/settings/server", () => serverSettings);
+route("GET", "/settings/server", () => state.settings.server);
 route("PUT", "/settings/server", ({ body }) => {
-  serverSettings = { ...serverSettings, ...body };
-  return { success: true, settings: serverSettings };
+  state.settings.server = { ...state.settings.server, ...body };
+  save();
+  return { success: true, settings: state.settings.server };
 });
 
 route("GET", "/settings/analytics", () => ({
@@ -2458,6 +3051,7 @@ route("PUT", "/settings/login-background", ({ body }) => {
   const bg = loginBackground();
   if (body?.mode) bg.mode = body.mode;
   if (body?.color !== undefined) bg.color = body.color;
+  if (body?.flag) bg.flag = body.flag;
   if (body?.focus && bg.image) bg.image.focus = body.focus;
   save();
   return { success: true, ...bg };
@@ -2515,18 +3109,13 @@ route("POST", "/logout", ({ body }) => {
   return { success: true };
 });
 
-const proxyAuth = {
-  mode: "off",
-  header: "X-Cap-Proxy-Secret",
-  hasSecret: false,
-};
-
 route("GET", "/settings/proxy-auth", () => ({
-  ...proxyAuth,
+  ...state.settings.proxyAuth,
   requestPasses: false,
 }));
 
 route("PUT", "/settings/proxy-auth", ({ body }) => {
+  const { proxyAuth } = state.settings;
   if (body?.mode !== "off" && !proxyAuth.hasSecret)
     return fail("Generate a proxy secret before turning proxy sign-in on.");
   const header = body?.header?.trim() || "X-Cap-Proxy-Secret";
@@ -2536,24 +3125,32 @@ route("PUT", "/settings/proxy-auth", ({ body }) => {
     );
   proxyAuth.mode = body?.mode ?? "off";
   proxyAuth.header = header;
+  save();
   return { success: true };
 });
 
 route("POST", "/settings/proxy-auth/secret", () => {
-  proxyAuth.hasSecret = true;
+  state.settings.proxyAuth.hasSecret = true;
+  save();
   return { success: true, secret: `cps_${newToken(43)}` };
 });
 
 route("GET", "/settings/apikeys", () =>
   state.apikeys
     .toSorted((a, b) => b.created - a.created)
-    .map((k, i) => ({
+    .map((k) => ({
       name: k.name,
       id: k.id,
       created: new Date(k.created).toISOString(),
       siteKeys: k.siteKeys,
       readonly: k.readonly,
-      ...(i < 2 && { app: { name: "Claude Code", connected: i === 0 } }),
+      lastUsed: k.lastUsed ? new Date(k.lastUsed).toISOString() : null,
+      ...(k.app && {
+        app: {
+          name: k.app.name,
+          connected: grants().some((g) => g.id === k.app.grant),
+        },
+      }),
     })),
 );
 
@@ -2653,6 +3250,8 @@ route("PUT", "/settings/assets", ({ body }) => {
   const s = state.settings.assets;
   const next = {
     enabled: body?.enabled ?? s.enabled,
+    autoUpdate:
+      body?.autoUpdate ?? (body?.widget || body?.wasm ? false : s.autoUpdate),
     widget: body?.widget ?? s.widget,
     wasm: body?.wasm ?? s.wasm,
   };
@@ -2689,16 +3288,33 @@ const updateCheck = () => {
 
 const UPDATE_INTERVALS = { daily: 1, "4d": 4, weekly: 7, monthly: 30 };
 
-const updateCheckStatus = () => {
-  const { enabled, sidebar = true, interval, lastSent } = updateCheck();
+const stopState = (s) => {
+  const paused = s.pausedUntil > Date.now();
+  const enabled = s.enabled && !paused;
+  return {
+    enabled,
+    pausedUntil: paused ? s.pausedUntil : null,
+    off: enabled ? null : (s.off ?? null),
+  };
+};
+
+const updateCheckStatus = (impact = false) => {
+  const {
+    sidebar = true,
+    errorReports = true,
+    interval,
+    lastSent,
+  } = updateCheck();
   const solves = state.keys
     .map((k) => solvesByKey(k.siteKey).current)
     .reduce((a, b) => a + b, 0);
   const bucket = (n) => (n > 0 ? 10 ** Math.floor(Math.log10(n)) : 0);
   return {
-    enabled,
+    ...stopState(updateCheck()),
     sidebar,
     lockedByEnv: false,
+    errorReports,
+    errorReportsLockedByEnv: false,
     interval,
     lastSent,
     nextCheck: lastSent + UPDATE_INTERVALS[interval] * 86_400_000,
@@ -2711,27 +3327,53 @@ const updateCheckStatus = () => {
       memory: 64,
       vars: "AgFp",
     },
+    ...(impact && {
+      impact: {
+        sites: state.keys.length,
+        users: accountData().accounts.size,
+        logins: accountData().events.filter((e) =>
+          e.action?.startsWith("login:succeeded"),
+        ).length,
+        solves: solves * 30,
+      },
+    }),
   };
 };
 
-route("GET", "/settings/update-check", () => updateCheckStatus());
+route("GET", "/settings/update-check", ({ query }) =>
+  updateCheckStatus(query.get("impact") === "1"),
+);
 
 route("PUT", "/settings/update-check", ({ body }) => {
   const s = updateCheck();
+  const wasOn = stopState(s).enabled;
   if (typeof body?.enabled === "boolean") {
     s.enabled = body.enabled;
+    s.pausedUntil = null;
     if (body.enabled) s.lastSent = Date.now();
   }
+  if (body?.pauseDays > 0) {
+    s.enabled = true;
+    s.pausedUntil = Date.now() + body.pauseDays * 86_400_000;
+  }
+  if (stopState(s).enabled) s.off = null;
+  else if (wasOn) s.off = { at: Date.now(), by: "Dashboard" };
   if (UPDATE_INTERVALS[body?.interval]) s.interval = body.interval;
   if (typeof body?.sidebar === "boolean") s.sidebar = body.sidebar;
+  if (typeof body?.errorReports === "boolean")
+    s.errorReports = body.errorReports;
   save();
   return { success: true, ...updateCheckStatus() };
 });
 
 route("GET", "/settings/updates", () => {
-  const { enabled, sidebar = true, interval, lastSent } = updateCheck();
+  const { sidebar = true, interval, lastSent } = updateCheck();
+  const { enabled, pausedUntil, off } = stopState(updateCheck());
   return {
     enabled,
+    lockedByEnv: false,
+    pausedUntil,
+    off,
     sidebar,
     interval,
     nextCheck: enabled
@@ -2756,7 +3398,7 @@ const grants = () => {
   });
   state.grants = [
     {
-      id: newHex(12),
+      id: CLAUDE_GRANT,
       clientName: "Claude Code",
       access: "full",
       siteKeys: null,
@@ -2766,18 +3408,16 @@ const grants = () => {
         call(6, "search_events", 200, shop),
         call(7, "get_event", 200, shop),
         call(9, "get_top", 200, shop),
-        call(14, "block_ip", 200, shop),
         call(15, "get_rules", 200, shop),
         {
-          ...call(16, "set_rules", 400, shop),
+          ...call(17, "set_rules", 400, shop),
           error:
             'Rule "Block disposable emails" points at a list that doesn\'t exist',
         },
-        call(18, "set_rules", 200, shop),
         call(64, "get_analytics", 200, docs),
         call(66, "list_site_keys"),
         call(190, "list_lists"),
-        call(192, "add_list_items", 200),
+        call(192, "get_list"),
         call(1450, "get_insights", 200, shop),
         call(1452, "list_site_keys"),
       ],
@@ -2805,9 +3445,9 @@ const grants = () => {
       lastUsed: now - 2 * 24 * 60 * MIN,
       log: [
         call(2 * 24 * 60, "list_webhooks", 200, shop),
-        call(2 * 24 * 60 + 1, "create_webhook", 200, shop),
+        call(2 * 24 * 60 + 1, "list_webhook_deliveries", 200, shop),
         call(2 * 24 * 60 + 3, "get_site_key", 200, docs),
-        call(2 * 24 * 60 + 4, "update_site_key", 200, docs),
+        call(2 * 24 * 60 + 4, "get_analytics", 200, docs),
         call(5 * 24 * 60, "list_site_keys"),
       ],
     },
@@ -2816,9 +3456,11 @@ const grants = () => {
 };
 
 route("GET", "/oauth/grants", () =>
-  grants().map(({ log, ...g }, i) => ({
+  grants().map(({ log, ...g }) => ({
     ...g,
-    apiKeys: i === 0 ? [{ id: "ak_demo", name: "CI deploy checks" }] : [],
+    apiKeys: state.apikeys
+      .filter((k) => k.app?.grant === g.id)
+      .map(({ id, name }) => ({ id, name })),
   })),
 );
 
@@ -2838,8 +3480,10 @@ route("GET", "/oauth/grants/:id/log", ({ params }) => {
   return g ? { calls: g.log } : fail("App not found");
 });
 
-route("DELETE", "/oauth/grants/:id", ({ params }) => {
+route("DELETE", "/oauth/grants/:id", ({ params, query }) => {
   state.grants = grants().filter((x) => x.id !== params.id);
+  if (query.get("apiKeys") === "delete")
+    state.apikeys = state.apikeys.filter((k) => k.app?.grant !== params.id);
   save();
   return { success: true };
 });
@@ -2851,17 +3495,72 @@ const accounts = accountRoutes({
   state,
   save,
   validateRules,
+  projectOf: describeProject,
+  retention,
 });
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const watchChange = (name, params, body = {}) => {
+  const [kind, describe] = CHANGES[name] ?? [];
+  if (!describe) return null;
+  const log = auditLog();
+  const key = findKey(params.siteKey ?? params.pid);
+  const config = { ...key?.config };
+  const rulesNow = () =>
+    params.siteKey
+      ? ["key", "project"].map((scope) =>
+          structuredClone(scopedRules(params.siteKey, scope)),
+        )
+      : [];
+  const rules = rulesNow();
+  const list = state.lists.find((l) => l.id === params.id);
+  const apiKey = state.apikeys.find((k) => k.id === params.id);
+  return (res) => {
+    if (res?.success === false || res?.error) return;
+    const out = describe({
+      body,
+      res,
+      params,
+      key,
+      config,
+      list,
+      apiKey,
+      ruleEntries: rulesNow()
+        .map((now, i) => ({
+          ...ruleEntry(revDiff(rules[i], now), i ? "project" : "key"),
+          ...(i && {
+            siteKey: undefined,
+            keyName: undefined,
+            project: ruleOwner(params.siteKey),
+          }),
+        }))
+        .filter((e) => e.summary),
+    });
+    for (const item of [out].flat().filter(Boolean)) {
+      const change = typeof item === "string" ? { summary: item } : item;
+      const siteKey = change.siteKey ?? params.siteKey;
+      const project = params.pid ?? list?.project;
+      log.push(
+        auditEntry(Date.now(), {
+          kind,
+          ...(siteKey && {
+            siteKey,
+            keyName: (key ?? findKey(siteKey))?.name,
+          }),
+          ...(project && { project }),
+          route: name,
+          params,
+          ...change,
+        }),
+      );
+    }
+    save();
+  };
+};
 
 export async function handle(method, path, body) {
   const parsed = new URL(String(path), "https://demo.invalid/");
   const hit = routes.find(
     (r) => r.method === method && r.re.test(parsed.pathname),
-  );
-  await pause(
-    method === "GET" ? 30 + Math.random() * 90 : 120 + Math.random() * 160,
   );
   if (!hit) return fail("Not found");
   const match = parsed.pathname.match(hit.re);
@@ -2869,12 +3568,15 @@ export async function handle(method, path, body) {
     hit.keys.map((k, i) => [k, decodeURIComponent(match[i + 1])]),
   );
   try {
-    const result = hit.fn({
+    const record = watchChange(hit.name, params, body);
+    const result = await hit.fn({
       params,
       query: parsed.searchParams,
       body: body === undefined ? undefined : structuredClone(body),
     });
-    return structuredClone(result);
+    record?.(result);
+    if (method !== "GET") syncPolicies(params.siteKey);
+    return result;
   } catch (e) {
     console.error("demo:", e);
     return fail("Something went wrong in the demo");
@@ -2931,6 +3633,7 @@ const revShape = (r) =>
     action: r.action,
     factor: r.factor ?? null,
     conditions: r.conditions,
+    unless: r.unless ?? null,
   });
 
 const revDiff = (before = [], after = []) => {
@@ -2949,6 +3652,7 @@ const revDiff = (before = [], after = []) => {
           ["match", "match"],
           ["factor", "puzzle factor"],
           ["conditions", "conditions"],
+          ["unless", "exceptions"],
         ]
           .filter(
             ([k]) =>
@@ -2967,6 +3671,7 @@ const revDiff = (before = [], after = []) => {
     moved:
       !added.length &&
       !removed.length &&
+      !changed.length &&
       JSON.stringify(order(after)) !==
         JSON.stringify(order(before).filter((id) => next.has(id))),
   };
@@ -2978,8 +3683,8 @@ const ruleRevisions = (sk) => {
   let revs = state.ruleRevisions[sk];
   if (!revs) {
     const now = Date.now();
-    const base = live.filter((r) => !/block list$/i.test(r.name));
-    const older = base.map((r) =>
+    const { created } = findKey(sk);
+    const older = live.map((r) =>
       r.name.startsWith("Challenge takeover")
         ? {
             ...r,
@@ -2988,12 +3693,22 @@ const ruleRevisions = (sk) => {
         : r,
     );
     const first = older.filter((r) => !r.name.startsWith("Challenge shared"));
+    const start = first.filter((r) => r.id !== RULE_IDS.shell);
     revs = [
-      { n: 1, at: now - 41 * 86_400_000, by: null, rules: first },
-      { n: 2, at: now - 9 * 86_400_000, by: REV_ACTOR, rules: older },
-      { n: 3, at: now - 3 * 86_400_000, by: REV_ACTOR, rules: base },
-      { n: 4, at: now - 2 * 3_600_000, by: REV_ACTOR, rules: live },
-    ];
+      { at: now - 41 * 86_400_000, by: null, rules: start },
+      ...(start.length < first.length
+        ? [{ at: now - 12.2 * 86_400_000, by: REV_ACTOR, rules: first }]
+        : []),
+      { at: now - 9 * 86_400_000, by: REV_ACTOR, rules: older },
+      { at: now - 3 * 86_400_000, by: REV_ACTOR, rules: live },
+    ]
+      .filter(
+        (rev, i, all) =>
+          rev.at >= created &&
+          JSON.stringify(rev.rules) !== JSON.stringify(all[i - 1]?.rules),
+      )
+      .map((rev, i) => ({ n: i + 1, ...rev }));
+    if (!revs.length) revs = [{ n: 1, at: created, by: null, rules: live }];
     state.ruleRevisions[sk] = revs;
   }
   const last = revs.at(-1);
@@ -3004,21 +3719,38 @@ const ruleRevisions = (sk) => {
   return revs;
 };
 
+const scopedRevisions = (sk, scope) => {
+  const revs = ruleRevisions(scope === "project" ? ruleOwner(sk) : sk);
+  return revs
+    .map((rev, i) => ({
+      ...rev,
+      scope,
+      rules: rulesIn(rev.rules, scope),
+      changes: revDiff(
+        rulesIn(revs[i - 1]?.rules ?? [], scope),
+        rulesIn(rev.rules, scope),
+      ),
+    }))
+    .filter(
+      ({ changes: c }) =>
+        c.added.length + c.removed.length + c.changed.length || c.moved,
+    );
+};
+
+const scopeOfQuery = (query) =>
+  query.get("scope") === "project" ? "project" : "key";
+
 route(
   "GET",
   "/keys/:siteKey/rules/revisions",
-  withKey(({ key }) => {
-    const revs = ruleRevisions(key.siteKey);
+  withKey(({ key, query }) => {
+    const scope = scopeOfQuery(query);
+    const revs = scopedRevisions(key.siteKey, scope);
     return {
-      current: revs.at(-1).n,
+      scope,
+      current: revs.at(-1)?.n ?? 0,
       revisions: revs
-        .map((r, i) => ({
-          n: r.n,
-          at: r.at,
-          by: r.by,
-          count: r.rules.length,
-          changes: i ? revDiff(revs[i - 1].rules, r.rules) : null,
-        }))
+        .map(({ rules, ...rev }) => ({ ...rev, count: rules.length }))
         .reverse(),
     };
   }),
@@ -3027,11 +3759,12 @@ route(
 route(
   "GET",
   "/keys/:siteKey/rules/revisions/:revision",
-  withKey(({ key, params }) => {
-    const revs = ruleRevisions(key.siteKey);
+  withKey(({ key, params, query }) => {
+    const scope = scopeOfQuery(query);
+    const revs = scopedRevisions(key.siteKey, scope);
     const rev = revs.find((r) => r.n === Number(params.revision));
     if (!rev) return fail("Revision not found");
-    const live = state.rules[key.siteKey] ?? [];
+    const live = scopedRules(key.siteKey, scope);
     return {
       ...rev,
       current: revs.at(-1).n,
@@ -3044,13 +3777,25 @@ route(
 route(
   "POST",
   "/keys/:siteKey/rules/revisions/:revision/restore",
-  withKey(({ key, params }) => {
-    const revs = ruleRevisions(key.siteKey);
-    const rev = revs.find((r) => r.n === Number(params.revision));
+  withKey(({ key, params, query }) => {
+    const scope = scopeOfQuery(query);
+    const rev = scopedRevisions(key.siteKey, scope).find(
+      (r) => r.n === Number(params.revision),
+    );
     if (!rev) return fail("Revision not found");
-    state.rules[key.siteKey] = structuredClone(rev.rules);
-    const next = ruleRevisions(key.siteKey).at(-1).n;
+    setScopedRules(key.siteKey, scope, structuredClone(rev.rules));
     save();
-    return { success: true, revision: next };
+    return {
+      success: true,
+      scope,
+      revision: scopedRevisions(key.siteKey, scope).at(-1)?.n ?? 0,
+      rules: rulesOut(rev.rules),
+    };
   }),
 );
+
+const syncPolicies = (only) => {
+  for (const key of state.keys.filter((k) => !only || k.siteKey === only))
+    syncPolicy(key, ruleRevisions(key.siteKey));
+};
+syncPolicies();

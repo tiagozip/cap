@@ -54,7 +54,6 @@ export const loadTools = () => {
             name: o.name,
             title: toolName(o.name),
             description: o.summary ?? "",
-            write: !!o.write,
             destructive: !!o.destructive,
           })),
         })),

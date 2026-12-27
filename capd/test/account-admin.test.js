@@ -279,7 +279,10 @@ if (!redisAvailable) {
 
   describe("account trust", () => {
     test("lists trust and list membership", async () => {
-      const list = await call("POST", "/lists", { name: "Watch" });
+      const list = await call("POST", "/lists", {
+        name: "Watch",
+        project: sk,
+      });
       await call("POST", `/lists/${list.json.id}/items`, {
         items: [{ kind: "account", value: A }],
       });

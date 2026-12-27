@@ -2,6 +2,7 @@
 import { CalendarDate, getLocalTimeZone, today } from "@internationalized/date";
 import { RangeCalendar } from "bits-ui";
 import { untrack } from "svelte";
+import { locale } from "../../lib/locale.js";
 import Icon from "../Icon.svelte";
 
 let { custom = null, onpick } = $props();
@@ -21,11 +22,12 @@ let value = $state(
 );
 
 const nav =
-  "grid size-8 place-items-center rounded-lg text-muted-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring data-disabled:pointer-events-none data-disabled:opacity-40 [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-accent-foreground";
+  "grid size-8 place-items-center rounded-md max-sm:size-10 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring data-disabled:pointer-events-none data-disabled:opacity-40 [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-accent-foreground";
 </script>
 
 <RangeCalendar.Root
   bind:value
+  {locale}
   maxValue={today(tz)}
   weekdayFormat="short"
   fixedWeeks
@@ -94,30 +96,34 @@ const nav =
       pointer-events: none;
     }
 
-    .rc-cell:has(> [data-range-middle], > [data-highlighted]:not([data-selection-start], [data-selection-end]))::before {
+    .rc-cell:has(> :is([data-range-middle], [data-highlighted]):not([data-selection-start], [data-selection-end], [data-outside-month]))::before {
       background: var(--color-accent);
     }
 
-    .rc-cell:first-child:has(> [data-range-middle], > [data-highlighted])::before {
+    .rc-cell:is(:first-child, :has(> [data-outside-month]) + .rc-cell)::before {
       inset-inline-start: 0.125rem;
-      border-start-start-radius: 9999px;
-      border-end-start-radius: 9999px;
+      border-start-start-radius: var(--radius-md);
+      border-end-start-radius: var(--radius-md);
     }
 
-    .rc-cell:last-child:has(> [data-range-middle], > [data-highlighted])::before {
+    .rc-cell:is(:last-child, :has(+ .rc-cell > [data-outside-month]))::before {
       inset-inline-end: 0.125rem;
-      border-start-end-radius: 9999px;
-      border-end-end-radius: 9999px;
+      border-start-end-radius: var(--radius-md);
+      border-end-end-radius: var(--radius-md);
     }
 
-    .rc-cell:has(> [data-selection-start]):has(+ .rc-cell > :is([data-range-middle], [data-highlighted], [data-selection-end]))::before {
+    .rc-cell:has(> [data-selection-start]:not([data-outside-month])):has(+ .rc-cell > :is([data-range-middle], [data-highlighted], [data-selection-end]):not([data-outside-month]))::before {
       inset-inline-start: 50%;
       background: var(--color-accent);
     }
 
-    .rc-cell:has(> :is([data-range-middle], [data-highlighted], [data-selection-start])) + .rc-cell:has(> [data-selection-end]):not(:has(> [data-selection-start]))::before {
+    .rc-cell:has(> :is([data-range-middle], [data-highlighted], [data-selection-start]):not([data-outside-month])) + .rc-cell:has(> [data-selection-end]:not([data-selection-start], [data-outside-month]))::before {
       inset-inline-end: 50%;
       background: var(--color-accent);
+    }
+
+    .rc-cell:has(> [data-highlighted]:hover):not(:has(> [data-selection-start]))::before {
+      inset-inline-end: 50%;
     }
 
     .rc-day {
@@ -127,45 +133,39 @@ const nav =
       width: 2rem;
       height: 2rem;
       margin: 0.125rem auto;
-      border-radius: 9999px;
-      font-size: 0.875rem;
+      border-radius: var(--radius-md);
+      font-size: 0.8125rem;
       font-variant-numeric: tabular-nums;
       outline: none;
     }
 
     .rc-day:focus-visible {
-      box-shadow: 0 0 0 2px var(--color-ring);
+      box-shadow:
+        0 0 0 2px var(--color-popover),
+        0 0 0 4px var(--color-ring);
     }
 
-    @media (width < 40rem) {
-      .rc-cell {
-        height: 2.75rem;
-      }
-
-      .rc-day {
-        width: 2.5rem;
-        height: 2.5rem;
-      }
-    }
     .rc-day[data-today] {
       font-weight: 600;
     }
 
-    .rc-day[data-outside-month] {
-      visibility: hidden;
+    .rc-day[data-today]:not([data-outside-month])::after {
+      position: absolute;
+      bottom: 0.1875rem;
+      width: 0.25rem;
+      height: 0.25rem;
+      border-radius: 50%;
+      corner-shape: round;
+      background: currentColor;
+      content: "";
     }
 
-    .rc-day[data-disabled],
-    .rc-day[data-unavailable] {
+    .rc-day:is([data-disabled], [data-unavailable], [data-outside-month]) {
       pointer-events: none;
       opacity: 0.3;
     }
 
-    .rc-cell:has(> [data-highlighted]:hover):not(:has(> [data-selection-start]))::before {
-      inset-inline-end: 50%;
-    }
-
-    .rc-day:is([data-selection-start], [data-selection-end]),
+    .rc-day:is([data-selection-start], [data-selection-end]):not([data-outside-month]),
     .rc-day[data-highlighted]:hover {
       background: var(--color-foreground);
       color: var(--color-background);
@@ -176,6 +176,18 @@ const nav =
       .rc-day:not([data-selection-start], [data-selection-end], [data-range-middle], [data-highlighted]):hover {
         background: var(--color-accent);
         color: var(--color-accent-foreground);
+      }
+    }
+
+    @media (width < 40rem) {
+      .rc-cell {
+        height: 2.75rem;
+      }
+
+      .rc-day {
+        width: 2.5rem;
+        height: 2.5rem;
+        font-size: 0.875rem;
       }
     }
   }

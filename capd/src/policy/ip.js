@@ -1,7 +1,24 @@
-const ipv4ToInt = (a) =>
-  a.split(".").reduce((r, b) => (r << 8) + Number.parseInt(b, 10), 0) >>> 0;
+function ipv4ToInt(s) {
+  let int = 0;
+  let part = 0;
+  let digits = 0;
+  let dots = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 46) {
+      if (!digits || ++dots > 3) return null;
+      int = int * 256 + part;
+      part = 0;
+      digits = 0;
+      continue;
+    }
+    if (c < 48 || c > 57 || ++digits > 3) return null;
+    part = part * 10 + c - 48;
+    if (part > 255) return null;
+  }
+  return dots === 3 && digits ? int * 256 + part : null;
+}
 
-const V4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const GROUP = /^[0-9a-f]{1,4}$/i;
 
 export function ipv6ToBytes(addr) {
@@ -36,8 +53,8 @@ const isV4 = (s) => s.includes(".") && !s.includes(":");
 export function parseIp(ip) {
   const s = String(ip ?? "");
   if (isV4(s)) {
-    if (!V4.test(s) || s.split(".").some((o) => Number(o) > 255)) return null;
-    return { v4: true, int: ipv4ToInt(s) };
+    const int = ipv4ToInt(s);
+    return int === null ? null : { v4: true, int };
   }
   const bytes = ipv6ToBytes(s);
   return bytes ? { v4: false, bytes } : null;
@@ -101,6 +118,89 @@ export function ipInCidr(ip, parsed) {
   if (parsed.bits % 8 === 0) return true;
   const mask = 0xff << (8 - (parsed.bits % 8));
   return (addr.bytes[full] & mask) === (parsed.base[full] & mask);
+}
+
+const maskedKey = (bytes, bits) => {
+  let key = "";
+  for (let i = 0; i < 16; i += 2) {
+    const left = bits - i * 8;
+    if (left <= 0) break;
+    const group = (bytes[i] << 8) | bytes[i + 1];
+    key += String.fromCharCode(
+      left >= 16 ? group : group & (0xffff << (16 - left)),
+    );
+  }
+  return key;
+};
+
+export function ipv4Index() {
+  let forever = [];
+  let sorted = new Uint32Array(0);
+  const rest = new Map();
+  const has = (int) => {
+    let low = 0;
+    let high = sorted.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (sorted[middle] < int) low = middle + 1;
+      else high = middle;
+    }
+    return sorted[low] === int;
+  };
+  return {
+    load(int, expires) {
+      if (expires) rest.set(int, expires);
+      else forever.push(int);
+    },
+    seal() {
+      sorted = Uint32Array.from(forever).sort();
+      forever = [];
+    },
+    set: (int, expires) => rest.set(int, expires),
+    delete: (int) => (has(int) ? rest.set(int, null) : rest.delete(int)),
+    get: (int) => (rest.has(int) ? rest.get(int) : has(int) ? 0 : null),
+  };
+}
+
+export function cidrIndex() {
+  const v4 = new Map();
+  const v6 = new Map();
+  return {
+    size: 0,
+    add(parsed, value) {
+      const size = parsed.v4 ? parsed.mask : parsed.bits;
+      const sizes = parsed.v4 ? v4 : v6;
+      if (!sizes.has(size)) sizes.set(size, new Map());
+      const nets = sizes.get(size);
+      const key = parsed.v4 ? parsed.base : maskedKey(parsed.base, size);
+      const values = nets.get(key);
+      if (values) values.push(value);
+      else nets.set(key, [value]);
+      this.size++;
+    },
+    remove(parsed, matches) {
+      const size = parsed.v4 ? parsed.mask : parsed.bits;
+      const nets = (parsed.v4 ? v4 : v6).get(size);
+      const key = parsed.v4 ? parsed.base : maskedKey(parsed.base, size);
+      const values = nets?.get(key) ?? [];
+      const kept = values.filter((value) => !matches(value));
+      if (kept.length === values.length) return;
+      this.size -= values.length - kept.length;
+      if (kept.length) nets.set(key, kept);
+      else nets.delete(key);
+    },
+    find(addr) {
+      const found = [];
+      if (!addr) return found;
+      for (const [size, nets] of addr.v4 ? v4 : v6) {
+        const hit = nets.get(
+          addr.v4 ? (addr.int & size) >>> 0 : maskedKey(addr.bytes, size),
+        );
+        if (hit) found.push(...hit);
+      }
+      return found;
+    },
+  };
 }
 
 export const isIp = (s) => canonicalIp(s) !== null;

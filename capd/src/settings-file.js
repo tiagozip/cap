@@ -3,8 +3,16 @@ import { getSchemaValidator } from "elysia";
 import { db } from "#db";
 import { loadAssetSettings, saveAssetSettings } from "./assets.js";
 import { updateSettings } from "./events/index.js";
+import { isFlag } from "./flags.js";
+import {
+  proxyAuthSettings,
+  saveProxyAuth,
+  validProxyHeader,
+} from "./proxy-auth.js";
 import { saveServerSettings } from "./server-settings.js";
 import {
+  loadLoginBackground,
+  saveLoginBackground,
   setCorsDefault,
   setFiltering,
   setHeaders,
@@ -53,8 +61,39 @@ const appliers = {
     const r = await saveAssetSettings(patch);
     if (r.error) throw new Error(`assets: ${r.error}`);
   },
-  updateCheck: setUpdateCheck,
+  updateCheck: (patch) => setUpdateCheck(patch),
   server: saveServerSettings,
+  proxyAuth: async (patch) => {
+    const { mode, header, secretHash } = await proxyAuthSettings();
+    const next = { mode, header, ...patch };
+    if (!validProxyHeader(next.header))
+      throw new Error(
+        `proxyAuth: ${next.header} is a standard header, so use one such as X-Cap-Proxy-Secret`,
+      );
+    if (next.mode !== "off" && !secretHash) {
+      console.warn(
+        "[cap] The settings file turns proxy sign-in on, but this server has no proxy secret yet, so it stays off. Generate one under Instance settings > Proxy sign-in.",
+      );
+      next.mode = "off";
+    }
+    await saveProxyAuth(next);
+  },
+  loginBackground: async ({ mode, color, flag }) => {
+    const current = await loadLoginBackground();
+    const next = {
+      ...current,
+      mode: mode ?? current.mode,
+      color: color?.toLowerCase() || current.color,
+      flag: flag || current.flag,
+    };
+    if (next.mode === "color" && !next.color)
+      throw new Error("loginBackground: color needs a value such as #1d3b5a");
+    if (flag && !isFlag(flag))
+      throw new Error(`loginBackground: Cap has no pride flag called ${flag}`);
+    if (next.mode === "flag" && !next.flag)
+      throw new Error("loginBackground: flag needs a value such as rainbow");
+    await saveLoginBackground(next);
+  },
 };
 
 export function readSettingsFile(path) {

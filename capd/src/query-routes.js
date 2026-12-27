@@ -33,7 +33,12 @@ import {
 import { ENUMS, SIGNALS } from "./events/schema.js";
 import { scopeGuard } from "./guards.js";
 import { exploreReady, filterLists, keyLists } from "./insight-routes.js";
-import { addItems, isOperatorList, normalizeEntry } from "./policy/lists.js";
+import {
+  addItems,
+  isOperatorList,
+  normalizeEntry,
+  projectLists,
+} from "./policy/lists.js";
 import valkeyRateLimit from "./ratelimit.js";
 
 export const ACT_ACTIONS = [
@@ -471,7 +476,7 @@ export const queryRoutes = new Elysia({
       detail: {
         summary: "Query events",
         description:
-          "Runs a structured JSON query over a key's stored events and returns rows with their column types. Takes range or from and to, where as an Explore filter tree, select as fields or aggregates, groupBy, having, orderBy and limit up to 10,000. Read the event query schema first.",
+          "Runs a structured JSON query over the stored events of one key, not the rest of its project, and returns rows with their column types. Takes range or from and to, where as a filter tree, select as fields or aggregates, groupBy, having, orderBy and limit up to 10,000. Read the event query schema first.",
       },
     },
   )
@@ -489,29 +494,22 @@ export const queryRoutes = new Elysia({
       if (USER_ONLY.has(body.action) && body.entity !== "user")
         return fail(set, 400, `${body.action} only works with entity user.`);
       if (body.action === "add_to_list") {
-        if (scope?.siteKeys)
-          return fail(
-            set,
-            403,
-            "Operator lists are shared across keys, so only unscoped API keys can add to them.",
-          );
         if (!body.list)
           return fail(
             set,
             400,
             "add_to_list needs list, a list id from list_lists.",
           );
-        const [name, source] = await db.hmget(`list:${body.list}`, [
-          "name",
-          "source",
-        ]);
-        if (!name)
+        const list = (await projectLists(await projectOf(sk))).find(
+          (l) => l.id === body.list,
+        );
+        if (!list)
           return fail(
             set,
             404,
-            "That list doesn't exist. list_lists has them.",
+            "That list isn't in this key's project. list_key_lists has them.",
           );
-        if (!isOperatorList({ id: body.list, source }))
+        if (!isOperatorList(list))
           return fail(
             set,
             400,

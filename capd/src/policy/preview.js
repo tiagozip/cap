@@ -1,11 +1,15 @@
 import { resolveRange } from "../events/analytics.js";
 import { getPublicSettings, getQueries, getStore } from "../events/index.js";
+import { Params, READ_LIMITS } from "../events/queries.js";
+import { siteKeyIn } from "../events/schema.js";
+import { ruleConditions } from "./rule-order.js";
 import { compileRules, getRules, RULE_FIELDS, ruleHits } from "./rules.js";
 
 const SAMPLING = { windows: 12, perWindow: 250 };
 const D1_SAMPLING = { windows: 4, perWindow: 750 };
 const EXAMPLES = 5;
 const TOP = 5;
+const TOKENS = { perRule: 200, total: 1200, least: 10 };
 const UNSEEN_FIELDS = new Set([
   "header",
   "ip_velocity",
@@ -32,6 +36,7 @@ const newCounter = () => ({
   visitors: new Set(),
   top: Object.fromEntries(TOP_FIELDS.map((f) => [f, new Map()])),
   examples: [],
+  passes: [],
 });
 
 const tally = (map, value) => {
@@ -76,7 +81,7 @@ async function simulate(compiled, sample) {
     for (const rule of compiled) {
       if (stage === "challenge" && !rule.requestOnly) continue;
       if (rule.accountStage) continue;
-      if (!(await ruleHits(rule, ctx))) continue;
+      if (!(await ruleHits(rule, ctx, stage))) continue;
       const c = perRule.get(rule.id);
       c.matched++;
       c.estimate.matched += w;
@@ -86,6 +91,8 @@ async function simulate(compiled, sample) {
       if (e.fp) c.visitors.add(e.fp);
       for (const f of TOP_FIELDS) tally(c.top[f], e[f]);
       if (c.examples.length < EXAMPLES) c.examples.push(e);
+      if (stage === "redeem" && e.outcome === "pass" && e.token_id)
+        c.passes.push([e, w]);
       if (action || !rule.enabled) continue;
       c.decided++;
       if (rule.action === "flag") {
@@ -119,7 +126,62 @@ async function simulate(compiled, sample) {
   return { perRule, totals };
 }
 
-const present = (rule, c) => ({
+async function acceptedTokens({ siteKey, from }, tokens) {
+  const store = getStore();
+  const safe = tokens.filter((t) => /^[\w-]{1,96}$/.test(t));
+  if (!store?.dialect || !safe.length) return new Set();
+  const ps = new Params(store.dialect);
+  const rows = await store.query(
+    `SELECT DISTINCT token_id AS t FROM events
+      WHERE ${siteKeyIn(ps, siteKey)} AND ts >= ${ps.add(from, "Int64")}
+      AND type = 'siteverify' AND outcome = 'pass'
+      AND token_id IN (${safe.map((t) => `'${t}'`).join(", ")})`,
+    ps.values,
+    READ_LIMITS,
+  );
+  return new Set(rows.map((row) => row.t));
+}
+
+async function verifiedPerRule(ctx, perRule) {
+  const limit = Math.min(
+    TOKENS.perRule,
+    Math.max(TOKENS.least, Math.floor(TOKENS.total / (perRule.size || 1))),
+  );
+  const picks = new Map(
+    [...perRule].map(([id, c]) => [
+      id,
+      c.passes
+        .toSorted(([a], [b]) => (a.token_id < b.token_id ? -1 : 1))
+        .slice(0, limit),
+    ]),
+  );
+  const tokens = [
+    ...new Set([...picks.values()].flat().map(([e]) => e.token_id)),
+  ];
+  const accepted = await acceptedTokens(ctx, tokens).catch((e) => {
+    console.warn("[cap] rule preview tokens:", e.message);
+    return null;
+  });
+  if (!accepted) return null;
+  return new Map(
+    [...picks].map(([id, picked]) => {
+      const { passes } = perRule.get(id);
+      const hits = picked.filter(([e]) => accepted.has(e.token_id));
+      const sum = (list) => list.reduce((n, [, w]) => n + w, 0);
+      const share = picked.length ? sum(hits) / sum(picked) : 0;
+      return [
+        id,
+        {
+          checked: picked.length,
+          accepted: hits.length,
+          estimate: Math.round(sum(passes) * share),
+        },
+      ];
+    }),
+  );
+}
+
+const present = (rule, c, verified) => ({
   id: rule.id,
   name: rule.name,
   action: rule.action,
@@ -131,7 +193,7 @@ const present = (rule, c) => ({
       : "redeem",
   unseen: [
     ...new Set(
-      rule.conditions
+      ruleConditions(rule)
         .map((x) => x.field)
         .filter((f) => UNSEEN_FIELDS.has(f) && RULE_FIELDS[f]),
     ),
@@ -150,6 +212,7 @@ const present = (rule, c) => ({
   visitors: c.visitors.size,
   top: Object.fromEntries(TOP_FIELDS.map((f) => [f, topOf(c.top[f])])),
   examples: c.examples,
+  verified,
 });
 
 const STOPPED = [
@@ -216,12 +279,22 @@ export async function previewRules(siteKey, rules, { range } = {}) {
     simulate(draft, sample),
     simulate(saved, sample),
   ]);
+  const verified = await verifiedPerRule(
+    { siteKey, from: r.from },
+    draftRun.perRule,
+  );
   return {
     range: { from: r.from, to: r.to },
     sampled: sample.length,
     estimated: sample.some(([, w]) => w > 1),
     ipMasked: getPublicSettings().ipMode !== "full",
-    rules: draft.map((rule) => present(rule, draftRun.perRule.get(rule.id))),
+    rules: draft.map((rule) =>
+      present(
+        rule,
+        draftRun.perRule.get(rule.id),
+        verified?.get(rule.id) ?? null,
+      ),
+    ),
     totals: { draft: draftRun.totals, saved: savedRun.totals },
   };
 }

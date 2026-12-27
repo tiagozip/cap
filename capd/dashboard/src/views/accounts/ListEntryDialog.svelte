@@ -54,15 +54,15 @@ async function save() {
 
 <Dialog title="Edit {name}" {onclose}>
   <form id="listEntryForm" class="flex flex-col gap-4" onsubmit={(e) => { e.preventDefault(); save(); }}>
-    <Field label="Note" for="listEntryNote" optional>
+    <Field label="Reason" for="listEntryNote" optional>
       <Input id="listEntryNote" maxlength={200} placeholder="Why it's on the list" bind:value={note} />
     </Field>
-    <Field label="Expires" for="listEntryTtl" help="Cap takes it off the list when it expires.">
+    <Field label="Expires" for="listEntryTtl">
       <Select id="listEntryTtl" class="w-full" bind:value={expiry} {options} />
     </Field>
   </form>
   {#snippet footer()}
     <Button variant="ghost" onclick={onclose}>Cancel</Button>
-    <Button variant="primary" type="submit" form="listEntryForm" loading={saving}>Save entry</Button>
+    <Button variant="primary" type="submit" form="listEntryForm" disabled={saving}>Save entry</Button>
   {/snippet}
 </Dialog>

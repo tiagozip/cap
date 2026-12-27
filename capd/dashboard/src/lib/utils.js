@@ -3,28 +3,12 @@ import { twMerge } from "tailwind-merge";
 
 export const cn = (...inputs) => twMerge(clsx(inputs));
 
-export const scrollToTop = (el, smooth = false) => {
-  if (!el) return;
-  let box = el.parentElement;
-  while (box && box !== document.body) {
-    const { overflowY } = getComputedStyle(box);
-    if (/auto|scroll/.test(overflowY) && box.scrollHeight > box.clientHeight)
-      break;
-    box = box.parentElement;
-  }
-  const scroller =
-    box && box !== document.body ? box : document.scrollingElement;
-  const offset =
-    el.getBoundingClientRect().top -
-    (scroller === document.scrollingElement
-      ? 0
-      : scroller.getBoundingClientRect().top) -
-    (Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
-  scroller.scrollTo({
-    top: scroller.scrollTop + offset,
-    behavior:
-      smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "smooth"
-        : "auto",
-  });
+export const scrollToTop = (el) => el?.scrollIntoView({ block: "start" });
+
+export const showSection = (el, first = false) => {
+  if (first) document.getElementById("main")?.scrollTo({ top: 0 });
+  else el.scrollIntoView({ block: "start" });
 };
+
+export const isEventId = (text) =>
+  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text.trim());

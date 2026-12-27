@@ -1,92 +1,115 @@
+import { BOT_MARKS, botId, botName } from "../../../../src/policy/bots.js";
+import {
+  isAccountFlag,
+  ruleConditions,
+} from "../../../../src/policy/rule-order.js";
 import { api, qs } from "../../lib/api.js";
 import { catalog } from "../../lib/catalog.svelte.js";
 
 const DAY = 86_400_000;
-const WINDOWS = 12;
-const PER_WINDOW = 100;
 const TTL = 60_000;
 const UNSUPPORTED = new Set([
   "header",
   "ip_velocity",
   "visitor_velocity",
   "connector_value",
+  "site_fail_ratio_5m",
+  "site_attempts_5m",
 ]);
 
 const samples = new Map();
 const listCache = new Map();
 
-const windowTotals = (series, from, span) => {
-  const totals = Array(WINDOWS).fill(0);
-  for (const row of series ?? []) {
-    const i = Math.floor((row.b - from) / span);
-    if (i < 0 || i >= WINDOWS) continue;
-    totals[i] +=
-      (row.challenges ?? 0) +
-      (row.solved ?? 0) +
-      (row.failed ?? 0) +
-      (row.blocked ?? 0) +
-      (row.limited ?? 0);
-  }
-  return totals;
-};
+const RANGES = { 1: "24h", 7: "7d", 30: "30d", 90: "90d" };
 
-async function pool(tasks, size) {
-  const out = Array(tasks.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const i = next++;
-      out[i] = await tasks[i]();
-    }
-  };
-  await Promise.all(Array.from({ length: size }, worker));
-  return out;
+async function readSample(siteKey, query) {
+  const sample = await api("GET", `/keys/${siteKey}/events/sample${query}`);
+  if (!Array.isArray(sample?.windows)) throw new Error("sample");
+  return sample;
 }
 
 async function fetchSample(siteKey, type, days) {
-  const to = Date.now();
-  const from = to - days * DAY;
-  const span = (days * DAY) / WINDOWS;
-  const f = `type:${type}`;
-  const [overview, ...pages] = await Promise.all([
-    api("GET", `/keys/${siteKey}/analytics${qs({ from, to, f })}`),
-    ...(await pool(
-      Array.from(
-        { length: WINDOWS },
-        (_, i) => () =>
-          api(
-            "GET",
-            `/keys/${siteKey}/events${qs({
-              from: from + i * span,
-              to: from + (i + 1) * span,
-              f,
-              limit: PER_WINDOW,
-            })}`,
-          ),
-      ),
-      4,
-    )),
-  ]);
-  if (overview?.error || pages.some((p) => !Array.isArray(p?.events)))
-    throw new Error("sample");
-  const totals = windowTotals(overview.series, from, span);
-  const windows = pages.map((p, i) => ({
-    events: p.events,
-    total: Math.max(totals[i], p.events.length),
-  }));
-  return { type, from, to, windows };
+  const now = Date.now();
+  const query = qs({
+    ...(RANGES[days]
+      ? { range: RANGES[days] }
+      : { from: now - days * DAY, to: now }),
+    f: `type:${type}`,
+  });
+  const sample = await readSample(siteKey, query);
+  return { type, ...sample };
 }
+
+const latest = new Map();
+
+export const lastSample = (siteKey, type, days = 1) =>
+  latest.get(`${siteKey}:${type}:${days}`) ?? null;
 
 export function loadSample(siteKey, type, days = 1) {
   const id = `${siteKey}:${type}:${days}`;
   const hit = samples.get(id);
   if (hit && Date.now() - hit.at < TTL) return hit.promise;
-  const promise = fetchSample(siteKey, type, days).catch((e) => {
-    samples.delete(id);
-    throw e;
-  });
+  const promise = fetchSample(siteKey, type, days).then(
+    (sample) => {
+      latest.set(id, sample);
+      return sample;
+    },
+    (e) => {
+      samples.delete(id);
+      throw e;
+    },
+  );
   samples.set(id, { at: Date.now(), promise });
   return promise;
+}
+
+export const warmImpact = (siteKey, rule) => {
+  const stage = stageOf(rule);
+  if (stage === "account") return;
+  const bot = !rule.unless?.length && botOfRule(rule);
+  const loads = bot
+    ? [loadBotSample(siteKey, bot.id, { range: "7d" })]
+    : [...new Set([stage, "redeem"])].map((type) => loadSample(siteKey, type));
+  for (const load of loads) load.catch(() => {});
+};
+
+async function fetchBotSample(siteKey, id, period) {
+  const query = `${qs(period)}&${new URLSearchParams([
+    ["f", "type:redeem"],
+    ["f", `bot:${id}`],
+  ])}`;
+  const { from, to, windows } = await readSample(siteKey, query);
+  return {
+    type: "redeem",
+    from,
+    to,
+    total: windows.reduce((sum, w) => sum + w.total, 0),
+    windows,
+  };
+}
+
+export function loadBotSample(siteKey, id, period) {
+  const key = `${siteKey}:${id}:${JSON.stringify(period)}`;
+  const hit = samples.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.promise;
+  const promise = fetchBotSample(siteKey, id, period).catch((e) => {
+    samples.delete(key);
+    throw e;
+  });
+  samples.set(key, { at: Date.now(), promise });
+  return promise;
+}
+
+export function botOfRule(rule) {
+  if (rule.match === "any" && rule.conditions.length > 1) return null;
+  const marks = rule.conditions.map((c) =>
+    c.field === "flag" && c.op === "has" && BOT_MARKS.includes(c.value)
+      ? c.value
+      : null,
+  );
+  if (marks.includes(null)) return null;
+  const id = botId(marks);
+  return id ? { id, name: botName(id) } : null;
 }
 
 export function loadLists(ids) {
@@ -95,16 +118,14 @@ export function loadLists(ids) {
       if (!listCache.has(id))
         listCache.set(
           id,
-          api("GET", `/lists/${encodeURIComponent(id)}`).then((l) =>
-            l?.items ? compileList(l.items) : null,
-          ),
+          api("GET", `/lists/${encodeURIComponent(id)}`)
+            .then((l) => (l?.items ? compileList(l.items) : null))
+            .finally(() => listCache.delete(id)),
         );
       return listCache.get(id).then((m) => [id, m]);
     }),
   ).then(Object.fromEntries);
 }
-
-export const forgetList = (id) => listCache.delete(id);
 
 const parseIp = (s) => {
   if (!s) return null;
@@ -203,7 +224,7 @@ const splitValues = (v) =>
     .map((x) => String(x).trim())
     .filter(Boolean);
 
-function compileCondition(c, lists) {
+function compileCondition(c, lists, strict) {
   if (UNSUPPORTED.has(c.field)) return null;
   const type = catalog.fields[c.field]?.type ?? "string";
   const get =
@@ -211,7 +232,9 @@ function compileCondition(c, lists) {
       ? (e) => e.fp
       : c.field === "flag"
         ? (e) => e.flags ?? []
-        : (e) => e[c.field];
+        : c.field === "asn"
+          ? (e) => e.asn ?? 0
+          : (e) => e[c.field];
   switch (c.op) {
     case "exists":
       return (e) => get(e) != null && get(e) !== "";
@@ -220,7 +243,7 @@ function compileCondition(c, lists) {
     case "is_true":
       return (e) => get(e) === true;
     case "is_false":
-      return (e) => get(e) !== true;
+      return (e) => get(e) !== true && !(strict && get(e) == null);
     case "in_list":
     case "not_in_list": {
       if (!(c.value in lists)) return null;
@@ -238,7 +261,7 @@ function compileCondition(c, lists) {
       return c.op === "has" ? found : (e) => !found(e);
     }
   }
-  const empty = c.op === "neq" || c.op === "not_in" || c.op === "not_contains";
+  const empty = !strict && ["neq", "not_in", "not_contains"].includes(c.op);
   const guard = (test) => (e) => {
     const v = get(e);
     return v == null || v === "" ? empty : test(v);
@@ -293,7 +316,12 @@ function compileCondition(c, lists) {
 }
 
 export const stageOf = (rule) =>
-  rule.conditions.some((c) => catalog.fields[c.field]?.stage === "account")
+  rule.conditions.some(
+    (c) =>
+      c.field?.startsWith("metric:") ||
+      isAccountFlag(c) ||
+      catalog.fields[c.field]?.stage === "account",
+  )
     ? "account"
     : rule.conditions.every((c) => catalog.fields[c.field]?.stage !== "result")
       ? "challenge"
@@ -302,34 +330,59 @@ export const stageOf = (rule) =>
 export const isListField = (field) => catalog.fields[field]?.type === "list";
 
 export const listIdsOf = (rule) =>
-  rule.conditions
+  ruleConditions(rule)
     .filter((c) => isListField(c.field) && c.value)
     .map((c) => c.value);
 
-export function compileRule(rule, lists = {}) {
-  const tests = rule.conditions.map((c) => compileCondition(c, lists));
-  const skipped = rule.conditions.filter((_, i) => !tests[i]);
+const afterSolve = (group) =>
+  group.conditions.some((c) => catalog.fields[c.field]?.stage === "result");
+
+export const appliesTo = (group, event) =>
+  event.type !== "challenge" || !afterSolve(group);
+
+function compileGroup({ match, conditions }, lists, strict) {
+  const tests = conditions.map((c) => compileCondition(c, lists, strict));
   const live = tests.filter(Boolean);
-  if (!live.length) return { skipped, test: null };
-  const test =
-    rule.match === "any"
-      ? (e) => live.some((t) => t(e))
-      : (e) => live.every((t) => t(e));
-  return { skipped, test };
+  return {
+    kept: conditions.filter((_, i) => tests[i]),
+    skipped: conditions.filter((_, i) => !tests[i]),
+    test: !live.length
+      ? null
+      : match === "any"
+        ? (e) => live.some((t) => t(e))
+        : (e) => live.every((t) => t(e)),
+  };
 }
 
-const top = (events, field, limit = 3) => {
-  const counts = new Map();
-  for (const e of events) {
-    const v = e[field];
-    if (v == null || v === "") continue;
-    counts.set(v, (counts.get(v) ?? 0) + 1);
-  }
-  return [...counts]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([value, n]) => ({ value, share: n / events.length }));
-};
+export function compileRule(rule, lists = {}) {
+  const main = compileGroup(rule, lists, rule.action === "allow");
+  const groups = (rule.unless ?? []).map((group) => ({
+    group,
+    ...compileGroup(group, lists, rule.action !== "allow"),
+  }));
+  const exceptions = groups.filter(
+    ({ group, skipped, test }) =>
+      test && (group.match === "any" || !skipped.length),
+  );
+  const { kept, test } = main;
+  return {
+    skipped: [...main.skipped, ...groups.flatMap((g) => g.skipped)],
+    replayed: {
+      match: rule.match,
+      conditions: kept,
+      ...(exceptions.length && {
+        unless: exceptions.map((x) => ({
+          match: x.group.match,
+          conditions: x.kept,
+        })),
+      }),
+    },
+    test:
+      test &&
+      ((e) =>
+        test(e) && !exceptions.some((x) => appliesTo(x.group, e) && x.test(e))),
+  };
+}
 
 export function estimate(sample, test) {
   let total = 0;
@@ -357,8 +410,8 @@ export function estimate(sample, test) {
     hits,
     bars,
     events: hitEvents,
-    countries: top(hitEvents, "country"),
-    networks: top(hitEvents, "asn_org"),
-    ips: top(hitEvents, "ip", 2).filter((x) => x.share >= 0.05),
   };
 }
+
+export const passesOf = (sample, test) =>
+  estimate(sample, (e) => e.outcome === "pass" && test(e)).matched;

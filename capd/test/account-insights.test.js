@@ -200,6 +200,17 @@ if (!redisAvailable) {
       });
     });
 
+    test("only=risk answers with the same risk and nothing else", async () => {
+      const path = `/keys/${siteKey}/accounts/overview?range=24h`;
+      const [all, alone] = [
+        (await call("GET", path)).json,
+        (await call("GET", `${path}&only=risk`)).json,
+      ];
+      expect(Object.keys(alone)).toEqual(["risk"]);
+      expect(alone.risk.current).toEqual(all.risk.current);
+      expect(alone.risk.users).toEqual(all.risk.users);
+    });
+
     test("uses the project's risky score", async () => {
       const put = (riskyScore) =>
         call("PUT", `/keys/${siteKey}/config`, { account: { riskyScore } });

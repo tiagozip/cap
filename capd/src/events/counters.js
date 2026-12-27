@@ -1,4 +1,5 @@
 import { db, hgetall } from "#db";
+import { resultOf } from "./schema.js";
 
 const HOUR = 3_600_000;
 const countsKey = (siteKey) => `analytics:counts:${siteKey}`;
@@ -12,6 +13,8 @@ const EMPTY_SUMMARY = {
   limited: 0,
   verified: 0,
   flagged: 0,
+  passed: 0,
+  rejected: 0,
   agents: 0,
   avg_solve: 0,
   ips: 0,
@@ -21,10 +24,19 @@ const EMPTY_SUMMARY = {
 const emptyQueries = {
   summary: async () => ({ ...EMPTY_SUMMARY }),
   series: async () => [],
+  bySite: async () => [],
   top: async () => [],
   distribution: async () => [],
   flow: async () => [],
   sharedClients: async () => [],
+  bots: async () => ({
+    totals: [],
+    networks: [],
+    guises: [],
+    days: [],
+    seen: [],
+  }),
+  uncheckedSites: async () => [],
   list: async () => ({ events: [], next: null }),
   get: async () => null,
   rollups: async () => [],
@@ -84,6 +96,8 @@ const SUMMARY_FIELDS = [
   ["blocked", (r) => r.outcome === "block"],
   ["limited", (r) => r.outcome === "limit"],
   ["verified", (r) => r.type === "siteverify" && r.outcome === "pass"],
+  ["passed", (r) => r.outcome === "pass"],
+  ["rejected", (r) => r.outcome === "fail"],
 ];
 
 const grouped = (rows, keyOf) => {
@@ -110,6 +124,24 @@ const counterQueries = {
         if (match(r)) out[name] += r.n;
     }
     return out;
+  },
+
+  async bySite({ from, to, bucketMs }) {
+    const hours = [];
+    for (let h = Math.floor(from / HOUR) * HOUR; h < to; h += HOUR)
+      hours.push(h);
+    const fields = hours.map((h) => `${h}|redeem|pass`);
+    const sites = await Promise.all(
+      (await db.smembers("keys")).map(async (site_key) => {
+        const counts = await db.hmget(countsKey(site_key), fields);
+        const rows = hours
+          .map((b, i) => ({ site_key, b, solved: Number(counts[i]) || 0 }))
+          .filter((r) => r.solved);
+        if (bucketMs) return rows;
+        return { site_key, solved: rows.reduce((n, r) => n + r.solved, 0) };
+      }),
+    );
+    return sites.flat();
   },
 
   async series(ctx, bucketMs) {
@@ -170,7 +202,7 @@ export const createRedisStore = () => ({
     const bySite = new Map();
     for (const e of rows) {
       if (!e.site_key || !e.type || !e.outcome) continue;
-      const field = `${Math.floor(e.ts / HOUR) * HOUR}|${e.type}|${e.outcome}`;
+      const field = `${Math.floor(e.ts / HOUR) * HOUR}|${e.type}|${resultOf(e)}`;
       const counts = bySite.get(e.site_key) ?? new Map();
       counts.set(field, (counts.get(field) ?? 0) + 1);
       bySite.set(e.site_key, counts);

@@ -7,16 +7,16 @@ import {
   Field,
   Icon,
   Input,
+  More,
   Segmented,
   Select,
-  Skeleton,
   Table,
   Textarea,
 } from "../../components/cap/index.js";
 import { TableBody, TableCell, TableRow } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { ago, compact, fullFmt, until } from "../../lib/format.js";
-import { samples } from "../../lib/samples.js";
+import { nf } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
 import { confirm, copy, toast } from "../../lib/ui.svelte.js";
 import {
@@ -26,31 +26,55 @@ import {
   KIND_LABELS,
   KIND_ORDER,
   keyOf,
+  languageName,
   parseEntries,
   stripLines,
 } from "../../polish/lists-hooks/entries.js";
+import { deleteList } from "../accounts/delete-list.js";
 import { countryFlag, TTL_OPTIONS } from "../events/labels.js";
+import { accountsOn } from "../keyTabs.js";
+import { rulesOf } from "../rules/list-actions.js";
+import { windowed } from "./windowed.svelte.js";
 
 let {
   id = null,
-  usedBy = null,
   stacked = false,
   query = "",
+  early = null,
   onclose,
   onchange,
 } = $props();
 
-const PREVIEW_MAX = 12;
+const EXAMPLES = {
+  user: "3fa2c1d4e5f60718",
+  device: "9c1f0e4b7a2d3e58",
+  ip: "203.0.113.7\n198.51.100.0/24",
+  asn: "AS14061\nDigitalOcean",
+  country: "Portugal\nBR",
+  ua: "python-requests\nScrapy",
+  email_domain: "example.com\nmail.example.org",
+  origin: "example.com\nstaging.example.com",
+  lang: "pt-BR\nFrench",
+  mixed: "203.0.113.7\nmailinator.com",
+};
+const HELP = {
+  ip: "Ranges like 198.51.100.0/24 work too.",
+  asn: "Use AS numbers or network names.",
+  country: "Use names or two-letter codes.",
+  ua: "Matches any user agent that contains the text.",
+  email_domain: "Subdomains match too.",
+  origin: "The site the widget runs on. Subdomains match too.",
+  lang: "The first language the browser asks for. Portuguese also matches pt-BR.",
+};
 const RANGE_WORDS = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" };
 
-const nf = new Intl.NumberFormat();
-const lf = new Intl.ListFormat("en", { type: "conjunction" });
 const plural = (n, one, many = `${one}s`) =>
   `${nf.format(n)} ${n === 1 ? one : many}`;
 
 let open = $state(true);
+let room = $state(12);
 let listId = $state(untrack(() => id));
-let list = $state(null);
+let list = $state.raw(null);
 let loading = $state(!!untrack(() => id));
 let name = $state("");
 let nameError = $state("");
@@ -60,24 +84,24 @@ let inputError = $state("");
 let ttl = $state("0");
 let adding = $state(false);
 let filter = $state(untrack(() => query));
-let fresh = $state(new Set());
 let leaving = $state(new Set());
 let kindFilter = $state("all");
-let hits = $state(null);
+let hits = $state.raw(null);
 let hitRange = $state("7d");
-let labels = $state({});
+let labels = $state.raw({});
+const view = $derived(list ?? { name: "", items: [] });
+const rail = windowed(52);
 
-const view = $derived(list ?? samples.list);
 const existing = $derived(new Set(view.items.map(keyOf)));
-const parsed = $derived(parseEntries(input, existing));
+const parsed = $derived(
+  input.trim() ? parseEntries(input, existing, list?.kind) : [],
+);
 const additions = $derived(parsed.filter((p) => p.status === "new"));
 const bad = $derived(
   parsed.filter((p) => p.status === "invalid" || p.status === "duplicate"),
 );
 const known = $derived(parsed.filter((p) => p.status === "existing"));
-const preview = $derived(
-  [...bad, ...additions, ...known].slice(0, PREVIEW_MAX),
-);
+const preview = $derived([...bad, ...additions, ...known].slice(0, room));
 const summary = $derived.by(() => {
   const byKind = {};
   for (const p of additions) byKind[p.kind] = (byKind[p.kind] ?? 0) + 1;
@@ -90,17 +114,33 @@ const kinds = $derived.by(() => {
   for (const i of view.items) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
   return KIND_ORDER.filter((k) => byKind[k]).map((k) => [k, byKind[k]]);
 });
+const countable = $derived(
+  view.items.filter((i) => !hits?.uncounted?.includes(i.kind)).length,
+);
 const hitOf = (i) => {
   if (!hits || hits.uncounted?.includes(i.kind)) return undefined;
   return (
     hits.hits?.[keyOf(i)] ??
-    (hits.counted < hits.total ? undefined : { n: 0, blocked: 0 })
+    (hits.counted < countable ? undefined : { n: 0, blocked: 0 })
   );
 };
-const unused = $derived(
-  hits ? view.items.filter((i) => hitOf(i)?.n === 0).length : 0,
+const volume = $derived(
+  hits ? new Map(view.items.map((i) => [i, hitOf(i)?.n ?? -1])) : null,
 );
-const counting = $derived(!!hits && view.items.some((i) => hitOf(i)));
+const unused = $derived(
+  volume ? view.items.filter((i) => volume.get(i) === 0).length : 0,
+);
+const counting = $derived(
+  !!volume && view.items.some((i) => volume.get(i) >= 0),
+);
+const texts = $derived(
+  new Map(
+    view.items.map((i) => [
+      i,
+      `${i.kind === "asn" ? `as${i.value}` : i.value} ${KIND_LABELS[i.kind] ?? i.kind} ${i.kind === "country" ? countryName(i.value) : ""} ${labels[i.value] ?? ""} ${i.note}`.toLowerCase(),
+    ]),
+  ),
+);
 const probe = $derived(ipProbe(filter));
 const matching = $derived.by(() => {
   const kind =
@@ -113,26 +153,31 @@ const matching = $derived.by(() => {
     kind === "all"
       ? view.items
       : kind === "unused"
-        ? view.items.filter((i) => hitOf(i)?.n === 0)
+        ? view.items.filter((i) => volume.get(i) === 0)
         : view.items.filter((i) => i.kind === kind);
   const q = filter.trim().toLowerCase();
-  const found = probe
-    ? items.filter(probe)
-    : q
-      ? items.filter((i) =>
-          `${i.kind === "asn" ? `as${i.value}` : i.value} ${KIND_LABELS[i.kind] ?? i.kind} ${i.kind === "country" ? countryName(i.value) : ""} ${labels[i.value] ?? ""} ${i.note}`
-            .toLowerCase()
-            .includes(q),
-        )
-      : items;
-  return found;
+  if (probe) return items.filter(probe);
+  return q ? items.filter((i) => texts.get(i).includes(q)) : items;
 });
-const shown = $derived(
-  (hits
-    ? matching.toSorted((a, b) => (hitOf(b)?.n ?? -1) - (hitOf(a)?.n ?? -1))
-    : matching
-  ).slice(0, 2000),
-);
+const shown = $derived.by(() => {
+  const staying = leaving.size
+    ? matching.filter((i) => !leaving.has(keyOf(i)))
+    : matching;
+  if (!volume) return staying;
+  const busy = [];
+  const quiet = [];
+  const uncounted = [];
+  for (const i of staying) {
+    const n = volume.get(i);
+    (n > 0 ? busy : n === 0 ? quiet : uncounted).push(i);
+  }
+  return [
+    ...busy.sort((a, b) => volume.get(b) - volume.get(a)),
+    ...quiet,
+    ...uncounted,
+  ];
+});
+const visible = $derived(rail.rows(shown));
 const narrowed = $derived(
   !!filter.trim() ||
     (kindFilter === "unused" && unused > 0) ||
@@ -143,7 +188,7 @@ const asLine = (i) => {
   const v =
     i.kind === "asn"
       ? `AS${i.value}`
-      : i.kind === "org" || i.kind === "ua" || i.kind === "account"
+      : ["org", "ua", "account", "origin", "lang"].includes(i.kind)
         ? `${i.kind}:${i.value}`
         : i.value;
   return i.note ? `${v} # ${i.note}` : v;
@@ -172,15 +217,21 @@ async function removeMatching() {
     danger: true,
   });
   if (!ok) return;
-  const res = await api("DELETE", `/lists/${listId}/items`, {
-    items: items.map(({ kind, value }) => ({ kind, value })),
-  });
-  if (!res.success) {
+  for (let i = 0; i < items.length; i += 10_000) {
+    const res = await api("DELETE", `/lists/${listId}/items`, {
+      items: items
+        .slice(i, i + 10_000)
+        .map(({ kind, value }) => ({ kind, value })),
+    });
+    if (res.success) continue;
     toast(res.error || "Couldn't remove the entries", "error");
+    if (!i) return;
+    await load();
+    onchange?.(list);
     return;
   }
   const gone = new Set(items.map(keyOf));
-  list.items = list.items.filter((i) => !gone.has(keyOf(i)));
+  list = { ...list, items: list.items.filter((i) => !gone.has(keyOf(i))) };
   filter = "";
   kindFilter = "all";
   toast(`Removed ${plural(items.length, "entry", "entries")}`);
@@ -205,16 +256,13 @@ async function loadLabels() {
         .map((i) => i.value),
     ),
   ].slice(0, 1000);
-  const keys = app.keys?.filter((k) => k.accounts) ?? [];
-  if (!hashes.length || !keys.length) return;
+  if (!hashes.length || !accountsOn(app.key.siteKey)) return;
   const batches = [];
   for (let i = 0; i < hashes.length; i += 200)
     batches.push(hashes.slice(i, i + 200).join(","));
   const found = await Promise.all(
-    keys.flatMap((k) =>
-      batches.map((h) =>
-        api("GET", `/keys/${k.siteKey}/accounts/labels${qs({ h })}`),
-      ),
+    batches.map((h) =>
+      api("GET", `/keys/${app.key.siteKey}/accounts/labels${qs({ h })}`),
     ),
   );
   labels = Object.assign(
@@ -224,15 +272,16 @@ async function loadLabels() {
   );
 }
 
-async function load() {
-  const detail = await api("GET", `/lists/${listId}`);
+async function load(ahead = null) {
+  const got = await ahead;
+  const detail = got?.id ? got : await api("GET", `/lists/${listId}`);
   list = detail?.id ? detail : null;
   name = list?.name ?? "";
   loading = false;
   loadHits();
   loadLabels();
 }
-if (listId) load();
+if (listId) load(untrack(() => early));
 
 const close = () => {
   open = false;
@@ -249,7 +298,10 @@ async function saveName(e) {
   }
   savingName = true;
   if (!listId) {
-    const res = await api("POST", "/lists", { name: n });
+    const res = await api("POST", "/lists", {
+      name: n,
+      project: app.key.siteKey,
+    });
     savingName = false;
     if (!res.id) {
       nameError = res.error || "Couldn't create the list";
@@ -267,7 +319,7 @@ async function saveName(e) {
     nameError = res.error || "Couldn't rename the list";
     return;
   }
-  list.name = n;
+  list = { ...list, name: n };
   toast("List renamed");
   onchange?.(list);
 }
@@ -316,12 +368,7 @@ async function addEntries(e) {
     .filter((p) => p.status === "invalid")
     .map((p) => p.raw)
     .join("\n");
-  const before = new Set(list.items.map(keyOf));
   await load();
-  fresh = new Set(list?.items.map(keyOf).filter((k) => !before.has(k)));
-  setTimeout(() => {
-    fresh = new Set();
-  }, 700);
   onchange?.(list);
 }
 
@@ -329,38 +376,29 @@ async function removeItem(item) {
   const k = keyOf(item);
   if (leaving.has(k)) return;
   leaving = new Set(leaving).add(k);
-  const [res] = await Promise.all([
-    api("DELETE", `/lists/${listId}/items`, {
-      items: [{ kind: item.kind, value: item.value }],
-    }),
-    new Promise((r) => setTimeout(r, 160)),
-  ]);
+  const res = await api("DELETE", `/lists/${listId}/items`, {
+    items: [{ kind: item.kind, value: item.value }],
+  });
   leaving.delete(k);
   leaving = new Set(leaving);
   if (!res.success) {
     toast(res.error || "Couldn't remove the entry", "error");
     return;
   }
-  list.items = list.items.filter((i) => i !== item);
+  list = { ...list, items: list.items.filter((i) => keyOf(i) !== k) };
   onchange?.(list);
 }
 
-async function deleteList() {
-  const ok = await confirm({
-    title: `Delete ${list.name}?`,
-    message: usedBy?.length
-      ? `Rules on ${lf.format(usedBy)} check this list. They stop matching once it's gone.`
-      : "No rule checks this list, so nothing else changes.",
-    confirmText: "Delete list",
-    danger: true,
+async function remove() {
+  const rules = await api("GET", `/keys/${app.key.siteKey}/rules`);
+  const gone = await deleteList({
+    id: listId,
+    name: list.name,
+    count: list.items.length,
+    source: list.source,
+    ruled: Array.isArray(rules) && rulesOf(rules, listId).length > 0,
   });
-  if (!ok) return;
-  const res = await api("DELETE", `/lists/${listId}`);
-  if (!res.success) {
-    toast(res.error || "Couldn't delete the list", "error");
-    return;
-  }
-  toast("List deleted");
+  if (!gone) return;
   onchange?.(null);
   close();
 }
@@ -369,20 +407,15 @@ async function deleteList() {
 <Drawer
   bind:open
   {stacked}
-  title={listId ? (list?.name ?? "List") : "New shared list"}
-  description={listId?.startsWith("blk_") ? undefined : listId ? "Shared list" : "Shared by every site key"}
+  title={listId ? (list?.name ?? "List") : "New list"}
   onclose={close}
 >
-  <Skeleton {loading} empty={!!listId && !list} label="Loading list">
-    {#snippet emptyMessage()}
-      <Empty art="lists" title="This list no longer exists">Someone deleted it. Close this and pick another list.</Empty>
-    {/snippet}
+  {#if loading}
+    <div class="h-96" aria-busy="true"></div>
+  {:else if listId && !list}
+    <Empty art="lists" title="This list no longer exists">Someone deleted it. Close this and pick another list.</Empty>
+  {:else}
     <div class="flex flex-col gap-6">
-      {#if listId && usedBy}
-        <p class="text-sm text-pretty text-muted-foreground">
-          {usedBy.length ? `Rules on ${lf.format(usedBy)} check this list.` : "No rule checks this list yet. Pick it in a rule's \"is on list\" condition to use it."}
-        </p>
-      {/if}
       <form class="flex items-end gap-2" onsubmit={saveName} novalidate>
         <Field label="Name" for="listEditorName" error={nameError} class="min-w-0 flex-1">
           <Input
@@ -396,9 +429,9 @@ async function deleteList() {
           />
         </Field>
         {#if !listId}
-          <Button type="submit" variant="primary" loading={savingName}>Create list</Button>
+          <Button type="submit" variant="primary" disabled={savingName}>Create list</Button>
         {:else if name.trim() !== view.name}
-          <Button type="submit" loading={savingName}>Save name</Button>
+          <Button type="submit" disabled={savingName}>Save name</Button>
         {/if}
       </form>
 
@@ -446,7 +479,8 @@ async function deleteList() {
               id="listInput"
               rows={3}
               mono
-              placeholder={"One per line, or drop a file\n203.0.113.7\nmailinator.com"}
+              class="max-h-64"
+              placeholder={`One per line, or drop a file\n${EXAMPLES[list?.kind] ?? EXAMPLES.mixed}`}
               bind:value={input}
               invalid={!!inputError}
               aria-describedby="listPreview{inputError ? ' listInput-error' : ''}"
@@ -481,29 +515,30 @@ async function deleteList() {
                 {/if}
               </div>
               {#if summary && additions.length > 1}<p class="-mt-1 text-xs text-pretty text-muted-foreground tabular-nums">{summary}</p>{/if}
+              <More more={parsed.length > room} roll={false} onmore={() => (room += 96)}>
               <ul class="flex flex-wrap gap-1.5" aria-label="Detected entries">
                 {#each preview as p, i (i)}
                   <li
-                    class="le-chip inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs {p.status === 'invalid' || p.status === 'duplicate' ? 'bg-destructive/10 text-destructive' : p.status === 'existing' ? 'bg-muted/50 text-muted-foreground' : 'bg-muted'}"
+                    class="inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs {p.status === 'invalid' || p.status === 'duplicate' ? 'bg-destructive/10 text-destructive' : p.status === 'existing' ? 'bg-muted/50 text-muted-foreground' : 'bg-muted'}"
                     title={p.reason ? `Line ${p.line}: ${p.reason}` : `Line ${p.line}`}
                   >
                     {#if p.kind === "country" && p.status === "new" && !p.reason}<span aria-hidden="true">{countryFlag(p.value)}</span>{/if}
                     <span class="truncate font-mono {p.status === 'existing' ? 'line-through decoration-muted-foreground/50' : ''}">{chipValue(p)}</span>
-                    <span class="shrink-0 {p.status === 'new' ? 'text-muted-foreground' : 'opacity-80'}">{p.status === "new" ? (p.reason || (p.kind === "country" ? countryName(p.value) : KIND_LABELS[p.kind])) : p.reason}</span>
+                    <span class="shrink-0 {p.status === 'new' ? 'text-muted-foreground' : 'opacity-80'}">{p.status === "new" ? (p.reason || (p.kind === "country" ? countryName(p.value) : p.kind === "lang" ? languageName(p.value) : KIND_LABELS[p.kind])) : p.reason}</span>
                   </li>
                 {/each}
-                {#if parsed.length > PREVIEW_MAX}
-                  <li class="inline-flex h-6 items-center px-1 text-xs text-muted-foreground tabular-nums">and {nf.format(parsed.length - PREVIEW_MAX)} more</li>
-                {/if}
               </ul>
-            {:else}
-              <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes, email domains or user agents. An email domain also covers its subdomains. Start a line with <code class="font-mono text-[0.9em]">account:</code> for an account hash from the dashboard, <code class="font-mono text-[0.9em]">org:</code> for a network name, and end it with <code class="font-mono text-[0.9em]"># note</code> to label it.</p>
+              </More>
+            {:else if HELP[list?.kind]}
+              <p class="text-xs text-pretty text-muted-foreground">{HELP[list.kind]}</p>
+            {:else if !["user", "device"].includes(list?.kind)}
+              <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes, email domains or user agents. An email domain also covers its subdomains. Start a line with <code class="font-mono text-[0.9em]">account:</code> for an account hash from the dashboard, <code class="font-mono text-[0.9em]">org:</code> for a network name, <code class="font-mono text-[0.9em]">site:</code> for a website or <code class="font-mono text-[0.9em]">lang:</code> for a language, and end it with <code class="font-mono text-[0.9em]"># note</code> to label it.</p>
             {/if}
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <label for="listTtl" class="text-sm text-muted-foreground">Remove after</label>
             <Select id="listTtl" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), v ? l : "Never"])} />
-            <Button type="submit" class="ms-auto tabular-nums" disabled={adding || (parsed.length > 0 && !additions.length)}>{adding ? "Adding" : additions.length ? `Add ${plural(additions.length, "entry", "entries")}` : "Add entries"}</Button>
+            <Button type="submit" class="ms-auto tabular-nums" disabled={adding || (parsed.length > 0 && !additions.length)}>{additions.length ? `Add ${plural(additions.length, "entry", "entries")}` : "Add entries"}</Button>
           </div>
         </form>
 
@@ -558,26 +593,27 @@ async function deleteList() {
             </p>
           {/if}
           {#if !view.items.length}
-            <p class="text-sm text-muted-foreground">No entries yet, so rules using this list match nothing.</p>
+            <p class="text-sm text-muted-foreground">No entries yet.</p>
           {:else if !shown.length}
             {#if !probe}<p class="text-sm text-muted-foreground">No entries match "{filter}".</p>{/if}
           {:else}
-            <Table class="border-t border-border">
-              <TableBody>
-                {#each shown as i (keyOf(i))}
+            <Table class="border-t border-border" aria-rowcount={shown.length}>
+              <TableBody {@attach rail.follow}>
+                {#if visible.start}<tr aria-hidden="true" style:height="{visible.start * rail.height}px"></tr>{/if}
+                {#each visible.items as i, at (keyOf(i))}
                   {@const k = keyOf(i)}
                   {@const label = i.kind === "account" ? labels[i.value] : ""}
-                  <TableRow class="le-row hover:bg-transparent {fresh.has(k) ? 'le-enter' : ''}" data-leaving={leaving.has(k) || undefined}>
-                    <TableCell class="max-w-56 ps-0">
+                  <TableRow class="hover:bg-transparent" style="height: {rail.height}px" aria-rowindex={visible.start + at + 1}>
+                    <TableCell class="w-full max-w-0 py-0 ps-0">
                       <span class="flex min-w-0 flex-col">
                         <span class="truncate" title={label ? `${label}, ${i.value}` : i.value}>
                           {#if i.kind === "country"}<span class="me-1.5">{countryFlag(i.value)}</span>{/if}{#if label}<span class="text-sm">{label}</span>{:else}<code class="font-mono text-xs">{i.kind === "asn" ? `AS${i.value}` : i.value}</code>{/if}
                         </span>
-                        <span class="truncate text-xs text-muted-foreground" title={i.note || undefined}>{[i.kind === "country" ? countryName(i.value) || "Country" : label ? `Account ${i.value}` : (KIND_LABELS[i.kind] ?? i.kind), i.note, hitOf(i) && i.expires ? `ends in ${until(i.expires)}` : ""].filter(Boolean).join(", ")}</span>
+                        <span class="truncate text-xs text-muted-foreground" title={i.note || undefined}>{[i.kind === "country" ? countryName(i.value) || "Country" : i.kind === "lang" ? languageName(i.value) || "Language" : label ? `Account ${i.value}` : (KIND_LABELS[i.kind] ?? i.kind), i.note, hitOf(i) && i.expires ? `ends in ${until(i.expires)}` : ""].filter(Boolean).join(", ")}</span>
                       </span>
                     </TableCell>
                     {@const h = hitOf(i)}
-                    <TableCell class="w-px text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                    <TableCell class="min-w-32 py-0 text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                       {#if h}
                         <span class="flex flex-col items-end" title={h.n ? `${nf.format(h.n)} ${h.n === 1 ? "request" : "requests"} in the last ${RANGE_WORDS[hitRange]}, ${nf.format(h.blocked)} blocked` : `No requests in the last ${RANGE_WORDS[hitRange]}`}>
                           <span class={h.n ? "text-foreground" : "text-faint-foreground"}>{h.n ? `${compact(h.n)} ${h.n === 1 ? "hit" : "hits"}` : "No hits"}</span>
@@ -589,24 +625,22 @@ async function deleteList() {
                         <span title={fullFmt.format(i.added)}>Added {ago(i.added)}</span>
                       {/if}
                     </TableCell>
-                    <TableCell class="w-px pe-0 text-end">
+                    <TableCell class="w-px py-0 pe-0 text-end">
                       <Button variant="ghost" size="sm" icon class="-me-2 text-muted-foreground hover:text-foreground focus-visible:text-foreground" aria-label="Remove {labels[i.value] ?? i.value}" disabled={leaving.has(k)} onclick={() => removeItem(i)}>
                         <Icon name="x" size={14} />
                       </Button>
                     </TableCell>
                   </TableRow>
                 {/each}
+                {#if visible.start + visible.items.length < shown.length}<tr aria-hidden="true" style:height="{(shown.length - visible.start - visible.items.length) * rail.height}px"></tr>{/if}
               </TableBody>
             </Table>
-            {#if matching.length > shown.length}
-              <p class="text-sm text-muted-foreground tabular-nums">Showing the first {nf.format(shown.length)}. Filter to find the rest.</p>
-            {/if}
           {/if}
         </section>
 
         {#if !stacked}
         <div class="border-t border-border pt-4">
-          <Button variant="danger-ghost" size="sm" class="-ms-2.5" onclick={deleteList}>
+          <Button variant="danger-ghost" size="sm" class="-ms-2.5" onclick={remove}>
             <Icon name="trash" size={14} />
             Delete list
           </Button>
@@ -614,7 +648,7 @@ async function deleteList() {
         {/if}
       {/if}
     </div>
-  </Skeleton>
+  {/if}
 </Drawer>
 
 <style>
@@ -629,18 +663,6 @@ async function deleteList() {
   @media (prefers-reduced-motion: no-preference) {
     .le-drop-hint {
       transition: opacity 140ms ease-out;
-    }
-
-    :global(.le-row) {
-      transition-property: opacity, filter, transform;
-      transition-duration: 160ms;
-      transition-timing-function: ease-in;
-    }
-
-    :global(.le-row[data-leaving]) {
-      opacity: 0;
-      filter: blur(4px);
-      transform: translateX(6px);
     }
 
   }

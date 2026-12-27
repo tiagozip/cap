@@ -1,10 +1,11 @@
 import { pawName } from "../../../../src/policy/pawname.js";
+import { KNOWN_AGENTS } from "../../../../src/policy/signals.js";
 import { api, qs, signOut } from "../../lib/api.js";
 import {
   EVENT_TYPES,
   OUTCOMES as OUTCOME_LABELS,
 } from "../../lib/catalog.svelte.js";
-import { compact, when } from "../../lib/format.js";
+import { ago, compact, when } from "../../lib/format.js";
 import { countryNames } from "../../lib/geo.js";
 import { app, navigate, openEvents, swap } from "../../lib/state.svelte.js";
 import {
@@ -13,7 +14,9 @@ import {
   pageCommands,
   setTheme,
   theme,
+  toast,
 } from "../../lib/ui.svelte.js";
+import { isEventId } from "../../lib/utils.js";
 
 export { pushRecent, readRecent } from "../../lib/ui.svelte.js";
 
@@ -25,24 +28,39 @@ import {
   KEY_TABS,
   keyTab,
 } from "../../views/keyTabs.js";
+import { ruleDraft } from "../../views/rules/draft.svelte.js";
+import { parseTarget } from "../key-settings/target.js";
+import { stageOf } from "../protection/impact.js";
 import { DOCS } from "./docs.js";
+import { labelHits, rank } from "./match.js";
+import { findTargets, readPhrase } from "./phrase.js";
+import { blockCommand, strictCommand } from "./protect.js";
+
+export { labelHits, rank };
 
 const TAB_ICONS = {
   activity: "dashboard",
   gate: "globe",
   events: "activity",
-  explore: "compass",
+  bots: "bot",
   accounts: "bars",
-  users: "user",
+  users: "database",
   review: "inbox",
   devices: "monitor",
   ips: "globe",
+  networks: "network",
+  countries: "flag",
+  browsers: "window",
+  systems: "laptop",
+  domains: "mail",
+  endings: "mail",
   clusters: "affiliate",
-  signals: "radar",
   protection: "shield",
   configuration: "settings",
   audit: "clock",
   project: "folder",
+  lists: "list",
+  "account-settings": "shield",
 };
 
 const tabLabel = (t) =>
@@ -50,7 +68,11 @@ const tabLabel = (t) =>
     ? "Insights"
     : t.id === "configuration"
       ? "Key settings"
-      : t.label;
+      : t.id === "account-settings"
+        ? "Account protection"
+        : t.id === "users"
+          ? "Data"
+          : t.label;
 
 const SIDEBAR = [
   "activity",
@@ -59,120 +81,399 @@ const SIDEBAR = [
   "protection",
   "configuration",
   "accounts",
-  "clusters",
-  "explore",
   "users",
-  "signals",
+  "review",
   "account-settings",
+  "lists",
   "project",
-  "audit",
 ];
+
+const GO_KEYS = {
+  activity: "O",
+  events: "E",
+  bots: "B",
+  accounts: "N",
+  review: "R",
+  users: "D",
+  "account-settings": "C",
+  lists: "L",
+  protection: "P",
+  configuration: "S",
+};
+
+const TAB_WORDS = {
+  activity: "dashboard, home, stats, chart, countries, world map, traffic",
+  events:
+    "logs, activity log, requests, export events, csv, explore, saved views",
+  bots: "named bots, who is attacking",
+  protection: "firewall, waf, security, bots",
+  accounts: "accounts, account takeover",
+  "account-settings":
+    "signals, checks, score weights, metrics, sensitivity, thresholds, connectors, account protection",
+  users: "users, customers, people, accounts",
+  devices: "fingerprints, browsers",
+  ips: "ip addresses",
+  networks: "asn, isp, providers",
+  countries: "geography, regions, map",
+  browsers: "chrome, firefox, safari",
+  systems: "os, windows, macos, android",
+  domains: "email domains, providers, disposable email",
+  endings: "email endings, tld",
+  project: "project name, rename project",
+  audit: "history, changelog, who changed this, logs",
+  configuration: "key options, setup, transfer key, move key",
+  review: "queue, suspicious users",
+  lists: "blocklist, allowlist",
+};
 
 const SECTIONS = [
   ["security", "Default protection", "shield", "rules difficulty"],
-  ["ipdata", "Visitor location", "mapPin", "geoip country asn database"],
-  ["analytics", "Data and storage", "database", "retention storage"],
-  ["widget", "Widget files", "package", "assets cdn"],
-  ["lists", "Shared lists", "list", "blocklist allowlist ip"],
-  ["proxy", "Proxy sign-in", "login", "sso oidc auth"],
-  ["webhooks", "Webhooks", "webhook", "alerts discord slack notifications"],
-  ["sessions", "Sign-in sessions", "lock", "devices logout"],
-  ["appearance", "Appearance", "sun", "theme dark light"],
-  ["transfer", "Backup", "archive", "export import restore"],
-  ["about", "About", "info", "version update"],
-  ["audit", "Audit log", "clock", "history changes who"],
+  ["ipdata", "Visitor location", "mapPin", "geoip, country, asn"],
+  ["analytics", "Data and storage", "database", "storage, clickhouse, disk"],
+  ["widget", "Widget files", "package", "assets, cdn, self host"],
+  ["proxy", "Proxy sign-in", "login", "sso, oidc, auth, team, team members"],
+  [
+    "webhooks",
+    "Webhooks",
+    "webhook",
+    "alerts, discord, slack, telegram, notifications",
+  ],
+  ["api", "API keys", "key", "api key, api token, access token, rest"],
+  ["mcp", "MCP", "code", "claude code, cursor, codex, connect an agent"],
+  ["network", "Network", "server", "private addresses, localhost"],
+  ["sessions", "Sign-in sessions", "lock", "devices, logout, logged in, login"],
+  [
+    "appearance",
+    "Appearance",
+    "sun",
+    "theme, login background, pride flag, chart colors",
+  ],
+  ["transfer", "Backup", "archive", "export settings, import, restore, json"],
+  ["about", "About", "info", "version, update, upgrade, updates"],
+  ["audit", "Audit log", "clock", "history, changes, who, logs"],
 ];
 
+const SETTINGS = [
+  [
+    "security",
+    "Challenges per visitor",
+    "shield",
+    "rate limit, too many requests, throttle, 429",
+  ],
+  [
+    "security",
+    "Only allow my websites",
+    "shield",
+    "cors, domains, origins, allowed domains, hostnames",
+  ],
+  [
+    "ipdata",
+    "Your proxy or CDN",
+    "mapPin",
+    "cloudflare, nginx, vercel, real ip, x-forwarded-for, wrong ip",
+  ],
+  ["ipdata", "Location database", "mapPin", "maxmind, geolite, ipinfo, geoip"],
+  [
+    "analytics",
+    "Keep events for",
+    "database",
+    "retention, delete events, delete old events, clear events, data retention",
+  ],
+  [
+    "analytics",
+    "Visitor IP addresses",
+    "database",
+    "privacy, gdpr, anonymize, hide ips, shorten",
+  ],
+  [
+    "analytics",
+    "Record every challenge shown",
+    "database",
+    "log challenges, logging",
+  ],
+  [
+    "analytics",
+    "DuckDB memory and threads",
+    "database",
+    "ram, cpu, memory limit",
+  ],
+];
+
+const KEY_SECTIONS = [
+  [
+    "protection",
+    "level",
+    "Protection level",
+    "relaxed, balanced, strict, difficulty, automation, security level",
+  ],
+  ["protection", "rules", "Rules", "custom rules, conditions"],
+  [
+    "protection",
+    "rules",
+    "Blocklist",
+    "networks, ip, asn, country, block, unblock, blocklist, banned, ip ban",
+  ],
+  [
+    "protection",
+    "headless",
+    "Headless browser checks",
+    "single checks, signals, flags",
+  ],
+  [
+    "configuration",
+    "install",
+    "Install the widget",
+    "snippet, embed code, secret, secret key, integration, site key, verify, siteverify",
+  ],
+  ["configuration", "general", "Key name", "rename, rename key, general"],
+  [
+    "configuration",
+    "access",
+    "Access",
+    "origins, domains, allowed websites, rate limit, cors, hostnames, curl",
+  ],
+  [
+    "configuration",
+    "puzzle",
+    "Puzzle",
+    "difficulty, hashwx, sha256, rsw, proof of work, too slow, solve time",
+  ],
+  [
+    "configuration",
+    "share-links",
+    "Share links",
+    "public stats, share dashboard, share",
+  ],
+  [
+    "configuration",
+    "danger",
+    "Danger zone",
+    "delete key, reset secret, rotate secret, reset, delete site key",
+  ],
+  ["account-settings", "rules", "Account rules", "custom rules, conditions"],
+  [
+    "account-settings",
+    "checks",
+    "Account checks",
+    "signals, score weights, points",
+  ],
+  [
+    "account-settings",
+    "sensitivity",
+    "Sensitivity",
+    "thresholds, attempts, limits",
+  ],
+  [
+    "account-settings",
+    "email",
+    "Email checks",
+    "disposable, domains, typo, mx",
+  ],
+  ["account-settings", "limits", "Code limits", "otp, sms, texts, premium"],
+  [
+    "account-settings",
+    "connectors",
+    "Connectors",
+    "integrations, clerk, stripe",
+  ],
+  ["project", "webhooks", "Webhooks", "alerts, slack, discord, notifications"],
+  ["project", "sync", "Feeds and syncing", "feeds, mirror, push, import list"],
+];
+
+const SECTION_HINTS = {
+  protection: "Protection",
+  configuration: "Key settings",
+  project: "Project settings",
+  "account-settings": "Account protection",
+};
+
 const OUTCOMES = [
-  ["fail", "Failed solves", "x"],
-  ["block", "Blocked visitors", "ban"],
   ["flagged", "Flagged visitors", "flag"],
+  ["block", "Blocked visitors", "ban"],
+  ["fail", "Failed solves", "x"],
   ["limit", "Rate limited visitors", "hourglass"],
 ];
 
-const IP = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7})$/i;
+const AGENT_NAMES = new Map(KNOWN_AGENTS);
+
 const TOKEN = /^-?([a-z_]+):("[^"]*"|\S+)$/i;
 
-const currentKey = () =>
+const toPage = (to) => ({ to, run: () => navigate(to) });
+
+const tabsOf = (key) =>
+  KEY_TABS.filter(
+    (t) =>
+      (!isAccountTab(t.id) || accountsOn(key.siteKey)) &&
+      (t.id !== "gate" || key.gate),
+  );
+
+export const currentKey = () =>
   app.keys.find((k) => k.siteKey === app.key?.siteKey) ?? app.keys[0];
+
+const latestBlock = (siteKey) =>
+  api(
+    "GET",
+    `/keys/${siteKey}/events${qs({ range: "7d", f: ["outcome:block"], limit: 1 })}`,
+  ).then((r) => (r?.error ? null : { event: r?.events?.[0] }));
+
+const peekEvent = (siteKey, id) => {
+  if (app.route.view !== "key" || app.key?.siteKey !== siteKey)
+    navigate({ view: "key", siteKey, tab: "events" });
+  Object.assign(eventPeek, { id, siteKey, open: true });
+};
+
+const whyCommand = (key) => ({
+  id: "action:why",
+  group: "Actions",
+  label: "Explain the latest block",
+  icon: "ban",
+  keywords:
+    "why was this blocked, blocked, why blocked, reason, why was i blocked, why was a user blocked, last blocked event, false positive",
+  deep: true,
+  measure: async () => {
+    const r = await latestBlock(key.siteKey);
+    if (!r) return null;
+    if (!r.event) return "Nothing blocked this week";
+    const from = r.event.country && countryNames[r.event.country];
+    return `${from ? `${from}, ` : ""}${ago(r.event.ts)}`;
+  },
+  run: async () => {
+    const r = await latestBlock(key.siteKey);
+    if (r?.event) return peekEvent(key.siteKey, r.event.id);
+    toast(
+      r ? "Nothing was blocked this week" : "Couldn't load the latest block",
+      r ? "ok" : "error",
+    );
+  },
+});
+
+const blockAny = (key) => ({
+  id: "action:block",
+  group: "Actions",
+  label: "Block an IP, network or country",
+  crumb: "Block",
+  icon: "ban",
+  keywords: "ban, block ip, block country, block network, block asn, blacklist",
+  deep: true,
+  placeholder: "IP, range, network or country",
+  answers: true,
+  weight: -10,
+  children: (query, pool) => {
+    const typed = query.trim();
+    const look = {
+      id: "block:look",
+      group: "Protection",
+      label: "See your lists",
+      icon: "list",
+      dynamic: true,
+      run: () => navigate({ view: "key", siteKey: key.siteKey, tab: "lists" }),
+    };
+    if (!typed) return [look];
+    const targets = findTargets(typed, {
+      networks: pool.networks,
+      short: true,
+    });
+    const named = parseTarget(typed);
+    if (named?.detail === "By name" && !targets.some((t) => t.exact))
+      targets.push({ ...named, name: `networks named ${typed}` });
+    return targets.map((t) =>
+      blockCommand(
+        key.siteKey,
+        t,
+        pool.blocked,
+        t.filter && countPastDay(key.siteKey, [t.filter]),
+      ),
+    );
+  },
+});
 
 export function buildCommands() {
   const key = currentKey();
   const onKey = app.route.view === "key";
   const tab = onKey ? app.route.tab : null;
-  const list = pageCommands();
+  const query = new URLSearchParams(app.route.query ?? "");
+  const list = pageCommands().filter(
+    (c) => c.id !== "page:reset" || query.has("f") || query.has("q"),
+  );
 
   if (key)
-    for (const t of KEY_TABS.toSorted(
+    for (const t of tabsOf(key).sort(
       (a, b) =>
         (SIDEBAR.indexOf(a.id) + 1 || 99) - (SIDEBAR.indexOf(b.id) + 1 || 99),
-    )) {
-      if (isAccountTab(t.id) && !accountsOn(key.siteKey)) continue;
-      if (t.id === "gate" && !key.gate) continue;
+    ))
       list.push({
         id: `tab:${t.id}`,
         group: "Go to",
         label: tabLabel(t),
-        keywords: t.id === "accounts" ? "accounts" : undefined,
+        keywords: TAB_WORDS[t.id],
         icon: TAB_ICONS[t.id],
+        shortcut: GO_KEYS[t.id] && ["G", GO_KEYS[t.id]],
         deep: !SIDEBAR.includes(t.id) || undefined,
         current:
           onKey && keyTab(tab) === t.id && app.key?.siteKey === key.siteKey,
-        run: () => navigate({ view: "key", siteKey: key.siteKey, tab: t.id }),
+        ...toPage({ view: "key", siteKey: key.siteKey, tab: t.id }),
       });
-    }
-  list.push(
-    {
-      id: "view:settings",
-      group: "Go to",
-      label: "Instance settings",
-      icon: "server",
-      current: app.route.view === "settings",
-      run: () => navigate({ view: "settings" }),
-    },
-    {
-      id: "view:api",
-      group: "Go to",
-      label: "API and MCP",
-      icon: "code",
-      current: app.route.view === "api",
-      run: () => navigate({ view: "api" }),
-    },
-  );
+  list.push({
+    id: "view:settings",
+    group: "Go to",
+    label: "Instance settings",
+    icon: "server",
+    shortcut: ["G", "I"],
+    current: app.route.view === "settings",
+    ...toPage({ view: "settings" }),
+  });
 
   for (const k of app.keys) {
+    const pages = tabsOf(k).map((t) => ({
+      id: `key:${k.siteKey}:${t.id}`,
+      group: "Site keys",
+      label: tabLabel(t),
+      icon: TAB_ICONS[t.id],
+      deep: true,
+      current: onKey && app.key?.siteKey === k.siteKey && keyTab(tab) === t.id,
+      ...toPage({ view: "key", siteKey: k.siteKey, tab: t.id }),
+    }));
     list.push({
       id: `key:${k.siteKey}`,
       group: "Site keys",
       label: k.name,
-      hint: k.solvesLast24h
-        ? `${compact(k.solvesLast24h)} ${k.solvesLast24h === 1 ? "solve" : "solves"} in 24h`
-        : "No solves in 24h",
       icon: "key",
       keywords: k.siteKey,
       current: onKey && app.key?.siteKey === k.siteKey,
-      run: () =>
-        navigate({
-          view: "key",
-          siteKey: k.siteKey,
-          tab: onKey ? tab : "activity",
-        }),
+      children: pages,
+      ...toPage({
+        view: "key",
+        siteKey: k.siteKey,
+        tab: onKey ? tab : "activity",
+      }),
     });
-    for (const t of KEY_TABS) {
-      if (isAccountTab(t.id) && !accountsOn(k.siteKey)) continue;
-      if (t.id === "gate" && !k.gate) continue;
+    for (const page of pages)
       list.push({
-        id: `key:${k.siteKey}:${t.id}`,
-        group: "Site keys",
-        label: `${tabLabel(t)} in ${k.name}`,
-        icon: TAB_ICONS[t.id],
+        ...page,
+        label: `${page.label} in ${k.name}`,
+        scope: k.name,
+      });
+  }
+
+  if (key)
+    for (const [t, id, label, keywords] of KEY_SECTIONS) {
+      if (isAccountTab(t) && !accountsOn(key.siteKey)) continue;
+      list.push({
+        id: `section:${t}:${id}`,
+        group: "Go to",
+        label,
+        hint: SECTION_HINTS[t],
+        icon: TAB_ICONS[t],
+        keywords,
         deep: true,
-        current:
-          onKey && app.key?.siteKey === k.siteKey && keyTab(tab) === t.id,
-        run: () => navigate({ view: "key", siteKey: k.siteKey, tab: t.id }),
+        ...toPage({
+          view: "key",
+          siteKey: key.siteKey,
+          tab: t,
+          query: `section=${id}`,
+        }),
       });
     }
-  }
 
   for (const [id, title, icon, words] of SECTIONS)
     list.push({
@@ -181,6 +482,7 @@ export function buildCommands() {
       label: title,
       icon,
       keywords: words,
+      shortcut: id === "api" ? ["G", "A"] : undefined,
       deep: true,
       current:
         app.route.view === "settings" &&
@@ -192,13 +494,20 @@ export function buildCommands() {
         if (!el) return navigate({ view: "settings", section: id });
         swap(`/settings/${id}`);
         app.route = { view: "settings", section: id };
-        el.scrollIntoView({
-          block: "start",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-            ? "auto"
-            : "smooth",
-        });
+        el.scrollIntoView({ block: "start" });
       },
+    });
+
+  for (const [section, label, icon, words] of SETTINGS)
+    list.push({
+      id: `setting:${label}`,
+      group: "Instance settings",
+      label,
+      hint: SECTIONS.find(([id]) => id === section)[1],
+      icon,
+      keywords: words,
+      deep: true,
+      ...toPage({ view: "settings", section }),
     });
 
   if (key)
@@ -217,12 +526,17 @@ export function buildCommands() {
     group: "Actions",
     label: "Create site key",
     icon: "plus",
-    keywords: "new add",
+    keywords: "new key, new site key, add key, add site, new website",
     shortcut: ["C"],
     run: () => {
       app.createKeyOpen = true;
     },
   });
+  if (key) {
+    const full = app.key?.siteKey === key.siteKey ? app.key : key;
+    if (full.config) list.push(strictCommand(full));
+    list.push(whyCommand(key), blockAny(key));
+  }
   if (key)
     list.push({
       id: "action:copy-key",
@@ -233,10 +547,10 @@ export function buildCommands() {
       keywords: key.siteKey,
       run: () => copy(key.siteKey),
     });
-  for (const [value, label, icon] of [
-    ["dark", "Use dark theme", "moon"],
-    ["light", "Use light theme", "sun"],
-    ["system", "Match system theme", "brightness"],
+  for (const [value, label, icon, done] of [
+    ["dark", "Use dark theme", "moon", "Using the dark theme"],
+    ["light", "Use light theme", "sun", "Using the light theme"],
+    ["system", "Match system theme", "brightness", "Matching the system theme"],
   ])
     list.push({
       id: `theme:${value}`,
@@ -246,7 +560,11 @@ export function buildCommands() {
       icon,
       keywords: "appearance mode",
       deep: true,
-      run: () => setTheme(value),
+      choose: () => setTheme(value),
+      run: () => {
+        setTheme(value);
+        toast(done);
+      },
     });
   list.push({
     id: "action:theme",
@@ -262,7 +580,7 @@ export function buildCommands() {
       group: "Actions",
       label: "Open documentation",
       icon: "book",
-      keywords: "help guide",
+      keywords: "help, guide, docs, manual, support",
       external: true,
       run: () => open("https://trycap.dev/guide/capd/", "_blank", "noopener"),
     },
@@ -270,7 +588,6 @@ export function buildCommands() {
       id: `docs:${path}`,
       group: "Docs",
       label: title,
-      hint: section,
       icon: "book",
       keywords: `docs ${section} ${words}`,
       external: true,
@@ -282,7 +599,7 @@ export function buildCommands() {
       group: "Actions",
       label: "Sign out",
       icon: "logout",
-      keywords: "log out logout",
+      keywords: "log out, logout",
       deep: true,
       run: () => signOut({ revoke: true }),
     },
@@ -292,91 +609,242 @@ export function buildCommands() {
   list.find((c) => c.id === "view:settings").children = list.filter(
     (c) => c.group === "Instance settings",
   );
-  for (const k of app.keys) {
-    const item = list.find((c) => c.id === `key:${k.siteKey}`);
-    const prefix = `${item.id}:`;
-    item.children = list
-      .filter((c) => c.id.startsWith(prefix))
-      .map((c) => ({ ...c, label: c.label.replace(` in ${k.name}`, "") }));
-  }
   return list;
 }
 
-const countryMatches = (q) => {
-  const s = q.toLowerCase();
-  if (s.length < 3) return [];
-  return Object.entries(countryNames)
-    .filter(([, name]) => name.toLowerCase().startsWith(s))
-    .slice(0, 2);
+const COUNTED = /^(country|asn|ip):[^0]/;
+
+const countPastDay = (siteKey, filters) => async () => {
+  const dims = filters.find((f) => COUNTED.test(f))?.split(":")[0];
+  const r = await api(
+    "GET",
+    `/keys/${siteKey}/analytics${dims ? "/top" : ""}${qs({ range: "24h", f: filters, dims, limit: dims && 100 })}`,
+  );
+  const total = dims
+    ? r?.[dims]?.reduce((sum, row) => sum + row.n, 0)
+    : r?.summary?.total;
+  if (typeof total !== "number") return null;
+  return total ? `${compact(total)} in the past day` : "None in the past day";
 };
 
-export function eventCommands(query) {
+const filterCommand = (siteKey, id, label, filters, rest) => ({
+  id,
+  group: "Events",
+  label,
+  icon: "search",
+  dynamic: true,
+  siteKey,
+  measure: countPastDay(siteKey, filters),
+  run: () => openEvents(filters, siteKey),
+  ...rest,
+});
+
+const pastDay = (n) => (n ? `${compact(n)} in the past day` : undefined);
+
+const hexId = /^[0-9a-f]{32}$/i;
+const looksLikeEvent = (q) => isEventId(q) || hexId.test(q);
+
+export function queryCommands(query, pool) {
   const key = currentKey();
   const q = query.trim();
   if (!key || !q) return [];
-  const out = [];
-  const tokens = q.split(/\s+/);
+  const sk = key.siteKey;
+  if (looksLikeEvent(q))
+    return [
+      {
+        id: `event:${q}`,
+        group: "Events",
+        label: "Open event",
+        icon: "activity",
+        dynamic: true,
+        siteKey: sk,
+        score: 220,
+        measure: async () => {
+          const r = await api("GET", `/keys/${sk}/events/${q}`);
+          const e = r?.event;
+          if (!e) return `Not found in ${key.name}`;
+          const type = EVENT_TYPES[e.type] ?? e.type;
+          const outcome = OUTCOME_LABELS[e.outcome]?.label ?? e.outcome ?? "";
+          return `${`${type} ${outcome.toLowerCase()}`.trim()}, ${when(e.ts)}`;
+        },
+        run: () => peekEvent(sk, q),
+      },
+    ];
+  const tokens = q.match(/[^\s"]*"[^"]*"|\S+/g) ?? [];
   if (tokens.every((t) => TOKEN.test(t) && FILTER_LABELS[t.match(TOKEN)[1]])) {
-    out.push({
-      id: `search:${q}`,
-      group: "Search events",
-      label: tokens
-        .map((t) => {
-          const [, field, raw] = t.match(TOKEN);
-          const value = raw.replace(/^"|"$/g, "");
-          return `${t.startsWith("-") ? "Not " : ""}${FILTER_LABELS[field]} ${filterValueLabel(field, value)}`;
-        })
-        .join(", "),
-      hint: key.name,
-      icon: "search",
-      dynamic: true,
-      siteKey: key.siteKey,
-      filters: tokens,
-      run: () => openEvents(tokens, key.siteKey),
-    });
-    return out;
+    const filters = tokens.map((t) => t.replace(/:"([^"]*)"$/, ":$1"));
+    const label = tokens
+      .map((t) => {
+        const [, field, raw] = t.match(TOKEN);
+        const value = raw.replace(/^"|"$/g, "");
+        return `${t.startsWith("-") ? "Not " : ""}${FILTER_LABELS[field]} ${filterValueLabel(field, value)}`;
+      })
+      .join(", ");
+    return [filterCommand(sk, `search:${q}`, label, filters, { score: 200 })];
   }
-  if (IP.test(q) && q.includes(q.includes(":") ? ":" : "."))
+
+  const { verb, rest } = readPhrase(q);
+  const targets = findTargets(rest, {
+    networks: pool.networks,
+    short: true,
+  });
+  const out = [];
+  for (const t of targets) {
+    const id = `${t.type}:${t.value}`;
+    const from = `Events from ${t.name}`;
+    const short = t.type === "country" && /^[a-z]{2}$/.test(rest);
+    if (t.filter && verb !== "why")
+      out.push(
+        filterCommand(sk, `search:${id}`, from, [t.filter], {
+          score:
+            (short ? 84 : t.exact ? 140 : t.type === "asn" ? 82 : 64) -
+            (verb ? 60 : 0),
+          hits: labelHits(rest, from),
+          ...(pool.countries[t.value] || t.seen
+            ? {
+                hint: pastDay(t.seen ?? pool.countries[t.value]),
+                measure: undefined,
+              }
+            : {}),
+        }),
+      );
+    if (t.filter && verb === "why")
+      out.push(
+        filterCommand(
+          sk,
+          `why:${id}`,
+          `Blocked events from ${t.name}`,
+          [t.filter, "outcome:block"],
+          { score: 210, icon: "ban" },
+        ),
+      );
+    if (!verb && (!t.exact || short)) continue;
+    const command = blockCommand(
+      sk,
+      t,
+      pool.blocked,
+      t.filter && countPastDay(sk, [t.filter]),
+    );
+    if (verb === "unblock" && !command.id.startsWith("unblock:")) continue;
     out.push({
-      id: `search:ip:${q}`,
-      group: "Search events",
-      label: `Events from ${q}`,
-      hint: key.name,
-      icon: "search",
-      dynamic: true,
-      siteKey: key.siteKey,
-      filters: [`ip:${q}`],
-      run: () => openEvents([`ip:${q}`], key.siteKey),
+      ...command,
+      score: verb && verb !== "why" ? (t.exact ? 230 : 160) : 100,
+      hits: labelHits(rest, command.label),
     });
-  if (/^as\d+$/i.test(q))
-    out.push({
-      id: `search:asn:${q}`,
-      group: "Search events",
-      label: `Events from ${q.toUpperCase()}`,
-      hint: key.name,
-      icon: "search",
-      dynamic: true,
-      siteKey: key.siteKey,
-      filters: [`asn:${q.slice(2)}`],
-      run: () => openEvents([`asn:${q.slice(2)}`], key.siteKey),
-    });
-  for (const [code, name] of countryMatches(q))
-    out.push({
-      id: `search:country:${code}`,
-      group: "Search events",
-      label: `Events from ${name}`,
-      hint: key.name,
-      icon: "search",
-      dynamic: true,
-      siteKey: key.siteKey,
-      filters: [`country:${code}`],
-      run: () => openEvents([`country:${code}`], key.siteKey),
-    });
+  }
   return out;
 }
 
-const EVENT_ID =
-  /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+export function poolCommands(pool) {
+  const siteKey = pool.siteKey;
+  if (!siteKey) return [];
+  const out = pool.bots.map((b) => ({
+    id: `bot:${b.id}`,
+    group: "Bots",
+    label: b.name,
+    hint: `${compact(b.n)} ${b.n === 1 ? "attempt" : "attempts"}`,
+    icon: "bot",
+    dynamic: true,
+    siteKey,
+    ...toPage({
+      view: "key",
+      siteKey,
+      tab: "bots",
+      query: `range=90d&bot=${b.id}`,
+    }),
+  }));
+  for (const r of pool.rules) {
+    if (!r.name) continue;
+    out.push({
+      id: `rule:${r.id}`,
+      group: "Rules",
+      label: r.name,
+      hint: r.enabled ? undefined : "Turned off",
+      icon: "rules",
+      keywords: `rule ${r.action}`,
+      weight: 8,
+      run: () => {
+        ruleDraft.edit = r.id;
+        navigate({
+          view: "key",
+          siteKey,
+          tab:
+            stageOf(r) === "account" && accountsOn(siteKey)
+              ? "account-settings"
+              : "protection",
+          query: "section=rules",
+        });
+      },
+    });
+  }
+  if (pool.blocked?.length)
+    out.push({
+      id: "action:unblock",
+      group: "Actions",
+      label: "Unblock an IP, network or country",
+      crumb: "Unblock",
+      hint: `${pool.blocked.length} blocked`,
+      icon: "ban",
+      keywords: "unban, remove block, unblock ip, blocked ips, allow again",
+      placeholder: "Search what is blocked",
+      children: (_, now) =>
+        (now.blocked ?? []).map((b) => {
+          const target =
+            b.type === "country"
+              ? {
+                  name: countryNames[b.ip] ?? b.ip,
+                  filter: `country:${b.ip}`,
+                }
+              : b.type === "asn" && /^(AS)?\d+$/i.test(b.ip)
+                ? {
+                    name: `AS${b.ip.replace(/^AS/i, "")}`,
+                    filter: `asn:${b.ip.replace(/^AS/i, "")}`,
+                  }
+                : {
+                    name: b.ip,
+                    filter: b.type === "ip" ? `ip:${b.ip}` : undefined,
+                  };
+          return {
+            ...blockCommand(
+              siteKey,
+              { type: b.type, value: b.ip, ...target },
+              now.blocked,
+              target.filter && countPastDay(siteKey, [target.filter]),
+            ),
+            label: target.name,
+            crumb: `Unblock ${target.name}`,
+          };
+        }),
+    });
+  for (const { value, n } of pool.agents)
+    out.push({
+      id: `agent:${value}`,
+      group: "AI agents",
+      label: AGENT_NAMES.get(value) ?? value,
+      hint: pastDay(n),
+      icon: "bot",
+      keywords: `bots ${value}`,
+      dynamic: true,
+      siteKey,
+      weight: 6,
+      run: () => openEvents([`agent:${value}`], siteKey),
+    });
+  for (const [field, rows] of [
+    ["browser", pool.browsers],
+    ["os", pool.systems],
+  ])
+    for (const r of rows)
+      out.push(
+        filterCommand(
+          siteKey,
+          `search:${field}:${r.value}`,
+          `Events from ${r.value}`,
+          [`${field}:${r.value}`],
+          { hint: pastDay(r.n), measure: undefined, weight: 10 },
+        ),
+      );
+  return out;
+}
 
 const ENTITIES = [
   ["user", "Users", "user"],
@@ -384,129 +852,106 @@ const ENTITIES = [
   ["ip", "IPs", "globe"],
 ];
 
+const IP_START = /^[\da-f.:/]+$/i;
+
+export const canLookUp = (query) => {
+  const key = currentKey();
+  const q = query.trim();
+  return (
+    !!key &&
+    q.length >= 2 &&
+    !/\s/.test(q) &&
+    !looksLikeEvent(q) &&
+    accountsOn(key.siteKey)
+  );
+};
+
 export async function remoteCommands(query) {
   const key = currentKey();
   const q = query.trim();
-  if (!key || q.length < 2) return [];
-  const sk = key.siteKey;
-  const lookups = [];
-  if (EVENT_ID.test(q))
-    lookups.push(
-      api("GET", `/keys/${sk}/events/${encodeURIComponent(q)}`).then((r) => {
-        const e = r?.event;
-        if (!e) return [];
-        return [
-          {
-            id: `event:${e.id}`,
-            group: "Event",
-            label:
-              `${EVENT_TYPES[e.type] ?? e.type} ${(OUTCOME_LABELS[e.outcome]?.label ?? e.outcome ?? "").toLowerCase()}`.trim(),
-            hint: when(e.ts),
-            icon: OUTCOME_LABELS[e.outcome]?.icon ?? "activity",
-            keywords: e.id,
-            dynamic: true,
-            run: () => {
-              if (app.route.view !== "key" || app.key?.siteKey !== sk)
-                navigate({ view: "key", siteKey: sk, tab: "events" });
-              Object.assign(eventPeek, { id: e.id, siteKey: sk, open: true });
-            },
-          },
-        ];
-      }),
-    );
-  if (accountsOn(sk) && !/\s/.test(q))
-    for (const [kind, group, icon] of ENTITIES)
-      lookups.push(
-        api(
+  if (!canLookUp(q)) return [];
+  const siteKey = key.siteKey;
+  const settled = await Promise.all(
+    ENTITIES.filter(([kind]) => kind !== "ip" || IP_START.test(q)).map(
+      async ([kind, group, icon]) => {
+        const r = await api(
           "GET",
-          `/keys/${sk}/entities/${kind}${qs({ range: "90d", limit: 4, search: q })}`,
-        ).then((r) =>
-          (r?.rows ?? []).map((row) => ({
-            id: `${kind}:${row.v}`,
-            group,
-            label:
-              kind === "user"
-                ? (r.labels?.[row.v] ?? `User ${row.v.slice(0, 8)}`)
-                : kind === "device"
-                  ? pawName(row.v)
-                  : row.v,
-            hint:
-              kind === "device"
-                ? deviceName(row.latest)
-                : kind === "ip"
-                  ? row.latest?.org || undefined
-                  : row.events
-                    ? `${compact(row.events)} events`
-                    : undefined,
-            icon,
-            keywords: row.v,
-            dynamic: true,
-            run: () =>
-              navigate({
-                view: "key",
-                siteKey: sk,
-                tab: `${kind}s`,
-                id: row.v,
-              }),
-          })),
-        ),
-      );
-  const settled = await Promise.allSettled(lookups);
-  return settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
+          `/keys/${siteKey}/entities/${kind}${qs({ range: "90d", limit: 4, search: q })}`,
+        );
+        return (r?.rows ?? []).map((row) => ({
+          id: `${kind}:${row.v}`,
+          group,
+          label:
+            kind === "user"
+              ? (r.labels?.[row.v] ?? `User ${row.v.slice(0, 8)}`)
+              : kind === "device"
+                ? pawName(row.v)
+                : row.v,
+          hint:
+            kind === "device"
+              ? deviceName(row.latest)
+              : kind === "ip"
+                ? row.latest?.org || undefined
+                : row.events
+                  ? `${compact(row.events)} events`
+                  : undefined,
+          icon,
+          keywords: row.v,
+          dynamic: true,
+          siteKey,
+          ...toPage({ view: "key", siteKey, tab: `${kind}s`, id: row.v }),
+        }));
+      },
+    ),
+  );
+  return settled.flat();
 }
 
-const isBoundary = (text, i) =>
-  i === 0 || /[\s\-_./:]/.test(text[i - 1]) || /[A-Z]/.test(text[i]);
-
-export function fuzzy(query, text) {
-  const q = query.toLowerCase();
-  const t = text.toLowerCase();
-  if (!q) return { score: 0, hits: [] };
-  const direct = t.indexOf(q);
-  if (direct !== -1) {
-    const hits = Array.from({ length: q.length }, (_, i) => direct + i);
-    const start = isBoundary(text, direct) ? 40 : 10;
-    return { score: 100 + start - direct * 0.5 - t.length * 0.1, hits };
-  }
-  const hits = [];
-  let score = 0;
-  let ti = 0;
-  let prev = -2;
-  for (const ch of q) {
-    if (ch === " ") continue;
-    let found = -1;
-    for (let i = ti; i < t.length; i++) {
-      if (t[i] !== ch) continue;
-      if (isBoundary(text, i) || i === prev + 1) {
-        found = i;
-        break;
-      }
-      if (found === -1) found = i;
-    }
-    if (found === -1) return null;
-    score += found === prev + 1 ? 6 : isBoundary(text, found) ? 8 : 1;
-    score -= Math.min(found - ti, 6) * 0.5;
-    hits.push(found);
-    prev = found;
-    ti = found + 1;
-  }
-  return { score: score - t.length * 0.05, hits };
-}
-
-export function rank(query, commands) {
-  const out = [];
-  for (const c of commands) {
-    const label = fuzzy(query, c.label);
-    const extra = c.keywords ? fuzzy(query, c.keywords) : null;
-    const group = fuzzy(query, `${c.group} ${c.label}`);
-    let best = null;
-    if (label) best = { score: label.score + 20, hits: label.hits };
-    if (extra && (!best || extra.score > best.score))
-      best = { score: extra.score, hits: [] };
-    if (group && (!best || group.score - 10 > best.score))
-      best = { score: group.score - 10, hits: [] };
-    if (!best) continue;
-    out.push({ ...c, score: best.score - (c.deep ? 4 : 0), hits: best.hits });
-  }
-  return out.sort((a, b) => b.score - a.score);
+export function fallbackCommands(query) {
+  const key = currentKey();
+  const q = query.trim();
+  const search = new URLSearchParams({ q }).toString();
+  const pages = [];
+  if (key)
+    pages.push({
+      id: "fallback:events",
+      label: "Search all events",
+      hint: key.name,
+      icon: "activity",
+      dynamic: true,
+      run: () =>
+        navigate({
+          view: "key",
+          siteKey: key.siteKey,
+          tab: "events",
+          query: search,
+        }),
+    });
+  if (key && accountsOn(key.siteKey))
+    pages.push({
+      id: "fallback:users",
+      label: "Search all users",
+      hint: key.name,
+      icon: "user",
+      dynamic: true,
+      run: () =>
+        navigate({
+          view: "key",
+          siteKey: key.siteKey,
+          tab: "users",
+          query: search,
+        }),
+    });
+  if (q.includes("@")) pages.reverse();
+  return [
+    ...pages,
+    {
+      id: "fallback:docs",
+      label: "Open documentation",
+      icon: "book",
+      external: true,
+      dynamic: true,
+      run: () => open("https://trycap.dev/guide/capd/", "_blank", "noopener"),
+    },
+  ];
 }

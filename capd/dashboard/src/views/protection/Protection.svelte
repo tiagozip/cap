@@ -1,50 +1,91 @@
 <script>
-import AgentIcon from "../../components/cap/AgentIcon.svelte";
+import { tick } from "svelte";
+import { botId } from "../../../../src/policy/bots.js";
 import {
   Button,
-  Checkbox,
-  Group,
   Icon,
+  Menu,
+  MenuItem,
+  MenuSub,
   PageHeader,
-  Row,
-  Segmented,
-  Select,
-  Skeleton,
+  SectionNav,
   Slider,
-  Switch,
-  Table,
-  Tag,
 } from "../../components/cap/index.js";
-import Odometer from "../../components/cap/Odometer.svelte";
 import {
   Card,
   CardContent,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
-  RadioGroup,
-  RadioGroupItem,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tip,
 } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { catalog, loadCatalog } from "../../lib/catalog.svelte.js";
+import { firstRows } from "../../lib/first-rows.svelte.js";
 import { compact } from "../../lib/format.js";
-import { app, navigate, openEvents } from "../../lib/state.svelte.js";
-import { toast } from "../../lib/ui.svelte.js";
-import { loadSample } from "../../polish/protection/impact.js";
-import { policyDiff } from "../../polish/protection/policy.js";
-import BlockRules from "../config/BlockRules.svelte";
-import { PRESETS, presetOf } from "../config/presets.js";
-import Rules from "../rules/Rules.svelte";
+import { trackSections } from "../../lib/sections.svelte.js";
+import { app, navigate } from "../../lib/state.svelte.js";
+import { toast, undoable } from "../../lib/ui.svelte.js";
+import {
+  compileRule,
+  estimate,
+  lastSample,
+  loadSample,
+  stageOf,
+} from "../../polish/protection/impact.js";
+import { calm, lift } from "../../polish/protection/motion.js";
+import { blockCounts, replay } from "../../polish/protection/policy.js";
+import StrictFor from "../../polish/protection/StrictFor.svelte";
+import ListFormDialog from "../accounts/ListFormDialog.svelte";
+import { PRESETS } from "../config/presets.js";
+import { warmHistory } from "../rules/history-ahead.js";
+import RuleEditor from "../rules/RuleEditor.svelte";
+import RuleHistory from "../rules/RuleHistory.svelte";
+import { REQUEST_TEMPLATES } from "../rules/templates.js";
+import ChoiceHint from "./ChoiceHint.svelte";
+import DefaultSettings from "./DefaultSettings.svelte";
+import {
+  actionOf,
+  BLOCKED_WITH,
+  DEFAULTS,
+  DIFFICULTIES,
+  difficultyStep,
+  HARDER_FACTOR,
+  laptopTime,
+  levelForm,
+  matchingLevel,
+  OBVIOUS_BOT,
+  phoneTime,
+  withAction,
+} from "./defaults.js";
+import { details } from "./details/details.svelte.js";
+import RuleDetails from "./details/RuleDetails.svelte";
+import { checkCounts, protectionDraft } from "./draft.js";
+import RuleGroup from "./RuleGroup.svelte";
+import {
+  bySeen,
+  createRuleBook,
+  optionsFor,
+  SECOND_PUZZLE,
+  search,
+  shapeOf,
+} from "./rule-book.svelte.js";
 
 const key = app.key;
+const sk = key.siteKey;
 
-const fromConfig = (c) => ({
+const fromConfig = (c) => {
+  const form = withLists(c);
+  return { ...form, obvious: c.obviousBots ?? form.automation };
+};
+const withLists = (c) => ({
+  ...configOnly(c),
+  ...Object.fromEntries(
+    (c.ignore ?? []).map((id) => [id, id === "agents" ? "ignore" : "off"]),
+  ),
+  ...Object.fromEntries((c.harder ?? []).map((id) => [id, "harder"])),
+  ...Object.fromEntries((c.bypass ?? []).map((id) => [id, "allow"])),
+});
+const configOnly = (c) => ({
   protocol:
     c.protocol === "sha256-pow" || (!c.protocol && !c.rsw)
       ? "sha256-pow"
@@ -67,13 +108,23 @@ const fromConfig = (c) => ({
   requireInteraction: c.requireInteraction === true,
 });
 
+const LISTED = DEFAULTS.map((d) => d.id).filter((id) => id !== "obvious");
 const toPatch = (f) => ({
   instrumentation: true,
   blockAutomatedBrowsers: f.automation === "block",
-  detectAutomatedInteractions: f.scripted === "report",
+  obviousBots: f.obvious === f.automation ? null : f.obvious,
+  detectAutomatedInteractions: ["report", "allow", "harder"].includes(
+    f.scripted,
+  ),
   blockAutomatedInteractions: f.scripted === "block",
-  behavior: f.behavior,
-  blockAgents: f.agents,
+  behavior: ["allow", "harder"].includes(f.behavior) ? "report" : f.behavior,
+  blockAgents: ["identified", "all"].includes(f.agents) ? f.agents : "off",
+  bypass: LISTED.filter((id) => f[id] === "allow"),
+  harder: LISTED.filter((id) => f[id] === "harder"),
+  ignore: [
+    ...(f.automation === "off" ? ["automation"] : []),
+    ...(f.agents === "ignore" ? ["agents"] : []),
+  ],
   allowVerifiedAgents: f.signedAgents,
   signalActions: f.signals,
   agentActions: f.agentActions,
@@ -87,551 +138,690 @@ const toPatch = (f) => ({
   }),
 });
 
-let saved = $state(fromConfig(key.config ?? {}));
-let form = $state(fromConfig(key.config ?? {}));
+const kept = protectionDraft.get(sk);
+let saved = $state.raw(fromConfig(key.config ?? {}));
+let form = $state({ ...fromConfig(key.config ?? {}), ...kept?.form });
+let added = $state({ ...kept?.added });
 let saving = $state(false);
-let checkQuery = $state("");
-let focusRing = $state(null);
-let collapsed = $state(new Set());
-const sectionOpen = (label) => !!checkQuery.trim() || !collapsed.has(label);
-const toggleSection = (label) => {
-  const next = new Set(collapsed);
-  if (next.has(label)) next.delete(label);
-  else next.add(label);
-  collapsed = next;
-};
-let narrow = $state(false);
-$effect(() => {
-  const mq = matchMedia("(width < 40rem)");
-  const sync = () => {
-    narrow = mq.matches;
-  };
-  sync();
-  mq.addEventListener("change", sync);
-  return () => mq.removeEventListener("change", sync);
-});
-let seen = $state(null);
-let agentSeen = $state({});
+let justSaved = $state(false);
+let savedTimer;
+let bar = $state(null);
+
+const rulebook = createRuleBook(sk, { kept: kept?.moves });
+const { store, book } = rulebook;
+
+const counted = checkCounts.get(sk);
+let activity = $state.raw(counted?.activity ?? null);
+let reasons = $state.raw(counted?.reasons ?? null);
 Promise.all([
   loadCatalog(),
+  api("GET", `/keys/${sk}/analytics/checks${qs({ range: "7d" })}`),
   api(
     "GET",
-    `/keys/${key.siteKey}/analytics/top${qs({ range: "7d", dims: "flag,agent", limit: 100 })}`,
+    `/keys/${sk}/analytics/top${qs({ range: "7d", dims: "reason", f: ["type:redeem", "outcome:block"], limit: 100 })}`,
   ),
-]).then(([, top]) => {
-  seen = Object.fromEntries((top?.flag ?? []).map((r) => [r.value, r.n]));
-  agentSeen = Object.fromEntries((top?.agent ?? []).map((r) => [r.value, r.n]));
+]).then(([, found, blocks]) => {
+  reasons = blocks?.reason ?? reasons;
+  if (!found?.flags) return;
+  activity = found;
+  checkCounts.set(sk, { activity, reasons });
 });
+const countOf = (kind, id) => activity && (activity[kind][id]?.n ?? 0);
 
-const level = $derived(
-  presetOf({
-    protocol: form.protocol,
-    hashwxDifficulty: Number(form.hashwxDifficulty),
-    instrumentation: true,
-    blockAutomatedBrowsers: form.automation === "block",
-    blockAutomatedInteractions: form.scripted === "block",
-    behavior: form.behavior,
-  }),
+let strictUntil = $state(key.strictUntil ?? null);
+const view = $derived(
+  strictUntil ? { ...form, ...levelForm("strict", form) } : form,
 );
+const shownLevel = $derived(strictUntil ? "strict" : matchingLevel(form));
 
-const applyPreset = (p) => {
-  const c = p.config;
-  form.protocol = c.protocol;
-  form.hashwxDifficulty = c.hashwxDifficulty;
-  form.sha256Fallback = c.sha256Fallback;
-  form.automation = c.blockAutomatedBrowsers ? "block" : "report";
-  form.scripted = c.blockAutomatedInteractions
-    ? "block"
-    : form.scripted === "block"
-      ? "report"
-      : form.scripted;
-  form.behavior = c.behavior;
-};
-
-const seconds = (rate, difficulty = form.hashwxDifficulty) => {
-  const s = Number(difficulty) / rate;
-  return s < 10 ? Number(s.toFixed(1)) : Math.round(s);
-};
-const solveHelp = $derived(
-  `About ${seconds(1_480_000)} s on a laptop and ${seconds(600_000)} s on a phone.`,
-);
-
-const dirty = $derived(
+const configDirty = $derived(
   JSON.stringify(toPatch(form)) !== JSON.stringify(toPatch(saved)),
 );
+const moved = $derived(rulebook.moved.length + Object.keys(added).length);
+const dirty = $derived(configDirty || moved > 0);
+const changed = (...fields) =>
+  fields.some((k) => JSON.stringify(form[k]) !== JSON.stringify(saved[k]));
 
-let week = $state(null);
 $effect(() => {
-  if (!dirty || week) return;
-  loadSample(key.siteKey, "redeem", 7).then(
-    (s) => {
-      week = s;
-    },
-    () => {},
-  );
-});
-const COVERED = [
-  "signals",
-  "agentActions",
-  "agents",
-  "signedAgents",
-  "behavior",
-  "threshold",
-  "scripted",
-];
-const covered = $derived(
-  COVERED.some((k) => JSON.stringify(form[k]) !== JSON.stringify(saved[k])),
-);
-const diff = $derived(
-  week && covered ? policyDiff(week, saved, form, catalog.signedAgents) : null,
-);
-const diffText = $derived.by(() => {
-  if (!diff) return null;
-  const { more, fewer } = diff;
-  if (more && fewer)
-    return {
-      n: more,
-      after: ` more blocked, ${compact(fewer)} more let through last week`,
-    };
-  if (more) return { n: more, after: " more solves blocked last week" };
-  if (fewer) return { n: fewer, after: " more solves let through last week" };
-  return { text: "No change to last week's solves" };
-});
-
-const signals = $derived(
-  catalog.signals.flatMap((g) =>
-    g.signals.map(([id, text, strength]) => ({
-      id,
-      text,
-      strength,
-      def: catalog.defaultOff?.includes(id) ? "off" : "report",
-      group: g.label,
-      requires: g.requires,
-    })),
-  ),
-);
-const matches = (...texts) => {
-  const q = checkQuery.trim().toLowerCase();
-  return !q || texts.some((t) => t?.toLowerCase().includes(q));
-};
-const signalRelevant = (s) =>
-  !!seen?.[s.id] || s.id in saved.signals || s.id in form.signals;
-const agentRelevant = (id) =>
-  !!agentSeen[id] || id in saved.agentActions || id in form.agentActions;
-const seenCount = $derived(
-  seen
-    ? signals.filter(signalRelevant).length +
-        catalog.agents.filter(([id]) => agentRelevant(id)).length
-    : null,
-);
-let picked = $state(null);
-const show = $derived(picked ?? (seenCount ? "fired" : "all"));
-const shownSignals = $derived(
-  signals.filter(
-    (s) =>
-      (show === "all" || !!checkQuery.trim() || signalRelevant(s)) &&
-      matches(s.text, s.group, s.id),
-  ),
-);
-const shownAgents = $derived(
-  catalog.agents.filter(
-    ([id, name, about]) =>
-      (show === "all" || !!checkQuery.trim() || agentRelevant(id)) &&
-      matches(id, name, about, "AI agents"),
-  ),
-);
-
-const ROWS = [
-  {
-    id: "automation",
-    title: "Automation tools",
-    text: "Headless and remote-controlled browsers, like Puppeteer, Playwright or Selenium.",
-    options: [
-      ["report", "Flag"],
-      ["block", "Block"],
-    ],
-    blockNote: "This also stops your own test scripts.",
-  },
-  {
-    id: "scripted",
-    title: "Scripted clicks",
-    text: "Clicks and key presses that a script sent instead of a person.",
-    options: [
-      ["off", "Allow"],
-      ["report", "Flag"],
-      ["block", "Block"],
-    ],
-  },
-  {
-    id: "behavior",
-    title: "Robotic movement",
-    text: "Mouse paths and typing rhythm that don't look like a person.",
-    options: [
-      ["off", "Allow"],
-      ["report", "Flag"],
-      ["block", "Block"],
-    ],
-  },
-  {
-    id: "agents",
-    title: "AI agents",
-    text: "Browsers that ChatGPT, Claude, Comet and similar tools drive for someone.",
-    options: [
-      ["off", "Flag"],
-      ["identified", "Block known"],
-      ["all", "Block all"],
-    ],
-  },
-];
-
-async function save() {
-  saving = true;
-  const patch = $state.snapshot(toPatch(form));
-  const res = await api("PUT", `/keys/${key.siteKey}/config`, patch);
-  saving = false;
-  if (!res?.success) {
-    toast(res?.error || "Couldn't save protection settings", "error");
+  if (!dirty) {
+    protectionDraft.delete(sk);
     return;
   }
-  if (app.key?.siteKey === key.siteKey)
-    app.key.config = { ...app.key.config, ...patch };
-  saved = fromConfig({ ...(key.config ?? {}), ...patch });
-  form = fromConfig({ ...(key.config ?? {}), ...patch });
-  toast("Protection settings saved");
+  const was = $state.snapshot(saved);
+  protectionDraft.set(sk, {
+    moves: $state.snapshot(book.moves),
+    added: $state.snapshot(added),
+    form: Object.fromEntries(
+      Object.entries($state.snapshot(form)).filter(
+        ([field, value]) =>
+          JSON.stringify(value) !== JSON.stringify(was[field]),
+      ),
+    ),
+  });
+});
+$effect(() => {
+  if (!dirty) return;
+  const warn = (e) => e.preventDefault();
+  addEventListener("beforeunload", warn);
+  return () => removeEventListener("beforeunload", warn);
+});
+
+const placed = new Map(
+  REQUEST_TEMPLATES.filter((t) => t.section).map((t) => [shapeOf(t.rule), t]),
+);
+let challenges = $state.raw(lastSample(sk, "challenge", 7));
+const needsChallenges = $derived(
+  store.ready &&
+    [...placed].some(
+      ([shape, { rule }]) =>
+        !rulebook.shapes.has(shape) &&
+        stageOf(rule) === "challenge" &&
+        !compileRule(rule).skipped.length,
+    ),
+);
+let week = $state.raw(lastSample(sk, "redeem", 7));
+loadSample(sk, "redeem", 7).then(
+  (s) => {
+    week = s;
+  },
+  () => {},
+);
+$effect(() => {
+  if (!needsChallenges) return;
+  loadSample(sk, "redeem", 7)
+    .catch(() => {})
+    .then(() => loadSample(sk, "challenge", 7))
+    .then(
+      (s) => {
+        challenges = s;
+      },
+      () => {},
+    );
+});
+const templateHits = $derived(
+  Object.fromEntries(
+    [...placed.values()].map((t) => {
+      const sample = stageOf(t.rule) === "challenge" ? challenges : week;
+      const { test, skipped } = compileRule(t.rule);
+      return [
+        t.id,
+        sample && test && !skipped.length
+          ? estimate(sample, test).matched
+          : undefined,
+      ];
+    }),
+  ),
+);
+const counts = $derived(reasons && blockCounts(reasons, saved));
+const after = $derived(
+  week && counts && configDirty
+    ? replay(week, saved, form, catalog.signedAgents, counts)
+    : null,
+);
+const BY_FLAGS = new Set(["obvious", "automation"]);
+const isObvious = (e) => !!e.flags?.some((f) => OBVIOUS_BOT.has(f));
+const catches = $derived.by(() => {
+  const quiet = {
+    ...saved,
+    scripted: "off",
+    behavior: "off",
+    agents: "off",
+    signals: {},
+    agentActions: {},
+  };
+  const own = (patch, layer) => (sample) =>
+    replay(sample, saved, { ...quiet, ...patch }, catalog.signedAgents).layers[
+      layer
+    ];
+  return {
+    obvious: (sample) => estimate(sample, isObvious).matched,
+    automation: (sample) =>
+      estimate(sample, (e) => !!botId(e.flags) && !isObvious(e)).matched,
+    scripted: own({ scripted: "block" }, "scripted"),
+    behavior: own({ behavior: "block" }, "behavior"),
+    agents: own({ agents: "all" }, "agents"),
+  };
+});
+const COUNTED = { obvious: [...OBVIOUS_BOT], scripted: BLOCKED_WITH.scripted };
+const caught = $derived.by(() => {
+  if (!week || !counts) return {};
+  return Object.fromEntries(
+    DEFAULTS.map(({ id }) => [
+      id,
+      actionOf(saved, id) === "block" && !BY_FLAGS.has(id)
+        ? counts[id]
+        : Math.max(
+            Math.round(catches[id](week)),
+            ...(COUNTED[id] ?? []).map((f) => activity?.flags[f]?.n ?? 0),
+          ),
+    ]),
+  );
+});
+const caughtWeek = (id) => {
+  const blocks = actionOf(saved, id) === "block" && !BY_FLAGS.has(id);
+  const parts = week.windows.map((w) => {
+    const sample = { ...week, windows: [w] };
+    if (!blocks) return catches[id](sample);
+    const blocked = w.events
+      .filter((e) => e.outcome === "block")
+      .map((e) => ({ value: e.reason ?? "", n: w.total / w.events.length }));
+    return blockCounts(blocked, saved)[id];
+  });
+  const sum = parts.reduce((a, b) => a + b, 0);
+  return sum ? parts.map((n) => (n / sum) * caught[id]) : null;
+};
+
+const diffText = $derived.by(() => {
+  const rulesText = moved
+    ? `${moved} ${moved === 1 ? "rule" : "rules"} changed`
+    : "";
+  if (!configDirty) return rulesText;
+  const more = Math.round(after?.more ?? 0);
+  const fewer = Math.round(after?.fewer ?? 0);
+  const parts = [
+    more && `${compact(more)} more blocked last week`,
+    fewer && `${compact(fewer)} fewer blocked last week`,
+    rulesText,
+  ].filter(Boolean);
+  if (saved.obvious !== "block" && form.obvious === "block")
+    parts.push("also stops your own test scripts");
+  return parts.join(", ");
+});
+
+const FROM_CONFIG = {
+  off: "none",
+  report: "flag",
+  harder: "harder",
+  block: "block",
+  allow: "allow",
+};
+const TO_CONFIG = {
+  none: "off",
+  flag: "report",
+  harder: "harder",
+  block: "block",
+  allow: "allow",
+};
+const SKIPS = {
+  allow: "Lets the visitor through and skips your other detections",
+  harder: SECOND_PUZZLE,
+};
+const FIELDS_OF = {
+  behavior: ["behavior", "threshold", "strict", "requireInteraction"],
+  agents: ["agents", "signedAgents"],
+};
+const SECTION_NAMES = {
+  "Headless browser detection": ["headless", "Headless browsers"],
+  "Interaction flags": ["interaction", "Clicks and typing"],
+};
+
+let historyOpen = $state(false);
+let listing = $state(false);
+let query = $state("");
+
+const presets = $derived(
+  rulebook.unused(REQUEST_TEMPLATES).filter((t) => !t.section),
+);
+const chosen = {};
+async function setTemplate(t, value) {
+  chosen[t.id] = value;
+  if (value === "none") {
+    delete added[t.id];
+    return;
+  }
+  const rule = added[t.id] ?? (await store.fromTemplate(t));
+  if (!rule || chosen[t.id] !== value) return;
+  added[t.id] = {
+    ...rule,
+    action: value,
+    ...(value === "harder" && { factor: rule.factor ?? 2 }),
+  };
 }
-const agentDefault = (id) =>
-  form.signedAgents && catalog.signedAgents.includes(id)
-    ? "Allow"
-    : form.agents === "off"
-      ? "Flag"
-      : "Block";
-let rulesView = $state(null);
-let blockView = $state(null);
-let ruleCount = $state(null);
-let blockCount = $state(null);
+
+const templateRow = (t) => ({
+  id: `ready:${t.id}`,
+  title: t.title,
+  hover: t.description,
+  conditions: t.rule,
+  value: added[t.id]?.action ?? "none",
+  options: optionsFor(stageOf(t.rule)),
+  set: (v) => setTemplate(t, v),
+  factor: added[t.id]?.action === "harder" ? added[t.id].factor : null,
+  about: stageOf(t.rule) === "redeem" ? { harder: SECOND_PUZZLE } : {},
+  count: templateHits[t.id],
+  estimated: true,
+  week: async () => {
+    const sample = await loadSample(sk, stageOf(t.rule), 7);
+    return estimate(sample, compileRule(t.rule).test).bars.map(
+      (b) => b.matched,
+    );
+  },
+  changed: !!added[t.id],
+});
+
+const builtInRow = (d) => {
+  const held = !!strictUntil && d.id !== "agents";
+  return {
+    id: d.id,
+    title: d.title,
+    hover: d.hover,
+    pieces: d.examples?.map((text) => ({ text })),
+    value: FROM_CONFIG[actionOf(view, d.id)],
+    options: d.options.map((id) => FROM_CONFIG[id]),
+    about: SKIPS,
+    factor: HARDER_FACTOR,
+    set: (v) => {
+      const together =
+        d.id === "automation" && form.obvious === form.automation;
+      Object.assign(form, withAction(saved, d.id, TO_CONFIG[v]));
+      if (together) form.obvious = form.automation;
+    },
+    disabled: held,
+    count: caught[d.id],
+    estimated: actionOf(saved, d.id) !== "block",
+    week: () => caughtWeek(d.id),
+    changed: !strictUntil && changed(...(FIELDS_OF[d.id] ?? [d.id])),
+    settings:
+      FIELDS_OF[d.id] && !held && actionOf(form, d.id) !== "off" ? d.id : null,
+  };
+};
+
+const placedRows = (section) =>
+  [...placed].flatMap(([key, t]) => {
+    if (t.section !== section) return [];
+    const own = rulebook.shapes.get(key);
+    return own ? own.map(rulebook.ruleRow) : [templateRow(t)];
+  });
+
+const signalRow = (group) => {
+  const muted = group.requires === "behavior" && form.behavior === "off";
+  return ([id, text, strength]) => {
+    const parent = DEFAULTS.find(
+      (d) =>
+        (OBVIOUS_BOT.has(id)
+          ? d.id === "obvious"
+          : BLOCKED_WITH[d.id]?.includes(id)) &&
+        view[d.id] === "block" &&
+        !["block", "allow"].includes(form.signals[id]),
+    );
+    const def = catalog.defaultOff?.includes(id) ? "off" : "report";
+    const at = (f) => f.signals[id] ?? def;
+    return {
+      id: `signal:${id}`,
+      title: text,
+      note: muted ? "Runs once Robotic movement is on" : "",
+      tag: strength === "strong" ? "Strong" : "",
+      value: parent ? "block" : FROM_CONFIG[at(form)],
+      options: parent
+        ? ["allow", "block"]
+        : ["allow", "none", "flag", "harder", "block"],
+      why: parent && `${parent.title} is set to Block, so this blocks too`,
+      about: SKIPS,
+      factor: HARDER_FACTOR,
+      set: (v) => {
+        if (TO_CONFIG[v] === def) delete form.signals[id];
+        else form.signals[id] = TO_CONFIG[v];
+      },
+      count: countOf("flags", id),
+      week: () => activity?.flags[id]?.series,
+      filter: `flag:${id}`,
+      changed: at(form) !== at(saved),
+    };
+  };
+};
+
+const agentRow = ([id, name, about]) => {
+  const def = (f) =>
+    f.signedAgents && catalog.signedAgents.includes(id)
+      ? "allow"
+      : f.agents === "allow"
+        ? catalog.signedAgents.includes(id)
+          ? "report"
+          : "allow"
+        : actionOf(f, "agents");
+  return {
+    id: `agent:${id}`,
+    agent: id,
+    title: name,
+    hover: about,
+    value: FROM_CONFIG[form.agentActions[id] ?? def(form)],
+    options: ["allow", "none", "flag", "harder", "block"],
+    about: SKIPS,
+    factor: HARDER_FACTOR,
+    set: (v) => {
+      if (TO_CONFIG[v] === def(form)) delete form.agentActions[id];
+      else form.agentActions[id] = TO_CONFIG[v];
+    },
+    count: countOf("agents", id),
+    week: () => activity?.agents[id]?.series,
+    filter: `agent:${id}`,
+    changed: form.agentActions[id] !== saved.agentActions[id],
+  };
+};
+
+const ICONS = {
+  headless: "terminal",
+  interaction: "pointer",
+};
+
+const ruleRows = $derived.by(() => {
+  const elsewhere = new Set(
+    [...placed.keys()].flatMap((shape) => rulebook.shapes.get(shape) ?? []),
+  );
+  return rulebook.rowsOf(rulebook.own.filter((r) => !elsewhere.has(r)));
+});
+const groups = $derived(
+  [
+    {
+      id: "bots",
+      label: "Bots",
+      icon: "bot",
+      rows: DEFAULTS.filter((d) => d.id !== "agents").map(builtInRow),
+    },
+    {
+      id: "rules",
+      label: "Your rules",
+      icon: "sliders",
+      rows: ruleRows,
+    },
+    {
+      id: "agents",
+      label: "AI agents",
+      icon: "bolt",
+      rows: [
+        builtInRow(DEFAULTS.find((d) => d.id === "agents")),
+        ...placedRows("agents"),
+        ...bySeen(catalog.agents.map(agentRow)),
+      ],
+    },
+    ...catalog.signals.map((g) => {
+      const [id, label] = SECTION_NAMES[g.label] ?? [g.label, g.label];
+      return {
+        id,
+        label,
+        icon: ICONS[id] ?? "flag",
+        rows: [...placedRows(id), ...bySeen(g.signals.map(signalRow(g)))],
+      };
+    }),
+  ]
+    .slice(0, store.ready || store.failed ? undefined : 1)
+    .filter((g) => g.rows.length),
+);
+const drawn = firstRows(2, () => groups.length);
+drawn.restart();
+const found = $derived(
+  query.trim()
+    ? new Map(search(groups, query).map((g) => [g.id, g.rows]))
+    : null,
+);
+const top = $derived(found ? found.keys().next().value : groups[0]?.id);
+const groupIds = $derived(groups.map((g) => g.id).join("\n"));
+const spy = trackSections({
+  ids: () => groupIds.split("\n"),
+  path: () => `/keys/${sk}/protection`,
+  body: "protectionBody",
+  top: false,
+});
+
+async function show(id) {
+  query = "";
+  await tick();
+  spy.show(id);
+}
+
+const LEVEL_EFFECT = {
+  relaxed: "Flags bots",
+  balanced: "Blocks obvious bots",
+  strict: "Blocks disguised bots too",
+};
+const SCALE = [
+  ...PRESETS.map((p) => [p.name, p.config.hashwxDifficulty]),
+  ["Longest", DIFFICULTIES.at(-1)],
+].map(([name, d]) => ({
+  name,
+  step: difficultyStep(d),
+  time: `${phoneTime(d)} s`,
+}));
+
+const pickLevel = (id) => Object.assign(form, levelForm(id, form));
+const stepLevel = (event, i) => {
+  const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
+    event.key
+  ];
+  const next = PRESETS[i + by];
+  if (!next) return;
+  event.preventDefault();
+  event.currentTarget.parentElement.children[i + by].focus();
+  pickLevel(next.id);
+};
+
+const blank = () => ({
+  name: "",
+  enabled: true,
+  match: "all",
+  action: "flag",
+  conditions: [{ field: "country", op: "eq", value: "" }],
+});
+
+const failedSave = (error) => {
+  toast(error || "Couldn't save protection settings", "error");
+  if (calm()) return;
+  bar?.animate(
+    { translate: ["0", "-4px", "3px", "-2px", "1px", "0"] },
+    { duration: 300, easing: "ease-out" },
+  );
+};
+
+async function save() {
+  if (saving) return;
+  saving = true;
+  if (moved) {
+    const res = (await rulebook.ready())
+      ? await store.put([
+          ...$state.snapshot(rulebook.rules),
+          ...Object.values($state.snapshot(added)),
+        ])
+      : { error: "Couldn't load this key's rules, so nothing was saved" };
+    if (!res?.success) {
+      saving = false;
+      failedSave(res?.error);
+      return;
+    }
+    book.moves = {};
+    added = {};
+  }
+  if (configDirty) {
+    const patch = $state.snapshot(toPatch(form));
+    const res = await api("PUT", `/keys/${sk}/config`, patch);
+    if (!res?.success) {
+      saving = false;
+      failedSave(res?.error);
+      return;
+    }
+    if (app.key?.siteKey === sk)
+      app.key.config = { ...app.key.config, ...patch };
+    saved = fromConfig({ ...(key.config ?? {}), ...patch });
+  }
+  saving = false;
+  justSaved = true;
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => {
+    justSaved = false;
+  }, 1500);
+}
+$effect(() => () => clearTimeout(savedTimer));
+
+function discard() {
+  const was = $state.snapshot({ form, moves: book.moves, added });
+  form = $state.snapshot(saved);
+  book.moves = {};
+  added = {};
+  undoable({
+    message: "Changes discarded",
+    commit: () => null,
+    undo: () => {
+      ({ form, added } = was);
+      book.moves = was.moves;
+    },
+  });
+}
 </script>
 
-{#snippet sectionHead(label, count)}
-  {@const shown = sectionOpen(label)}
-  <TableRow class="bg-muted/50 hover:bg-muted/50">
-    <TableCell colspan={narrow ? 2 : 3} class="h-9! p-0!">
-      <button
-        type="button"
-        class="flex h-9 w-full cursor-pointer items-center gap-1.5 ps-6 pe-6 text-left text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset md:ps-10 [.cap-card_&]:ps-5"
-        aria-expanded={shown}
-        onclick={() => toggleSection(label)}
-      >
-        <Icon name="right" size={12} class="transition-[rotate] duration-150 motion-reduce:transition-none {shown ? 'rotate-90' : ''}" />
-        {label}
-        <span class="text-faint-foreground tabular-nums">{count}</span>
-      </button>
-    </TableCell>
-  </TableRow>
+<svelte:window
+  oncap:protection-changed={(e) => {
+    if (e.detail?.siteKey !== sk) return;
+    strictUntil = app.key.strictUntil ?? null;
+    store.reload();
+  }}
+/>
+
+{#snippet settings(id)}
+  <DefaultSettings {id} bind:form />
 {/snippet}
 
-{#snippet changedDot(changed)}
-  <span
-    class="size-1.5 shrink-0 rounded-full bg-primary {changed ? '' : 'scale-50 opacity-0'} motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:ease-(--ease-out)"
-  >{#if changed}<span class="sr-only">Unsaved change</span>{/if}</span>
-{/snippet}
+<PageHeader title="Protection">
+  {#snippet actions()}
+    <Button size="sm" variant="ghost" onpointerenter={() => warmHistory(sk)} onfocus={() => warmHistory(sk)} onclick={() => (historyOpen = true)}><Icon name="clock" size={15} />History</Button>
+  {/snippet}
+</PageHeader>
 
-{#snippet seenLink(n, filter)}
-  {#if n}
-    <button
-      type="button"
-      class="cursor-pointer rounded-sm tabular-nums underline decoration-muted-foreground/50 decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-solid"
-      onclick={() => openEvents([filter])}
-    >
-      {compact(n)}
-    </button>
-  {:else}
-    <span class="text-faint-foreground">0</span>
-  {/if}
-{/snippet}
-
-<PageHeader title="Protection" />
-
-<div class="flex max-w-4xl flex-col gap-6 px-4 pt-5 pb-12 md:px-5">
-  <Group id="protLevel" title="Defaults">
-    <RadioGroup
-      aria-labelledby="protLevel"
-      class="gap-0 py-5 sm:grid-cols-3 sm:gap-2"
-      bind:value={
-        () => level,
-        (id) => {
-          const p = PRESETS.find((x) => x.id === id);
-          if (p) applyPreset(p);
-        }
-      }
-    >
-      {#each PRESETS as p, i (p.id)}
-        <label
-          data-checked={level === p.id || undefined}
-          data-focus-ring={focusRing === p.id || undefined}
-          class="group/preset relative isolate flex cursor-pointer flex-col gap-1 rounded-xl bg-card px-3.5 py-3 max-sm:rounded-none max-sm:first-of-type:rounded-t-xl max-sm:last-of-type:rounded-b-xl data-focus-ring:z-10 shadow-control data-focus-ring:ring-2 data-focus-ring:ring-ring motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.98] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:data-checked:hover:bg-card"
-          onfocusin={(e) => (focusRing = e.target.matches(":focus-visible") ? p.id : null)}
-          onfocusout={() => (focusRing = null)}
-        >
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-0 -z-10 scale-[0.97] rounded-[inherit] bg-primary/[0.035] opacity-0 dark:bg-primary/[0.07] shadow-[inset_0_0_0_1.5px_var(--primary)] group-data-checked/preset:scale-100 group-data-checked/preset:opacity-100 motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:ease-(--ease-out)"
-          ></span>
-          <span class="flex items-center justify-between gap-2 text-sm font-medium">
-            <span class="flex items-center gap-2.5">
-              {p.name}
-              <span class="flex gap-0.5" title="Strength {i + 1} of 3">
-                {#each [0, 1, 2] as j}
-                  <span
-                    class="h-1 w-2.5 rounded-[1px] {j > i ? 'bg-muted-foreground/15' : 'bg-muted-foreground/70 group-data-checked/preset:bg-primary'}"></span>
+<div class="flex flex-col gap-6 px-4 pt-5 pb-28 md:px-5">
+  <Card variant="layered">
+    <div class="flex min-h-11 items-center justify-between gap-4 px-4 pb-1 sm:px-5">
+      <h2 id="levelTitle" class="font-semibold">Protection level</h2>
+      <StrictFor siteKey={sk} bind:until={strictUntil} />
+    </div>
+    <CardContent class="gap-6 p-4! sm:p-5!">
+      <div role="radiogroup" aria-labelledby="levelTitle" class="grid gap-2 sm:grid-cols-3 sm:gap-3 {strictUntil ? 'opacity-50' : ''}">
+        {#each PRESETS as p, i (p.id)}
+          {@const on = p.id === shownLevel}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={!!strictUntil}
+            tabindex={on || (!shownLevel && !i) ? 0 : -1}
+            class="flex flex-col gap-1 rounded-lg border p-4 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring {on ? 'border-foreground/70 bg-foreground/[0.06]' : 'border-border bg-card'} {strictUntil ? '' : `cursor-pointer motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:active:scale-[0.98] ${on ? '' : '[@media(hover:hover)]:hover:bg-muted/60'}`}"
+            onclick={() => pickLevel(p.id)}
+            onkeydown={(e) => stepLevel(e, i)}
+          >
+            <span class="flex min-h-6 w-full items-center gap-2.5">
+              <span class="text-base font-semibold">{p.name}</span>
+              <span class="ms-auto flex items-end gap-[3px]" aria-hidden="true">
+                {#each PRESETS as bar, j (bar.id)}
+                  <span class="w-1 rounded-[1px] {['h-2', 'h-3', 'h-4'][j]} {j > i ? 'bg-foreground/15' : on ? 'bg-foreground' : 'bg-foreground/50'}"></span>
                 {/each}
               </span>
             </span>
-            <RadioGroupItem value={p.id} class="focus-visible:ring-0" />
-          </span>
-          <span class="text-sm text-pretty text-muted-foreground">{p.text}</span>
-          <span class="mt-auto pt-1.5 text-xs text-faint-foreground tabular-nums">About {seconds(600_000, p.config.hashwxDifficulty)} s on a phone</span>
-        </label>
-      {/each}
-      {#if level === "custom"}
-        <p class="pt-3 text-xs text-pretty text-muted-foreground sm:col-span-3 sm:pt-1">These settings don't match a default. Picking one changes difficulty, automation tools, scripted clicks and robotic movement.</p>
-      {/if}
-    </RadioGroup>
-    {#if form.protocol === "hashwx"}
-      <Row label="HashWX difficulty" help={solveHelp}>
-        <div class="flex w-full max-w-72 items-center gap-3">
-          <Slider
-            bind:value={() => Number(form.hashwxDifficulty), (v) => (form.hashwxDifficulty = v)}
-            min={50000}
-            max={5000000}
-            step={50000}
-            size="sm"
-            thumbLabel="HashWX difficulty"
-          />
-          <output class="w-20 shrink-0 text-right text-sm tabular-nums">{Number(form.hashwxDifficulty).toLocaleString()}</output>
+            <span class="text-[13px] text-muted-foreground">{LEVEL_EFFECT[p.id]}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+          <h3 class="font-medium">Puzzle difficulty</h3>
+          {#if view.protocol === "hashwx"}
+            <dl class="flex gap-5 text-[13px]">
+              {#each [["laptop", "Laptop", laptopTime], ["phone", "Phone", phoneTime]] as [icon, name, time] (icon)}
+                <div class="flex items-center gap-1.5"><dt class="flex items-center gap-1.5 text-muted-foreground"><Icon name={icon} size={15} />{name}</dt><dd class="min-w-8 text-end font-medium tabular-nums">{time(view.hashwxDifficulty)} s</dd></div>
+              {/each}
+            </dl>
+          {:else}
+            <span class="flex items-center gap-2">SHA-256 <Button size="sm" onclick={() => navigate({ view: "key", siteKey: sk, tab: "configuration" })}>Change</Button></span>
+          {/if}
         </div>
-      </Row>
-    {:else}
-      <Row label="Puzzle difficulty" help="This key uses SHA-256 puzzles. Picking a default above switches it to HashWX.">
-        <Button size="sm" onclick={() => navigate({ view: "key", siteKey: key.siteKey, tab: "configuration" })}>Open puzzle settings</Button>
-      </Row>
-    {/if}
-    {#each ROWS as row (row.id)}
-      <Row label={row.title} help={row.text}>
-        <Segmented
-          size="sm"
-          label={row.title}
-          options={row.options}
-          danger={["block", "identified", "all"]}
-          bind:value={form[row.id]}
-        />
-        {#snippet below()}
-          {#if row.blockNote && form[row.id] === "block"}
-            <p class="text-sm text-pretty text-warning-ink @2xl/row:text-right">{row.blockNote}</p>
-          {/if}
-          {#if row.id === "behavior" && form.behavior !== "off"}
-            <div class="flex w-full flex-col gap-3 rounded-lg border border-border p-3 @2xl/row:max-w-md">
-              <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-                <span class="min-w-0">{form.behavior === "block" ? "Block" : "Flag"} when Cap is this sure</span>
-                <div class="flex w-full items-center gap-3 sm:w-44">
-                  <Slider bind:value={form.threshold} min={0.4} max={1} step={0.05} size="sm" thumbLabel="{form.behavior === 'block' ? 'Block' : 'Flag'} when Cap is this sure" />
-                  <output class="w-9 shrink-0 text-right tabular-nums">{Math.round(form.threshold * 100)}%</output>
-                </div>
-              </div>
-              <label class="flex cursor-pointer items-center justify-between gap-4 text-sm" title="Catches more bots, and some people using voice control">
-                Count weak signals
-                <Switch bind:checked={form.strict} label="Count weak signals" />
-              </label>
-              {#if form.behavior === "block"}
-                <label class="flex cursor-pointer items-center justify-between gap-4 text-sm" title="Leave off for invisible widgets">
-                  Require a click or key press
-                  <Switch bind:checked={form.requireInteraction} label="Require a click or key press" />
-                </label>
-              {/if}
-            </div>
-          {/if}
-          {#if row.id === "agents"}
-            <label class="flex cursor-pointer items-start gap-2.5 text-sm text-muted-foreground">
-              <span class="flex h-[1lh] items-center"><Checkbox bind:checked={form.signedAgents} label="Let in agents that sign their requests" /></span>
-              Let in agents that sign their requests
-            </label>
-          {/if}
-        {/snippet}
-      </Row>
-    {/each}
-  </Group>
-
-  <Card variant="layered" class="cap-card">
-    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
-      <span class="flex min-w-0 items-center gap-1.5 text-sm">
-        <span class="font-semibold">Rules</span>{#if ruleCount}<span class="text-muted-foreground tabular-nums">{ruleCount}</span>{/if}
-      </span>
-      <span class="flex flex-wrap items-center gap-2">
-        <Button size="sm" class="ps-2" onclick={() => rulesView?.openHistory()}><Icon name="clock" size={14} />History</Button>
-        {#if ruleCount}<Button size="sm" onclick={() => rulesView?.pickTemplate()}>Start from a template</Button>{/if}
-        <Button variant="primary" size="sm" class="ps-2" onclick={() => rulesView?.newRule()}><Icon name="plus" size={14} />New rule</Button>
-      </span>
-    </div>
-    <CardContent class="px-0"><Rules bind:this={rulesView} bind:count={ruleCount} /></CardContent>
-  </Card>
-
-  <Card variant="layered" class="cap-card">
-    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
-      <span class="flex min-w-0 items-center gap-1.5 text-sm">
-        <span class="font-semibold">Blocked networks</span>{#if blockCount}<span class="text-muted-foreground tabular-nums">{blockCount}</span>{/if}
-      </span>
-      <span class="flex flex-wrap items-center gap-2">
-        <Button size="sm" class="ps-2" onclick={() => blockView?.add()}><Icon name="plus" size={14} />Block a network</Button>
-      </span>
-    </div>
-    <CardContent class="px-0"><BlockRules bind:this={blockView} bind:count={blockCount} /></CardContent>
-  </Card>
-
-
-  <Card variant="layered" class="cap-card">
-    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-2.5 pb-3">
-      <span class="flex min-w-0 items-center gap-1.5 text-sm">
-        <span class="font-semibold">Single checks</span>
-      </span>
-      <span class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-      {#if seenCount}
-        <Segmented
-          size="sm"
-          label="Which checks to show"
-          options={[
-            ["fired", `Fired or changed, ${seenCount}`],
-            ["all", `All, ${signals.length + catalog.agents.length}`],
-          ]}
-          bind:value={() => show, (v) => (picked = v)}
-        />
-      {/if}
-      <InputGroup class="w-full sm:w-56">
-        <InputGroupAddon><Icon name="search" size={15} /></InputGroupAddon>
-        <InputGroupInput bind:value={checkQuery} placeholder="Search checks" aria-label="Search checks" />
-      </InputGroup>
-      </span>
-    </div>
-    <Skeleton data={seen} sample={{}} label="Loading checks">
-      {#snippet children(counts)}
-        <CardContent class="max-h-[36rem] overflow-y-auto px-0">
-        <Table flush class="max-sm:[&>table]:table-fixed">
-          <TableHeader class="sticky top-0 z-10 bg-background!">
-            <TableRow>
-              <TableHead>Check</TableHead>
-              <TableHead class="w-px text-right! whitespace-nowrap max-lg:hidden">This week</TableHead>
-              <TableHead class="w-48"><span class="ps-3.5">Action</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {#each shownSignals as s, i (s.id)}
-              {#if s.group !== shownSignals[i - 1]?.group}
-                {@render sectionHead(s.group, shownSignals.filter((x) => x.group === s.group).length)}
-              {/if}
-              {#if sectionOpen(s.group)}
-              <TableRow>
-                <TableCell class="whitespace-normal">
-                  <span class="flex min-w-0 flex-col">
-                    <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span class="text-pretty [overflow-wrap:anywhere]">{s.text}</span>
-                      {#if s.strength === "strong"}<Tag tone="warning">Strong</Tag>{/if}
-                    </span>
-                    {#if s.requires === "behavior" && form.behavior === "off"}
-                      <span class="text-xs text-muted-foreground">Runs once robotic movement is set to Flag or Block</span>
-                    {/if}
-                    <span class="text-xs text-muted-foreground tabular-nums lg:hidden">{compact(counts[s.id] ?? 0)} this week</span>
-                  </span>
-                </TableCell>
-                <TableCell class="text-right whitespace-nowrap max-lg:hidden">{@render seenLink(counts[s.id], `flag:${s.id}`)}</TableCell>
-                <TableCell>
-                  <span class="flex items-center gap-2">
-                  {@render changedDot((form.signals[s.id] ?? s.def) !== (saved.signals[s.id] ?? s.def))}
-                  <Select
-                    size="sm"
-                    class="w-36 shrink-0"
-                    aria-label="What to do with: {s.text}"
-                    options={[
-                      ["off", "Allow"],
-                      ["report", "Flag"],
-                      ["block", "Block"],
-                    ]}
-                    bind:value={() => form.signals[s.id] ?? s.def, (v) => {
-                      if (v === s.def) delete form.signals[s.id];
-                      else form.signals[s.id] = v;
-                    }}
-                  />
-                  </span>
-                </TableCell>
-              </TableRow>
-              {/if}
+        {#if view.protocol === "hashwx"}
+          <div class="relative py-1">
+            <Slider
+              bind:value={() => difficultyStep(view.hashwxDifficulty), (v) => (form.hashwxDifficulty = DIFFICULTIES[v])}
+              min={0}
+              max={DIFFICULTIES.length - 1}
+              step={1}
+              disabled={!!strictUntil}
+              thumbLabel="Puzzle difficulty"
+            />
+          </div>
+          <div class="@container relative mx-2.5 -mt-1.5 h-6 text-xs leading-4 tabular-nums" aria-hidden="true">
+            {#each SCALE as { name, step, time } (name)}
+              {@const last = step === DIFFICULTIES.length - 1}
+              {@const here = step === difficultyStep(view.hashwxDifficulty)}
+              <span class="absolute top-0 h-1.5 w-px -translate-x-1/2 bg-foreground/25" style:left="{(step / (DIFFICULTIES.length - 1)) * 100}%"></span>
+              <span class="absolute top-2 whitespace-nowrap {last ? '-end-2.5' : '-translate-x-1/2'} {here ? 'text-foreground' : 'text-muted-foreground'}" style:left={last ? undefined : `${(step / (DIFFICULTIES.length - 1)) * 100}%`}><span class="me-1.5 hidden @min-[640px]:inline {here ? 'font-medium' : ''}">{name}</span>{time}</span>
             {/each}
-            {#if shownAgents.length}{@render sectionHead("AI agents", shownAgents.length)}{/if}
-            {#each sectionOpen("AI agents") ? shownAgents : [] as [id, name, about] (id)}
-              <TableRow>
-                <TableCell class="whitespace-normal">
-                  <span class="flex min-w-0 flex-col">
-                    <span class="flex min-w-0 items-center gap-2.5"><AgentIcon {id} /><span class="min-w-0 text-pretty [overflow-wrap:anywhere]">{name.slice(0, name.lastIndexOf(" ") + 1)}<span class="whitespace-nowrap">{name.slice(name.lastIndexOf(" ") + 1)}{#if catalog.signedAgents.includes(id)}
-                      <Tip label="Signs requests">
-                        {#snippet children(props)}
-                          <button {...props} type="button" class="relative ms-1.5 inline-flex cursor-default rounded-full align-[-3px] text-info after:absolute after:-inset-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                              <path fill="currentColor" d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z" />
-                              <path d="m9 12 2 2 4-4" fill="none" stroke="#fff" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
-                            </svg>
-                            <span class="sr-only">Signs requests</span>
-                          </button>
-                        {/snippet}
-                      </Tip>
-                    {/if}</span></span></span>
-                    {#if about}<span class="ps-[26px] text-xs text-pretty text-muted-foreground">{about}</span>{/if}
-                    <span class="text-xs text-muted-foreground tabular-nums lg:hidden">{compact(agentSeen[id] ?? 0)} this week</span>
-                  </span>
-                </TableCell>
-                <TableCell class="text-right whitespace-nowrap max-lg:hidden">{@render seenLink(agentSeen[id], `agent:${id}`)}</TableCell>
-                <TableCell>
-                  <span class="flex items-center gap-2">
-                  {@render changedDot((form.agentActions[id] ?? "default") !== (saved.agentActions[id] ?? "default"))}
-                  <Select
-                    size="sm"
-                    class="w-36 shrink-0"
-                    aria-label="What to do with {name}"
-                    options={[
-                      ["default", `Default, ${agentDefault(id)}`],
-                      ["allow", "Allow"],
-                      ["report", "Flag"],
-                      ["block", "Block"],
-                    ]}
-                    bind:value={() => form.agentActions[id] ?? "default", (v) => {
-                      if (v === "default") delete form.agentActions[id];
-                      else form.agentActions[id] = v;
-                    }}
-                  />
-                  </span>
-                </TableCell>
-              </TableRow>
-            {/each}
-            {#if !shownSignals.length && !shownAgents.length}
-              <TableRow><TableCell colspan="3" class="text-muted-foreground">{checkQuery.trim() ? `No checks match "${checkQuery.trim()}".` : "No checks fired this week."}</TableCell></TableRow>
-            {/if}
-          </TableBody>
-        </Table>
-        </CardContent>
-      {/snippet}
-    </Skeleton>
-  </Card>
-  {#if dirty}
-    <div
-      class="sticky bottom-5 z-40 flex w-full max-w-md items-center gap-2 self-center rounded-xl bg-popover py-2 ps-4 pe-2 text-sm text-popover-foreground shadow-overlay transition-[translate,opacity] duration-200 ease-(--ease-out) starting:translate-y-3 starting:opacity-0 motion-reduce:transition-none"
-      role="status"
-    >
-      <span class="me-auto flex min-w-0 flex-col">
-        <span>Unsaved changes</span>
-        {#if diffText}
-          <span class="text-xs text-pretty text-muted-foreground tabular-nums transition-[opacity,translate] duration-200 ease-(--ease-out) starting:-translate-y-0.5 starting:opacity-0 motion-reduce:transition-none">
-            {#if diffText.text}{diffText.text}{:else}<Odometer class="text-popover-foreground" value={diffText.n} format={compact} />{diffText.after}{/if}
-          </span>
+          </div>
         {/if}
-      </span>
-      <Button variant="ghost" size="sm" onclick={() => (form = fromConfig({ ...(key.config ?? {}) }))}>Discard</Button>
-      <Button variant="primary" size="sm" loading={saving} onclick={save}>Save changes</Button>
+      </div>
+    </CardContent>
+  </Card>
+
+  <section class="flex flex-col gap-4" aria-labelledby="rulesTitle">
+    <h2 id="rulesTitle" class="sr-only">Rules</h2>
+    <div id="protectionBody" class="flex items-start gap-8 lg:max-xl:gap-5 max-lg:flex-col max-lg:gap-4">
+      <SectionNav label="Kinds of rules" class="lg:w-40 xl:w-52 max-md:sticky max-md:top-12 max-md:z-20 max-md:-mx-4 max-md:-my-2 max-md:w-auto! max-md:self-stretch! max-md:bg-background max-md:px-4 max-md:py-2" items={groups.map((g) => ({ ...g, dot: g.rows.some((r) => r.changed) }))} href={spy.href} bind:current={spy.current} onselect={show} />
+      <div class="flex w-full min-w-0 flex-1 flex-col gap-4">
+        <div class="flex items-center gap-2">
+          <InputGroup class="h-9 min-w-0 flex-1">
+            <InputGroupAddon><Icon name="search" size={15} /></InputGroupAddon>
+            <InputGroupInput bind:value={query} type="search" placeholder="Search rules" aria-label="Search rules" />
+          </InputGroup>
+          <Menu width="w-52">
+            {#snippet trigger(props)}<Button {...props} class="px-2.5" loading={book.preparing}><Icon name="plus" size={14} />New rule<Icon name="down" size={14} class="text-muted-foreground" /></Button>{/snippet}
+            <MenuItem icon="edit" onselect={() => (book.editor = { rule: blank(), fresh: true })}>Custom rule</MenuItem>
+            <MenuItem icon="list" onselect={() => (listing = true)}>List</MenuItem>
+            {#if presets.length}
+              <MenuSub icon="rules" label="Presets">
+                {#each presets as t (t.id)}<MenuItem onselect={() => rulebook.usePreset(t)}>{t.title}</MenuItem>{/each}
+              </MenuSub>
+            {/if}
+          </Menu>
+        </div>
+        {#if store.failed}
+          <p class="text-sm text-destructive" role="alert">Couldn't load the rules for this key.</p>
+        {/if}
+        {#each groups as group, i (group.id)}
+          <RuleGroup {group} eager={i < 2 || !!found} ready={i < drawn.room} {settings} hits={found && (found.get(group.id) ?? [])} whole={!!found} week={group.id === top} />
+        {/each}
+        {#if found && !found.size}
+          <p class="py-6 text-sm text-muted-foreground">No rules match "{query.trim()}".</p>
+        {/if}
+      </div>
+    </div>
+  </section>
+
+  {#if dirty || justSaved}
+    <div data-save-bar class="sticky bottom-[5.25rem] z-40 h-0 w-full max-w-md self-center {details.id ? 'xl:me-[30rem] xl:self-end 2xl:me-[34rem]' : ''}">
+    <div
+      bind:this={bar}
+      class="mt-2 flex items-center gap-2 rounded-xl bg-popover py-2 ps-4 pe-2 text-sm text-popover-foreground shadow-overlay"
+      role="status"
+      in:lift={{ y: 6, duration: 120 }}
+      out:lift={{ y: 6, duration: 120 }}
+    >
+      {#if dirty}
+        <span class="me-auto flex min-h-9 min-w-0 flex-col justify-center">
+          <span>Unsaved changes</span>
+          {#if diffText}<span class="text-xs text-pretty text-muted-foreground tabular-nums">{diffText}</span>{/if}
+        </span>
+        <Button variant="ghost" size="sm" disabled={saving} onclick={discard}>Discard</Button>
+        <Button variant="primary" size="sm" loading={saving} onclick={save}>Save changes</Button>
+      {:else}
+        <span class="flex min-h-9 items-center gap-2.5">
+          <Icon name="check" size={16} class="shrink-0 text-success-ink" />
+          Protection settings saved
+        </span>
+      {/if}
+    </div>
     </div>
   {/if}
 </div>
+
+<RuleHistory bind:open={historyOpen} siteKey={sk} lists={store.lists} onrestored={store.reload} />
+
+<ChoiceHint />
+<RuleDetails {groups} {settings} activity={store.activity} {countOf} draft={{ dirty, saving, save, discard }} />
+{#if listing}
+  <ListFormDialog kind="ip" onclose={() => (listing = false)} onsaved={(id) => navigate({ view: "key", siteKey: sk, tab: "lists", id })} />
+{/if}
+{#if book.editor}{#key book.editor}
+  <RuleEditor rule={book.editor.rule} editing={!book.editor.fresh} others={rulebook.others()} lists={store.lists} onsave={rulebook.saveRule} onclose={() => (book.editor = null)} />
+{/key}{/if}

@@ -1,5 +1,4 @@
 <script>
-import BusyFace from "../ui/button/BusyFace.svelte";
 import { buttonVariants } from "../ui/button/variants.js";
 
 let {
@@ -40,7 +39,7 @@ const classes = $derived(
 </script>
 
 {#if href}
-  <a bind:this={ref} {href} class={classes} {onclick} {...rest}>{@render children?.()}</a>
+  <a bind:this={ref} data-button {href} class={classes} {onclick} {...rest}>{@render children?.()}</a>
 {:else}
-  <button bind:this={ref} {type} class={classes} aria-busy={loading || undefined} onclick={loading ? (e) => e.preventDefault() : onclick} {...rest}>{#if loading === undefined}{@render children?.()}{:else}<BusyFace busy={loading}>{@render children?.()}</BusyFace>{/if}</button>
+  <button bind:this={ref} data-button {type} class={classes} aria-busy={loading || undefined} onclick={loading ? (e) => e.preventDefault() : onclick} {...rest}>{@render children?.()}</button>
 {/if}

@@ -49,7 +49,17 @@ export const EVENT_TYPES = [
 ];
 export const OUTCOMES = ["pass", "fail", "block", "limit", "challenge"];
 
+const LET_IN_BUT_FAILED =
+  "type = 'account' AND outcome = 'pass' AND action LIKE '%:failed%'";
+export const RESULT = `(CASE WHEN ${LET_IN_BUT_FAILED} THEN 'fail' ELSE outcome END)`;
+export const SCORED = "type = 'redeem' AND outcome IN ('pass', 'block')";
+export const resultOf = (e) =>
+  e.type === "account" && e.outcome === "pass" && e.action?.includes(":failed")
+    ? "fail"
+    : e.outcome;
+
 export const FILTER_FIELDS = new Set([
+  "bot",
   "type",
   "outcome",
   "reason",
@@ -157,6 +167,7 @@ export function presentEvent(row) {
   }
   out.agent_verified = out.agent_verified === 1;
   out.asn = out.asn || null;
+  out.outcome = resultOf(out);
   return out;
 }
 

@@ -14,14 +14,27 @@ import { projectConfig, scopeOf } from "./account/scope.js";
 import { siteStats } from "./account/store.js";
 import { reportError } from "./error-reports.js";
 import { requestContext } from "./events/context.js";
-import { contextFields, recordEvent } from "./events/index.js";
+import { contextFields, keepsEvents, recordEvent } from "./events/index.js";
 import { ipKinds } from "./ipintel.js";
+import {
+  behaviorPolicy,
+  defersBlocks,
+  instrumentationPolicy,
+  judgeSolve,
+  noteSolve,
+  requestRefusal,
+} from "./policy/decide.js";
 import { evaluateRules, getRules } from "./policy/rules.js";
-import { applySignalPolicy } from "./policy/signals.js";
-import { cleanZone, zoneMismatch } from "./policy/timezone.js";
+import {
+  agentIgnored,
+  asksAfterSolve,
+  HARDER_FACTOR,
+} from "./policy/signals.js";
+import { cleanZone } from "./policy/timezone.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { getServerSettings } from "./server-settings.js";
 import { getFiltering, getRatelimit } from "./settings-cache.js";
+import { strictActive, strictConfig } from "./strict.js";
 
 const quick = (promise, ms = 50) => {
   let timer;
@@ -35,7 +48,8 @@ const quick = (promise, ms = 50) => {
 
 const DEFAULT_HASHWX_D = 1_000_000;
 const MIN_HASHWX_D = 50_000;
-const MAX_HASHWX_D = 5_000_000;
+const MAX_HASHWX_D = 22_500_000;
+const HARDER_HASHWX_D = 5_000_000;
 
 export function resolveProtocol(keyConfig) {
   const proto = keyConfig?.protocol;
@@ -63,15 +77,21 @@ async function getKeyFields(siteKey) {
   const cached = _keyCache.get(siteKey);
   if (cached && Date.now() - cached.ts < KEY_CACHE_TTL) return cached.fields;
 
-  const [config, jwtSecret] = await db.hmget(`key:${siteKey}`, [
+  const [saved, jwtSecret, strictUntil] = await db.hmget(`key:${siteKey}`, [
     "config",
     "jwtSecret",
+    "strictUntil",
   ]);
-  const fields = { config: config ?? null, jwtSecret: jwtSecret ?? null };
-  if (fields.config) {
-    if (_keyCache.size >= KEY_CACHE_MAX) _keyCache.clear();
-    _keyCache.set(siteKey, { fields, ts: Date.now() });
-  }
+  if (!saved) return { config: null, jwtSecret: jwtSecret ?? null };
+  const parsed = JSON.parse(saved);
+  const config = strictActive(strictUntil) ? strictConfig(parsed) : parsed;
+  const fields = {
+    config,
+    jwtSecret: jwtSecret ?? null,
+    account: accountConfig(await projectConfig(siteKey, config)),
+  };
+  if (_keyCache.size >= KEY_CACHE_MAX) _keyCache.clear();
+  _keyCache.set(siteKey, { fields, ts: Date.now() });
   return fields;
 }
 
@@ -81,34 +101,36 @@ export function invalidateKeyCache(siteKey) {
 }
 
 async function velocity(siteKey, ctx, count = true) {
-  const minute = Math.floor(Date.now() / 60_000);
-  const keys = [
-    [`vel:${siteKey}:ip:${ctx.ip}`, "ip_velocity"],
-    [`vel:${siteKey}:v:${ctx.nb}`, "visitor_velocity"],
-  ];
-  const out = {};
-  await Promise.all(
-    keys.map(async ([base, field]) => {
-      if (!count) {
-        const [cur, prev] = (
-          await db.mget(`${base}:${minute}`, `${base}:${minute - 1}`)
-        ).map((v) => Number(v) || 0);
-        const elapsed = (Date.now() % 60_000) / 60_000;
-        out[field] = Math.round(cur + prev * (1 - elapsed));
-        return;
-      }
-      const [cur, prev] = await Promise.all([
-        incrWithTtl(`${base}:${minute}`, 130),
-        db.get(`${base}:${minute - 1}`).then((v) => Number(v) || 0),
-      ]);
-      const elapsed = (Date.now() % 60_000) / 60_000;
-      out[field] = Math.round(cur + prev * (1 - elapsed));
-    }),
-  );
-  return out;
+  if (!ctx.ip) return {};
+  const now = Date.now();
+  const minute = Math.floor(now / 60_000);
+  const left = 1 - (now % 60_000) / 60_000;
+  const bases = [`vel:${siteKey}:ip:${ctx.ip}`, `vel:${siteKey}:v:${ctx.nb}`];
+  const current = bases.map((base) => `${base}:${minute}`);
+  const previous = bases.map((base) => `${base}:${minute - 1}`);
+  try {
+    const [counted, saved] = await Promise.all([
+      count ? Promise.all(current.map((key) => incrWithTtl(key, 130))) : [],
+      db.mget(...previous, ...(count ? [] : current)),
+    ]);
+    const [ip, visitor] = bases.map((_, i) =>
+      Math.round(
+        (Number(counted[i] ?? saved[i + 2]) || 0) +
+          (Number(saved[i]) || 0) * left,
+      ),
+    );
+    return { ip_velocity: ip, visitor_velocity: visitor };
+  } catch {
+    return {};
+  }
 }
 
+const harderKey = (siteKey, ctx) =>
+  `harder:${createHash("sha256").update(`${siteKey}|${ctx.ip}|${ctx.ua}`).digest("base64url").slice(0, 22)}`;
+
 const limitedSeen = new Map();
+
+const referenceFor = (id) => (keepsEvents() ? { reference: id } : {});
 
 const blockedReasons = new Set([
   "behavior_automated",
@@ -131,20 +153,15 @@ export const capServer = new Elysia({
       duration: 5_000,
       getLimits: async (params) => {
         if (params?.siteKey) {
-          const { config: configStr } = await getKeyFields(params.siteKey);
-          if (configStr) {
-            try {
-              const config = JSON.parse(configStr);
-              if (
-                config.ratelimitMax != null &&
-                config.ratelimitDuration != null
-              ) {
-                return {
-                  max: config.ratelimitMax,
-                  duration: config.ratelimitDuration,
-                };
-              }
-            } catch {}
+          const { config } = await getKeyFields(params.siteKey);
+          if (
+            config?.ratelimitMax != null &&
+            config.ratelimitDuration != null
+          ) {
+            return {
+              max: config.ratelimitMax,
+              duration: config.ratelimitDuration,
+            };
           }
         }
         const global = getRatelimit();
@@ -174,14 +191,17 @@ export const capServer = new Elysia({
   .post(
     "/:siteKey/challenge",
     async ({ set, params, query, request, server: srv }) => {
-      const fields = await getKeyFields(params.siteKey);
+      const {
+        config: keyConfig,
+        jwtSecret,
+        account: acctCfg,
+      } = await getKeyFields(params.siteKey);
 
-      if (!fields.config) {
+      if (!keyConfig) {
         set.status = 404;
         return { error: "Invalid site key or secret" };
       }
 
-      const keyConfig = JSON.parse(fields.config);
       const ctx = await requestContext(request, srv);
       const noWasm =
         query?.wasm === "0" &&
@@ -196,21 +216,21 @@ export const capServer = new Elysia({
         protocol,
       };
       const block = (reason, extra = {}) => {
-        recordEvent({ ...base, outcome: "block", reason, ...extra });
+        const { id } = recordEvent({
+          ...base,
+          outcome: "block",
+          reason,
+          ...extra,
+        });
         set.status = 403;
-        return { error: "Blocked" };
+        return { error: "Blocked", ...referenceFor(id) };
       };
 
       const rules = await getRules(params.siteKey);
-      if (rules.needsVelocity && ctx.ip) {
-        try {
-          Object.assign(ctx, await velocity(params.siteKey, ctx));
-        } catch {}
-      }
+      const counting = rules.needsVelocity
+        ? velocity(params.siteKey, ctx)
+        : null;
 
-      const acctCfg = accountConfig(
-        await projectConfig(params.siteKey, keyConfig),
-      );
       let siteFactor = 1;
       let network = { factor: 1, reasons: [] };
       const accounts = accountsSupported && acctCfg.enabled;
@@ -234,6 +254,7 @@ export const capServer = new Elysia({
         }
         network = net;
       }
+      Object.assign(ctx, await counting);
       const enforced = acctCfg.mode === "enforce";
 
       let decision = { action: null, flags: [], factor: 1 };
@@ -251,32 +272,19 @@ export const capServer = new Elysia({
       }
       const allowed = decision.action === "allow";
 
-      const jwtSecret = fields.jwtSecret;
       if (!jwtSecret) {
         set.status = 500;
         return { error: "Site key is not configured for JWT challenges" };
       }
 
       if (!allowed) {
-        const globalFilter = getFiltering();
-        const blockUA =
-          keyConfig.blockNonBrowserUA ?? globalFilter.blockNonBrowserUA;
-        const reqHeaders = keyConfig.requiredHeaders?.length
-          ? keyConfig.requiredHeaders
-          : globalFilter.requiredHeaders;
-
-        if (
-          blockUA &&
-          (!ctx.ua ||
-            !/Mozilla\/|Chrome\/|Safari\/|Firefox\/|Opera\/|Edg\//i.test(
-              ctx.ua,
-            ))
-        ) {
-          return block("non_browser_ua");
-        }
-        if (reqHeaders?.some((h) => !request.headers.get(h))) {
-          return block("missing_header");
-        }
+        const refusal = requestRefusal(
+          keyConfig,
+          getFiltering(),
+          ctx,
+          request.headers,
+        );
+        if (refusal) return block(refusal);
       }
 
       const costly =
@@ -288,45 +296,21 @@ export const capServer = new Elysia({
         heavyRunning >= HEAVY_SLOTS &&
         heavyWaiting.length >= HEAVY_QUEUE;
       const gated = costly && !overflow;
-      const instrumentationOpts =
-        keyConfig.instrumentation !== false
-          ? {
-              blockAutomatedBrowsers:
-                !allowed && keyConfig.blockAutomatedBrowsers === true,
-              detectAutomatedInteractions:
-                keyConfig.detectAutomatedInteractions === true ||
-                keyConfig.signalActions?.interaction_synthetic_clicks ===
-                  "block" ||
-                keyConfig.signalActions?.interaction_synthetic_keydowns ===
-                  "block",
-              blockAutomatedInteractions:
-                !allowed &&
-                (keyConfig.blockAutomatedInteractions === true ||
-                  (keyConfig.signalActions?.interaction_synthetic_clicks ===
-                    "block" &&
-                    keyConfig.signalActions?.interaction_synthetic_keydowns ===
-                      "block")),
-              obfuscationLevel: overflow ? 7 : keyConfig.obfuscationLevel,
-              ...(noWasm && { noWasm }),
-            }
-          : false;
+      const deferred = !allowed && defersBlocks(keyConfig);
+      const reportOnly = allowed || deferred;
+      const instrumentation = instrumentationPolicy(keyConfig, reportOnly);
+      const instrumentationOpts = instrumentation && {
+        ...instrumentation,
+        obfuscationLevel: overflow ? 7 : keyConfig.obfuscationLevel,
+        ...(noWasm && { noWasm }),
+      };
+      const behaviorOpts = behaviorPolicy(keyConfig, reportOnly);
 
-      const behaviorOpts =
-        keyConfig.behavior === "report" || keyConfig.behavior === "block"
-          ? {
-              block: !allowed && keyConfig.behavior === "block",
-              ...(keyConfig.behaviorThreshold && {
-                threshold: keyConfig.behaviorThreshold,
-              }),
-              ...(keyConfig.behaviorStrict && { strict: true }),
-              ...(keyConfig.requireInteraction !== true && {
-                requireInteraction: false,
-              }),
-              blockAgents: false,
-            }
-          : false;
-
-      const ruleFactor = decision.factor || 1;
+      const askedFactor =
+        !allowed && asksAfterSolve(keyConfig, rules)
+          ? Number(await db.get(harderKey(params.siteKey, ctx))) || 1
+          : 1;
+      const ruleFactor = Math.max(decision.factor || 1, askedFactor);
       const factor = Math.min(
         10,
         Math.max(
@@ -350,6 +334,7 @@ export const capServer = new Elysia({
       const baseD = Number(keyConfig.hashwxDifficulty) || DEFAULT_HASHWX_D;
       const hashwxD = Math.min(
         MAX_HASHWX_D,
+        Math.max(HARDER_HASHWX_D, baseD * 4),
         Math.max(MIN_HASHWX_D, Math.round(baseD * factor)),
       );
       const paid =
@@ -365,6 +350,7 @@ export const capServer = new Elysia({
           : null;
       const extra = {
         ...(action && { a: action }),
+        ...(deferred && { df: 1 }),
         ...(paid > 1 && { hx: paid }),
         ...(network.skipped && { hs: 1 }),
         ...(paid < factor - 0.05 && { hc: 1 }),
@@ -377,7 +363,7 @@ export const capServer = new Elysia({
           protocols: ["sha256-pow", "instrumentation"],
           challengeCount: count,
           challengeSize: keyConfig.saltSize ?? 32,
-          challengeDifficulty: keyConfig.difficulty ?? 4,
+          challengeDifficulty: Math.round(keyConfig.difficulty ?? 4),
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
@@ -402,7 +388,7 @@ export const capServer = new Elysia({
         challengeOpts = {
           challengeCount: count,
           challengeSize: keyConfig.saltSize ?? 32,
-          challengeDifficulty: keyConfig.difficulty ?? 4,
+          challengeDifficulty: Math.round(keyConfig.difficulty ?? 4),
           expiresMs: CHALLENGE_TTL_MS,
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
@@ -468,14 +454,15 @@ export const capServer = new Elysia({
       )
         body.token = "malformed";
 
-      const { jwtSecret, config: configStr } = await getKeyFields(
-        params.siteKey,
-      );
-      if (!jwtSecret) {
+      const {
+        config: keyConfig,
+        jwtSecret,
+        account: acctCfg,
+      } = await getKeyFields(params.siteKey);
+      if (!keyConfig || !jwtSecret) {
         set.status = 404;
         return { error: "Invalid site key" };
       }
-      const keyConfig = JSON.parse(configStr);
       const ctx = await requestContext(request, srv);
       const claims = (() => {
         try {
@@ -509,6 +496,7 @@ export const capServer = new Elysia({
           solutions: body.solutions,
           instr: body.instr,
           instr_blocked: body.instr_blocked,
+          instr_error: body.instr_error,
           instr_timeout: body.instr_timeout,
         },
         {
@@ -615,7 +603,7 @@ export const capServer = new Elysia({
 
       const deny = (status, response, reason, extra = {}) => {
         set.status = status;
-        recordEvent({
+        const { id } = recordEvent({
           ...base,
           outcome:
             blockedReasons.has(reason) || extra.outcome === "block"
@@ -625,7 +613,7 @@ export const capServer = new Elysia({
           flags: result.riskFlags ?? behavior?.flags ?? [],
           ...extra,
         });
-        return response;
+        return { ...response, ...referenceFor(id) };
       };
 
       if (!result.success) {
@@ -686,7 +674,11 @@ export const capServer = new Elysia({
               reason: mapped || reason || "failed_challenge",
             },
             reason,
-            result.blockedBy ? { flags: [result.blockedBy].flat() } : {},
+            result.riskFlags || result.blockedBy
+              ? {
+                  flags: result.riskFlags ?? [result.blockedBy].flat(),
+                }
+              : {},
           );
         }
         return deny(
@@ -696,27 +688,24 @@ export const capServer = new Elysia({
         );
       }
 
-      const acctCfg = accountConfig(
-        await projectConfig(params.siteKey, keyConfig),
-      );
       const accounts = accountsSupported && acctCfg.enabled;
-      if (accounts && acctCfg.mode === "enforce") {
+      const kinds = accounts ? ipKinds(ctx, request.headers) : [];
+      if (
+        accounts &&
+        acctCfg.mode === "enforce" &&
+        !claims?.x?.hs &&
+        !claims?.x?.hc &&
+        acctCfg.maxFactor >= paidFactor * 1.5
+      ) {
         const scope = await scopeOf(params.siteKey);
         const [now, stats] = await Promise.all([
-          networkPressure(
-            scope,
-            ctx,
-            ipKinds(ctx, request.headers),
-            acctCfg.maxFactor,
-          ),
+          networkPressure(scope, ctx, kinds, acctCfg.maxFactor),
           acctCfg.sitePressure ? quick(siteStats(scope)) : null,
         ]);
         const site = stats ? sitePressureFactor(stats, acctCfg) : 1;
         const owed = Math.max(now.factor, site);
         if (
           !now.skipped &&
-          !claims?.x?.hs &&
-          !claims?.x?.hc &&
           owed >= paidFactor * 1.5 &&
           owed > paidFactor + 0.25
         )
@@ -733,30 +722,18 @@ export const capServer = new Elysia({
           );
       }
 
-      ctx.score = behavior?.score;
-      ctx.verdict = behavior?.verdict;
-      ctx.agent = base.agent;
-      ctx.agent_confidence = base.agent_confidence;
-      ctx.agent_verified = !!agent?.verified;
-      if (zoneMismatch(result.zone, ctx.country))
-        result.riskFlags = [
-          ...(result.riskFlags ?? []),
-          "timezone_country_mismatch",
-        ];
-      ctx.flags = result.riskFlags ?? [];
+      noteSolve(ctx, result);
       ctx.solve_ms = base.solve_ms;
 
       let decision = { action: null, flags: [], matched: [] };
       let ruleOwed = 1;
+      const rules = await getRules(params.siteKey);
       try {
-        const rules = await getRules(params.siteKey);
-        if (rules.needsVelocity && ctx.ip) {
-          try {
-            Object.assign(ctx, await velocity(params.siteKey, ctx, false));
-          } catch {}
-        }
+        if (rules.needsVelocity)
+          Object.assign(ctx, await velocity(params.siteKey, ctx, false));
         decision = await evaluateRules(rules, ctx, "redeem");
-        ruleOwed = (await evaluateRules(rules, ctx, "challenge")).factor;
+        if (rules.some((rule) => rule.action === "harder"))
+          ruleOwed = (await evaluateRules(rules, ctx, "challenge")).factor;
       } catch (e) {
         console.error("[cap] rule evaluation failed:", e);
         reportError(e, "rules");
@@ -773,80 +750,58 @@ export const capServer = new Elysia({
           { flags: ["harder:rule"] },
         );
 
-      const policy = applySignalPolicy(keyConfig, result);
+      const verdict = judgeSolve(
+        keyConfig,
+        result,
+        decision,
+        claims?.x?.df === 1,
+      );
       const flags = [
-        ...policy.flags,
-        ...decision.flags,
+        ...verdict.flags,
         ...(paidFactor > 1 ? [`harder_x${paidFactor}`] : []),
       ];
+      if (verdict.reason)
+        return deny(403, verdict.response, verdict.reason, {
+          outcome: "block",
+          ...(verdict.rule && { rule: verdict.rule }),
+          flags,
+        });
 
-      if (decision.action === "block") {
-        return deny(
-          403,
-          { error: "Blocked", reason: "rule" },
-          `rule:${decision.rule.id}`,
-          {
-            outcome: "block",
-            rule: decision.rule.id,
-            flags,
-          },
-        );
-      }
-      if (decision.action !== "allow") {
-        const agentChecks =
-          keyConfig.blockAgents === "all" ||
-          keyConfig.blockAgents === "identified" ||
-          Object.values(keyConfig.agentActions ?? {}).includes("block");
-        const reduced =
-          ["legacy_widget", "isolated_frame"].find((f) =>
-            result.riskFlags?.includes(f),
-          ) ?? null;
-        const instrReason = !agentChecks
-          ? null
-          : result.riskFlags?.includes("host_unreachable")
-            ? "instr_host_unreachable"
-            : reduced === "isolated_frame"
-              ? "instr_isolated"
-              : reduced
-                ? "instr_widget_outdated"
-                : null;
-        if (instrReason) {
+      const owed = Math.max(
+        decision.action === "allow" || verdict.bypass ? 1 : decision.factor,
+        verdict.harder ? HARDER_FACTOR : 1,
+      );
+      if (owed > 1 && asksAfterSolve(keyConfig, rules)) {
+        const asked = harderKey(params.siteKey, ctx);
+        if (
+          !claims?.x?.hc &&
+          owed >= paidFactor * 1.5 &&
+          owed > paidFactor + 0.25
+        ) {
+          await db.send("SET", [
+            asked,
+            String(owed),
+            "EX",
+            String(Math.ceil(CHALLENGE_TTL_MS / 1000)),
+          ]);
           return deny(
             403,
-            {
-              instr_error: true,
-              error: "Blocked by instrumentation",
-              reason: instrReason,
-            },
-            instrReason,
-            { outcome: "block", flags },
-          );
-        }
-        if (policy.agentBlocked) {
-          return deny(
-            403,
-            {
-              error: "Blocked by interaction checks",
-              reason: "behavior_agent",
-            },
-            "behavior_agent",
+            { error: "Challenge expired", reason: "expired" },
+            "harder_puzzle",
             {
               flags,
+              ...(decision.matched.length && { rule: decision.matched[0] }),
             },
           );
         }
-        if (policy.blockedBy) {
-          return deny(
-            403,
-            { error: "Blocked", reason: "signal" },
-            `signal:${policy.blockedBy}`,
-            {
-              outcome: "block",
-              flags,
-            },
-          );
-        }
+        await db.del(asked);
       }
+      if (agentIgnored(keyConfig, agent))
+        Object.assign(base, {
+          agent: "",
+          agent_confidence: "",
+          agent_verified: 0,
+        });
 
       const redeemToken = result.token;
       const tokenExpires = result.expires;
@@ -860,7 +815,7 @@ export const capServer = new Elysia({
         e: tokenExpires,
         f: flags,
         ...(behavior && { s: behavior.score, v: behavior.verdict }),
-        ...(agent?.detected && {
+        ...(base.agent && {
           a: {
             name: agent.name,
             confidence: agent.confidence,
@@ -884,7 +839,7 @@ export const capServer = new Elysia({
             os: ctx.os,
             platform: ctx.platform,
             lang: ctx.lang,
-            ik: ipKinds(ctx, request.headers),
+            ik: kinds,
           }),
         },
       });
@@ -899,7 +854,11 @@ export const capServer = new Elysia({
         ...base,
         outcome: "pass",
         reason:
-          decision.action === "allow" ? `allowed:${decision.rule.id}` : "",
+          decision.action === "allow"
+            ? `allowed:${decision.rule.id}`
+            : verdict.bypass
+              ? `allowed:${verdict.bypass}`
+              : "",
         flags,
         rule: ruleId,
         token_id: redeemToken.split(":")[1],

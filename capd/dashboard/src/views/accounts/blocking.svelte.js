@@ -1,6 +1,10 @@
+import { SvelteMap } from "svelte/reactivity";
 import { toast } from "../../components/ui/toast.svelte.js";
 import { api } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
+import { locale, nf } from "../../lib/locale.js";
+import { projectOf } from "../../lib/state.svelte.js";
+import { forgetAnswers } from "./answers.js";
 
 export const DURATIONS = [
   ["3600", "1 hour"],
@@ -40,38 +44,74 @@ export const openBlock = (request) => {
   blocker.request = request;
 };
 
-export const keyLists = (sk) => ({
-  block: `blk_${sk}`,
-  challenge: `chl_${sk}`,
-});
+const ACTION_PREFIXES = { block: "blk_", challenge: "chl_", allow: "alw_" };
 
-export const isKeyList = (sk, id) =>
-  id === `blk_${sk}` || id === `chl_${sk}` || id === `alw_${sk}`;
-
-export const blockOf = (sk, item) => {
-  if (item?.block !== undefined) return item.block;
-  const ids = new Set((item?.lists ?? []).map((l) => l.id));
-  if (ids.has(`blk_${sk}`)) return { action: "block" };
-  if (ids.has(`chl_${sk}`)) return { action: "challenge" };
-  return null;
+const actionOf = (sk, id) => {
+  const scope = projectOf(sk)?.id ?? sk;
+  return Object.keys(ACTION_PREFIXES).find(
+    (action) => id === ACTION_PREFIXES[action] + scope,
+  );
 };
 
-const untilFmt = new Intl.DateTimeFormat(undefined, {
+export const isKeyList = (sk, id) => !!actionOf(sk, id);
+
+const upcoming = new SvelteMap();
+const spot = (sk, { kind, value }) => `${sk}|${kind}:${value}`;
+
+const expect = (sk, { action, targets, expires, note }) => {
+  const next = {
+    block:
+      action === "unblock"
+        ? null
+        : {
+            action,
+            note,
+            by: "dashboard",
+            expiresAt: expires ? Date.now() + expires * 1000 : null,
+          },
+  };
+  const spots = (targets ?? []).map((t) => spot(sk, t));
+  for (const at of spots) upcoming.set(at, next);
+  return () => {
+    for (const at of spots) if (upcoming.get(at) === next) upcoming.delete(at);
+  };
+};
+
+export const blockOf = (sk, item, target) => {
+  const next = target && upcoming.get(spot(sk, target));
+  if (next) return next.block;
+  if (item?.block) return item.block;
+  const held = new Set((item?.lists ?? []).map((l) => actionOf(sk, l.id)));
+  const action = Object.keys(ACTION_PREFIXES).find((a) => held.has(a));
+  return action ? { action } : null;
+};
+
+const untilFmt = new Intl.DateTimeFormat(locale, {
   dateStyle: "medium",
   timeStyle: "short",
 });
 
 const ms = (ts) => (ts && ts < 1e12 ? ts * 1000 : ts);
 
+export const secondsLeft = (block) =>
+  block?.expiresAt
+    ? Math.max(Math.round((ms(block.expiresAt) - Date.now()) / 1000), 60)
+    : null;
+
 export const expiresText = (block) => {
-  const at = ms(block?.expiresAt);
-  if (!at) return "until you unblock";
+  if (block?.expiresAt === undefined) return "";
+  const at = ms(block.expiresAt);
+  if (!at)
+    return block.action === "block"
+      ? "until you unblock"
+      : "until you remove it";
   return `until ${untilFmt.format(at)}`;
 };
 
 export const byText = (by) => {
   if (!by || by === "dashboard") return "";
   if (by === "mcp") return "an MCP client";
+  if (by === "agent") return "the review agent";
   if (by === "sync") return "your site's sync";
   if (by.startsWith("api:")) return `the API key ${by.slice(4)}`;
   if (by.startsWith("feed:")) return `the feed ${by.slice(5)}`;
@@ -80,7 +120,9 @@ export const byText = (by) => {
 
 export const blockSummary = (block) => {
   if (!block) return "";
-  const parts = [ACTION_TEXT[block.action] ?? "Blocked", expiresText(block)];
+  const parts = [ACTION_TEXT[block.action] ?? "Blocked"];
+  const until = expiresText(block);
+  if (until) parts.push(until);
   const by = byText(block.by);
   if (by) parts.push(`added by ${by}`);
   if (block.note) parts.push(block.note);
@@ -90,7 +132,7 @@ export const blockSummary = (block) => {
 export const reviewSummary = (review) => {
   if (!review) return "";
   const parts = [
-    `Marked ${review.verdict === "suspect" ? "suspicious" : review.verdict} ${ago(review.at)}${byText(review.by) ? ` by ${byText(review.by)}` : ""}`,
+    `Marked ${({ suspect: "suspicious", legit: "safe" })[review.verdict] ?? review.verdict} ${ago(review.at)}${byText(review.by) ? ` by ${byText(review.by)}` : ""}`,
   ];
   if (review.expiresAt) parts.push(expiresText(review));
   return `${parts.join(", ")}${review.note ? `. ${review.note}` : ""}`;
@@ -130,41 +172,41 @@ export const parseTargets = (text, fallback) => {
   return out;
 };
 
-const nf = new Intl.NumberFormat();
-
 const DONE = {
   block: (n) => `Blocked ${n}`,
   challenge: (n) => `Cap now asks ${n} for a code`,
   allow: (n) => `Marked ${n} safe`,
   unblock: (n) => `Unblocked ${n}`,
+  unallow: (n) => `Removed the safe mark from ${n}`,
 };
 
-const restoreBodies = (restore) => {
+const restoreBodies = (changed) => {
   const groups = new Map();
-  for (const { target, block } of restore) {
-    if (!block?.action) continue;
-    const expires = ms(block.expiresAt)
-      ? Math.max(Math.round((ms(block.expiresAt) - Date.now()) / 1000), 60)
-      : null;
-    const id = `${block.action}|${expires}|${block.note ?? ""}`;
+  for (const { kind, value, previous } of changed) {
+    const expires = secondsLeft(previous);
+    const id = `${previous.action}|${expires}|${previous.note ?? ""}`;
     const g = groups.get(id) ?? {
-      action: block.action,
+      action: previous.action,
       expires,
-      note: block.note || undefined,
+      note: previous.note || undefined,
       targets: [],
     };
-    g.targets.push(target);
+    g.targets.push({ kind, value });
     groups.set(id, g);
   }
   return [...groups.values()];
 };
 
-export async function applyBlocks(
-  siteKey,
-  body,
-  { name, onapplied, restore } = {},
-) {
+const seenEvents = () =>
+  import("../../polish/event-detail/known.js").catch(() => null);
+
+export async function applyBlocks(siteKey, body, { name, onapplied } = {}) {
+  const settled = expect(siteKey, body);
+  const seen = seenEvents();
   const r = await api("POST", `/keys/${siteKey}/blocks`, body);
+  forgetAnswers();
+  (await seen)?.forgetEvents();
+  if (!r || r.error || r.skipped?.length) settled();
   if (!r || r.error) {
     toast.error(r?.error || "Couldn't save that, try again");
     return null;
@@ -175,7 +217,7 @@ export async function applyBlocks(
     toast.error(
       `Cap couldn't find ${shown.join(", ")}${r.skipped.length > 3 ? ` and ${nf.format(r.skipped.length - 3)} more` : ""}`,
       {
-        description: "Use a full email, user id, pawprint, IP or IP range.",
+        description: "Use a full email, user ID, device ID, IP or IP range.",
       },
     );
     return null;
@@ -187,50 +229,50 @@ export async function applyBlocks(
       : `${nf.format(applied)} ${applied === 1 ? "entry" : "entries"}`);
   const skipped = r.skipped?.length ?? 0;
   const fresh = (r.changed ?? []).filter((c) => !c.previous);
-  const undoBodies = restore?.length
-    ? restoreBodies(restore)
-    : Array.isArray(r.changed)
-      ? [
-          ...(fresh.length
-            ? [
-                {
-                  action: "unblock",
-                  targets: fresh.map(({ kind, value }) => ({ kind, value })),
-                },
-              ]
-            : []),
-          ...restoreBodies(
-            r.changed
-              .filter((c) => c.previous)
-              .map(({ kind, value, previous }) => ({
-                target: { kind, value },
-                block: previous,
-              })),
-          ),
-        ]
-      : body.action === "unblock"
-        ? []
-        : [
-            r.targets?.length || body.targets
-              ? { action: "unblock", targets: r.targets ?? body.targets }
-              : {
-                  action: "unblock",
-                  filter: body.filter,
-                  entity: body.entity,
-                  range: body.range,
-                },
-          ];
+  const unsafe =
+    body.action === "unblock" &&
+    r.changed?.length > 0 &&
+    r.changed.every((c) => c.previous?.action === "allow");
+  const undoBodies = Array.isArray(r.changed)
+    ? [
+        ...(fresh.length
+          ? [
+              {
+                action: "unblock",
+                targets: fresh.map(({ kind, value }) => ({ kind, value })),
+              },
+            ]
+          : []),
+        ...restoreBodies(r.changed.filter((c) => c.previous)),
+      ]
+    : body.action === "unblock"
+      ? []
+      : [
+          r.targets?.length || body.targets
+            ? { action: "unblock", targets: r.targets ?? body.targets }
+            : {
+                action: "unblock",
+                filter: body.filter,
+                entity: body.entity,
+                range: body.range,
+              },
+        ];
   const undo = async () => {
+    const hopes = undoBodies.map((b) => expect(siteKey, b));
     for (const b of undoBodies) {
       const res = await api("POST", `/keys/${siteKey}/blocks`, b);
+      forgetAnswers();
+      (await seen)?.forgetEvents();
       if (res?.error) {
+        for (const drop of hopes) drop();
         toast.error(res.error);
         break;
       }
     }
-    onapplied?.();
+    await onapplied?.();
+    for (const drop of hopes) drop();
   };
-  toast.success(DONE[body.action](label), {
+  toast.success(DONE[unsafe ? "unallow" : body.action](label), {
     ...(skipped && {
       description: `Skipped ${r.skipped
         .slice(0, 3)
@@ -241,7 +283,7 @@ export async function applyBlocks(
     }),
     ...(undoBodies.length && { action: { label: "Undo", run: undo } }),
   });
-  onapplied?.();
+  Promise.resolve(onapplied?.()).finally(settled);
   return r;
 }
 
@@ -250,9 +292,3 @@ export const STATUS_TEXT = {
   challenge: "Asks for a code",
   allow: "Safe",
 };
-
-export const statusOf = (sk, item) =>
-  blockOf(sk, item) ??
-  ((item?.lists ?? []).some((l) => l.id === `alw_${sk}`)
-    ? { action: "allow" }
-    : null);

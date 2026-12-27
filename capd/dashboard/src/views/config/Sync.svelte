@@ -7,12 +7,12 @@ import {
   Group,
   Icon,
   Input,
+  LoadError,
   Menu,
   MenuItem,
   MenuSeparator,
   Row,
   Select,
-  Spinner,
   Switch,
   Table,
 } from "../../components/cap/index.js";
@@ -25,10 +25,14 @@ import {
 } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
 import { ago, fullFmt } from "../../lib/format.js";
+import { locale } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
+import { remembered } from "../../polish/config-general/remembered.js";
+import { settle, unfold } from "../../polish/settings-c/motion.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
-let { hooks = [] } = $props();
+let { hooks } = $props();
 
 const sk = app.key.siteKey;
 const syncUrl = `${location.origin}/${sk}/sync`;
@@ -86,7 +90,7 @@ const intervalOptions = (current) =>
       );
 
 const mirrors = $derived(
-  hooks.filter((h) => h.triggers.some((t) => MIRROR.includes(t))),
+  (hooks ?? []).filter((h) => h.triggers.some((t) => MIRROR.includes(t))),
 );
 
 function mirror() {
@@ -96,17 +100,24 @@ function mirror() {
   };
 }
 
-let feeds = $state(null);
+let feeds = $state(remembered.get(`feeds:${sk}`) ?? null);
 let loadError = $state("");
 let editing = $state(null);
 let running = $state({});
 let secret = $state(null);
+let formOpen = $state(false);
+let secretOpen = $state(false);
+let box = $state();
+
+const show = (next) => {
+  secret = next;
+  secretOpen = true;
+};
 
 async function load() {
   const res = await api("GET", `/keys/${sk}/feeds`);
   if (!Array.isArray(res?.feeds)) {
     loadError = res?.error || "Couldn't load the feeds";
-    feeds = [];
     return;
   }
   loadError = "";
@@ -114,6 +125,10 @@ async function load() {
 }
 
 load();
+
+$effect(() => {
+  if (feeds) remembered.set(`feeds:${sk}`, $state.snapshot(feeds));
+});
 
 const replace = (feed) => {
   feeds = feeds.map((f) => (f.id === feed.id ? feed : f));
@@ -129,11 +144,11 @@ function startAdd() {
     action: "challenge",
     interval: "3600",
     headers: [],
-    showHeaders: false,
     error: "",
     field: "",
     busy: false,
   };
+  formOpen = true;
 }
 
 function startEdit(f) {
@@ -146,14 +161,22 @@ function startEdit(f) {
     action: f.action,
     interval: String(f.interval),
     headers: f.headers.map((h) => ({ ...h, saved: true })),
-    showHeaders: f.headers.length > 0,
     secretHint: f.secretHint,
     original: { kind: f.kind, action: f.action },
     error: "",
     field: "",
     busy: false,
   };
+  formOpen = true;
 }
+
+const fixed = (field) => {
+  if (editing.field !== field) return;
+  editing.field = "";
+  editing.error = "";
+};
+
+const said = (field) => (editing.field === field ? editing.error : "");
 
 const resets = $derived(
   !!editing?.original &&
@@ -209,9 +232,12 @@ async function save() {
     return;
   }
   if (e.id) replace(res.feed);
-  else feeds = [...feeds, res.feed];
-  editing = null;
-  if (res.secret) secret = { value: res.secret, rotated: false };
+  else
+    settle(box, () => {
+      feeds = [...(feeds ?? []), res.feed];
+    });
+  formOpen = false;
+  if (res.secret) show({ value: res.secret, rotated: false });
   else toast("Feed saved");
   setTimeout(load, 4000);
 }
@@ -241,7 +267,7 @@ async function rotate(f) {
     return;
   }
   replace(res.feed);
-  secret = { value: res.secret, rotated: true };
+  show({ value: res.secret, rotated: true });
 }
 
 async function toggle(f, enabled) {
@@ -261,15 +287,19 @@ async function remove(f) {
     danger: true,
   });
   if (!ok) return;
+  const place = feeds.findIndex((x) => x.id === f.id);
+  settle(box, () => {
+    feeds = feeds.filter((x) => x.id !== f.id);
+  });
   const res = await api("DELETE", `/keys/${sk}/feeds/${f.id}`);
   if (!res?.success) {
+    feeds = feeds.toSpliced(place, 0, f);
     toast(res?.error || "Couldn't delete the feed", "error");
     return;
   }
-  feeds = feeds.filter((x) => x.id !== f.id);
   toast(
     res.removed
-      ? `Feed deleted, ${res.removed.toLocaleString()} ${res.removed === 1 ? "entry" : "entries"} removed`
+      ? `Feed deleted, ${res.removed.toLocaleString(locale)} ${res.removed === 1 ? "entry" : "entries"} removed`
       : "Feed deleted",
   );
 }
@@ -278,8 +308,8 @@ function summary(r) {
   if (!r) return "";
   if (!r.ok) return r.error;
   const parts = [];
-  if (r.added) parts.push(`${r.added.toLocaleString()} added`);
-  if (r.removed) parts.push(`${r.removed.toLocaleString()} removed`);
+  if (r.added) parts.push(`${r.added.toLocaleString(locale)} added`);
+  if (r.removed) parts.push(`${r.removed.toLocaleString(locale)} removed`);
   return parts.join(", ") || "No changes";
 }
 
@@ -287,9 +317,8 @@ function detail(r) {
   return [
     r.ok &&
       typeof r.total === "number" &&
-      `${r.total.toLocaleString()} in the feed`,
-    ago(r.at),
-    r.status && `HTTP ${r.status}`,
+      `${r.total.toLocaleString(locale)} in the feed`,
+    !r.ok && r.status && `HTTP ${r.status}`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -303,25 +332,28 @@ function detail(r) {
       Docs
     </Button>
   {/snippet}
-  <Row label="Push endpoint" wide>
-    <CopyText value={syncUrl} label="Copy push endpoint" />
+  <Row label="Push endpoint" hint="Your server sends bans here as they happen">
+    <div class="w-full @2xl/row:max-w-sm"><CopyText value={syncUrl} label="Copy push endpoint" /></div>
   </Row>
-  <Row label="Mirror to your site" help={mirrors.length ? `Sent to ${mirrors.map((h) => h.name || h.label).join(", ")}` : undefined}>
-    <Button size="sm" onclick={mirror}>
-      <Icon name="plus" size={14} />
-      Add mirror webhook
-    </Button>
+  <Row label="Mirror to your site" help={mirrors.length ? `Sent to ${mirrors.map((h) => h.name || h.label).join(", ")}` : ""}>
+    {#if hooks && !mirrors.length}
+      <Button size="sm" class="self-start @2xl/row:self-auto" onclick={mirror}>
+        <Icon name="plus" size={14} />
+        Add mirror webhook
+      </Button>
+    {/if}
   </Row>
   <Row label="Feeds">
-    <Button size="sm" onclick={startAdd}>
+    <Button size="sm" class="self-start @2xl/row:self-auto" onclick={startAdd}>
       <Icon name="plus" size={14} />
       Add feed
     </Button>
   </Row>
-  {#if feeds === null}
-    <div class="flex justify-center py-6"><Spinner class="size-4" label="Loading feeds" /></div>
-  {:else if loadError}
-    <p class="py-4 text-sm text-destructive" role="alert">{loadError}</p>
+  <div bind:this={box}>
+  {#if feeds === null && !loadError}
+    <div aria-busy="true"></div>
+  {:else if feeds === null}
+    <LoadError class="py-4" message={loadError} onretry={load} />
   {:else if feeds.length}
     <div class="-mx-5">
       <div class="@container/feed">
@@ -330,8 +362,8 @@ function detail(r) {
           <TableRow>
             <TableHead>Feed</TableHead>
             <TableHead class="@max-2xl/feed:hidden">Does</TableHead>
-            <TableHead class="w-px whitespace-nowrap @max-3xl/feed:hidden">Secret</TableHead>
-            <TableHead class="min-w-48 whitespace-nowrap @max-md/feed:hidden">Last run</TableHead>
+            <TableHead class="@max-2xl/feed:hidden">Runs</TableHead>
+            <TableHead class="min-w-60 whitespace-nowrap @max-md/feed:hidden">Last run</TableHead>
             <TableHead class="w-px"><span class="sr-only">On</span></TableHead>
             <TableHead class="w-px"><span class="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -339,35 +371,22 @@ function detail(r) {
         <TableBody>
           {#each feeds as f (f.id)}
             {@const r = f.lastRun}
-            <TableRow class={f.enabled ? "" : "[&>td:not(:nth-last-child(-n+2))]:opacity-55"}>
+            <TableRow data-row={f.id}>
               <TableCell class="w-full max-w-0 py-2.5!">
                 <span class="flex min-w-0 flex-col gap-0.5">
-                  <span class="truncate font-medium">{f.name}</span>
-                  <span class="truncate text-xs text-muted-foreground" title={f.url}>{f.url.replace(/^https?:\/\//, "")}</span>
+                  <span class="truncate font-medium" title={f.url}>{f.name}</span>
+                  <span class="text-xs text-pretty whitespace-normal @md/feed:hidden {r && !r.ok ? 'text-destructive' : 'text-muted-foreground'}">{r ? `${summary(r)}, ${ago(r.at)}` : "Not run yet"}</span>
                 </span>
               </TableCell>
               <TableCell class="whitespace-nowrap @max-2xl/feed:hidden">
-                <span class="flex flex-col gap-0.5">
-                  <span>{DOES[f.action]} {KIND_NOUN[f.kind]}</span>
-                  <span class="text-xs text-muted-foreground">{intervalText(f.interval)}</span>
-                </span>
+                {DOES[f.action]} {KIND_NOUN[f.kind]}
               </TableCell>
-              <TableCell class="whitespace-nowrap @max-3xl/feed:hidden">
-                <code class="font-mono text-xs text-muted-foreground">{f.secretHint}</code>
-              </TableCell>
-              <TableCell class="min-w-48 whitespace-normal @max-md/feed:hidden">
-                {#if running[f.id]}
-                  <span class="flex items-center gap-2 text-muted-foreground">
-                    <Spinner class="size-3.5" label="Running feed" />
-                    Running
-                  </span>
-                {:else if r}
-                  <span class="flex flex-col gap-0.5" title={fullFmt.format(new Date(r.at))}>
-                    <span class="flex items-start gap-1.5 {r.ok ? '' : 'text-destructive'}">
-                      <Icon name={r.ok ? "check" : "x"} size={14} class="mt-[3px] shrink-0" />
-                      <span class="tabular-nums {r.ok ? '' : 'w-56 whitespace-normal text-pretty'}">{summary(r)}</span>
-                    </span>
-                    <span class="ps-5 text-xs text-muted-foreground tabular-nums">{detail(r)}</span>
+              <TableCell class="whitespace-nowrap text-muted-foreground @max-2xl/feed:hidden">{intervalText(f.interval)}</TableCell>
+              <TableCell class="min-w-60 whitespace-normal @max-md/feed:hidden">
+                {#if r}
+                  <span class="flex items-start gap-1.5 {r.ok ? '' : 'text-destructive'}" title="{fullFmt.format(new Date(r.at))}{detail(r) ? `, ${detail(r)}` : ''}">
+                    <Icon name={r.ok ? "check" : "x"} size={14} class="mt-[3px] shrink-0" />
+                    <span class="text-pretty tabular-nums">{summary(r)}, {ago(r.at)}</span>
                   </span>
                 {:else}
                   <span class="text-muted-foreground">Not run yet</span>
@@ -379,11 +398,11 @@ function detail(r) {
               <TableCell class="ps-1 pe-2.5">
                 <Menu width="w-44">
                   {#snippet trigger(props)}
-                    <Button {...props} variant="ghost" size="sm" icon aria-label="More for {f.name}">
+                    <Button {...props} variant="ghost" size="sm" icon class="-me-2" aria-label="More for {f.name}">
                       <Icon name="more" size={16} stroke={3} />
                     </Button>
                   {/snippet}
-                  <MenuItem icon="refresh" disabled={running[f.id]} onselect={() => run(f)}>Run now</MenuItem>
+                  <MenuItem icon="play" disabled={running[f.id]} onselect={() => run(f)}>Run now</MenuItem>
                   <MenuItem icon="edit" onselect={() => startEdit(f)}>Edit</MenuItem>
                   <MenuItem icon="key" onselect={() => rotate(f)}>Rotate secret</MenuItem>
                   <MenuSeparator />
@@ -397,84 +416,74 @@ function detail(r) {
       </div>
     </div>
   {/if}
+  </div>
 </Group>
 
 {#if editing}
-  <Dialog title={editing.id ? "Edit feed" : "Add feed"} size="md" onclose={() => (editing = null)}>
+  <Dialog title={editing.id ? "Edit feed" : "Add feed"} size="md" bind:open={formOpen}>
     <form
       id="feedForm"
-      class="flex flex-col gap-4"
+      class="flex flex-col gap-4 pb-2"
       novalidate
       onsubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
-      <Field label="Name" for="feedName">
-        <Input id="feedName" type="text" maxlength="60" autocomplete="off" placeholder="Banned users" invalid={editing.field === "name"} aria-describedby={editing.field === "name" && editing.error ? "feedError" : undefined} bind:value={editing.name} />
+      <Field label="Name" for="feedName" error={said("name")}>
+        <Input id="feedName" type="text" maxlength="60" autocomplete="off" placeholder="Banned users" invalid={editing.field === "name"} aria-describedby={editing.field === "name" ? "feedName-error" : undefined} oninput={() => fixed("name")} bind:value={editing.name} />
       </Field>
-      <Field label="URL" for="feedUrl">
-        <Input id="feedUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/cap/bans.txt" invalid={editing.field === "url"} aria-describedby={editing.field === "url" && editing.error ? "feedError" : undefined} bind:value={editing.url} />
+      <Field label="URL" for="feedUrl" error={said("url")}>
+        <Input id="feedUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/cap/bans.txt" invalid={editing.field === "url"} aria-describedby={editing.field === "url" ? "feedUrl-error" : undefined} oninput={() => fixed("url")} bind:value={editing.url} />
       </Field>
       <div class="grid gap-4 sm:grid-cols-2">
-        <Field label="Format" for="feedFormat">
-          <Select id="feedFormat" class="w-full" options={FORMATS} aria-invalid={editing.field === "format"} aria-describedby={editing.field === "format" && editing.error ? "feedError" : undefined} bind:value={editing.format} />
+        <Field label="Format" for="feedFormat" error={said("format")}>
+          <Select id="feedFormat" class="w-full" options={FORMATS} aria-invalid={editing.field === "format"} aria-describedby={editing.field === "format" ? "feedFormat-error" : undefined} bind:value={editing.format} />
         </Field>
-        <Field label="Entries are" for="feedKind">
-          <Select id="feedKind" class="w-full" options={KINDS} aria-invalid={editing.field === "kind"} aria-describedby={editing.field === "kind" && editing.error ? "feedError" : undefined} bind:value={editing.kind} />
+        <Field label="Entries are" for="feedKind" error={said("kind")}>
+          <Select id="feedKind" class="w-full" options={KINDS} aria-invalid={editing.field === "kind"} aria-describedby={editing.field === "kind" ? "feedKind-error" : undefined} bind:value={editing.kind} />
         </Field>
-        <Field label="Action" for="feedAction">
-          <Select id="feedAction" class="w-full" options={ACTIONS} aria-invalid={editing.field === "action"} aria-describedby={editing.field === "action" && editing.error ? "feedError" : undefined} bind:value={editing.action} />
+        <Field label="Action" for="feedAction" error={said("action")}>
+          <Select id="feedAction" class="w-full" options={ACTIONS} aria-invalid={editing.field === "action"} aria-describedby={editing.field === "action" ? "feedAction-error" : undefined} bind:value={editing.action} />
         </Field>
-        <Field label="Check" for="feedInterval">
-          <Select id="feedInterval" class="w-full" options={intervalOptions(editing.interval)} aria-invalid={editing.field === "interval"} aria-describedby={editing.field === "interval" && editing.error ? "feedError" : undefined} bind:value={editing.interval} />
+        <Field label="Check" for="feedInterval" error={said("interval")}>
+          <Select id="feedInterval" class="w-full" options={intervalOptions(editing.interval)} aria-invalid={editing.field === "interval"} aria-describedby={editing.field === "interval" ? "feedInterval-error" : undefined} bind:value={editing.interval} />
         </Field>
       </div>
-      <Field label="Authentication">
-        <div class="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2.5 text-sm">
-          <span class="flex items-center gap-2 font-medium"><Icon name="key" size={15} class="text-muted-foreground" />Signed by Cap, always on</span>
-          <span class="text-pretty text-muted-foreground">
-            {#if editing.id}
-              Signed with <code class="font-mono text-xs">{editing.secretHint}</code>. Rotate it from the feed's menu.
-            {:else}
-              You get the signing secret when you add the feed. Return the list only to requests your server verifies.
-            {/if}
-            <a class="text-foreground underline underline-offset-2" href="{DOCS}#check-the-signature" target="_blank" rel="noopener">How to check it</a>
-          </span>
+      <Field error={said("headers")}>
+        <div class="flex min-h-5 items-center justify-between gap-2">
+          <span class="text-sm font-medium">Extra headers</span>
+          {#if editing.headers.length < 10}
+            <Button size="sm" variant="ghost" class="-my-2 -me-2 ps-1.5" onclick={() => (editing.headers = [...editing.headers, { name: "", value: "" }])}>
+              <Icon name="plus" size={14} />
+              Add header
+            </Button>
+          {/if}
         </div>
+        {#each editing.headers as h, i (h)}
+          <div class="grid" transition:unfold><div class="min-h-0 min-w-0"><div class="flex gap-2">
+            <Input id="feedHeaderName-{i}" type="text" class="max-w-32 shrink-0 sm:max-w-40" aria-label="Header name" autocomplete="off" placeholder="X-Tenant" bind:value={h.name} />
+            <Input type="text" class="min-w-0 flex-1" aria-label="Header value" autocomplete="off" placeholder={h.saved ? "Saved, leave blank to keep" : "Value"} bind:value={h.value} />
+            <Button variant="ghost" icon aria-label="Remove header" onclick={() => (editing.headers = editing.headers.filter((x) => x !== h))}>
+              <Icon name="x" size={16} />
+            </Button>
+          </div></div></div>
+        {/each}
       </Field>
-      {#if editing.showHeaders}
-        <Field label="Extra headers">
-          <div class="flex flex-col gap-2">
-            {#each editing.headers as h, i (i)}
-              <div class="flex gap-2">
-                <Input type="text" class="w-40 shrink-0" aria-label="Header name" autocomplete="off" placeholder="X-Tenant" bind:value={h.name} />
-                <Input type="text" class="min-w-0 flex-1" aria-label="Header value" autocomplete="off" placeholder={h.saved ? "Saved, leave blank to keep" : "Value"} bind:value={h.value} />
-                <Button variant="ghost" icon aria-label="Remove header" onclick={() => (editing.headers = editing.headers.toSpliced(i, 1))}>
-                  <Icon name="x" size={16} />
-                </Button>
-              </div>
-            {/each}
-            {#if editing.headers.length < 10}
-              <Button size="sm" variant="link" class="w-max px-0" onclick={() => (editing.headers = [...editing.headers, { name: "", value: "" }])}>Add a header</Button>
-            {/if}
-          </div>
-        </Field>
-      {:else}
-        <Button size="sm" variant="link" class="w-max px-0" onclick={() => {
-          editing.headers = [{ name: "", value: "" }];
-          editing.showHeaders = true;
-        }}>Add a header</Button>
+      {#if editing.id}
+        <p class="text-sm text-pretty text-muted-foreground">
+          Cap signs every request with <code class="font-mono text-xs">{editing.secretHint}</code>.
+          <a class="text-foreground underline underline-offset-2" href="{DOCS}#check-the-signature" target="_blank" rel="noopener">How to check the signature</a>
+        </p>
       {/if}
-      {#if resets}
+      <Unfold open={resets}>
         <p class="text-sm text-pretty text-warning-ink">Cap removes this feed's current entries and fetches it again with the new setting.</p>
-      {/if}
-      {#if editing.error}<p id="feedError" class="text-sm text-destructive" role="alert">{editing.error}</p>{/if}
+      </Unfold>
+      <Unfold open={!!editing.error && !editing.field}><p class="text-sm text-destructive" role="alert">{editing.error}</p></Unfold>
     </form>
     {#snippet footer()}
-      <Button disabled={editing.busy} onclick={() => (editing = null)}>Cancel</Button>
-      <Button variant="primary" type="submit" form="feedForm" disabled={editing.busy} aria-busy={editing.busy}>
-        {#if editing.busy}<Spinner class="size-3.5" label="Saving feed" />{/if}
+      <Button disabled={editing.busy} onclick={() => (formOpen = false)}>Cancel</Button>
+      <Button variant="primary" type="submit" form="feedForm" loading={editing.busy}>
         {editing.id ? "Save feed" : "Add feed"}
       </Button>
     {/snippet}
@@ -487,16 +496,16 @@ function detail(r) {
     title={secret.rotated ? "New signing secret" : "Feed added"}
     description="Copy the signing secret now. Cap only shows it once."
     size="md"
-    onclose={() => (secret = null)}
+    bind:open={secretOpen}
   >
     <Field label="Signing secret">
-      <CopyText value={secret.value} label="Copy secret" />
+      <CopyText fit value={secret.value} label="Copy secret" />
     </Field>
     <p class="text-sm text-pretty text-muted-foreground">
       Check this signature on your server before returning the list. <a class="text-foreground underline underline-offset-2" href="{DOCS}#check-the-signature" target="_blank" rel="noopener">How to check it</a>
     </p>
     {#snippet footer()}
-      <Button variant="primary" onclick={() => (secret = null)}>Done</Button>
+      <Button variant="primary" onclick={() => (secretOpen = false)}>Done</Button>
     {/snippet}
   </Dialog>
 {/if}

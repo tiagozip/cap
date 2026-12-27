@@ -1,6 +1,7 @@
 <script>
-import { MESSAGE_COLORS } from "../../../../src/policy/webhook-services.js";
+import { MESSAGE_COLORS } from "../../../../src/policy/webhook-message.js";
 import { highlight } from "../../lib/highlight.js";
+import { locale } from "../../lib/locale.js";
 import ServiceIcon from "./ServiceIcon.svelte";
 
 let { service, name, items = [], url = "", config = {} } = $props();
@@ -35,7 +36,10 @@ const accentOf = (m) =>
   `#${(MESSAGE_COLORS[m.level] ?? MESSAGE_COLORS.info).toString(16).padStart(6, "0")}`;
 const logo = new URL("public/logo-small.webp", document.baseURI).toString();
 const timeOf = (m) =>
-  new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  new Date(m.at).toLocaleTimeString(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 const host = $derived.by(() => {
   try {
     return new URL(url).host;
@@ -78,11 +82,19 @@ const severityColor = $derived(
   </span>
 {/snippet}
 
+{#snippet title(message)}
+  <span class="font-semibold {message.link ? 'text-brand-ink' : ''}">{message.title}</span>
+{/snippet}
+
+{#snippet plain(message)}
+  {#if message.plain}<span class="text-pretty whitespace-pre-line text-foreground/85">{message.plain}</span>{/if}
+{/snippet}
+
 <div class="flex flex-col gap-4 text-[13px] leading-snug {surface ? 'rounded-xl bg-muted/60 px-4 py-3.5' : ''}">
-  {#each items as { message, payload }, i (i)}
+  {#each items as { id, message, payload } (id)}
     {@const accent = accentOf(message)}
     {@const time = timeOf(message)}
-    <div class="wh-msg flex min-w-0 flex-col">
+    <div class="flex min-w-0 flex-col">
       {@render one(message, payload, accent, time)}
     </div>
   {/each}
@@ -95,8 +107,8 @@ const severityColor = $derived(
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         {@render sender(time)}
         <div class="flex flex-col gap-2 rounded-[4px] border-s-4 bg-foreground/[0.045] py-2.5 ps-3 pe-3.5" style:border-color={accent}>
-          <span class="font-semibold">{message.title}</span>
-          <span class="text-pretty text-foreground/85">{message.plain}</span>
+          {@render title(message)}
+          {@render plain(message)}
           {#if message.fields.length}
             <div class="grid grid-cols-2 gap-x-3 gap-y-2">
               {#each message.fields.slice(0, 8) as [k, v] (k + v)}
@@ -107,7 +119,7 @@ const severityColor = $derived(
               {/each}
             </div>
           {/if}
-          <span class="text-[11px] text-muted-foreground">{message.footer} • Today at {time}</span>
+          <span class="text-[11px] text-muted-foreground">Today at {time}</span>
         </div>
       </div>
     </div>
@@ -116,8 +128,8 @@ const severityColor = $derived(
       {@render avatar(false)}
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         {@render sender(time)}
-        <span class="font-semibold">{message.title}</span>
-        <span class="text-pretty text-foreground/85">{message.plain}</span>
+        {@render title(message)}
+        {@render plain(message)}
         {#if message.fields.length}
           <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-1.5 border-s-[3px] ps-3" style:border-color={accent}>
             {#each message.fields.slice(0, 8) as [k, v] (k + v)}
@@ -139,7 +151,7 @@ const severityColor = $derived(
           <span class="h-1 w-full" style:background={accent}></span>
           <div class="flex flex-col gap-2 px-3.5 pb-3">
             <span class="text-[15px] font-semibold">{message.title}</span>
-            <span class="text-pretty text-foreground/85">{message.plain}</span>
+            {@render plain(message)}
             {#if message.fields.length}
               <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
                 {#each message.fields.slice(0, 8) as [k, v] (k + v)}
@@ -148,6 +160,7 @@ const severityColor = $derived(
                 {/each}
               </dl>
             {/if}
+            {#if message.link}<span class="self-start rounded-md border border-border px-2 py-1 text-xs font-medium">{message.link.label}</span>{/if}
           </div>
         </div>
       </div>
@@ -156,9 +169,9 @@ const severityColor = $derived(
     <div class="flex items-end gap-2">
       {@render avatar()}
       <div class="flex max-w-[92%] min-w-0 flex-col gap-1 rounded-2xl rounded-bl-md bg-foreground/[0.06] px-3.5 py-2.5">
-        <span class="text-xs font-semibold" style:color={accent}>Cap</span>
-        <span class="font-semibold">{message.title}</span>
-        <span class="text-pretty text-foreground/85">{message.plain}</span>
+        <span class="text-xs font-semibold text-muted-foreground">Cap</span>
+        {@render title(message)}
+        {@render plain(message)}
         {#if message.fields.length}
           <span class="mt-1 flex flex-col">
             {#each message.fields.slice(0, 8) as [k, v] (k + v)}
@@ -177,7 +190,7 @@ const severityColor = $derived(
         <span class="text-xs text-muted-foreground">now</span>
       </div>
       <span class="font-semibold">{message.title}</span>
-      <span class="line-clamp-4 text-pretty whitespace-pre-line text-foreground/85">{service === "ifttt" ? message.plain : message.body}</span>
+      <span class="line-clamp-4 text-pretty whitespace-pre-line text-foreground/85">{service === "ifttt" ? [message.plain, message.link?.url].filter(Boolean).join("\n") : message.details}</span>
     </div>
   {:else if family === "incident"}
     <div class="flex flex-col gap-2.5 rounded-lg border border-border bg-background p-3.5">
@@ -186,7 +199,7 @@ const severityColor = $derived(
         <span class="rounded-[4px] bg-foreground/8 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Open</span>
         <span class="ms-auto text-xs text-muted-foreground tabular-nums">{time}</span>
       </div>
-      <span class="font-semibold">{service === "pagerduty" ? `${message.title}: ${message.plain}` : message.title}</span>
+      <span class="font-semibold">{service === "pagerduty" && message.plain ? `${message.title}: ${message.plain}` : message.title}</span>
       <span class="text-xs text-muted-foreground">Source: {message.source}</span>
       {#if message.fields.length}
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-border pt-2.5">
@@ -200,7 +213,7 @@ const severityColor = $derived(
   {:else if family === "sms"}
     <div class="flex flex-col items-start gap-1">
       <span class="ps-1 text-xs text-muted-foreground">Text Message, Today {time}</span>
-      <span class="max-w-[88%] rounded-[18px] rounded-bl-md bg-foreground/[0.08] px-3.5 py-2 text-pretty whitespace-pre-line">{message.title}{"\n"}{message.plain}</span>
+      <span class="max-w-[88%] rounded-[18px] rounded-bl-md bg-foreground/[0.08] px-3.5 py-2 text-pretty whitespace-pre-line">{[message.title, message.plain, message.link?.url].filter(Boolean).join("\n")}</span>
     </div>
   {:else}
     <div class="flex flex-col overflow-hidden rounded-lg border border-border bg-background font-mono text-xs">

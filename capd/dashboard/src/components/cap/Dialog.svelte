@@ -19,6 +19,9 @@ let {
   overlay,
   dim = false,
   guard = false,
+  header,
+  action,
+  onOpenAutoFocus,
   children,
 } = $props();
 
@@ -27,17 +30,21 @@ let edge = $state({ top: false, bottom: false });
 
 const watchEdges = (el) => {
   const measure = () => {
-    edge = {
-      top: el.scrollTop > 0,
-      bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1,
-    };
+    const top = el.scrollTop > 0;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    if (top === edge.top && bottom === edge.bottom) return;
+    edge = { top, bottom };
   };
-  measure();
   el.addEventListener("scroll", measure, { passive: true });
   const resize = new ResizeObserver(measure);
-  resize.observe(el);
-  const mutate = new MutationObserver(measure);
-  mutate.observe(el, { childList: true, subtree: true });
+  const watch = () => {
+    resize.disconnect();
+    resize.observe(el);
+    for (const child of el.children) resize.observe(child);
+  };
+  watch();
+  const mutate = new MutationObserver(watch);
+  mutate.observe(el, { childList: true });
   return () => {
     el.removeEventListener("scroll", measure);
     resize.disconnect();
@@ -66,18 +73,23 @@ const widths = {
   }}
 >
   <DialogContent
-    class="flex max-h-[calc(100dvh-2rem)] flex-col {widths[size]} {dim ? 'z-[93]' : ''}"
-    overlayClass={dim ? "z-[92] bg-black/60 backdrop-blur-[3px] dark:bg-black/75" : undefined}
+    class="flex max-h-[calc(100dvh-1rem-var(--keyboard,0px))] sm:max-h-[calc(100dvh-2rem)] flex-col {widths[size]} {dim ? 'z-[93]' : ''}"
+    overlayClass={dim ? "z-[92] bg-black/60 dark:bg-black/75" : undefined}
+    {onOpenAutoFocus}
     interactOutsideBehavior={guard ? "ignore" : "close"}
   >
-    <DialogHeader class={bare ? "sr-only" : "pe-8"}>
-      <DialogTitle class="text-balance">{title}</DialogTitle>
+    {#if action}
+      <div class="absolute end-14 top-5 max-sm:top-4">{@render action()}</div>
+    {/if}
+    <DialogHeader class={bare ? "sr-only" : action ? "pe-28" : "pe-8"}>
+      <DialogTitle class={header ? "sr-only" : "text-balance"}>{title}</DialogTitle>
+      {@render header?.()}
       {#if description}
         <DialogDescription class="text-pretty">{description}</DialogDescription>
       {/if}
     </DialogHeader>
     {#if children}
-      <div {@attach watchEdges} class="-mx-7 -my-1 flex min-h-0 flex-col gap-4 overflow-y-auto border-y px-7 py-1 {edge.top ? 'border-t-border' : 'border-t-transparent'} {edge.bottom ? 'border-b-border' : 'border-b-transparent'}">
+      <div {@attach watchEdges} class="-mx-7 -my-1 flex max-sm:-mx-5 min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto border-y ps-7 scroll-end-7 py-1 max-sm:ps-5 max-sm:scroll-end-5 {edge.top ? 'border-t-border' : 'border-t-transparent'} {edge.bottom ? 'border-b-border' : 'border-b-transparent'}">
         {@render children()}
       </div>
     {/if}

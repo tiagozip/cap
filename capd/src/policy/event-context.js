@@ -1,5 +1,6 @@
+import { scopeOf } from "../account/scope.js";
 import { getPublicSettings, getQueries } from "../events/index.js";
-import { listLists, matchList } from "./lists.js";
+import { matchList, projectLists } from "./lists.js";
 import { eventContext } from "./preview.js";
 import { getRules, ruleHits } from "./rules.js";
 
@@ -52,7 +53,7 @@ export async function eventContextDetail(siteKey, id, { scoped = false } = {}) {
             filters: [{ field: "ip", value: event.ip }],
           })
         : null,
-      scoped ? [] : listLists(),
+      scoped ? [] : scopeOf(siteKey).then(projectLists),
       getRules(siteKey),
     ]);
   const onLists = [];
@@ -71,8 +72,9 @@ export async function eventContextDetail(siteKey, id, { scoped = false } = {}) {
   const matching = [];
   if (event.type === "challenge" || event.type === "redeem") {
     for (const rule of rules) {
+      if (rule.accountStage) continue;
       if (stage === "challenge" && !rule.requestOnly) continue;
-      if (!(await ruleHits(rule, ctx))) continue;
+      if (!(await ruleHits(rule, ctx, stage))) continue;
       matching.push({
         id: rule.id,
         name: rule.name,

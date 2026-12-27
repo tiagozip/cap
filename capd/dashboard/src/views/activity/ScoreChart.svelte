@@ -1,6 +1,7 @@
 <script>
 import { Button } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { nf } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import Bars from "./Bars.svelte";
@@ -12,7 +13,6 @@ const MIN = 40;
 
 const config = $derived(app.key?.config ?? {});
 const current = $derived(Math.round((config.behaviorThreshold ?? 0.75) * 100));
-const blocking = $derived(config.behavior === "block");
 
 let threshold = $state(null);
 let plot = $state();
@@ -42,22 +42,13 @@ const bins = $derived.by(() => {
 
 const at = $derived.by(() => {
   let caught = 0;
-  let through = 0;
-  let total = 0;
   let now = 0;
   for (const r of rows) {
-    total += r.n;
     if (r.b >= current) now += r.n;
-    if (r.b < t) continue;
-    caught += r.n;
-    if (r.outcome !== "block") through += r.n;
+    if (r.b >= t) caught += r.n;
   }
-  return { caught, through, total, change: caught - now };
+  return { caught, change: caught - now };
 });
-
-const nf = new Intl.NumberFormat();
-const pct = (n) =>
-  at.total ? `${Math.round((n / at.total) * 1000) / 10}%` : "0%";
 
 const toValue = (clientX) => {
   const rect = plot.getBoundingClientRect();
@@ -103,19 +94,19 @@ const apply = async () => {
   }
   app.key.config = { ...app.key.config, ...patch };
   threshold = null;
-  toast(`Cap now acts on scores of ${t}% and up`);
+  toast(`Threshold set to ${Math.round(value * 100)}%`);
 };
 </script>
 
 {#snippet overlay()}
-  <div data-bone="ignore" class="pointer-events-none absolute inset-y-0 end-0 bg-destructive/[0.06] transition-[left] duration-150 ease-(--ease-out) motion-reduce:transition-none" style:left="{t}%"></div>
+  <div class="pointer-events-none absolute inset-y-0 end-0 bg-destructive/[0.06]" style:left="{t}%"></div>
   {#if t !== current}
-    <div data-bone="ignore" class="pointer-events-none absolute inset-y-0 border-s border-dashed border-faint-foreground/60" style:left="{current}%">
-      <span class="absolute bottom-1 start-1 rounded-[4px] bg-background px-1 text-[11px] whitespace-nowrap text-muted-foreground">Now {current}%</span>
+    <div class="pointer-events-none absolute inset-y-0 border-s border-dashed border-faint-foreground/60" style:left="{current}%">
+      <span class="absolute top-4 start-1 rounded-[4px] bg-background px-1 text-[11px] whitespace-nowrap text-muted-foreground">Now {current}%</span>
     </div>
   {/if}
-  <div data-bone="ignore"
-    class="absolute inset-y-0 -ms-2.5 flex w-5 cursor-ew-resize justify-center outline-none transition-[left] duration-150 ease-(--ease-out) motion-reduce:transition-none focus-visible:[&>.grip]:ring-2 focus-visible:[&>.grip]:ring-ring focus-visible:[&>.grip]:ring-offset-2 focus-visible:[&>.grip]:ring-offset-card {dragging ? 'duration-0' : ''}"
+  <div
+    class="absolute inset-y-0 -ms-2.5 flex w-5 cursor-ew-resize justify-center outline-none focus-visible:[&>.grip]:ring-2 focus-visible:[&>.grip]:ring-ring focus-visible:[&>.grip]:ring-offset-2 focus-visible:[&>.grip]:ring-offset-card"
     style:left="{t}%"
     role="slider"
     tabindex="0"
@@ -147,25 +138,14 @@ const apply = async () => {
   empty="No scored solves in this period"
 />
 
-<div class="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4" class:hidden={!at.total && t === current}>
-  <p class="max-w-md text-sm text-pretty text-muted-foreground" role="status">
-    {#if at.total && t !== current}
-      At {t}%, Cap would act on <span class="font-medium text-foreground tabular-nums">{nf.format(at.caught)}</span> solves ({pct(at.caught)}){#if at.change}, <span class="font-medium text-foreground tabular-nums">{nf.format(Math.abs(at.change))}</span> {at.change > 0 ? "more" : "fewer"} than at {current}%{/if}.
-    {:else if at.total}
-      <span class="font-medium text-foreground tabular-nums">{nf.format(at.caught)}</span> solves scored {t}% or more ({pct(at.caught)}).
-      {#if at.through}
-        <span class="font-medium text-foreground tabular-nums">{nf.format(at.through)}</span> of them got through{blocking ? "" : " because behavior checks only report right now"}.
-      {:else}
-        Cap blocked all of them.
-      {/if}
-    {/if}
-  </p>
-  <div class="flex items-center gap-2">
-    {#if t !== current}
-      <Button size="sm" disabled={saving} onclick={apply}>{saving ? "Saving" : `Use ${t}%`}</Button>
-    {/if}
+{#if t !== current}
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+    <p class="max-w-md text-sm text-pretty text-muted-foreground" role="status">
+      At {t}%, Cap would act on <span class="font-medium text-foreground tabular-nums">{nf.format(at.caught)}</span> solves{#if at.change}, <span class="font-medium text-foreground tabular-nums">{nf.format(Math.abs(at.change))}</span> {at.change > 0 ? "more" : "fewer"} than at {current}%{/if}.
+    </p>
+    <Button size="sm" disabled={saving} aria-busy={saving} onclick={apply}>Use {t}%</Button>
   </div>
-</div>
+{/if}
 
 <style>
   .grip {

@@ -1,69 +1,15 @@
 @layer base {
-  *,
-  :after,
-  :before,
-  ::backdrop {
-    box-sizing: border-box;
-    border: 0 solid;
-    margin: 0;
-    padding: 0;
-  }
-  button,
-  input,
-  select,
-  optgroup,
-  textarea {
-    font: inherit;
-    font-feature-settings: inherit;
-    font-variation-settings: inherit;
-    letter-spacing: inherit;
-    color: inherit;
-    opacity: 1;
-    background-color: #0000;
-    border-radius: 0;
-  }
-  ::-webkit-datetime-edit-year-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-month-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-day-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-hour-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-minute-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-second-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-millisecond-field {
-    padding-block: 0;
-  }
-  ::-webkit-datetime-edit-meridiem-field {
-    padding-block: 0;
-  }
-  button,
-  input:where([type="button"], [type="reset"], [type="submit"]) {
-    appearance: button;
-  }
-  ::-webkit-inner-spin-button {
-    height: auto;
-  }
-  ::-webkit-outer-spin-button {
-    height: auto;
-  }
   * {
     border-color: var(--border);
     outline-color: var(--ring);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
   }
-  @supports (color: color-mix(in lab, red, red)) {
-    * {
-      outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
-    }
+  img[src*="/assets/flags/"] {
+    outline: 1px solid rgb(0 0 0 / 0.1);
+    outline-offset: -1px;
+  }
+  .dark img[src*="/assets/flags/"] {
+    outline-color: rgb(255 255 255 / 0.1);
   }
   button:not(:disabled, [aria-disabled="true"]),
   select:not(:disabled),
@@ -122,83 +68,11 @@
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--scrollbar-thumb-hover);
   }
-  .sliding-tab-pill {
-    transition:
-      transform var(--tabs-duration) var(--tabs-ease),
-      width var(--tabs-duration) var(--tabs-ease);
-    will-change: transform, width;
-  }
-  .sliding-tab-face {
-    background-color: var(--background);
-    box-shadow:
-      0 0 0 0.5px #0000000a,
-      0 1px 2px #0000000f;
-  }
-  .dark .sliding-tab-face {
-    background-color: var(--muted);
-  }
-  @supports (color: color-mix(in lab, red, red)) {
-    .dark .sliding-tab-face {
-      background-color: color-mix(
-        in oklch,
-        var(--muted),
-        var(--foreground) 16%
-      );
-    }
-  }
-  .dark .sliding-tab-face {
-    box-shadow: inset 0 0 0 1px #ffffff12;
-  }
-  .sliding-tab-active-label {
-    transition: clip-path var(--tabs-duration) var(--tabs-ease);
-    will-change: clip-path;
-  }
-  .sliding-tab-icon-slot {
-    transition: width var(--tabs-duration) var(--tabs-ease);
-  }
-  .sliding-tab-icon {
-    opacity: 0;
-    filter: blur(4px);
-    transition:
-      opacity calc(var(--tabs-duration) * 0.6) var(--tabs-ease),
-      scale calc(var(--tabs-duration) * 0.6) var(--tabs-ease),
-      filter calc(var(--tabs-duration) * 0.6) var(--tabs-ease);
-    scale: 0.25;
-  }
-  .sliding-tab-icon-slot[data-shown] .sliding-tab-icon {
-    opacity: 1;
-    filter: blur();
-    transition-duration: var(--tabs-duration);
-    scale: 1;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .sliding-tab-pill,
-    .sliding-tab-active-label,
-    .sliding-tab-icon-slot {
-      transition: none;
-    }
-    .sliding-tab-icon {
-      filter: none;
-      transition: opacity calc(var(--tabs-duration) * 0.6) linear;
-      scale: 1;
-    }
-  }
   html {
-    --lightningcss-light: initial;
-    --lightningcss-dark: ;
     color-scheme: light;
-    -webkit-text-size-adjust: 100%;
-    text-size-adjust: 100%;
-    -webkit-tap-highlight-color: transparent;
     font-synthesis-weight: none;
   }
   body {
-    background-color: var(--background);
-    --tw-font-weight: 400;
-    color: var(--foreground);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    font-family: var(--font-sans);
     font-weight: 400;
   }
   option,

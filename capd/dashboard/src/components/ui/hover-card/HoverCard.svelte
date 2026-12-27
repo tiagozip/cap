@@ -3,7 +3,7 @@ import { LinkPreview } from "bits-ui";
 
 let {
   open = $bindable(false),
-  openDelay = 500,
+  openDelay = 150,
   closeDelay = 150,
   ...rest
 } = $props();

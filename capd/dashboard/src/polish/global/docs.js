@@ -1,14 +1,13 @@
 export const DOCS = [
   ["Quickstart", "guide/", "Getting started", "install setup start"],
   ["Widget", "guide/widget.html", "Widget", "embed html attributes csp"],
-  ["Invisible mode", "guide/invisible.html", "Widget", "hidden background"],
   ["Floating mode", "guide/floating.html", "Widget", "popup button"],
   ["capd overview", "guide/capd/", "Server", "standalone docker server"],
   [
     "Configuration",
     "guide/capd/options.html",
     "Server",
-    "options env environment variables",
+    "options, env, environment variables, admin key, password, dashboard password, forgot password",
   ],
   [
     "Cloudflare Workers",
@@ -72,12 +71,6 @@ export const DOCS = [
   ["Gate configuration", "guide/gate/options.html", "Gate", "options"],
   ["Policies", "guide/gate/policies.html", "Gate", "rules"],
   ["Maze", "guide/gate/maze.html", "Gate", "tarpit crawlers"],
-  ["Core library", "guide/capjs-core.html", "Libraries", "capjs core"],
-  ["@cap.js/server", "guide/server.html", "Libraries", "node server library"],
-  ["Community libraries", "guide/community.html", "Libraries", "sdk"],
-  ["Server-side solver", "guide/solver.html", "Libraries", "solver node"],
-  ["How Cap works", "guide/workings.html", "How it works", "proof of work"],
-  ["HashWX", "guide/hashwx.html", "How it works", "proof of work wasm"],
   [
     "Instrumentation",
     "guide/instrumentation.html",
@@ -91,14 +84,5 @@ export const DOCS = [
     "errors",
   ],
   ["Error codes", "guide/error-codes.html", "How it works", "errors reasons"],
-  ["Effectiveness", "guide/effectiveness.html", "More", "bots"],
-  ["Feature comparison", "guide/alternatives.html", "More", "recaptcha"],
-  [
-    "Migrating from reCAPTCHA",
-    "guide/alternatives/migrate-from-recaptcha.html",
-    "More",
-    "google",
-  ],
-  ["Benchmark", "guide/benchmark.html", "More", "performance"],
   ["Compliance", "guide/compliance.html", "More", "gdpr privacy"],
 ];

@@ -19,7 +19,7 @@ try {
 
 describe("live events socket", () => {
   if (!redisAvailable) return;
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const port = 20_000 + Math.floor(Math.random() * 12_000);
   const base = `http://127.0.0.1:${port}`;
   const eventsDb = join(tmpdir(), `cap-live-${process.pid}`, "events.duckdb");
   let proc;
@@ -97,7 +97,7 @@ describe("live events socket", () => {
     ({ siteKey: otherKey } = await call("POST", "/server/keys", {
       name: "other",
     }));
-  });
+  }, 30_000);
 
   afterAll(async () => {
     proc?.kill();
@@ -166,6 +166,54 @@ describe("live events socket", () => {
     ).toBe(true);
     allowed.close();
   });
+
+  test("a whole project is heard only through keys the API key can read", async () => {
+    const { project } = await call("GET", `/server/projects/${siteKey}`);
+    const { siteKey: sibling } = await call("POST", "/server/keys", {
+      name: "sibling",
+      project: project?.id ?? siteKey,
+    });
+    const siblings = await call("GET", `/server/projects/${siteKey}`);
+    expect(siblings.project.keys.length).toBe(2);
+    const { apiKey } = await call("POST", "/server/settings/apikeys", {
+      name: "one key of the project",
+      siteKeys: [siteKey],
+    });
+    const whole = await connect({
+      authorization: bearer,
+      siteKey,
+      project: true,
+    });
+    const scoped = await connect({
+      authorization: `Bot ${apiKey}`,
+      siteKey,
+      project: true,
+    });
+    const heard = (ws) => ws.messages.some((m) => m.type === "events");
+    expect(
+      await waitFor(() => scoped.messages.some((m) => m.type === "ready")),
+    ).toBe(true);
+    await fetch(`${base}/${sibling}/challenge`, { method: "POST" });
+    expect(await waitFor(() => heard(whole))).toBe(true);
+    await Bun.sleep(300);
+    expect(heard(scoped)).toBe(false);
+    await fetch(`${base}/${siteKey}/challenge`, { method: "POST" });
+    expect(await waitFor(() => heard(scoped))).toBe(true);
+    whole.close();
+    scoped.close();
+  });
+
+  test("closed sockets free their place", async () => {
+    const hello = JSON.stringify({ authorization: bearer, siteKey });
+    const visit = () =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/server/live`);
+        ws.onopen = () => ws.send(hello);
+        ws.onmessage = () => ws.close();
+        ws.onclose = ({ code }) => resolve(code);
+      });
+    for (let i = 0; i < 510; i++) expect(await visit()).not.toBe(1013);
+  }, 60_000);
 
   test("caps unauthenticated sockets per IP without counting signed in ones", async () => {
     const signedIn = [];

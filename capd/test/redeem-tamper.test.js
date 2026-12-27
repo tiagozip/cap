@@ -30,6 +30,7 @@ if (!redisAvailable) {
   const SITE_A = `ta${tag}`;
   const SITE_B = `${SITE_A}b`;
   const SITE_AGENTS = `${SITE_A}g`;
+  const SITE_ALLOW = `${SITE_A}w`;
   const JWT_SECRET = "redeem-tamper-jwt-secret-32-bytes!!!!";
   const SECRET_A = "redeem-tamper-secret-a";
   const SECRET_B = "redeem-tamper-secret-b";
@@ -38,6 +39,14 @@ if (!redisAvailable) {
     [SITE_A, SECRET_A],
     [SITE_B, SECRET_B],
     [SITE_AGENTS, SECRET_A, { blockAgents: "all" }],
+    [
+      SITE_ALLOW,
+      SECRET_A,
+      {
+        blockAutomatedBrowsers: true,
+        signalActions: { csp_eval_blocked: "allow" },
+      },
+    ],
   ]) {
     await db.send("HSET", [
       `key:${key}`,
@@ -64,6 +73,7 @@ if (!redisAvailable) {
       `key:${SITE_A}`,
       `key:${SITE_B}`,
       `key:${SITE_AGENTS}`,
+      `key:${SITE_ALLOW}`,
     ]);
   });
 
@@ -410,7 +420,7 @@ if (!redisAvailable) {
           protocol: "sha256-pow",
           challengeCount: 1,
           saltSize: 8,
-          difficulty: 1,
+          difficulty: 6,
           instrumentation: false,
           behavior: "off",
         }),
@@ -435,6 +445,60 @@ if (!redisAvailable) {
       await db.send("DEL", [`key:${key}`]);
     });
 
+    test("a browser check that couldn't run keeps the reason the widget sent", async () => {
+      const { onEvent } = await import("../src/events/index.js");
+      const { createHash } = await import("node:crypto");
+      const events = [];
+      const stop = onEvent((e) => events.push(e));
+      const hex = (seed, length) => {
+        let state = 2166136261;
+        for (const c of seed)
+          state = Math.imul(state ^ c.charCodeAt(0), 16777619);
+        state >>>= 0;
+        let out = "";
+        while (out.length < length) {
+          state ^= state << 13;
+          state ^= state >>> 17;
+          state ^= state << 5;
+          state >>>= 0;
+          out += state.toString(16).padStart(8, "0");
+        }
+        return out.slice(0, length);
+      };
+      const send = async (extra) => {
+        const { body } = await post(`/${SITE_A}/challenge`, {});
+        const salt = hex(`${body.token}1`, 8);
+        const target = hex(`${body.token}1d`, 1);
+        let nonce = 0;
+        while (
+          !createHash("sha256")
+            .update(salt + nonce)
+            .digest("hex")
+            .startsWith(target)
+        )
+          nonce++;
+        const r = await post(`/${SITE_A}/redeem`, {
+          token: body.token,
+          solutions: [nonce],
+          ...extra,
+        });
+        expect(r.status).toBe(403);
+        expect(r.body.success).not.toBe(true);
+        expect(r.body.token).toBeUndefined();
+        expect(r.body.instr_error).toBe(true);
+        return events.findLast((e) => e.type === "redeem").reason;
+      };
+      try {
+        expect(await send({ instr_error: "csp_blocked" })).toBe(
+          "instr_csp_blocked",
+        );
+        expect(await send({ instr_error: "made up" })).toBe("instr_failed");
+        expect(await send({})).toBe("instr_missing");
+      } finally {
+        stop();
+      }
+    });
+
     test("agent-blocking keys reject isolated and legacy frames without behavior scoring", async () => {
       expect((await redeem(SITE_A, {}, { is: 1 })).status).toBe(200);
       const isolated = await redeem(SITE_AGENTS, {}, { is: 1 });
@@ -444,6 +508,20 @@ if (!redisAvailable) {
       expect(legacy.status).toBe(403);
       expect(legacy.body.reason).toBe("instr_widget_outdated");
       expect((await redeem(SITE_AGENTS)).status).toBe(200);
+    });
+
+    test("an allowed signal gets a solve through a key that blocks automation", async () => {
+      const { body } = await post(`/${SITE_ALLOW}/challenge`, {});
+      const claims = JSON.parse(
+        Buffer.from(body.token.split(".")[1], "base64url").toString(),
+      );
+      expect(claims.x.df).toBe(1);
+      const blocked = await redeem(SITE_ALLOW, {}, {}, { df: 1 });
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.reason).toBe("automated_browser_detected");
+      const allowed = await redeem(SITE_ALLOW, {}, { ce: 1 }, { df: 1 });
+      expect(allowed.status).toBe(200);
+      expect(allowed.body.token).toBeString();
     });
   });
 }

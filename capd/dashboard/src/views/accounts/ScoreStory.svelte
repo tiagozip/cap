@@ -1,159 +1,159 @@
 <script>
-import Icon from "../../components/Icon.svelte";
-import { fullFmt } from "../../lib/format.js";
+import { More, ScoreRing } from "../../components/cap/index.js";
 import { countryName } from "../../lib/geo.js";
 import { app, pageHref } from "../../lib/state.svelte.js";
-import { actionName, POLICY, signalName } from "../explore/fields.js";
-import { SCORE_MEANINGS, SCORES, scoreTone } from "./profile.js";
+import { readyEvent } from "../../polish/event-detail/known.js";
+import { signalName } from "../explore/fields.js";
+import { foldAt, SCORE_MEANINGS, SCORES, shortWhen } from "./profile.js";
 
-let {
-  explain,
-  scores,
-  kind = "user",
-  rules = {},
-  rangeLong,
-  onopen,
-} = $props();
+let { explain, scores, kind = "user", moment, onopen } = $props();
 
 const LIMIT = 6;
+let expanded = $state({});
 
-const place = (m) =>
-  [m.city, m.country && (countryName(m.country) || m.country)]
-    .filter(Boolean)
-    .join(", ");
+const placeOf = (p) =>
+  [p.city, countryName(p.country) || p.country].filter(Boolean).join(", ");
 
-const shortFmt = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-const evidence = (m) => {
-  const where = [place(m), m.org].filter(Boolean).join(", ");
-  const answer = POLICY[m.outcome];
-  return [
-    m.action && ["Event", actionName(m.action)],
-    where && ["From", where],
-    answer && [
-      "Decision",
-      answer[0],
-      answer[1],
-      m.rule && (rules[m.rule] ?? m.rule),
-    ],
-  ].filter(Boolean);
-};
-
-const moment = $derived(
-  SCORES.every(([id]) => !explain?.[id]?.latest?.factors?.length) &&
-    SCORES.some(
-      ([id]) =>
-        explain?.[id]?.peak?.factors?.length && explain[id].peak.value >= 40,
-    )
-    ? "peak"
-    : "latest",
-);
-
-const rows = $derived.by(() => {
-  const byFlag = new Map();
-  for (const [id] of SCORES)
-    for (const f of explain?.[id]?.[moment]?.factors ?? []) {
-      const row = byFlag.get(f.flag) ?? { flag: f.flag, weights: {}, top: 0 };
-      row.weights[id] = f.weight;
-      row.top = Math.max(row.top, f.weight);
-      byFlag.set(f.flag, row);
+const columns = $derived(
+  SCORES.map(([id, label]) => {
+    const pair = explain?.[id];
+    const m = pair?.[moment];
+    const now = pair?.latest?.value ?? scores?.[id]?.latest ?? null;
+    const signals = (m?.factors ?? [])
+      .map((f) => ({
+        name: signalName(f.flag),
+        points: f.points,
+        href: pageHref(
+          `/keys/${app.key.siteKey}/signals/${f.flag.slice(f.flag.indexOf(":") + 1)}`,
+        ),
+        note:
+          f.flag === "signal:impossible_travel" && m.cameFrom
+            ? `${placeOf(m.cameFrom)} to ${placeOf(m)}`
+            : null,
+      }))
+      .sort((a, b) => b.points - a.points);
+    const other = m
+      ? m.value - signals.reduce((sum, s) => sum + s.points, 0)
+      : 0;
+    if (other)
+      signals.push({
+        name:
+          id === "bot"
+            ? "Widget check"
+            : other < 0
+              ? "Code passed"
+              : "Other signals",
+        points: other,
+      });
+    const value = m?.value ?? now;
+    const total = signals.reduce((sum, x) => sum + Math.max(0, x.points), 0);
+    let from = 0;
+    for (const x of signals) {
+      x.size = total ? (Math.max(0, x.points) / total) * value : 0;
+      x.from = from;
+      from += x.size;
     }
-  return [...byFlag.values()].sort((a, b) => b.top - a.top);
+    return {
+      id,
+      label,
+      value,
+      now: moment === "peak" && m ? (now ?? 0) : null,
+      peak: moment === "peak" || pair?.peak?.value > now ? pair?.peak : null,
+      signals,
+      big: signals.length > 0,
+    };
+  }),
+);
+const big = $derived(columns.filter((c) => c.big));
+const small = $derived(columns.filter((c) => !c.big));
+const signed = (n) => (n < 0 ? `−${-n}` : n);
+let lit = $state(null);
+const light = (id, s) => ({
+  onpointerenter: (e) => {
+    if (e.pointerType !== "touch" && s.size) lit = { id, ...s };
+  },
+  onpointerleave: () => {
+    lit = null;
+  },
+  onfocusin: () => {
+    if (s.size) lit = { id, ...s };
+  },
+  onfocusout: () => {
+    lit = null;
+  },
 });
-
-const newest = $derived(
-  SCORES.map(([id]) => explain?.[id]?.latest)
-    .filter(Boolean)
-    .sort((a, b) => b.ts - a.ts)[0],
-);
-const source = $derived(
-  moment === "peak" ? (explain.account_takeover?.peak ?? newest) : newest,
-);
-
-const quietBot = $derived(
-  !!explain?.bot?.latest && !explain.bot.latest.factors.length,
-);
-
-const proof = $derived(SCORES.some(([id]) => explain?.[id]?.latest?.proof));
-
-const peaks = $derived(
-  moment === "latest"
-    ? SCORES.flatMap(([id, label]) => {
-        const pair = explain?.[id] ?? {};
-        return pair.peak && pair.latest && pair.peak.value > pair.latest.value
-          ? [{ id, label, value: pair.peak.value, at: pair.peak }]
-          : [];
-      })
-    : [],
-);
-
-let expanded = $state(false);
-const shown = $derived(expanded ? rows : rows.slice(0, LIMIT));
 </script>
 
-{#snippet when(m)}
-  <button type="button" class="inline-flex h-6 cursor-pointer items-center rounded-sm tabular-nums underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground" title="Open this event, {fullFmt.format(new Date(m.ts))}" onclick={() => onopen(m.source ?? m.id)}>{shortFmt.format(new Date(m.ts))}</button>
+{#snippet head(c)}
+  {@const on = lit?.id === c.id}
+  <div class="flex min-w-0 items-center gap-3 {c.big ? '@min-[30rem]:@max-[42rem]:flex-col @min-[30rem]:@max-[42rem]:items-start @min-[30rem]:@max-[42rem]:gap-2' : ''}">
+    <span class="dialed relative grid shrink-0" class:on>
+      <ScoreRing value={c.value} label={c.label} size="md" />
+      <svg class="absolute inset-0 {c.value >= 70 ? 'text-destructive' : c.value >= 40 ? 'text-warning' : 'text-success'}" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r="20.25" fill="none" stroke="currentColor" stroke-width="3.5" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray="{on ? lit.size : 0} 100" stroke-dashoffset={on ? -lit.from : 0} />
+      </svg>
+    </span>
+    <div class="flex min-w-0 flex-col">
+      <h3 class="text-sm/5 font-medium" title={SCORE_MEANINGS[kind][c.id]}>{c.label}</h3>
+      {#if c.peak}
+        <p class="text-xs/5 text-muted-foreground tabular-nums">{c.now == null ? `Peak ${c.peak.value} on` : "Peak on"} <button type="button" class="cursor-pointer rounded-sm underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground" title="Open this event" onpointerenter={() => readyEvent(app.key.siteKey, c.peak.source ?? c.peak.id)} onclick={() => onopen(c.peak.source ?? c.peak.id)}>{shortWhen.format(c.peak.ts)}</button>{#if c.now != null}, <span class="whitespace-nowrap">{c.now} now</span>{/if}</p>
+      {/if}
+    </div>
+  </div>
 {/snippet}
 
-<div class="flex flex-col gap-3">
-  {#if rows.length}
-    <table class="w-full text-[13px]">
-      <caption class="sr-only">Signals behind each score, with their weight from 0 to 100</caption>
-      <thead>
-        <tr class="text-xs text-muted-foreground">
-          <th scope="col" class="pb-1.5 text-left font-normal">Signal</th>
-          {#each SCORES as [id, label] (id)}
-            {@const value = moment === "peak" ? (explain?.[id]?.peak?.value ?? null) : (scores?.[id]?.latest ?? explain?.[id]?.latest?.value ?? null)}
-            <th id="why-{id}" scope="col" class="w-14 scroll-mt-20 pb-1.5 text-right font-normal sm:w-24" title={SCORE_MEANINGS[kind][id]}><span class="max-sm:block">{label}</span> <span class="tabular-nums {scoreTone(value)}">{value ?? ""}</span></th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each shown as row (row.flag)}
-          <tr class="border-t border-border/60">
-            <td class="py-1.5 pr-3"><a href={pageHref(`/keys/${app.key.siteKey}/signals/${row.flag.slice(row.flag.indexOf(':') + 1)}`)} class="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" title="Open {signalName(row.flag)}">{signalName(row.flag)}</a></td>
-            {#each SCORES as [id] (id)}
-              <td class="py-1.5 text-right tabular-nums {row.weights[id] == null ? 'text-faint-foreground' : ''}">{row.weights[id] ?? "0"}</td>
-            {/each}
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    {#if rows.length > LIMIT}
-      <button type="button" class="-mt-1 flex h-7 items-center gap-1 self-start rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>{expanded ? "Show fewer" : `Show all ${rows.length}`}<Icon name={expanded ? "up" : "down"} size={12} /></button>
-    {/if}
-  {:else}
-    <p id="why-account_takeover" class="scroll-mt-20 text-[13px] text-muted-foreground">No signal fired on the latest event{rangeLong ? ` in ${rangeLong}` : ""}.</p>
-  {/if}
+{#snippet name(s)}{#if s.href}<a href={s.href} class="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline">{s.name}</a>{:else}{s.name}{/if}{/snippet}
 
-  {#if source || peaks.length || quietBot || proof}
-    <dl class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-[13px]">
-      {#if source}
-        <dt class="text-muted-foreground">{moment === "peak" ? "Riskiest event" : "Latest event"}</dt>
-        <dd class="min-w-0">{@render when(source)}</dd>
-        {#each evidence(source) as [label, value, tone, rule] (label)}
-          <dt class="text-muted-foreground">{label}</dt>
-          <dd class="min-w-0 text-pretty"><span class={tone ?? ""}>{value}</span>{#if rule}{" by the rule "}<a href={pageHref(`/keys/${app.key.siteKey}/rules`)} class="rounded-sm underline decoration-current/30 underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-current" title="Open rules">{rule}</a>{/if}</dd>
+<div class="grid grid-cols-1 gap-x-6 gap-y-2.5 @min-[30rem]:grid-cols-3 @min-[42rem]:gap-x-10">
+  {#each big as c (c.id)}
+    {@const wide = big.length === 1}
+    {@const count = wide || expanded[c.id] ? c.signals.length : foldAt(c.signals.length, LIMIT)}
+    <div class="row-span-2 grid min-w-0 grid-rows-subgrid not-last:pb-4 @min-[30rem]:pb-0! {wide ? '@min-[30rem]:col-span-2' : ''}">
+      {@render head(c)}
+      <More class="self-start" more={count < c.signals.length} label="Show all {c.signals.length} {c.label.toLowerCase()} signals" onmore={() => (expanded[c.id] = true)}><ul class="text-[13px]/5 {wide ? 'gap-x-10 @min-[42rem]:columns-2' : ''}">
+        {#each c.signals.slice(0, count) as s (s.name)}
+          <li class="flex break-inside-avoid items-start justify-between gap-3 py-1" {...light(c.id, s)}>
+            <span class="min-w-0 text-pretty">
+              {@render name(s)}
+              {#if s.note}<span class="block text-xs text-muted-foreground">{s.note}</span>{/if}
+            </span>
+            <span class="shrink-0 font-medium tabular-nums">{signed(s.points)}</span>
+          </li>
         {/each}
-      {/if}
-      {#each peaks as p (p.id)}
-        <dt class="text-muted-foreground">{p.label} peak</dt>
-        <dd class="min-w-0"><span class="font-medium tabular-nums {scoreTone(p.value)}">{p.value}</span><span class="text-muted-foreground">,</span>{" "}{@render when(p.at)}</dd>
-      {/each}
-      {#if quietBot}
-        <dt class="text-muted-foreground">Bot score</dt>
-        <dd class="min-w-0 text-muted-foreground">From the widget's check of the browser</dd>
-      {/if}
-      {#if proof}
-        <dt class="text-muted-foreground">Owner proof</dt>
-        <dd class="min-w-0 text-muted-foreground">Code passed, takeover cut to a quarter</dd>
-      {/if}
-    </dl>
+      </ul></More>
+    </div>
+  {/each}
+  {#if big.length}
+    {#if small.length}<div class="row-span-2 flex min-w-0 flex-col gap-4">{#each small as c (c.id)}{@render head(c)}{/each}</div>{/if}
+  {:else}
+    {#each small as c (c.id)}{@render head(c)}{/each}
   {/if}
 </div>
+
+<style>
+  .dialed > svg {
+    opacity: 0;
+    transition: opacity 150ms var(--ease-out);
+  }
+
+  .dialed :global(.arc) {
+    transition: opacity 150ms var(--ease-out);
+  }
+
+  .on > svg {
+    opacity: 1;
+    transition-duration: 0ms;
+  }
+
+  .on :global(.arc) {
+    opacity: 0.25;
+    transition-duration: 0ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dialed > svg,
+    .dialed :global(.arc) {
+      transition: none;
+    }
+  }
+</style>

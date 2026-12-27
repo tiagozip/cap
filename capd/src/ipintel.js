@@ -1,6 +1,10 @@
-import { ipInCidr, isIp, parseCidr } from "./policy/ip.js";
+import { cidrIndex, isIp, parseCidr, parseIp } from "./policy/ip.js";
 
 export const IP_KINDS = ["datacenter", "tor", "vpn", "proxy"];
+const DATACENTER = 1;
+const TOR = 2;
+const VPN = 4;
+const PROXY = 8;
 
 const DATACENTER_ASNS = [
   16509, 14618, 15169, 19527, 396982, 8075, 14061, 20473, 24940, 213230, 16276,
@@ -14,12 +18,12 @@ const TOR_ASNS = [205100, 60729, 198093, 396507, 208323, 210731];
 const TOR_CIDRS = ["185.220.100.0/22", "171.25.193.0/24", "23.129.64.0/24"];
 
 const ORG_PATTERNS = [
-  [/\bvpn\b/i, "vpn"],
-  [/\btor\b|torservers/i, "tor"],
-  [/prox(y|ies)/i, "proxy"],
+  [/\bvpn\b/i, VPN],
+  [/\btor\b|torservers/i, TOR],
+  [/prox(y|ies)/i, PROXY],
   [
     /hosting|data ?cent(er|re)|\bvps\b|colocation|dedicated|\bservers?\b|\bcloud\b/i,
-    "datacenter",
+    DATACENTER,
   ],
 ];
 
@@ -30,35 +34,37 @@ const PROXY_HEADERS = [
   "x-proxyuser-ip",
 ];
 
+const mark = (map, key, bit) => map.set(key, (map.get(key) ?? 0) | bit);
+
 const builtinAsns = new Map();
-for (const [kind, list] of [
-  ["datacenter", DATACENTER_ASNS],
-  ["vpn", VPN_ASNS],
-  ["tor", TOR_ASNS],
-])
-  for (const asn of list)
-    builtinAsns.set(asn, [...(builtinAsns.get(asn) ?? []), kind]);
+for (const asn of DATACENTER_ASNS) mark(builtinAsns, asn, DATACENTER);
+for (const asn of VPN_ASNS) mark(builtinAsns, asn, VPN);
+for (const asn of TOR_ASNS) mark(builtinAsns, asn, TOR);
 
-const builtinCidrs = TOR_CIDRS.map((c) => [parseCidr(c), "tor"]);
+const intelCidrs = () => {
+  const index = cidrIndex();
+  for (const cidr of TOR_CIDRS) index.add(parseCidr(cidr), TOR);
+  return index;
+};
 
-let extra = { ips: new Map(), cidrs: [], asns: new Map() };
+let extra = { ips: new Map(), cidrs: intelCidrs(), asns: new Map() };
 
 export function setIntel(entries) {
-  const next = { ips: new Map(), cidrs: [], asns: new Map() };
-  const add = (map, key, kind) =>
-    map.set(key, [...new Set([...(map.get(key) ?? []), kind])]);
+  const next = { ips: new Map(), cidrs: intelCidrs(), asns: new Map() };
   for (const [kind, raw] of entries) {
-    if (!IP_KINDS.includes(kind)) continue;
+    const at = IP_KINDS.indexOf(kind);
+    if (at < 0) continue;
+    const bit = 1 << at;
     const value = String(raw ?? "").trim();
     const asn = /^(AS)?(\d+)$/i.exec(value);
-    if (asn) add(next.asns, Number(asn[2]), kind);
+    if (asn) mark(next.asns, Number(asn[2]), bit);
     else if (value.includes("/")) {
       const parsed = parseCidr(value);
-      if (parsed) next.cidrs.push([parsed, kind]);
-    } else if (isIp(value)) add(next.ips, value.toLowerCase(), kind);
+      if (parsed) next.cidrs.add(parsed, bit);
+    } else if (isIp(value)) mark(next.ips, value.toLowerCase(), bit);
   }
   extra = next;
-  return next.ips.size + next.cidrs.length + next.asns.size;
+  return next.ips.size + next.cidrs.size - TOR_CIDRS.length + next.asns.size;
 }
 
 export function parseIntel(text, kind) {
@@ -70,17 +76,16 @@ export function parseIntel(text, kind) {
 }
 
 export function ipKinds({ ip, asn, asn_org, country } = {}, headers) {
-  const kinds = new Set();
-  if (country === "T1") kinds.add("tor");
   const addr = String(ip ?? "").toLowerCase();
   const n = Number(asn) || 0;
-  for (const k of builtinAsns.get(n) ?? []) kinds.add(k);
-  for (const k of extra.asns.get(n) ?? []) kinds.add(k);
-  for (const k of extra.ips.get(addr) ?? []) kinds.add(k);
-  for (const [cidr, k] of [...builtinCidrs, ...extra.cidrs])
-    if (ipInCidr(addr, cidr)) kinds.add(k);
+  let mask =
+    (country === "T1" ? TOR : 0) |
+    (builtinAsns.get(n) ?? 0) |
+    (extra.asns.get(n) ?? 0) |
+    (extra.ips.get(addr) ?? 0);
+  for (const bit of extra.cidrs.find(parseIp(addr))) mask |= bit;
   if (asn_org && !/^AS\d+$/i.test(asn_org))
-    for (const [re, k] of ORG_PATTERNS) if (re.test(asn_org)) kinds.add(k);
-  if (PROXY_HEADERS.some((h) => headers?.has?.(h))) kinds.add("proxy");
-  return IP_KINDS.filter((k) => kinds.has(k));
+    for (const [re, bit] of ORG_PATTERNS) if (re.test(asn_org)) mask |= bit;
+  if (headers && PROXY_HEADERS.some((h) => headers.has(h))) mask |= PROXY;
+  return IP_KINDS.filter((_, i) => mask & (1 << i));
 }

@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
 import { db } from "#db";
-import { notifyInstance } from "./policy/webhooks.js";
+import { noteDashboard, notifyInstance } from "./policy/webhooks.js";
 
 const quoted = (v) => (v ? `"${String(v).slice(0, 80)}"` : "");
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -36,6 +36,21 @@ const CHANGES = {
     "keys",
     (c) =>
       `Unblocked ${c.body?.ip || c.body?.value || "an address"} on ${c.key}`,
+  ],
+  "POST /keys/:siteKey/bots/:id/blocks": [
+    "keys",
+    (c) => {
+      const n = c.res?.applied ?? 0;
+      const nouns = {
+        ip: ["IP", "IPs"],
+        network: ["network", "networks"],
+        country: ["country", "countries"],
+      }[c.body?.by] ?? ["source", "sources"];
+      return (
+        n > 0 &&
+        `${c.body?.action === "unblock" ? "Unblocked" : "Blocked"} ${count(n, ...nouns)} a bot used on ${c.key}`
+      );
+    },
   ],
   "POST /keys/:siteKey/webhooks": [
     "keys",
@@ -163,6 +178,7 @@ export const instanceEvents = new Elysia({
   name: "instance-events",
 }).onAfterResponse({ as: "global" }, async (ctx) => {
   const { request, route, actor, set } = ctx;
+  if (actor?.type === "dashboard") await noteDashboard(request).catch(() => {});
   if (!actor || request.method === "GET") return;
   const status = typeof set.status === "number" ? set.status : 200;
   const res = ctx.responseValue;

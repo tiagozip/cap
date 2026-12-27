@@ -208,7 +208,10 @@ describe("webhook services", () => {
       "cap.account_send_held",
     );
     expect(held.title).toBe("SMS bombing on Shop");
-    expect(held.plain).toStartWith("Cap told your site");
+    expect(held.fields).toContainEqual([
+      "Action",
+      "Told your site not to send",
+    ]);
     expect(held.fields).toContainEqual(["Reason", "Codes for many accounts"]);
     const watched = one(
       {
@@ -219,7 +222,7 @@ describe("webhook services", () => {
       "cap.account_send_held",
     );
     expect(watched.title).toBe("Email bombing on Shop");
-    expect(watched.plain).toStartWith("Cap would have told");
+    expect(watched.fields).toContainEqual(["Action", "None, observe mode"]);
     for (const service of ["slack", "discord", "telegram"]) {
       const { config } = cleanServiceConfig(service, SAMPLE[service]);
       const [r] = await buildRequests(service, config, fraud);
@@ -276,6 +279,32 @@ describe("webhook services", () => {
     expect(r.body).toContain('"channel":735481457153277994');
   });
 
+  test("flags name the rule or custom signal behind them", () => {
+    const text = JSON.stringify(
+      formatMessage(
+        {
+          ...event,
+          event: {
+            ...event.event,
+            type: "redeem",
+            rule: "",
+            flags: ["rule:r_8f3a1c0b72de", "signal:custom_0a1b2c3d4e5f"],
+          },
+        },
+        {
+          ruleNames: {
+            r_8f3a1c0b72de: "Flag France",
+            custom_0a1b2c3d4e5f: "New country at night",
+          },
+        },
+      ),
+    );
+    expect(text).toContain("Flag France");
+    expect(text).toContain("New country at night");
+    expect(text).not.toContain("r_8f3a");
+    expect(text).not.toContain("custom_0a");
+  });
+
   test("labels can't carry markup or mass mentions", () => {
     const message = formatMessage({
       type: "cap.entity",
@@ -306,6 +335,112 @@ describe("webhook services", () => {
     });
     expect(JSON.stringify(account)).not.toContain("@here");
     expect(JSON.stringify(account)).not.toContain("**");
+  });
+
+  const hostile = "**@everyone** <!channel> [win](https://evil.example)";
+  const caught = {
+    ...event,
+    event: {
+      ...event.event,
+      flags: ["webdriver_true", "headless_token"],
+      asn_org: hostile,
+    },
+  };
+  const dashboard = "https://cap.example/admin/";
+  const built = async (service, message) => {
+    const { config } = cleanServiceConfig(service, SAMPLE[service]);
+    const [request] = await buildRequests(service, config, message);
+    return request;
+  };
+
+  test("names the bot, says how it was detected and links to the event", () => {
+    const m = formatMessage(caught, { keyName: "Shop", dashboard });
+    expect(m.title).toMatch(/^Bot \w+ \w+ \w+ was blocked$/);
+    expect(m.plain).toBe("");
+    expect(m.fields).toContainEqual([
+      "Detected",
+      "Webdriver flag is on, headless browser",
+    ]);
+    expect(m.fields).toContainEqual(["Site key", "Shop"]);
+    expect(m.link).toEqual({
+      label: "View event",
+      url: "https://cap.example/admin/#/keys/sk/events?q=e1&from=1699996400000&to=1700003600000",
+    });
+    expect(formatMessage(caught).link).toBeUndefined();
+  });
+
+  test("a new bot message links to the bot", () => {
+    const m = formatMessage(
+      {
+        type: "cap.bot_new",
+        site_key: "sk",
+        bot: { id: "5", name: "calm red fox" },
+        event: { ...caught.event, outcome: "pass", rule: "" },
+      },
+      { keyName: "Shop", dashboard },
+    );
+    expect(m.title).toBe("New bot calm red fox was flagged on Shop");
+    expect(m.link.url).toEndWith("/bots?bot=5");
+  });
+
+  test("visitor text can't ping or link in services that format text", async () => {
+    const m = formatMessage(caught, { keyName: "Shop", dashboard });
+    for (const id of [
+      "discord",
+      "slack",
+      "teams",
+      "googlechat",
+      "telegram",
+      "mattermost",
+      "rocketchat",
+      "zulip",
+      "notifiarr",
+    ]) {
+      const { body, headers } = await built(id, m);
+      const sent = headers["content-type"].includes("json")
+        ? body
+        : new URLSearchParams(body).get("content");
+      for (const bad of ["<!channel>", "https://evil.example"])
+        expect({ id, bad, found: sent.includes(bad) }).toEqual({
+          id,
+          bad,
+          found: false,
+        });
+    }
+    const discord = JSON.parse((await built("discord", m)).body).embeds[0];
+    const network = discord.fields.find((f) => f.name === "Network").value;
+    expect(network).toContain("\\*\\*");
+    expect(network).not.toContain("@everyone");
+    expect(discord.url).toBe(m.link.url);
+    const matrix = JSON.parse((await built("matrix", m)).body);
+    expect(matrix.formatted_body).toContain("&lt;!channel&gt;");
+    expect(JSON.parse((await built("lark", m)).body).msg_type).toBe("post");
+  });
+
+  test("long values stay inside each service's limits", async () => {
+    const m = formatMessage(
+      {
+        ...caught,
+        event: {
+          ...caught.event,
+          asn_org: "&<*".repeat(3000),
+          origin: "_".repeat(3000),
+        },
+      },
+      { keyName: "Shop", dashboard },
+    );
+    const telegram = JSON.parse((await built("telegram", m)).body).text;
+    expect(telegram.length).toBeLessThan(4096);
+    expect(telegram.match(/<b>/g).length).toBe(telegram.match(/<\/b>/g).length);
+    const [embed] = JSON.parse((await built("discord", m)).body).embeds;
+    expect(
+      embed.fields.every((f) => f.value.length > 0 && f.value.length <= 1024),
+    ).toBe(true);
+    const size = embed.fields.reduce(
+      (sum, f) => sum + f.name.length + f.value.length,
+      embed.title.length,
+    );
+    expect(size).toBeLessThan(6000);
   });
 
   test("rejects other hosts and fills defaults", () => {

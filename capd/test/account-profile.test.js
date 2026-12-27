@@ -194,6 +194,7 @@ if (!redisAvailable) {
 
   const { json: list } = await call("POST", "/lists", {
     name: "Watched devices",
+    project: siteKey,
   });
   await call("POST", `/lists/${list.id}/items`, {
     items: [{ kind: "visitor", value: PHONE }],
@@ -484,6 +485,37 @@ if (!redisAvailable) {
     });
     await events.flush();
 
+    test("says where an impossible trip started", async () => {
+      const account = "f".repeat(USER.length);
+      const trip = { account, fp: "c".repeat(HOME_FP.length), risk_ato: 40 };
+      rec({
+        ...trip,
+        action: "login:succeeded",
+        city: "Lisbon",
+        lat: 38.7,
+        lon: -9.1,
+        ts: at(2),
+      });
+      rec({
+        ...trip,
+        action: "login:attempt",
+        outcome: "challenge",
+        token_id: "tTrip",
+        ip: "192.0.2.77",
+        country: "JP",
+        city: "Tokyo",
+        lat: 35.7,
+        lon: 139.7,
+        flags: ["signal:impossible_travel"],
+        ts: at(1),
+      });
+      await events.flush();
+      const { json: j } = await call("GET", `/keys/${sk}/users/${account}`);
+      const { latest } = j.explain.account_takeover;
+      expect(latest).toMatchObject({ city: "Tokyo", country: "JP" });
+      expect(latest.cameFrom).toMatchObject({ city: "Lisbon", country: "PT" });
+    });
+
     test("explains the latest and peak takeover scores", async () => {
       const { json: j } = await call("GET", `/keys/${sk}/users/${USER}`);
       expect(j.scores.account_takeover).toEqual({ latest: 10, max: 88 });
@@ -492,7 +524,7 @@ if (!redisAvailable) {
         value: 10,
         action: "login:attempt",
         ts: at(1),
-        factors: [{ flag: "signal:new_language", weight: 5 }],
+        factors: [{ flag: "signal:new_language", weight: 5, points: 5 }],
       });
       expect(peak).toMatchObject({
         value: 88,
@@ -506,13 +538,13 @@ if (!redisAvailable) {
         proof: false,
       });
       expect(peak.factors).toEqual([
-        { flag: "account:new_network_after_failures", weight: 45 },
-        { flag: "signal:datacenter_ip", weight: 20 },
-        { flag: "signal:new_device", weight: 15 },
+        { flag: "account:new_network_after_failures", weight: 45, points: 45 },
+        { flag: "signal:datacenter_ip", weight: 20, points: 11 },
+        { flag: "signal:new_device", weight: 15, points: 7 },
       ]);
       expect(j.explain.account_abuse.peak).toMatchObject({ value: 20 });
       expect(j.explain.account_abuse.peak.factors).toEqual([
-        { flag: "signal:datacenter_ip", weight: 30 },
+        { flag: "signal:datacenter_ip", weight: 30, points: 20 },
       ]);
       expect(j.explain.bot).toEqual({ latest: null, peak: null });
     });

@@ -221,7 +221,7 @@ if (!redisAvailable) {
         ip: "198.51.100.9",
         fp: SHARED,
       });
-      expect(one.signals).toEqual(["new_device", "datacenter_ip"]);
+      expect(one.signals).toEqual(["datacenter_ip", "new_device"]);
       expect(one.outcomes).toEqual({ pass: 1, challenge: 1, block: 0 });
       expect(r.json.labels[ONE]).toBe("one@example.com");
     });
@@ -258,6 +258,15 @@ if (!redisAvailable) {
         `/keys/${siteKey}/entities/user?range=24h&search=one@`,
       );
       expect(users.json.rows.map((row) => row.v)).toEqual([ONE]);
+      const found = async (search) =>
+        (
+          await call(
+            `/keys/${siteKey}/entities/user?range=24h&search=${search}`,
+          )
+        ).json.total;
+      expect(await found(".com")).toBe(1);
+      expect(await found(".co")).toBe(0);
+      expect(await found("@example")).toBe(1);
       const ips = await call(
         `/keys/${siteKey}/entities/ip?range=24h&search=198.51`,
       );
@@ -292,6 +301,7 @@ if (!redisAvailable) {
     test("filters by list and counts list entries", async () => {
       const created = await send("POST", "/lists", {
         name: "Watched users",
+        project: siteKey,
         items: [
           { kind: "account", value: ONE },
           { kind: "ip", value: "198.51.100.9" },
@@ -322,6 +332,7 @@ if (!redisAvailable) {
       expect(ips.json.rows.map((row) => row.v)).toEqual(["198.51.100.9"]);
       await send("POST", "/lists", {
         name: "Countries only",
+        project: siteKey,
         items: [{ kind: "country", value: "PT" }],
       });
       const counts = await call(`/keys/${siteKey}/entity-lists`);

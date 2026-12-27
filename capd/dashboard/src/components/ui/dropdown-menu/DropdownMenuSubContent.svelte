@@ -1,51 +1,34 @@
 <script>
 import { DropdownMenu } from "bits-ui";
-import { getContext } from "svelte";
 import { cn } from "../../../lib/utils.js";
-import "../../../polish/overlays/motion.css";
-import { glide } from "../../../polish/overlays/glide.js";
-import { menuSizes, sizeKey } from "./sizes.js";
+import { panel } from "./sizes.js";
+
+const narrow = matchMedia("(width < 40rem)").matches;
 
 let {
   class: className,
-  align = "start",
-  alignOffset = -5,
-  side,
-  sideOffset = 1,
-  ref = $bindable(null),
+  side = narrow ? "bottom" : "right",
+  align = narrow ? "end" : "start",
+  sideOffset = narrow ? 4 : 8,
+  alignOffset = -6,
+  collisionPadding = 12,
   children,
   ...rest
 } = $props();
-
-const size = getContext(sizeKey);
-const resolved = $derived(size?.() ?? "default");
-const rtl =
-  typeof document !== "undefined" && document.documentElement.dir === "rtl";
-
-let pad = $state(null);
-$effect(() => {
-  if (ref && pad) return glide(ref, pad);
-});
 </script>
 
 <DropdownMenu.Portal>
-<DropdownMenu.SubContent
-  bind:ref
-  {align}
-  {alignOffset}
-  side={side ?? (rtl ? "left" : "right")}
-  {sideOffset}
-  data-slot="dropdown-menu-sub-content"
-  data-size={resolved}
-  class={cn(
-    "relative z-50 max-h-(--bits-floating-available-height) overflow-x-hidden overflow-y-auto bg-popover text-popover-foreground outline-none data-ending-style:overflow-hidden",
-    menuSizes[resolved].panel,
-    "w-auto min-w-44",
-    className,
-  )}
-  {...rest}
->
-  <span bind:this={pad} data-slot="menu-glide" aria-hidden="true"></span>
-  {@render children?.()}
-</DropdownMenu.SubContent>
+  <DropdownMenu.SubContent
+    {side}
+    {align}
+    {sideOffset}
+    {alignOffset}
+    {collisionPadding}
+    data-slot="dropdown-menu-content"
+    data-popup
+    class={cn(panel, className)}
+    {...rest}
+  >
+    {@render children?.()}
+  </DropdownMenu.SubContent>
 </DropdownMenu.Portal>

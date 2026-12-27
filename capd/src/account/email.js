@@ -6,43 +6,18 @@ import {
   ensureKeyFraudList,
   keyFraudListId,
 } from "../policy/lists.js";
+import {
+  FREE_PROVIDERS,
+  publicSuffix,
+  relayDomain,
+  under,
+} from "./email-names.js";
 
-export const FREE_PROVIDERS = new Set([
-  "gmail.com",
-  "googlemail.com",
-  "yahoo.com",
-  "yahoo.co.uk",
-  "yahoo.co.jp",
-  "ymail.com",
-  "outlook.com",
-  "hotmail.com",
-  "hotmail.co.uk",
-  "hotmail.fr",
-  "live.com",
-  "msn.com",
-  "aol.com",
-  "icloud.com",
-  "me.com",
-  "mac.com",
-  "proton.me",
-  "protonmail.com",
-  "gmx.com",
-  "gmx.de",
-  "gmx.net",
-  "web.de",
-  "mail.com",
-  "mail.ru",
-  "yandex.ru",
-  "yandex.com",
-  "qq.com",
-  "163.com",
-  "126.com",
-  "zoho.com",
-  "naver.com",
-  "orange.fr",
-  "free.fr",
-  "libero.it",
-]);
+export {
+  FREE_PROVIDERS,
+  RELAY_DOMAINS,
+  relayDomain,
+} from "./email-names.js";
 
 const ROLES = new Set([
   "abuse",
@@ -137,32 +112,6 @@ export function emailQuality(local, domain) {
   };
 }
 
-export const RELAY_DOMAINS = [
-  "privaterelay.appleid.com",
-  "duck.com",
-  "mozmail.com",
-  "simplelogin.com",
-  "simplelogin.fr",
-  "simplelogin.co",
-  "aleeas.com",
-  "slmail.me",
-  "silomails.com",
-  "slmails.com",
-  "8alias.com",
-  "8shield.net",
-  "dralias.com",
-  "anonaddy.com",
-  "anonaddy.me",
-  "addy.io",
-  "addymail.com",
-  "passmail.net",
-  "passmail.com",
-  "passinbox.com",
-  "passfwd.com",
-  "33mail.com",
-  "opayq.com",
-];
-
 const RELAY_MX = [
   "privaterelay.appleid.com",
   "duck.com",
@@ -250,11 +199,6 @@ const SHARED_MX = [
   "simplelogin.co",
 ];
 
-const under = (host, suffixes) =>
-  suffixes.some((s) => host === s || host.endsWith(`.${s}`));
-
-export const relayDomain = (domain) => !!domain && under(domain, RELAY_DOMAINS);
-
 const REACH_TTL = 7 * 86_400;
 const UNREACHABLE_TTL = 6 * 3_600;
 const ERROR_TTL = 600;
@@ -271,33 +215,6 @@ let resolver;
 const domainSuffixes = (domain) => {
   const parts = domain.split(".");
   return parts.slice(0, -1).map((_, i) => parts.slice(i).join("."));
-};
-
-const SECOND_LEVEL = new Set([
-  "ac",
-  "co",
-  "com",
-  "edu",
-  "go",
-  "gob",
-  "gov",
-  "ltd",
-  "mil",
-  "ne",
-  "net",
-  "nic",
-  "or",
-  "org",
-  "plc",
-  "sch",
-]);
-
-const publicSuffix = (domain) => {
-  const parts = domain.split(".");
-  return (
-    parts.length < 2 ||
-    (parts.length === 2 && parts[1].length === 2 && SECOND_LEVEL.has(parts[0]))
-  );
 };
 
 async function listedEntry(domain) {
@@ -359,6 +276,38 @@ export async function domainClass(domain) {
   if (listed) return { disposable: true, relay: false, mx: false };
   const mx = await tempMailHost(hosts, domain);
   return { disposable: mx, relay: false, mx };
+}
+
+export async function domainKinds(domains) {
+  const kinds = Object.fromEntries(
+    domains.map((d) => [
+      d,
+      FREE_PROVIDERS.has(d) ? "free" : relayDomain(d) ? "relay" : null,
+    ]),
+  );
+  const open = domains.filter((d) => !kinds[d]);
+  if (!open.length) return kinds;
+  const suffixes = [...new Set(open.flatMap(domainSuffixes))];
+  const [hits, stored] = await Promise.all([
+    db.send("HMGET", [
+      `list:${DISPOSABLE_LIST_ID}:items`,
+      ...suffixes.map((d) => `email_domain:${d}`),
+    ]),
+    db.mget(...open.map((d) => `emxh:${d}`)),
+  ]);
+  const listed = new Set(suffixes.filter((_, i) => hits?.[i] != null));
+  await Promise.all(
+    open.map(async (d, i) => {
+      const hosts = stored[i]?.split(",").filter(Boolean) ?? [];
+      if (hosts.some((h) => under(h, RELAY_MX))) kinds[d] = "relay";
+      else if (
+        domainSuffixes(d).some((s) => listed.has(s)) ||
+        (await tempMailHost(hosts, d))
+      )
+        kinds[d] = "disposable";
+    }),
+  );
+  return kinds;
 }
 
 export async function domainReachable(domain) {

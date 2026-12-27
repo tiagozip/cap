@@ -1,11 +1,18 @@
 <script>
+import { untrack } from "svelte";
+import { pawName } from "../../../../src/policy/pawname.js";
 import { Button } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { Card } from "../../components/ui/index.js";
-import { compact } from "../../lib/format.js";
-import { go } from "../../lib/state.svelte.js";
+import { ago, compact } from "../../lib/format.js";
+import { pageHref } from "../../lib/state.svelte.js";
 import { signalName } from "../explore/fields.js";
-import { drill } from "./profile.js";
+import {
+  attackDevice,
+  attemptsSince,
+  isQuiet,
+  signupCluster,
+} from "./situation.js";
 
 let {
   login,
@@ -15,7 +22,10 @@ let {
   onretry,
   siteKey,
   range,
-  status = $bindable(null),
+  rangeLong,
+  eventsHref,
+  waiting = null,
+  children,
 } = $props();
 
 const STUFFING = [
@@ -59,23 +69,10 @@ const stuffing = $derived.by(() => {
   const attack = login.attack ?? {};
   const n = attack.n || Math.max(0, ...hits.map((s) => s.n));
   if (!n) return { n: 0 };
-  const users = Math.max(0, ...hits.map((s) => s.accounts ?? 0));
   return {
     n,
-    now: attack.now,
-    note: attack.now
-      ? `${compact(attack.now)} in 15 minutes`
-      : users
-        ? `${plural(users, "user")} targeted`
-        : "Flagged logins",
-    unit: n === 1 ? "login" : "logins",
-    onclick: () =>
-      drill([
-        "type:account",
-        "action:login",
-        `flag:${STUFFING.join(",")}`,
-        `range:${range}`,
-      ]),
+    now: attack.now ?? 0,
+    users: Math.max(0, ...hits.map((s) => s.accounts ?? 0)),
   };
 });
 
@@ -88,29 +85,8 @@ const takeover = $derived.by(() => {
   const strong = pick(login.signals, STRONG)
     .filter((s) => s.accounts)
     .sort((a, b) => b.accounts - a.accounts);
-  if (!users.length && !strong.length) return { n: 0 };
   const lead = strong[0];
-  return {
-    n: lead?.accounts ?? users.length,
-    unit: lead ? (lead.accounts === 1 ? "user" : "users") : "top users",
-    note: lead
-      ? `${TAKEOVER[lead.v][0].toUpperCase()}${TAKEOVER[lead.v].slice(1)}`
-      : `Takeover score ${threshold}+`,
-    title: strong
-      .slice(1)
-      .map((s) => `${plural(s.accounts, "user")} with ${TAKEOVER[s.v]}`)
-      .join(", "),
-    onclick: () => {
-      if (lead)
-        return drill([
-          "type:account",
-          "action:login",
-          `flag:${lead.v}`,
-          `range:${range}`,
-        ]);
-      go(`/keys/${siteKey}/users?preset=risky`);
-    },
-  };
+  return { n: lead?.accounts ?? users.length, lead, strong, threshold };
 });
 
 const fake = $derived.by(() => {
@@ -118,69 +94,237 @@ const fake = $derived.by(() => {
   const hits = pick(signup.signals, FAKE)
     .filter((s) => s.accounts)
     .sort((a, b) => b.accounts - a.accounts);
-  if (!hits.length) return { n: 0 };
-  return {
-    n: hits[0].accounts,
-    unit: hits[0].accounts === 1 ? "user" : "users",
-    note: signalName(hits[0].v),
-    title: hits
-      .slice(0, 3)
-      .map((s) => signalName(s.v))
-      .join(", "),
-    onclick: () =>
-      drill([
-        "type:account",
-        "action:signup:attempt",
-        `flag:${hits[0].v}`,
-        `range:${range}`,
-      ]),
-  };
+  return { n: hits[0]?.accounts ?? 0, hits };
 });
 
-const threats = $derived([
-  ["Credential stuffing", stuffing],
-  ["Possible takeover", takeover],
-  ["Suspicious signups", fake],
-]);
-const ready = $derived(threats.every(([, t]) => t));
-const partial = $derived(threats.some(([, t]) => t));
+const shared = $derived(
+  (risk?.devices ?? [])
+    .filter((d) => d.accounts > 2)
+    .toSorted((a, b) => b.accounts - a.accounts)[0],
+);
+
+let source = $state(null);
+let sinceDevice = $state(null);
+let ring = $state(null);
+let traced = $state(null);
+let grouped = $state(null);
+let listed = $state(null);
+const flagged = $derived(!!stuffing?.n);
+const signedUp = $derived(!!fake?.n);
+const deviceBlock = $derived(
+  shared?.block?.action === "block" ? shared.block : null,
+);
+const sharedFp = $derived(shared?.fp ?? null);
+const blockedAt = $derived(deviceBlock?.addedAt ?? null);
 $effect(() => {
-  status = stuffing?.now
-    ? "live"
-    : ready
-      ? threats.some(([, t]) => t.n)
-        ? "seen"
-        : "clear"
-      : null;
+  const asked = range;
+  if (!flagged) {
+    source = null;
+    return;
+  }
+  attackDevice(siteKey, asked, STUFFING)
+    .then((fp) => {
+      if (asked === range) source = fp;
+    })
+    .finally(() => {
+      if (asked === range) traced = asked;
+    });
+});
+
+$effect(() => {
+  const fp = sharedFp;
+  const at = blockedAt;
+  if (!fp || !at) return;
+  attemptsSince(siteKey, [fp], at).then((r) => {
+    if (fp === sharedFp && at === blockedAt)
+      sinceDevice = { n: 0, last: null, ...r, known: !!r, fp, at };
+  });
+});
+
+let ringSeq = 0;
+$effect(() => {
+  const asked = range;
+  const mine = ++ringSeq;
+  if (!signedUp) {
+    ring = null;
+    return;
+  }
+  if (untrack(() => ring?.range) !== asked) ring = null;
+  signupCluster(siteKey, asked)
+    .then((r) => {
+      if (mine === ringSeq) ring = r && { ...r, range: asked };
+    })
+    .finally(() => {
+      if (mine === ringSeq) grouped = asked;
+    });
+});
+
+const counted = $derived(
+  sinceDevice?.fp === sharedFp && sinceDevice?.at === blockedAt
+    ? sinceDevice
+    : null,
+);
+const outcomeSince = (block, since) =>
+  [
+    block.addedAt ? `blocked ${ago(block.addedAt)}` : "blocked",
+    since?.n && `${plural(since.n, "attempt")} since`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+const oneAttack = $derived(!!source && source === shared?.fp);
+
+const signupsHref = () =>
+  eventsHref([
+    "type:account",
+    "action:signup:attempt",
+    `flag:${fake.hits[0].v}`,
+  ]);
+
+const deviceFinding = $derived.by(() => {
+  if (
+    !shared ||
+    (deviceBlock && counted?.known && isQuiet(deviceBlock, counted))
+  )
+    return [];
+  const name = pawName(shared.fp);
+  return [
+    {
+      id: "device",
+      text: deviceBlock
+        ? `${name} ${outcomeSince(deviceBlock, counted)}`
+        : `${plural(shared.accounts, "user")} on one device`,
+      title: name,
+      href: pageHref(`/keys/${siteKey}/devices/${shared.fp}`),
+    },
+  ];
+});
+
+const signupFinding = $derived.by(() => {
+  if (!fake?.n) return [];
+  const title = fake.hits
+    .slice(0, 3)
+    .map((s) => signalName(s.v))
+    .join(", ");
+  if (!ring)
+    return [
+      {
+        id: "signups",
+        text: plural(fake.n, "suspicious signup"),
+        title,
+        href: signupsHref(),
+      },
+    ];
+  const { cluster, block, since } = ring;
+  if (block && isQuiet(block, since)) return [];
+  return [
+    {
+      id: "signups",
+      text: block
+        ? `${plural(cluster.signups, "signup")} ${outcomeSince(block, since)}`
+        : plural(fake.n, "suspicious signup"),
+      title,
+      href: pageHref(`/keys/${siteKey}/clusters/${cluster.id}`),
+    },
+  ];
+});
+
+const findings = $derived([
+  ...(stuffing?.n && !oneAttack
+    ? [
+        {
+          id: "stuffing",
+          text: stuffing.users
+            ? `${plural(stuffing.users, "user")} targeted`
+            : `${plural(stuffing.n, "login")} flagged`,
+          href: eventsHref([
+            "type:account",
+            "action:login",
+            `flag:${STUFFING.join(",")}`,
+          ]),
+        },
+      ]
+    : []),
+  ...deviceFinding,
+  ...(takeover?.n
+    ? [
+        {
+          id: "takeover",
+          text: `${plural(takeover.n, "possible takeover")}`,
+          title: takeover.strong
+            .slice(1)
+            .map((s) => `${plural(s.accounts, "user")} with ${TAKEOVER[s.v]}`)
+            .join(", "),
+          href: takeover.lead
+            ? eventsHref([
+                "type:account",
+                "action:login",
+                `flag:${takeover.lead.v}`,
+              ])
+            : pageHref(`/keys/${siteKey}/users?preset=risky`),
+        },
+      ]
+    : []),
+  ...signupFinding,
+  ...(waiting
+    ? [
+        {
+          id: "review",
+          text: `${plural(waiting, "user")} to review`,
+          href: pageHref(`/keys/${siteKey}/review`),
+        },
+      ]
+    : []),
+]);
+
+const ready = $derived(
+  !!(stuffing && takeover && fake) &&
+    waiting != null &&
+    (!flagged || traced === range) &&
+    (!signedUp || grouped === range) &&
+    (!blockedAt || !!counted || listed === range),
+);
+$effect(() => {
+  if (ready) listed = range;
+});
+const known = $derived(!!stuffing || !!error);
+let settled = $state.raw(null);
+$effect(() => {
+  if (ready || (error && findings.length))
+    settled = { list: findings, rangeLong };
+  else if (error) settled = null;
 });
 </script>
 
-<section class="min-w-0" aria-label="Threats">
-  {#if error && !partial}
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-popover px-4 py-3" role="status">
-      <Icon name="info" size={16} class="shrink-0 text-muted-foreground" />
-      <p class="min-w-0 flex-1 text-sm text-pretty text-muted-foreground">Couldn't check for attacks. {error.replace(/\.+$/, "")}.</p>
-      <Button size="sm" variant="secondary" onclick={onretry}>Try again</Button>
-    </div>
-  {:else if !partial && !error}
-    <div class="h-49 animate-pulse rounded-xl bg-muted sm:h-24.5 motion-reduce:animate-none" aria-busy="true"></div>
-  {:else}
-    <Card variant="layered">
-    <div class="grid gap-1 sm:grid-cols-3">
-      {#each threats as [label,t] (label)}
-        {#if t}
-        {#snippet content()}
-          <span class="flex min-w-0 items-center gap-1 text-sm font-medium">{label}{#if t.onclick}<Icon name="right" size={13} class="shrink-0 text-muted-foreground" />{/if}</span>
-          <span class="min-w-0 text-xs text-muted-foreground sm:order-3">{t.n ? t.note : "Not seen"}</span>
-          <span class="col-start-2 row-span-2 row-start-1 self-center text-end sm:order-2 sm:text-start"><span class="text-xl font-semibold tabular-nums {t.now ? 'text-destructive' : t.n ? '' : 'text-faint-foreground'}">{compact(t.n)}</span>{#if t.unit}{" "}<span class="text-xs text-muted-foreground">{t.unit}</span>{/if}</span>
-        {/snippet}
-        {#if t.onclick}<button type="button" class="grid cursor-pointer grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-lg bg-background px-4 py-3 text-start outline-none duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:flex sm:flex-col sm:items-start sm:[&>span]:self-start [@media(hover:hover)]:hover:bg-background/60" title={t.title || 'View matching activity'} onclick={t.onclick}>{@render content()}</button>
-        {:else}<div class="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-lg bg-background px-4 py-3 sm:flex sm:flex-col sm:items-start sm:[&>span]:self-start">{@render content()}</div>{/if}
-        {:else}
-          <div class="flex flex-col gap-1 rounded-lg bg-background px-4 py-3"><span class="text-sm font-medium">{label}</span><span class="text-xs text-muted-foreground" role="status">{error ? "Unavailable" : "Loading"}</span>{#if error}<Button size="sm" variant="ghost" class="-ms-2 w-fit" onclick={onretry}>Try again</Button>{/if}</div>
-        {/if}
-      {/each}
-    </div>
-    </Card>
+{#snippet partial()}
+  <div class="flex flex-col items-start gap-2 px-2 pt-2 text-[13px] text-muted-foreground" role="alert"><p>Some checks didn't load.</p><Button size="sm" variant="secondary" onclick={onretry}>Try again</Button></div>
+{/snippet}
+
+<Card variant="layered" class="min-w-0" role="region" aria-label="Current situation">
+  {#if stuffing?.now}
+    <h2 class="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-destructive tabular-nums" role="status"><Icon name="alert" size={16} class="shrink-0" />Credential stuffing right now, {plural(stuffing.now, "flagged login")} in 15 minutes</h2>
   {/if}
-</section>
+
+  <div class="grid gap-1 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div class="min-w-0 rounded-lg bg-background px-4 py-3.5">{@render children()}</div>
+    <section class="flex min-w-0 flex-col rounded-lg bg-background px-2 py-3.5" aria-label="Needs attention">
+      <h3 class="px-2 pb-2 text-sm font-medium">Needs attention</h3>
+      {#if settled?.list.length}
+        <ul class="grid grid-cols-[minmax(0,1fr)] md:max-xl:grid-cols-[repeat(2,minmax(0,1fr))]">
+          {#each settled.list as f (f.id)}
+            <li>
+              <a href={f.href} class="trail flex min-h-11 w-full items-center gap-3 rounded-md px-2 py-1.5 text-start text-sm font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover" title={f.title || undefined}><span class="min-w-0 flex-1">{f.text}</span><Icon name="right" size={14} class="-me-1 shrink-0 text-faint-foreground" /></a>
+            </li>
+          {/each}
+        </ul>
+        {#if error}{@render partial()}{/if}
+      {:else if settled && !error}
+        <p class="px-2 text-[13px] text-pretty text-muted-foreground">No takeovers, suspicious signups or shared devices in {settled.rangeLong}.</p>
+      {:else if known && error}
+        {@render partial()}
+      {:else}
+        <div class="min-h-55" aria-busy="true"></div>
+      {/if}
+    </section>
+  </div>
+</Card>

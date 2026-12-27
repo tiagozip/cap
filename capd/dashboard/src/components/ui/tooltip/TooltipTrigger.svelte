@@ -1,9 +1,9 @@
 <script>
 import { Tooltip } from "bits-ui";
 
-let { ref = $bindable(null), children, ...rest } = $props();
+let { children, ...rest } = $props();
 </script>
 
-<Tooltip.Trigger bind:ref data-slot="tooltip-trigger" {...rest}>
+<Tooltip.Trigger data-slot="tooltip-trigger" {...rest}>
   {@render children?.()}
 </Tooltip.Trigger>

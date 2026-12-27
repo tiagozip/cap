@@ -1,53 +1,29 @@
 import { Elysia } from "elysia";
 import { db } from "#db";
 import { defer, uuidv7 } from "#platform";
-import { scopeOf } from "./account/scope.js";
-import {
-  CAP_ACTOR,
-  diffCount,
-  diffRules,
-  getRevision,
-} from "./policy/revisions.js";
+import { projectAccount, projectOfStore, scopeOf } from "./account/scope.js";
+import { listProject } from "./policy/lists.js";
+import { pawName } from "./policy/pawname.js";
+import { CAP_ACTOR, diffCount } from "./policy/revisions.js";
 import { notifyConfigChange } from "./policy/webhooks.js";
+import { settingWords } from "./setting-words.js";
 
 const KEEP = 10_000;
 const KEEP_MS = 90 * 86_400_000;
 const SCAN = 250;
+const SCAN_MAX = 1000;
 const PAGE = 50;
 const SAMPLE = 5;
+const HEAD = /^\{"id":"([^"]+)","at":(\d+)/;
 export const INSTANCE_LOG = "audit:instance";
 export const keyLog = (sk) => `audit:key:${sk}`;
 export const projectLog = (pid) => `audit:project:${pid}`;
-
-export const AUDIT_KINDS = [
-  "keys",
-  "projects",
-  "config",
-  "rules",
-  "lists",
-  "blocks",
-  "webhooks",
-  "feeds",
-  "metrics",
-  "signals",
-  "shares",
-  "views",
-  "accounts",
-  "apikeys",
-  "access",
-  "settings",
-];
 
 const SECRET = /secret|token|password|passphrase|authorization|cookie|apikey/i;
 const quoted = (v) => `"${String(v).slice(0, 80)}"`;
 const plural = (n, one, many) =>
   `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 const named = (what, name) => (name ? `${what} ${quoted(name)}` : `a ${what}`);
-const words = (k) =>
-  k
-    .replace(/\./g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .toLowerCase();
 const clip = (v) => {
   if (v === undefined) return null;
   const s = JSON.stringify(v);
@@ -86,23 +62,42 @@ const VERBS = {
   unblock: "unblocked",
 };
 
+const DECIDED = {
+  block: (who) => `blocked ${who} and marked them as fraud`,
+  challenge: (who) => `marked ${who} as suspicious`,
+  allow: (who) => `marked ${who} as safe`,
+};
+
 const blockPhrase = (action, kinds, count, from) => {
   const kind = kinds.size === 1 ? [...kinds][0] : null;
   const [one, many] = NOUNS[kind] ?? ["entry", "entries"];
   return `${VERBS[action] ?? "changed"} ${plural(count, one, many)}${from ? ` from ${from}` : ""}`;
 };
 
-const ruleSummary = (d) => {
+const ruleSummary = (d, scope) => {
   const n = diffCount(d);
-  if (!n) return d.moved ? "reordered the rules" : "saved the rules unchanged";
-  if (n > 1) return `changed ${plural(n, "rule", "rules")}`;
-  if (d.added.length) return `added the rule ${quoted(d.added[0])}`;
-  if (d.removed.length) return `removed the rule ${quoted(d.removed[0])}`;
+  const rule = scope === "project" ? "account rule" : "rule";
+  if (!n) return `${d.moved ? "reordered" : "saved"} the ${rule}s`;
+  if (n > 1) return `changed ${plural(n, rule, `${rule}s`)}`;
+  if (d.added.length) return `added the ${rule} ${quoted(d.added[0])}`;
+  if (d.removed.length) return `removed the ${rule} ${quoted(d.removed[0])}`;
   const c = d.changed[0];
   if (c.fields.length === 1 && "enabled" in c)
-    return `turned ${c.enabled ? "on" : "off"} the rule ${quoted(c.name)}`;
-  return `changed the rule ${quoted(c.name)}`;
+    return `turned ${c.enabled ? "on" : "off"} the ${rule} ${quoted(c.name)}`;
+  return `changed the ${rule} ${quoted(c.name)}`;
 };
+
+const ruleEntries = (saved, summary) =>
+  saved.map(({ siteKey, scope, revision, changes }) => ({
+    summary: summary?.(scope) ?? ruleSummary(changes, scope),
+    count: diffCount(changes),
+    detail: { revision, scope, ...changes },
+    ...(scope === "project" && {
+      siteKey: undefined,
+      keyName: undefined,
+      project: projectOfStore(siteKey),
+    }),
+  }));
 
 const configChanges = (before = {}, after = {}) => {
   const out = [];
@@ -136,7 +131,7 @@ const blocksChange = (c) => {
       c.body?.action,
       kinds,
       count,
-      c.body?.filter != null || c.body?.entity ? "Explore" : "",
+      c.body?.filter != null || c.body?.entity ? "Events" : "",
     ),
     count,
     detail: {
@@ -173,10 +168,19 @@ const crud = (base, kind, what) => ({
   [`DELETE ${base}/:id`]: [kind, (c) => `deleted the ${what} ${c.params.id}`],
 });
 
+const entryText = (i) => {
+  if (typeof i === "string") return i;
+  if (i?.kind === "asn") return `AS${String(i.value).replace(/^AS/i, "")}`;
+  if (i?.kind === "account") return `the user ${String(i.value).slice(0, 8)}`;
+  if (i?.kind === "visitor") return `the device ${pawName(i.value)}`;
+  return clip(String(i?.value ?? ""));
+};
+
 const listItems = (verb) => (c) => {
   const n = c.body?.items?.length ?? c.body?.values?.length ?? 0;
+  const only = n === 1 && entryText((c.body.items ?? c.body.values)[0]);
   return {
-    summary: `${verb} ${plural(n, "entry", "entries")} ${verb === "removed" ? "from" : verb === "added" ? "to" : "on"} ${c.listName ? `the list ${quoted(c.listName)}` : "a list"}`,
+    summary: `${verb} ${only || plural(n, "entry", "entries")} ${verb === "removed" ? "from" : verb === "added" ? "to" : "on"} ${c.listName ? `the list ${quoted(c.listName)}` : "a list"}`,
     count: n,
     detail: {
       sample: (c.body?.items ?? [])
@@ -185,6 +189,18 @@ const listItems = (verb) => (c) => {
     },
   };
 };
+
+const shown = (v) =>
+  typeof v === "number" ? v.toLocaleString("en") : (v ?? "default");
+
+const updateCheckChange = ({ enabled, pauseDays } = {}) =>
+  pauseDays
+    ? `paused update checks for ${pauseDays} ${pauseDays === 1 ? "day" : "days"}`
+    : enabled === false
+      ? "turned off update checks"
+      : enabled
+        ? "turned on update checks"
+        : "changed the update check";
 
 const CHANGES = {
   "POST /keys": [
@@ -206,9 +222,11 @@ const CHANGES = {
           : one?.field === "name"
             ? `renamed the key to ${quoted(one.to)}`
             : one && scalar(one.from) && scalar(one.to)
-              ? `changed ${words(one.field)} from ${one.from ?? "default"} to ${one.to ?? "default"}`
+              ? typeof one.to === "boolean"
+                ? `turned ${one.to ? "on" : "off"} ${settingWords(one.field).replace(/^account enabled$/, "account protection")}`
+                : `changed ${settingWords(one.field)} from ${shown(one.from)} to ${shown(one.to)}`
               : one
-                ? `changed ${words(one.field)}`
+                ? `changed ${settingWords(one.field)}`
                 : `changed ${plural(changes.length, "setting", "settings")}`,
         count: changes.length,
         detail: { changes },
@@ -220,6 +238,7 @@ const CHANGES = {
     (c) => ({
       summary: `deleted the site key ${c.key}`,
       instanceOnly: true,
+      ...(c.res?.project && { project: c.res.project, inProjectLog: true }),
     }),
   ],
   "DELETE /projects/:pid": [
@@ -253,7 +272,7 @@ const CHANGES = {
         renamed && `renamed the project to ${quoted(renamed)}`,
         changes.length &&
           (changes.length === 1
-            ? `changed ${words(changes[0].field)}`
+            ? `changed ${settingWords(changes[0].field)}`
             : `changed ${plural(changes.length, "account setting", "account settings")}`),
       ].filter(Boolean);
       return {
@@ -287,30 +306,22 @@ const CHANGES = {
   ],
   ...webhookRoutes("/projects/:pid/webhooks", ""),
   ...crud("/projects/:pid/feeds", "feeds", "feed"),
-  "POST /keys/:siteKey/rotate-secret": ["keys", () => "reset the secret key"],
-  "PUT /keys/:siteKey/rules": [
-    "rules",
-    async (c) => {
-      const rev = c.res?.revision
-        ? await getRevision(c.params.siteKey, c.res.revision)
-        : null;
-      const d = rev?.changes ?? diffRules([], c.res?.rules ?? []);
-      return {
-        summary: ruleSummary(d),
-        count: diffCount(d),
-        detail: { revision: c.res?.revision ?? null, ...d },
-      };
-    },
+  "PUT /keys/:siteKey/strict": [
+    "config",
+    (c) =>
+      `turned on Strict for ${c.body?.hours} ${c.body?.hours === 1 ? "hour" : "hours"}`,
   ],
+  "DELETE /keys/:siteKey/strict": ["config", () => "ended temporary Strict"],
+  "POST /keys/:siteKey/rotate-secret": ["keys", () => "reset the secret key"],
+  "PUT /keys/:siteKey/rules": ["rules", (c) => ruleEntries(c.rules ?? [])],
   "POST /keys/:siteKey/rules/revisions/:revision/restore": [
     "rules",
-    (c) => ({
-      summary: `restored revision ${c.params.revision} of the rules`,
-      detail: {
-        revision: c.res?.revision ?? null,
-        from: Number(c.params.revision),
-      },
-    }),
+    (c) =>
+      ruleEntries(
+        c.rules ?? [],
+        (scope) =>
+          `restored revision ${c.params.revision} of the ${scope === "project" ? "account rules" : "rules"}`,
+      ),
   ],
   "POST /keys/:siteKey/shares": [
     "shares",
@@ -326,6 +337,18 @@ const CHANGES = {
     (c) => `unblocked the IP ${c.body?.ip || c.body?.value || ""}`.trim(),
   ],
   "POST /keys/:siteKey/blocks": ["blocks", blocksChange],
+  "POST /keys/:siteKey/bots/:id/blocks": [
+    "blocks",
+    (c) => {
+      const n = c.res?.applied ?? 0;
+      const [one, many] = {
+        ip: ["IP", "IPs"],
+        network: ["network", "networks"],
+        country: ["country", "countries"],
+      }[c.body?.by] ?? ["source", "sources"];
+      return `${c.body?.action === "unblock" ? "unblocked" : "blocked"} ${n} ${n === 1 ? one : many} a bot used`;
+    },
+  ],
   ...webhookRoutes("/keys/:siteKey/webhooks", ""),
   ...webhookRoutes("/settings/webhooks", " on this server"),
   ...crud("/keys/:siteKey/feeds", "feeds", "feed"),
@@ -349,6 +372,18 @@ const CHANGES = {
         ? `turned off the ${c.params.id} connector`
         : `changed the ${c.params.id} connector`,
   ],
+  "POST /keys/:siteKey/panels": [
+    "config",
+    (c) => `created the panel ${quoted(c.res?.panel?.name)}`,
+  ],
+  "PUT /keys/:siteKey/panels/:id": [
+    "config",
+    (c) =>
+      c.res?.secret
+        ? `replaced the secret of the panel ${quoted(c.res.panel.name)}`
+        : `changed the panel ${quoted(c.res?.panel?.name)}`,
+  ],
+  "DELETE /keys/:siteKey/panels/:id": ["config", () => "deleted a panel"],
   "DELETE /keys/:siteKey/connectors/:id": [
     "signals",
     (c) => `removed the ${c.params.id} connector`,
@@ -357,9 +392,64 @@ const CHANGES = {
     "signals",
     (c) => `reset the weights of the signal ${c.params.name}`,
   ],
-  "PUT /keys/:siteKey/explore/views": [
-    "views",
-    () => "saved the Explore views",
+  "PUT /keys/:siteKey/explore/views": ["views", () => "saved the event views"],
+  "POST /keys/:siteKey/review/agent/worker": [
+    "access",
+    () => "connected a computer to the review agent",
+  ],
+  "DELETE /keys/:siteKey/review/agent/worker": [
+    "access",
+    () => "disconnected the review agent's computer",
+  ],
+  "PUT /keys/:siteKey/review/agent": [
+    "config",
+    (c) =>
+      typeof c.body?.enabled === "boolean" && Object.keys(c.body).length === 1
+        ? `turned ${c.body.enabled ? "on" : "off"} the review agent`
+        : "changed the review agent",
+  ],
+  "POST /keys/:siteKey/review": [
+    "accounts",
+    (c) => {
+      const count = c.res.decided.length;
+      return {
+        summary: DECIDED[c.body.decision]?.(plural(count, "user", "users")),
+        count,
+        detail: {
+          ...(c.body.note && { note: c.body.note }),
+          ...(c.body.expires && { expires: c.body.expires }),
+          sample: c.res.decided
+            .slice(0, SAMPLE)
+            .map(({ account }) => ({ kind: "user", value: account })),
+        },
+      };
+    },
+  ],
+  "POST /keys/:siteKey/review/undo": [
+    "accounts",
+    (c) => {
+      const count = c.res.undone.length;
+      return (
+        count && {
+          summary: `undid the last decision on ${plural(count, "user", "users")}`,
+          count,
+        }
+      );
+    },
+  ],
+  "POST /keys/:siteKey/review/:account": [
+    "accounts",
+    (c) => ({
+      summary: DECIDED[c.body?.decision]?.("a user"),
+      detail: {
+        ...(c.body?.note && { note: c.body.note }),
+        ...(c.body?.expires && { expires: c.body.expires }),
+      },
+    }),
+  ],
+  "POST /keys/:siteKey/review/:account/undo": [
+    "accounts",
+    () => "undid the last decision on a user",
   ],
   "DELETE /keys/:siteKey/accounts/:account/trust": [
     "accounts",
@@ -418,7 +508,10 @@ const CHANGES = {
     "settings",
     () => "changed where widget files come from",
   ],
-  "PUT /settings/update-check": ["settings", () => "changed the update check"],
+  "PUT /settings/update-check": [
+    "settings",
+    ({ body }) => updateCheckChange(body),
+  ],
   "PUT /settings/login-background": [
     "settings",
     () => "changed the sign-in background",
@@ -443,12 +536,16 @@ const CHANGES = {
 };
 
 const SKIP = new Set([
+  "POST /keys/:siteKey/panels/:id/users/:account/actions",
+  "POST /keys/:siteKey/review/agent/run",
+  "POST /keys/:siteKey/review/agent/stop",
   "POST /keys/:siteKey/accounts/lookup",
   "POST /keys/:siteKey/explore",
   "POST /keys/:siteKey/query",
   "POST /keys/:siteKey/act",
   "POST /keys/:siteKey/rules/preview",
   "POST /keys/:siteKey/rules/backtest",
+  "POST /keys/:siteKey/connectors/:id/test",
   "POST /keys/:siteKey/feeds/:id/run",
   "POST /keys/:siteKey/webhooks/:id/test",
   "POST /keys/:siteKey/webhooks/:id/resend",
@@ -456,6 +553,8 @@ const SKIP = new Set([
   "POST /settings/assets/refresh",
   "POST /logout",
 ]);
+
+export const isDescribed = (key) => key in CHANGES || SKIP.has(key);
 
 const fallbackKind = (path) =>
   /block|review|cluster|decision/.test(path)
@@ -524,21 +623,41 @@ export async function resolveActor(actor) {
 
 async function push(list, entry) {
   await db.send("LPUSH", [list, JSON.stringify(entry)]);
-  await db.send("LTRIM", [list, "0", String(KEEP - 1)]);
   await db.send("EXPIRE", [list, String(KEEP_MS / 1000)]);
   if (Math.random() > 0.02) return;
   const cutoff = Date.now() - KEEP_MS;
-  for (let i = 0; i < KEEP; i += SCAN) {
-    const page =
-      (await db.send("LRANGE", [list, String(i), String(i + SCAN - 1)])) ?? [];
-    const old = page.findIndex((raw) => (parse(raw)?.at ?? 0) < cutoff);
-    if (old >= 0) {
-      await db.send("LTRIM", [list, "0", String(Math.max(0, i + old - 1))]);
-      if (i + old === 0) await db.del(list);
-      return;
-    }
-    if (page.length < SCAN) return;
+  let kept = 1;
+  let end = KEEP;
+  while (kept < end) {
+    const mid = (kept + end) >> 1;
+    const [raw] =
+      (await db.send("LRANGE", [list, String(mid), String(mid)])) ?? [];
+    if (raw && (parse(raw)?.at ?? 0) >= cutoff) kept = mid + 1;
+    else end = mid;
   }
+  await db.send("LTRIM", [list, "0", String(kept - 1)]);
+}
+
+const allEntries = async (list) =>
+  (await db.send("LRANGE", [list, "0", "-1"])) ?? [];
+
+export async function carryLogs(from, pid) {
+  const to = projectLog(pid);
+  const entries = new Map();
+  for (const list of [...from, to])
+    for (const raw of await allEntries(list)) {
+      const id = parse(raw)?.id;
+      if (id) entries.set(id, raw);
+    }
+  if (!entries.size) return;
+  const kept = [...entries]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .slice(-KEEP)
+    .map(([, raw]) => raw);
+  await db.del(to);
+  for (let i = 0; i < kept.length; i += SCAN)
+    await db.send("LPUSH", [to, ...kept.slice(i, i + SCAN)]);
+  await db.send("EXPIRE", [to, String(KEEP_MS / 1000)]);
 }
 
 export async function record({
@@ -552,6 +671,7 @@ export async function record({
   params,
   detail,
   instanceOnly,
+  inProjectLog = !siteKey && !instanceOnly,
   project,
 }) {
   if (!summary) return null;
@@ -575,49 +695,65 @@ export async function record({
     ...(params && Object.keys(params).length && { params: redact(params) }),
     ...(detail && { detail: redact(detail) }),
   };
-  await push(INSTANCE_LOG, entry);
-  if (siteKey && !instanceOnly) await push(keyLog(siteKey), entry);
-  if (!siteKey && pid && !instanceOnly) await push(projectLog(pid), entry);
+  const logs = [INSTANCE_LOG];
+  if (siteKey && !instanceOnly) logs.push(keyLog(siteKey));
+  if (pid && inProjectLog) logs.push(projectLog(pid));
+  await Promise.all(logs.map((log) => push(log, entry)));
   defer(notifyConfigChange(entry).catch(() => {}));
   return entry;
 }
 
-export const recordRuleChange = (siteKey, previous, rules, revision, actor) => {
-  const d = diffRules(previous, rules);
-  if (!diffCount(d)) return Promise.resolve(null);
-  return record({
-    siteKey,
-    kind: "rules",
-    summary: ruleSummary(d),
-    count: diffCount(d),
-    actor,
-    detail: { revision, ...d },
-  });
-};
+export async function recordRuleChanges(saved) {
+  for (const change of saved.filter((x) => diffCount(x.changes)))
+    await record({
+      siteKey: change.siteKey,
+      kind: "rules",
+      actor: CAP_ACTOR,
+      ...ruleEntries([change])[0],
+    });
+}
+
+const searchText = (e) =>
+  [e.summary, e.keyName, e.actor?.name, JSON.stringify(e.detail ?? {})]
+    .join(" ")
+    .toLowerCase();
 
 export async function readLog(
   list,
-  { kind, actor, siteKey, from, to, cursor, limit = PAGE },
+  { kind, actor, siteKey, shared, q, from, to, cursor, limit = PAGE },
 ) {
   const kinds = kind ? new Set(String(kind).split(",")) : null;
+  const needle = String(q ?? "")
+    .trim()
+    .toLowerCase();
   const cutoff = Math.max(Number(from) || 0, Date.now() - KEEP_MS);
   const until = Number(to) || Infinity;
   const at = actor ? String(actor).indexOf(":") : -1;
   const actorType = at < 0 ? actor : String(actor).slice(0, at);
   const actorId = at < 0 ? undefined : String(actor).slice(at + 1);
+  const kindMarks =
+    kinds && [...kinds].map((k) => `"kind":${JSON.stringify(k)}`);
+  const siteMark = siteKey && `"siteKey":${JSON.stringify(siteKey)}`;
   const out = [];
   let more = false;
-  scan: for (let i = 0; i < KEEP; i += SCAN) {
+  let size = Number(limit) + 1;
+  scan: for (let i = 0; i < KEEP; ) {
+    const end = Math.min(i + size, KEEP);
     const page =
-      (await db.send("LRANGE", [list, String(i), String(i + SCAN - 1)])) ?? [];
+      (await db.send("LRANGE", [list, String(i), String(end - 1)])) ?? [];
     for (const raw of page) {
+      const [, id, ts] = HEAD.exec(raw) ?? [];
+      if (!id) continue;
+      if (ts < cutoff) break scan;
+      if (ts > until || (cursor && id >= cursor)) continue;
+      if (kindMarks && !kindMarks.some((mark) => raw.includes(mark))) continue;
+      if (siteMark && !raw.includes(siteMark)) continue;
       const e = parse(raw);
       if (!e) continue;
-      if (e.at < cutoff) break scan;
-      if (cursor && e.id >= cursor) continue;
-      if (e.at > until) continue;
       if (kinds && !kinds.has(e.kind)) continue;
       if (siteKey && e.siteKey !== siteKey) continue;
+      if (shared && e.siteKey) continue;
+      if (needle && !searchText(e).includes(needle)) continue;
       if (actorType && e.actor?.type !== actorType) continue;
       if (actorId && e.actor?.id !== actorId && e.actor?.name !== actorId)
         continue;
@@ -627,24 +763,23 @@ export async function readLog(
       }
       out.push(e);
     }
-    if (page.length < SCAN) break;
+    if (page.length < end - i) break;
+    i = end;
+    size = size < SCAN ? SCAN : SCAN_MAX;
   }
   return { entries: out, next: more ? out.at(-1).id : null };
 }
 
-export async function readProjectLog(pid, keys, query) {
+async function mergeLogs(logs, query) {
   const limit = Number(query.limit) || PAGE;
-  const lists =
-    query.siteKey === "project"
-      ? [projectLog(pid)]
-      : query.siteKey
-        ? keys.includes(query.siteKey)
-          ? [keyLog(query.siteKey)]
-          : []
-        : [...keys.map(keyLog), projectLog(pid)];
   const pages = await Promise.all(
-    lists.map((list) =>
-      readLog(list, { ...query, siteKey: undefined, limit: limit + 1 }),
+    logs.map(([list, narrow]) =>
+      readLog(list, {
+        ...query,
+        ...narrow,
+        siteKey: undefined,
+        limit: limit + 1,
+      }),
     ),
   );
   const seen = new Set();
@@ -659,12 +794,45 @@ export async function readProjectLog(pid, keys, query) {
   };
 }
 
+export const readKeyLog = (sk, pid, query) =>
+  mergeLogs(
+    [
+      [keyLog(sk)],
+      ...(!query.kind || query.kind.split(",").includes("rules")
+        ? [[projectLog(pid), { kind: "rules", shared: true }]]
+        : []),
+    ],
+    query,
+  );
+
+export async function readProjectLog(pid, keys, query) {
+  if (query.siteKey === "project")
+    return mergeLogs([[projectLog(pid), { shared: true }]], query);
+  if (!query.siteKey)
+    return mergeLogs(
+      [...keys, null].map((k) => [k ? keyLog(k) : projectLog(pid)]),
+      query,
+    );
+  return keys.includes(query.siteKey)
+    ? readKeyLog(query.siteKey, pid, query)
+    : { entries: [], next: null };
+}
+
 const projectState = async (pid) => {
-  const [name, config] = await Promise.all([
+  const [name, account] = await Promise.all([
     db.hget(`project:${pid}`, "name"),
-    db.hget(`key:${pid}`, "config"),
+    projectAccount(pid),
   ]).catch(() => []);
-  return { name: name ?? undefined, account: parse(config)?.account };
+  return { name: name ?? undefined, account };
+};
+
+const keyState = async (sk) => {
+  const [name, config, { account }] = await Promise.all([
+    db.hget(`key:${sk}`, "name"),
+    db.hget(`key:${sk}`, "config"),
+    projectState(await scopeOf(sk)),
+  ]);
+  return { name: name ?? undefined, ...parse(config), account };
 };
 
 const routeKey = (ctx) =>
@@ -675,17 +843,14 @@ export const auditHook = new Elysia({ name: "audit" })
     const key = routeKey(ctx);
     const sk = ctx.params?.siteKey;
     if (key === "PUT /keys/:siteKey/config" && sk) {
-      const [config, name] = await Promise.all([
-        db.hget(`key:${sk}`, "config"),
-        db.hget(`key:${sk}`, "name"),
-      ]).catch(() => []);
-      ctx.auditBefore = { name: name ?? undefined, ...parse(config) };
+      ctx.auditBefore = await keyState(sk).catch(() => {});
       return;
     }
     if (/^(PUT|DELETE|POST|PATCH) \/lists\/:id/.test(key) && ctx.params?.id)
-      ctx.auditList = await db
-        .hget(`list:${ctx.params.id}`, "name")
-        .catch(() => "");
+      [ctx.auditList, ctx.auditListProject] = await Promise.all([
+        db.hget(`list:${ctx.params.id}`, "name"),
+        listProject(ctx.params.id),
+      ]).catch(() => []);
     if (key === "PATCH /projects/:pid" && ctx.params?.pid) {
       ctx.auditBefore = await projectState(ctx.params.pid);
       return;
@@ -715,19 +880,14 @@ export const auditHook = new Elysia({ name: "audit" })
         (sk ? (await db.hget(`key:${sk}`, "name").catch(() => "")) || "" : "");
       const after =
         key === "PUT /keys/:siteKey/config" && sk
-          ? {
-              name: (await db.hget(`key:${sk}`, "name")) ?? undefined,
-              ...parse(await db.hget(`key:${sk}`, "config")),
-            }
+          ? await keyState(sk)
           : key === "PATCH /projects/:pid"
             ? await projectState(ctx.params.pid)
             : null;
-      const listId = path.startsWith("/lists/:id") ? ctx.params?.id : null;
       const project =
         ctx.params?.pid ||
-        (listId && /^(blk|chl|alw)_/.test(listId)
-          ? listId.slice(4)
-          : undefined);
+        ctx.auditListProject ||
+        (key === "POST /lists" ? await listProject(res.id) : undefined);
       const [kind, describe] = spec ?? [fallbackKind(path), fallback];
       const out = await describe({
         method: request.method,
@@ -740,19 +900,23 @@ export const auditHook = new Elysia({ name: "audit" })
         after,
         listName: ctx.auditList,
         apiKeyName: ctx.auditApiKey,
+        rules: ctx.auditRules,
       });
-      if (!out) return;
-      const change = typeof out === "string" ? { summary: out } : out;
-      await record({
-        siteKey: change.siteKey ?? sk,
-        kind,
-        actor: await resolveActor(actor),
-        keyName: name,
-        project,
-        route: key,
-        params: ctx.params,
-        ...change,
-      });
+      const items = [out].flat().filter(Boolean);
+      const by = items.length ? await resolveActor(actor) : null;
+      for (const item of items) {
+        const change = typeof item === "string" ? { summary: item } : item;
+        await record({
+          siteKey: change.siteKey ?? sk,
+          kind,
+          actor: by,
+          keyName: name,
+          project,
+          route: key,
+          params: ctx.params,
+          ...change,
+        });
+      }
     } catch (e) {
       console.warn("[cap] audit:", e.message);
     }

@@ -1,4 +1,5 @@
 <script>
+import { flushSync } from "svelte";
 import { cn } from "../../../lib/utils.js";
 import { createSidebar } from "./context.svelte.js";
 
@@ -7,16 +8,35 @@ let {
   onOpenChange,
   class: className,
   style,
-  ref = $bindable(null),
   children,
   ...rest
 } = $props();
 
+let last = null;
+
 const sidebar = createSidebar({
   open: () => open,
   setOpen: (value) => {
-    open = value;
-    onOpenChange?.(value);
+    const apply = () =>
+      flushSync(() => {
+        open = value;
+        onOpenChange?.(value);
+      });
+    if (
+      !document.startViewTransition ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      apply();
+      return;
+    }
+    const root = document.documentElement;
+    root.dataset.folding = "";
+    const slide = document.startViewTransition(apply);
+    last = slide;
+    slide.ready.catch(() => {});
+    slide.finished.finally(() => {
+      if (last === slide) delete root.dataset.folding;
+    });
   },
 });
 
@@ -47,11 +67,10 @@ $effect(() => {
 />
 
 <div
-  bind:this={ref}
   data-slot="sidebar-wrapper"
-  style={`--sidebar-width: 16rem; --sidebar-width-icon: 3rem;${style ?? ""}`}
-  data-inset={sidebar.inset || undefined}
-  class={cn("group/sidebar-wrapper flex min-h-svh w-full data-inset:bg-sidebar", className)}
+  style={`--sidebar-width: 16rem;${style ?? ""}`}
+  data-inset={!sidebar.isMobile || undefined}
+  class={cn("flex min-h-svh w-full data-inset:bg-sidebar", className)}
   {...rest}
 >
   {@render children?.()}

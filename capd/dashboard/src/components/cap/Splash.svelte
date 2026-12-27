@@ -109,11 +109,11 @@ $effect(() => {
   const ro = new ResizeObserver(measure);
   ro.observe(dc.host);
 
-  const RIPPLE = land + 330;
+  const RIPPLE = land + 240;
   const STEP = 170;
   const SPEED = 640;
-  const HOLD = 1500;
-  const FADE = 900;
+  const HOLD = 500;
+  const FADE = 700;
   const reach = () =>
     Math.max(
       ...[

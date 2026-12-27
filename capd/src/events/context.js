@@ -21,9 +21,18 @@ const warnForwarding = (request, socketIp) => {
   );
 };
 
+const withoutPort = (address) =>
+  /^\[([^\]]+)\](?::\d{1,5})?$/.exec(address)?.[1] ??
+  /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/.exec(address)?.[1] ??
+  address;
+
+const senders = new WeakMap();
+export const sentFrom = (request, ip) => senders.set(request, ip);
+
 export function getClientIp(request, srv) {
+  if (senders.has(request)) return senders.get(request);
   const configured = proxyHeaders().ipHeader;
-  const forwarded = configured
+  const entry = configured
     ? request.headers
         .get(configured)
         ?.split(",")
@@ -31,6 +40,7 @@ export function getClientIp(request, srv) {
         .filter(Boolean)
         .at(-1)
     : null;
+  const forwarded = entry && withoutPort(entry);
   if (forwarded && isIP(forwarded)) return unmapIpv4(forwarded);
   const socketIp = platformSocketIp(request, srv);
   if (!configured) warnForwarding(request, socketIp);
@@ -146,13 +156,13 @@ export async function requestContext(request, srv) {
     .trim()
     .slice(0, 16);
 
+  const asn = asnNumber(asnRaw);
   return {
     ip,
     ua,
     country: country ? String(country).toUpperCase().slice(0, 2) : "",
-    asn: asnNumber(asnRaw),
-    asn_org:
-      asnOrg || (asnNumber(asnRaw) ? `AS${asnNumber(asnRaw)}` : asnRaw || ""),
+    asn,
+    asn_org: asnOrg || (asn ? `AS${asn}` : asnRaw || ""),
     origin,
     lang,
     nb: networkBrowser(ip, ua, lang),

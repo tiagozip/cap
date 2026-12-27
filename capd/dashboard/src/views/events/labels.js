@@ -1,15 +1,18 @@
+import { botName } from "../../../../src/policy/bots.js";
+import { pawName } from "../../../../src/policy/pawname.js";
 import {
   FACTOR_LABELS,
   METHOD_LABELS,
 } from "../../../../src/policy/reasons.js";
 import {
   agentName,
-  EVENT_TYPES,
+  isRiskFlag,
   OUTCOMES,
   reasonLabel,
   signalInfo,
 } from "../../lib/catalog.svelte.js";
 import { countryName } from "../../lib/geo.js";
+import { locale } from "../../lib/locale.js";
 
 export const countryFlag = (code) =>
   /^[a-z]{2}$/i.test(code ?? "")
@@ -19,42 +22,54 @@ export const countryFlag = (code) =>
     : "";
 
 export const FILTER_LABELS = {
-  type: "Event",
+  type: "Source",
   outcome: "Outcome",
   reason: "Reason",
   ip: "IP",
   country: "Country",
   city: "City",
-  asn: "Network number",
+  asn: "ASN",
   asn_org: "Network",
   browser: "Browser",
-  os: "System",
-  platform: "Device",
+  os: "Operating system",
+  platform: "Device type",
   origin: "Website",
   lang: "Language",
-  fp: "Visitor",
-  verdict: "Verdict",
+  fp: "Device",
+  verdict: "Bot verdict",
   agent: "AI agent",
   rule: "Rule",
   flag: "Signal",
+  bot: "Bot",
   token_id: "Token",
   protocol: "Protocol",
-  agent_confidence: "Agent confidence",
-  account: "Account",
-  action: "Action",
+  agent_confidence: "AI agent confidence",
+  account: "User",
+  action: "Event",
   path: "Path",
   method: "Sign-in method",
   factor: "Factor",
 };
 
-export const FLAG_FIELDS = new Set(["method", "factor"]);
+export const SOURCES = {
+  account: "Account event",
+  challenge: "Widget challenge",
+  redeem: "Widget solve",
+  siteverify: "Server token check",
+  gate: "Page request",
+};
+
+const FLAG_FIELDS = new Set(["method", "factor"]);
+
+let languages;
 
 export const filterValueLabel = (field, value) => {
   if (field === "country") return countryName(value.toUpperCase());
   if (field === "outcome") return OUTCOMES[value]?.label ?? value;
-  if (field === "type") return EVENT_TYPES[value] ?? value;
+  if (field === "type") return SOURCES[value] ?? value;
   if (field === "reason") return reasonLabel(value);
   if (field === "agent") return agentName(value);
+  if (field === "bot") return botName(value);
   if (field === "flag")
     return /^(method|factor):/.test(value)
       ? reasonLabel(value)
@@ -63,12 +78,11 @@ export const filterValueLabel = (field, value) => {
   if (field === "factor") return FACTOR_LABELS[value] ?? value;
   if (field === "action") return actionLabel(value);
   if (field === "asn") return `AS${value}`;
+  if (field === "fp") return pawName(value);
   if (field === "lang") {
     try {
-      return (
-        new Intl.DisplayNames(undefined, { type: "language" }).of(value) ??
-        value
-      );
+      languages ??= new Intl.DisplayNames(locale, { type: "language" });
+      return languages.of(value) ?? value;
     } catch {
       return value;
     }
@@ -87,18 +101,6 @@ export const splitFilter = (f) => {
     return { neg, field: value.slice(0, j), value: value.slice(j + 1) };
   return { neg, field, value };
 };
-
-const HARMLESS = new Set([
-  "expired",
-  "already_redeemed",
-  "token_expired",
-  "token_not_found",
-  "instr_timeout",
-]);
-export const failKind = (e) =>
-  e.outcome === "fail" && e.reason && !HARMLESS.has(e.reason)
-    ? "failBad"
-    : "fail";
 
 export const isFlagged = (e) =>
   e.type === "redeem" && e.outcome === "pass" && !!e.flags?.length;
@@ -135,7 +137,7 @@ const STEP_NAMES = {
 const GATE_ACTIONS = {
   allow: "Gate allowed",
   challenge: "Gate challenged",
-  deny: "Gate denied",
+  deny: "Gate blocked",
   maze: "Sent to maze",
 };
 
@@ -177,6 +179,26 @@ export function accountTitle(e) {
   return `${name} checked`;
 }
 
+export const failedReport = (e) =>
+  e.type === "account" && /:failed(:|$)/.test(e.action ?? "");
+
+export function accountKind(e) {
+  if (failedReport(e))
+    return [
+      `${ACCOUNT_EVENTS[e.action.split(":")[0]] ?? "Account action"} failed`,
+      "x",
+      "bg-muted text-muted-foreground",
+    ];
+  const title = accountTitle(e);
+  if (e.outcome === "block")
+    return [title, "ban", "bg-destructive/12 text-destructive"];
+  if (e.outcome === "challenge")
+    return [title, "shield", "bg-warning/12 text-warning-ink"];
+  if (/:succeeded$|:trusted$/.test(e.action ?? ""))
+    return [title, "check", "bg-success/12 text-success-ink"];
+  return [title, "shield", "bg-muted text-muted-foreground"];
+}
+
 export function eventSentence(e) {
   if (e.type === "account") return accountTitle(e);
   if (e.outcome === "pass") {
@@ -187,7 +209,7 @@ export function eventSentence(e) {
           ? "Token checked by your server"
           : "Solved the challenge";
     if (e.agent) return `${base} by ${agentName(e.agent)}`;
-    const n = e.flags?.length ?? 0;
+    const n = e.flags?.filter(isRiskFlag).length ?? 0;
     if (n) return `${base} with ${n} risk ${n === 1 ? "signal" : "signals"}`;
     return base;
   }
@@ -264,6 +286,7 @@ export function groupSolves(
     const state = (e) => (isFlagged(e) ? "flagged" : e.outcome);
     return {
       ...g,
+      id: main.id,
       timedOut: events.every(isIssued) && g.ts < settled,
       events,
       main,

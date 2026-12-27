@@ -9,11 +9,10 @@ import {
   Segmented,
   Select,
   Slider,
-  Spinner,
 } from "../../components/cap/index.js";
 import { CopyButton } from "../../components/ui/index.js";
-import { highlight } from "../../lib/highlight.js";
 import { app } from "../../lib/state.svelte.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 import {
   endpointOf,
   loadWidget,
@@ -155,6 +154,7 @@ let backdrop = $state(
 );
 
 $effect(() => {
+  if (!open) return;
   const value = JSON.stringify({ look, mode, backdrop, page });
   try {
     localStorage.setItem(`cap-demo:${app.key.siteKey}`, value);
@@ -207,6 +207,30 @@ const changed = $derived([
   ),
   ...(clean(look.font) ? [["--cap-font", clean(look.font)]] : []),
 ]);
+
+let morphing = $state(false);
+let morphTimer;
+
+for (const [name, syntax, initialValue] of [
+  ...COLORS.map(([k, , d]) => [k, "<color>", d]),
+  ...SIZES.map(([k, , d, , , unit]) => [
+    k,
+    unit ? "<length>" : "<number>",
+    `${d}${unit}`,
+  ]),
+])
+  try {
+    CSS.registerProperty({ name, syntax, inherits: true, initialValue });
+  } catch {}
+
+const morph = (change) => {
+  morphing = true;
+  change();
+  clearTimeout(morphTimer);
+  morphTimer = setTimeout(() => {
+    morphing = false;
+  }, 200);
+};
 
 const pristine = $derived(
   COLORS.every(([k, , d]) => look.colors[k] === d) &&
@@ -416,8 +440,8 @@ const solveFromCode = () => {
         {/snippet}
         {@render heading("Preview", styled ? backdropToggle : undefined)}
 
-        {#if dirty}
-          <div class="flex items-center gap-3 text-sm text-pretty text-muted-foreground">
+        <Unfold open={dirty}>
+          <div class="flex items-center gap-2 text-sm text-pretty text-muted-foreground">
             <Icon name="info" size={16} class="shrink-0" />
             <span class="me-auto">The widget uses your saved settings, not the unsaved ones.</span>
             {#if onsave}
@@ -427,13 +451,13 @@ const solveFromCode = () => {
               }}>Save changes</Button>
             {/if}
           </div>
-        {/if}
-        {#if needsClick && mode !== "checkbox"}
+        </Unfold>
+        <Unfold open={needsClick && mode !== "checkbox"}>
           <p class="flex gap-2 text-sm text-pretty text-muted-foreground">
             <Icon name="info" size={16} class="mt-0.5 shrink-0" />
             This key requires a click on the widget, so solve() from code fails with behavior_no_interaction.
           </p>
-        {/if}
+        </Unfold>
         {#if outside}
           <p class="flex gap-2 text-sm text-pretty text-muted-foreground">
             <Icon name="info" size={16} class="mt-0.5 shrink-0" />
@@ -447,7 +471,7 @@ const solveFromCode = () => {
         aria-label="Live preview"
       >
         <div
-          class="cm-stage grid {styled ? 'min-h-36 md:min-h-56' : 'min-h-40'} place-items-center overflow-x-auto rounded-xl p-3 sm:p-6 shadow-[inset_0_0_0_1px_var(--border)] {!styled
+          class="grid {styled ? 'min-h-36 md:min-h-56' : 'min-h-40'} place-items-center overflow-x-auto rounded-xl p-3 sm:p-6 shadow-[inset_0_0_0_1px_var(--border)] {!styled
             ? ''
             : backdrop === 'dark'
               ? 'cm-dark bg-[#0b0b0c]'
@@ -479,8 +503,9 @@ const solveFromCode = () => {
             </div>
           {:else if script === "ready"}
             {#key mount}
-              <div class="cm-enter grid max-w-full place-items-center">
+              <div class="grid max-w-full place-items-center">
               <cap-widget
+                class={morphing ? "cm-morph" : undefined}
                 data-cap-api-endpoint={endpoint}
                 data-cap-lang={look.lang || undefined}
                 data-cap-i18n-initial-state={look.labels["initial-state"].trim() || undefined}
@@ -498,22 +523,20 @@ const solveFromCode = () => {
               Couldn't load the widget script. Check your connection, or set ENABLE_ASSETS_SERVER=true to serve it from
               this server.
             </p>
-          {:else}
-            <Spinner class="size-5 {backdrop === 'dark' ? 'text-white/60' : 'text-black/50'}" label="Loading the widget" />
           {/if}
         </div>
 
         <div class="flex min-h-9 items-center justify-between gap-3">
           <p class="grid min-w-0 text-sm text-pretty" role="status">
             {#key statusKey}
-            <span class="cm-status col-start-1 row-start-1">
+            <span class="col-start-1 row-start-1">
             {#if script !== "ready"}
-              <span class="text-muted-foreground">{script === "failed" ? "The widget isn't available." : "Loading the widget"}</span>
+              <span class="text-muted-foreground">{script === "failed" ? "The widget isn't available." : ""}</span>
             {:else if status.phase === "solving"}
               <span class="text-muted-foreground tabular-nums">Solving, {status.progress}%</span>
             {:else if status.phase === "solved"}
               <span class="flex items-center gap-1.5">
-                <Icon name="check" size={16} class="cm-pop shrink-0 text-success-ink" />
+                <Icon name="check" size={16} class="shrink-0 text-success-ink" />
                 <span>
                   Solved with token
                   <code class="font-mono text-[0.8125rem] break-all">{status.token.slice(0, 16)}…</code>
@@ -555,7 +578,7 @@ const solveFromCode = () => {
 
       <section class="flex min-w-0 flex-col gap-3 max-md:order-last" aria-label="Embed code">
         {@render heading("Embed code")}
-        <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={snippet} html={highlight(snippet)} />
+        <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={snippet} />
       </section>
     </div>
 
@@ -563,7 +586,7 @@ const solveFromCode = () => {
     <div class="flex min-w-0 flex-col gap-6">
       <section class="flex flex-col gap-3" aria-label="Colors">
         {#snippet resetLook()}
-          <Button size="sm" variant="ghost" class="-me-2.5" disabled={pristine} onclick={() => (look = defaults())}>Reset styles</Button>
+          <Button size="sm" variant="ghost" class="-me-2.5" disabled={pristine} onclick={() => morph(() => (look = defaults()))}>Reset styles</Button>
         {/snippet}
         {@render heading("Colors", resetLook)}
         <div class="grid grid-cols-3 gap-2" role="group" aria-label="Color presets">
@@ -572,7 +595,7 @@ const solveFromCode = () => {
               type="button"
               class="cm-preset group flex cursor-pointer flex-col items-start gap-1.5 rounded-lg p-1.5 pb-2 text-start text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring {preset === id ? 'shadow-[inset_0_0_0_1.5px_var(--foreground)]' : 'shadow-[inset_0_0_0_1px_var(--border)]'}"
               aria-pressed={preset === id}
-              onclick={() => (look.colors = { ...colors })}
+              onclick={() => morph(() => (look.colors = { ...colors }))}
             >
               <span
                 class="flex h-8 w-full items-center gap-1.5 rounded-[5px] px-1.5 {id === 'clear' ? 'cm-checker' : ''}"
@@ -686,48 +709,20 @@ const solveFromCode = () => {
       transition: box-shadow 160ms ease-out;
     }
 
-    .cm-stage {
-      transition: background-color 240ms ease-out;
+    .cm-morph {
+      transition-property:
+        --cap-background, --cap-color, --cap-border-color,
+        --cap-checkbox-background, --cap-spinner-color,
+        --cap-spinner-background-color, --cap-widget-width, --cap-widget-height,
+        --cap-border-radius, --cap-widget-padding, --cap-gap,
+        --cap-checkbox-size, --cap-checkbox-border-radius;
+      transition-duration: 180ms;
+      transition-timing-function: var(--ease-out);
     }
 
     .cm-fill {
       transition: transform 180ms ease-out;
     }
 
-    .cm-enter {
-      animation: cm-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .cm-status {
-      animation: cm-status 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .cm-status :global(.cm-pop) {
-      animation: cm-pop 360ms cubic-bezier(0.34, 1.4, 0.64, 1) 60ms both;
-    }
-  }
-
-  @keyframes cm-enter {
-    from {
-      opacity: 0;
-      transform: translateY(6px) scale(0.98);
-      filter: blur(3px);
-    }
-  }
-
-  @keyframes cm-status {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-      filter: blur(2px);
-    }
-  }
-
-  @keyframes cm-pop {
-    from {
-      opacity: 0;
-      transform: scale(0.25);
-      filter: blur(4px);
-    }
   }
 </style>

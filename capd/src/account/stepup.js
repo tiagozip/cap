@@ -85,24 +85,25 @@ export async function issueStepup(
     )
   )
     return { error: "sms_toll_fraud" };
-  const [proven, knownNet, knownIsp] = await Promise.all([
+  const net = networkOf(ctx);
+  const [proven, known] = await Promise.all([
     !!ctx && provenVisitor(sk, identity.account, ctx),
-    ctx && networkOf(ctx)
-      ? db.hget(`acct:${sk}:${identity.account}`, `n:${networkOf(ctx)}`)
-      : null,
-    ctx?.asn
-      ? db.hget(`acct:${sk}:${identity.account}`, `ha:${ctx.asn}`)
-      : null,
+    ctx &&
+      db.send("HMGET", [
+        `acct:${sk}:${identity.account}`,
+        `n:${net}`,
+        `ha:${ctx.asn}`,
+      ]),
   ]);
-  const stranger = !proven && !knownNet && !knownIsp;
+  const stranger = !proven && !(net && known[0]) && !(ctx?.asn && known[1]);
   const range = networksOf(ctx).find(([kind]) => kind === "range")?.[1];
   const budget = proven
     ? identity.account
     : !ctx
       ? `${identity.account}:direct`
       : stranger
-        ? `${identity.account}:${range ?? networkOf(ctx)}`
-        : `${identity.account}:${range ?? networkOf(ctx)}:${ctx.device ?? ""}`;
+        ? `${identity.account}:${range ?? net}`
+        : `${identity.account}:${range ?? net}:${ctx.device ?? ""}`;
   const unusedKey = `acqu:${sk}:${budget}`;
   const [unusedRaw, lastRaw] = await Promise.all([
     db.get(unusedKey),
@@ -163,7 +164,10 @@ export async function issueStepup(
       perIp > config.smsPerIpHour ||
       (stranger && perPhone > config.smsPerPhoneHour)
     )
-      return { error: "too_many_codes" };
+      return {
+        error: "too_many_codes",
+        retryAfter: Math.ceil((3_600_000 - (now % 3_600_000)) / 1000),
+      };
   }
   await Promise.all([
     sms && block && phone && recordPhoneBlock(sk, block, phone, now),
@@ -186,8 +190,9 @@ export async function issueStepup(
   const link = sms ? null : randomBytes(24).toString("base64url");
   const expires = Date.now() + TTL_SECONDS * 1000;
   const key = `acst:${sk}:${id}`;
-  await db.send("HSET", [
-    key,
+  const hashed = (await digest(secret)).toString("hex");
+  const linkKey = link && `acsl:${sk}:${(await digest(link)).toString("hex")}`;
+  const fields = [
     "a",
     identity.account,
     "b",
@@ -195,9 +200,9 @@ export async function issueStepup(
     "i",
     identity.ident ?? "",
     "h",
-    (await digest(secret)).toString("hex"),
+    hashed,
     "n",
-    networkOf(ctx),
+    net,
     "e",
     event ?? "login",
     "d",
@@ -220,16 +225,11 @@ export async function issueStepup(
     tokenId ?? "",
     "t",
     "0",
-  ]);
+  ];
   await Promise.all([
+    db.send("HSET", [key, ...fields]),
     db.send("EXPIRE", [key, String(TTL_SECONDS)]),
-    link &&
-      db.send("SET", [
-        `acsl:${sk}:${(await digest(link)).toString("hex")}`,
-        id,
-        "EX",
-        String(TTL_SECONDS),
-      ]),
+    link && db.send("SET", [linkKey, id, "EX", String(TTL_SECONDS)]),
   ]);
   const from = ctx
     ? {
@@ -256,19 +256,23 @@ async function passed(sk, id, record) {
       learnCallingCode(sk, record.q, { account: record.a }),
   ]);
   const owners = [...new Set([record.a, record.i].filter(Boolean))];
-  for (const owner of owners) {
-    if (record.n) await trustNetwork(sk, owner, record.n);
-    if (record.d) await trustDevice(sk, owner, record.d, record.f ?? "");
-    else if (record.r?.startsWith("dn:") || record.r?.startsWith("ds:"))
-      await seeBrowser(
-        sk,
-        owner,
-        record.r,
-        record.f ?? "",
-        Date.now(),
-        record.x ?? "",
-      );
-  }
+  const seen = record.r?.startsWith("dn:") || record.r?.startsWith("ds:");
+  await Promise.all(
+    owners.flatMap((owner) => [
+      record.n && trustNetwork(sk, owner, record.n),
+      record.d
+        ? trustDevice(sk, owner, record.d, record.f ?? "")
+        : seen &&
+          seeBrowser(
+            sk,
+            owner,
+            record.r,
+            record.f ?? "",
+            Date.now(),
+            record.x ?? "",
+          ),
+    ]),
+  );
   return {
     success: true,
     id,

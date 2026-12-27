@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { db } from "#db";
 import {
   compileRules,
@@ -17,8 +18,9 @@ const storeKey = (sk) => `csig:${sk}`;
 const weight = (v) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)));
 
 export async function listCustomSignals(sk) {
+  const raw = await db.get(storeKey(sk));
   try {
-    return JSON.parse((await db.get(storeKey(sk))) || "[]");
+    return JSON.parse(raw || "[]");
   } catch {
     return [];
   }
@@ -27,9 +29,9 @@ export async function listCustomSignals(sk) {
 export async function getCustomSignals(sk) {
   const hit = cache.get(sk);
   if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.compiled;
-  const compiled = compileRules(
-    (await listCustomSignals(sk)).map((s) => ({ ...s, action: "flag" })),
-  );
+  const signals = await listCustomSignals(sk).catch(() => null);
+  if (!signals) return hit?.compiled ?? compileRules([]);
+  const compiled = compileRules(signals.map((s) => ({ ...s, action: "flag" })));
   cache.set(sk, { compiled, ts: Date.now() });
   return compiled;
 }
@@ -52,11 +54,10 @@ export function validateCustomSignal(input, taken = []) {
   ]);
   if (error) return { error: error.replace(/^Rule /, "Signal ") };
   const [rule] = rules;
-  const base = (
-    ID.test(input.id ?? "") ? input.id : rule.id.replaceAll("-", "_")
-  ).slice(0, 32);
-  let id = base;
-  for (let n = 2; taken.includes(id); n++) id = `${base.slice(0, 29)}_${n}`;
+  const id =
+    ID.test(input.id ?? "") && !taken.includes(input.id)
+      ? input.id
+      : randomBytes(6).toString("hex");
   return {
     signal: {
       id,

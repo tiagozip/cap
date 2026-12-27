@@ -1,17 +1,23 @@
 <script module>
 import { api } from "../../lib/api.js";
+import { app } from "../../lib/state.svelte.js";
+import {
+  forgetEvents,
+  heldLists,
+  readLists,
+} from "../../polish/event-detail/known.js";
 
-let cache = null;
+const HOLDS = new Set(["user", "device", "ip", "asn", "mixed"]);
 
-export const prefetchLists = () => {
-  cache ??= api("GET", "/lists").then((l) =>
-    Array.isArray(l) ? l.filter((x) => !x.id.startsWith("blk_")) : [],
-  );
-  cache.then((l) => {
-    if (!l.length) cache = null;
-  });
-  return cache;
-};
+const usable = (lists) =>
+  lists?.filter(
+    (x) =>
+      !/^(blk|chl|alw|frd)_/.test(x.id) &&
+      !x.source &&
+      (!x.kind || HOLDS.has(x.kind)),
+  ) ?? null;
+
+export const prefetchLists = () => readLists(app.key.siteKey);
 
 const LAST = "cap.addToList.last";
 const readLast = () => {
@@ -42,10 +48,21 @@ import { compact } from "../../lib/format.js";
 import { toast } from "../../lib/ui.svelte.js";
 import { TTL_OPTIONS } from "./labels.js";
 
-let { candidates, onLists = [], checkAll = false, onclose } = $props();
+let {
+  candidates,
+  onLists = [],
+  checkAll = false,
+  siteKey = app.key.siteKey,
+  onclose,
+} = $props();
 
-let lists = $state(null);
-let pick = $state("__new");
+const latest = (found) =>
+  found.find((x) => x.id === readLast())?.id ?? found[0]?.id ?? "__new";
+
+const held = untrack(() => usable(heldLists(siteKey)));
+let lists = $state.raw(held);
+let pick = $state(held ? latest(held) : "__new");
+let chosen = false;
 let newName = $state("");
 let nameError = $state("");
 let pickError = $state("");
@@ -57,10 +74,11 @@ let checked = $state(
 let ttl = $state("0");
 let nameInput = $state(null);
 
-prefetchLists().then((l) => {
-  lists = l;
-  const last = readLast();
-  pick = l.find((x) => x.id === last)?.id ?? l[0]?.id ?? "__new";
+untrack(() => readLists(siteKey)).then((found) => {
+  if (saving) return;
+  lists = usable(found) ?? lists ?? [];
+  if (chosen && (pick === "__new" || lists.some((l) => l.id === pick))) return;
+  pick = latest(lists);
 });
 
 const bare = (v) => String(v).replace(/^AS/i, "");
@@ -71,14 +89,14 @@ const already = (c) =>
 
 const mixed = $derived(new Set(candidates.map((c) => c.kind)).size > 1);
 
-const noun = (k) => (k === "ip" ? "IP" : k === "asn" ? "network" : "visitor");
+const noun = (k) => (k === "ip" ? "IP" : k === "asn" ? "network" : "device");
 
 const picked = $derived(
   candidates.filter((c, i) => checked[i] && !already(c)).length,
 );
 
 const kindLabel = (k) =>
-  k === "asn" ? "Network" : k === "visitor" ? "Visitor" : "IP";
+  k === "asn" ? "Network" : k === "visitor" ? "Device" : "IP";
 
 async function add() {
   if (saving) return;
@@ -98,7 +116,10 @@ async function add() {
   saving = true;
   let id = pick;
   if (id === "__new") {
-    const created = await api("POST", "/lists", { name });
+    const created = await api("POST", "/lists", {
+      name,
+      project: siteKey,
+    });
     if (!created?.id) {
       saveError = created?.error || "Couldn't create the list";
       saving = false;
@@ -107,7 +128,7 @@ async function add() {
     id = created.id;
     lists = [...lists, { id, name, count: 0 }];
     pick = id;
-    cache = null;
+    forgetEvents();
   }
   writeLast(id);
   const r = await api("POST", `/lists/${id}/items`, {
@@ -118,7 +139,7 @@ async function add() {
     saveError = r?.error || "Couldn't add to the list";
     return;
   }
-  cache = null;
+  forgetEvents();
   onclose();
   toast(
     r.added
@@ -131,24 +152,20 @@ async function add() {
 <Dialog title="Add to a list" onclose={() => { if (!saving) onclose(); }}>
   <fieldset class="min-w-0 flex flex-col" disabled={saving}>
     <legend class="mb-1.5 text-sm font-medium">List</legend>
-    <div class="-mx-2 flex max-h-56 flex-col overflow-y-auto" role="radiogroup">
+    <div class="-ms-2 -me-3.5 flex max-h-56 scroll-slim flex-col overflow-y-auto" role="radiogroup">
       {#if lists === null}
-        {#each [0, 1] as i (i)}
-          <div class="flex h-9 items-center gap-2.5 px-2" aria-hidden="true">
-            <span class="size-4 rounded-full bg-muted"></span>
-            <span class="h-3 w-28 rounded-sm bg-muted"></span>
-          </div>
-        {/each}
+        <div class="h-18"></div>
       {:else}
         {#each [...lists.map((l) => [l.id, l.name, l.count]), ["__new", "New list", null]] as [lid, name, count] (lid)}
-          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm duration-100 [@media(hover:hover)]:hover:bg-muted">
+          <label class="trail flex h-9 min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm [@media(hover:hover)]:hover:bg-muted">
             <input
               type="radio"
               name="addListPick"
               value={lid}
               bind:group={pick}
-              class="peer size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-input bg-background outline-none checked:border-[5px] checked:border-primary focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-[border-width,border-color] motion-safe:duration-150"
+              class="peer size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-input bg-background outline-none checked:border-[5px] checked:border-brand focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-[border-width,border-color] motion-safe:duration-150"
               onchange={() => {
+                chosen = true;
                 if (lid === "__new") queueMicrotask(() => nameInput?.focus());
               }}
             />
@@ -180,10 +197,10 @@ async function add() {
   {/if}
   <fieldset class="min-w-0 flex flex-col" disabled={saving}>
     <legend class="mb-1.5 text-sm font-medium">Add{#if !mixed && candidates[0]}<span class="ms-1 font-normal">{noun(candidates[0].kind)}{candidates.length > 1 ? "s" : ""}</span>{/if}{#if candidates.length > 3}<span class="ms-1.5 font-normal text-muted-foreground tabular-nums">{picked} of {candidates.length}</span>{/if}</legend>
-    <div class="-mx-2 flex max-h-56 flex-col overflow-y-auto {candidates.length > 6 ? '[mask-image:linear-gradient(to_bottom,black_85%,transparent)] pb-6' : ''}">
+    <div class="-ms-2 -me-3.5 flex max-h-56 scroll-slim flex-col overflow-y-auto {candidates.length > 6 ? '[mask-image:linear-gradient(to_bottom,black_85%,transparent)] pb-6' : ''}">
       {#each candidates as c, i (i)}
         {@const on = already(c)}
-        <div class="trail flex h-9 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 duration-100 {on ? '' : '[@media(hover:hover)]:hover:bg-muted'}">
+        <div class="trail flex h-9 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 {on ? '' : '[@media(hover:hover)]:hover:bg-muted'}">
           <Checkbox id="addCand{i}" disabled={on} bind:checked={() => checked[i] && !on, (v) => (checked[i] = v)} onchange={() => (pickError = "")} />
           <label for="addCand{i}" class="flex h-full min-w-0 flex-1 items-center gap-2 text-sm {on ? 'opacity-60' : 'cursor-pointer'}">
             {#if mixed}<span class="w-16 shrink-0 text-muted-foreground">{kindLabel(c.kind)}</span>{/if}
@@ -202,6 +219,6 @@ async function add() {
   {#if saveError}<p class="text-sm text-destructive" role="alert">{saveError}</p>{/if}
   {#snippet footer()}
     <Button variant="ghost" disabled={saving} onclick={onclose}>Cancel</Button>
-    <Button variant="primary" disabled={lists === null} loading={saving} onclick={add}>{picked > 1 ? `Add ${picked} ${mixed ? "entries" : `${noun(candidates[0].kind)}s`}` : "Add to list"}</Button>
+    <Button variant="primary" disabled={lists === null || saving} aria-busy={saving} onclick={add}>{picked > 1 ? `Add ${picked} ${mixed ? "entries" : `${noun(candidates[0].kind)}s`}` : "Add to list"}</Button>
   {/snippet}
 </Dialog>

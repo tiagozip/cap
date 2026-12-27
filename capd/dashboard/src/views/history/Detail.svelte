@@ -1,10 +1,10 @@
 <script>
-import { fieldName, valueText } from "./history.js";
+import { entryName, fieldName, valueText } from "./history.js";
 
-let { detail, class: className = "" } = $props();
+let { detail } = $props();
 </script>
 
-<dl class="grid grid-cols-[minmax(0,6rem)_minmax(0,1fr)] sm:grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs [overflow-wrap:anywhere] {className}">
+<dl class="grid sm:grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-4 sm:gap-y-1.5 max-sm:[&>dd]:mb-1.5 text-xs [overflow-wrap:anywhere]">
   {#each detail.changes ?? [] as c (c.field)}
     <dt class="text-muted-foreground">{fieldName(c.field)}</dt>
     <dd class="[overflow-wrap:anywhere] tabular-nums">{valueText(c.from)} to {valueText(c.to)}</dd>
@@ -21,13 +21,9 @@ let { detail, class: className = "" } = $props();
     <dt class="text-muted-foreground">Changed</dt>
     <dd>{r.name}{#if r.fields?.length}<span class="text-muted-foreground">, {r.fields.join(", ")}</span>{/if}</dd>
   {/each}
-  {#if detail.revision}
-    <dt class="text-muted-foreground">Revision</dt>
-    <dd class="tabular-nums">{detail.revision}</dd>
-  {/if}
   {#each detail.sample ?? [] as s, i (i)}
     <dt class="text-muted-foreground">{i ? "" : "Entries"}</dt>
-    <dd class="[overflow-wrap:anywhere]">{typeof s === "string" ? s : `${s.kind} ${s.value}`}</dd>
+    <dd class="[overflow-wrap:anywhere]">{entryName(s)}</dd>
   {/each}
   {#if detail.note}
     <dt class="text-muted-foreground">Note</dt>

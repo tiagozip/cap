@@ -8,7 +8,7 @@ import {
   READ_LIMITS,
   scanEvents,
 } from "./queries.js";
-import { COLUMNS, siteKeyIn } from "./schema.js";
+import { COLUMNS, RESULT, siteKeyIn } from "./schema.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -99,6 +99,7 @@ const FIELDS = {
       },
     ]),
   ),
+  outcome: { type: "string", kind: "string", sql: () => RESULT },
   score: {
     type: "number",
     kind: "nfloat",
@@ -426,7 +427,7 @@ export function compileQuery(d, spec, { siteKey, from, to, lists }) {
           );
         sql = `avg(CASE WHEN ${cond} THEN 1.0 ELSE 0.0 END)`;
       } else {
-        if (!f || f.type !== "number")
+        if (f?.type !== "number")
           bad(
             `${s.agg} needs a number field, such as solve_ms, score, risk_ato or risk_abuse.`,
           );

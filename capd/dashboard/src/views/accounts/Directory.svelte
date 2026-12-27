@@ -1,5 +1,5 @@
 <script>
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { pawName } from "../../../../src/policy/pawname.js";
 import {
@@ -18,6 +18,7 @@ import {
   toast,
 } from "../../components/cap/index.js";
 import {
+  Badge,
   Pagination,
   PaginationContent,
   PaginationItem,
@@ -30,43 +31,51 @@ import {
   TableRow,
   Tip,
 } from "../../components/ui/index.js";
+import { rememberPeople } from "../../lib/account-labels.svelte.js";
 import { api, authHeader, qs, url } from "../../lib/api.js";
+import { firstRows, rowsInView } from "../../lib/first-rows.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import {
-  app,
-  navigate,
-  pageHref,
-  pageQuery,
-  swap,
-} from "../../lib/state.svelte.js";
+import { locale, nf } from "../../lib/locale.js";
+import { app, pageHref, pageQuery, swap } from "../../lib/state.svelte.js";
+import { unfoldRow } from "../../polish/settings-c/motion.js";
 import { humanize, signalName } from "../explore/fields.js";
 import { PEOPLE_KINDS } from "../keyTabs.js";
+import PageTabs from "../PageTabs.svelte";
 import AccountListDialog from "./AccountListDialog.svelte";
 import Avatar from "./Avatar.svelte";
+import { ask, forgetAnswers, recall, warm } from "./answers.js";
 import {
   ACTION_TEXT,
   applyBlocks,
+  blockOf,
   blockSummary,
   ENTITY_KINDS,
   isKeyList,
   openBlock,
   reviewSummary,
   STATUS_TEXT,
-  statusOf,
 } from "./blocking.svelte.js";
+import DataSearch from "./DataSearch.svelte";
 import DeviceIcon from "./DeviceIcon.svelte";
+import { entitiesPath, pageSize, pointer } from "./directory.js";
+import {
+  card,
+  entityHover,
+  hideCard,
+  showCard,
+} from "./entity/hover.svelte.js";
 import {
   entityLists,
   hashList,
   KIND_TABS,
   LIST_KINDS,
   loadEntityLists,
-  setListFilter,
 } from "./lists.svelte.js";
-import PeopleSearch from "./PeopleSearch.svelte";
+import { warm as warmProfile } from "./place.js";
 import {
   deviceName,
+  eventsQuery,
   openDevice,
   openIp,
   openUser,
@@ -77,7 +86,8 @@ import {
 } from "./profile.js";
 import { rangeIn, setAccountRange } from "./range.svelte.js";
 import SelectionBar from "./SelectionBar.svelte";
-import { downloadCsv } from "./selection.js";
+import { downloadCsv, pooled } from "./selection.js";
+import { setWaiting, waitingFor, waitingPath } from "./waiting.svelte.js";
 
 let { kind = "user" } = $props();
 
@@ -92,17 +102,9 @@ const PRESETS = [
   ["risky", "Risky"],
   ["new", "New"],
   ["challenged", "Asked for a code"],
-  ["denied", "Denied"],
+  ["denied", "Blocked"],
   ["failed", "Failed logins"],
 ];
-
-const PRESET_HINTS = {
-  risky: "A takeover or abuse score of 70 or more",
-  new: "First seen in this range",
-  challenged: "Cap asked for a code at least once",
-  denied: "A rule denied at least one event",
-  failed: "At least one failed login",
-};
 
 const SCORE_SORTS = [
   ["ato", "Takeover", "Sort by the latest account takeover score"],
@@ -143,12 +145,11 @@ const SORT_IDS = new Set([
   "bot",
 ]);
 
-const PAGE = 50;
+const PAGE = pageSize(kind);
 const SELECT_MAX = 1000;
 const conf = KINDS[kind];
 const tab = KIND_TABS[kind];
 const sk = app.key.siteKey;
-const nf = new Intl.NumberFormat();
 const linkCls =
   "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline";
 
@@ -164,9 +165,13 @@ let sort = $state(
   SORT_IDS.has(params.get("sort")) ? params.get("sort") : "risk",
 );
 let search = $state(params.get("q")?.trim() ?? "");
-let query = $state(search);
+let facets = $state.raw(params.getAll("f"));
 let page = $state(1);
-let data = $state(null);
+let data = $state.raw(null);
+const drawn = firstRows(
+  () => rowsInView(137, 52),
+  () => lines.length,
+);
 let loading = $state(true);
 let error = $state(null);
 let counts = $state(null);
@@ -178,20 +183,19 @@ const known = new SvelteMap();
 let anchor = null;
 let shiftPick = false;
 let cursor = $state(-1);
+let sweep = $state(null);
+let swallow = false;
 let adding = $state(false);
 let busy = $state(false);
 let exporting = $state(false);
 let gathering = $state(false);
-let waiting = $state(null);
 
-$effect(() => {
-  const asked = range;
-  api("GET", `/keys/${sk}/review${qs({ range: asked, limit: 1 })}`).then(
-    (r) => {
-      if (asked === range && typeof r?.total === "number") waiting = r.total;
-    },
-  );
-});
+const countWaiting = async () => {
+  if (kind !== "user") return;
+  const r = await api("GET", waitingPath(sk));
+  if (typeof r?.total === "number") setWaiting(sk, r.total);
+};
+if (waitingFor(sk) !== undefined) countWaiting();
 
 $effect(() => {
   if (entityLists.siteKey !== sk) untrack(() => loadEntityLists(sk));
@@ -203,27 +207,78 @@ $effect(() => {
   if (preset !== "all") q.set("preset", preset);
   if (sort !== "risk") q.set("sort", sort);
   if (search) q.set("q", search);
+  for (const f of facets) q.append("f", f);
   const next = `/keys/${sk}/${tab}${q.size ? `?${q}` : ""}`;
   swap(next);
 });
-
-const pickList = (id) => {
-  page = 1;
-  setListFilter(sk, tab, id);
-};
 
 const listOptions = $derived([
   ["", "Any list"],
   ["none", "Not on a list"],
   ...entityLists.list
     .filter((l) => l.counts[kind] || !l.count || l.id === list)
-    .map((l) => [l.id, `On ${l.name}`]),
+    .map((l) => [l.id, l.name]),
   ...(list && list !== "none" && !entityLists.list.some((l) => l.id === list)
     ? [[list, "On a deleted list"]]
     : []),
 ]);
 const listName = $derived(entityLists.list.find((l) => l.id === list)?.name);
-const pageRows = $derived(data?.rows ?? []);
+const GROUP_MIN = 3;
+let opened = $state([]);
+let groupAt = $state(null);
+const blocks = $derived.by(() => {
+  const rows = data?.rows ?? [];
+  const single = (row) => ({ fp: null, rows: [row] });
+  if (kind !== "user" || search) return rows.map(single);
+  const byDevice = Map.groupBy(rows, (row) => row.latest?.fp ?? "");
+  const placed = new Set();
+  return rows.flatMap((row) => {
+    const fp = row.latest?.fp;
+    const members = fp ? byDevice.get(fp) : [];
+    if (members.length < GROUP_MIN) return [single(row)];
+    if (placed.has(fp)) return [];
+    placed.add(fp);
+    return [{ fp, rows: members }];
+  });
+});
+const pageRows = $derived(blocks.flatMap((b) => b.rows));
+const lines = $derived.by(() => {
+  let at = 0;
+  return blocks.flatMap((b) => {
+    const rows = b.rows.map((row) => ({
+      key: row.v,
+      row,
+      i: at++,
+      nested: !!b.fp,
+    }));
+    if (!b.fp) return rows;
+    const head = { key: `group:${b.fp}`, group: b };
+    return opened.includes(b.fp) ? [head, ...rows] : [head];
+  });
+});
+const groupOf = (fp) => blocks.find((b) => b.fp === fp);
+let turning = false;
+const move = (row, nested) =>
+  turning && nested ? unfoldRow(row) : { duration: 0 };
+const setOpen = async (fp, on) => {
+  turning = true;
+  opened = on ? [...new Set([...opened, fp])] : opened.filter((x) => x !== fp);
+  await tick();
+  turning = false;
+};
+const pickGroup = (group, on) => {
+  for (const row of group.rows) toggle(row.v, on);
+};
+const sameIn = (rows, read) => {
+  const first = read(rows[0]);
+  return first && rows.every((row) => read(row) === first) ? first : null;
+};
+const riskiest = (rows) =>
+  rows.reduce((a, b) =>
+    (topScore(b.scores)[1] ?? -1) > (topScore(a.scores)[1] ?? -1) ? b : a,
+  );
+const sharedSignals = (rows) =>
+  rows[0].signals.filter((x) => rows.every((row) => row.signals.includes(x)));
 const allPicked = $derived(
   pageRows.length > 0 && pageRows.every((r) => selected.has(r.v)),
 );
@@ -246,10 +301,12 @@ const labels = new SvelteMap();
 const nameOf = (account) => labels.get(account) ?? null;
 const countName = (values) =>
   values.length === 1
-    ? (kind === "user" && nameOf(values[0])) || `1 ${conf.noun[0]}`
+    ? rowName({ v: values[0] })
     : `${nf.format(values.length)} ${conf.noun[1]}`;
 const pickedName = $derived(countName([...selected]));
-const pickedHeld = $derived(pickedRows.filter((r) => statusOf(sk, r)));
+const statusOf = (r) =>
+  blockOf(sk, r, { kind: ENTITY_KINDS[kind], value: r.v });
+const pickedHeld = $derived(pickedRows.filter(statusOf));
 const rowName = (r) =>
   kind === "user"
     ? userName(nameOf(r.v), r.v)
@@ -274,6 +331,78 @@ const pickRow = (i, on, extend) => {
   anchor = i;
 };
 
+const rowAt = (i) => document.querySelector(`tr[data-row="${i}"]`);
+const nameAt = (i) => rowAt(i)?.querySelector("[data-peek]");
+const peekRow = (i) => showCard(nameAt(i), { pin: true });
+
+const sweepTo = (i) => {
+  const [a, b] = sweep.from < i ? [sweep.from, i] : [i, sweep.from];
+  pageRows.forEach((r, at) => {
+    toggle(r.v, at >= a && at <= b ? sweep.on : sweep.before.has(r.v));
+  });
+  sweep.at = i;
+  sweep.moved = true;
+  anchor = i;
+};
+const startSweep = (e, i) => {
+  shiftPick = e.shiftKey;
+  if (e.button || e.shiftKey || e.pointerType !== "mouse") return;
+  hideCard();
+  sweep = {
+    from: i,
+    at: i,
+    on: !selected.has(pageRows[i].v),
+    before: new Set(selected),
+  };
+  let y = e.clientY;
+  let frame = 0;
+  const scroller = document.getElementById("main");
+  const reach = () => {
+    const box = scroller.getBoundingClientRect();
+    const rows = [...document.querySelectorAll("tr[data-row]")];
+    const inside = Math.max(box.top + 90, Math.min(box.bottom - 8, y));
+    const over = rows.findIndex(
+      (el) => el.getBoundingClientRect().bottom > inside,
+    );
+    const el = rows.at(over);
+    const next = Number(el.dataset.row);
+    if (next !== sweep.at) sweepTo(next);
+  };
+  const roll = () => {
+    const box = scroller.getBoundingClientRect();
+    const by =
+      y > box.bottom - 48
+        ? (y - box.bottom + 48) / 4
+        : y < box.top + 96
+          ? (y - box.top - 96) / 4
+          : 0;
+    frame = by ? requestAnimationFrame(roll) : 0;
+    if (!by) return;
+    scroller.scrollBy(0, Math.max(-16, Math.min(16, by)));
+    reach();
+  };
+  const move = (event) => {
+    y = event.clientY;
+    if (!sweep.moved && Math.abs(y - e.clientY) < 6) return;
+    reach();
+    frame ||= requestAnimationFrame(roll);
+  };
+  const end = () => {
+    cancelAnimationFrame(frame);
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", end);
+    removeEventListener("pointercancel", end);
+    swallow = !!sweep.moved;
+    sweep = null;
+    setTimeout(() => {
+      swallow = false;
+    });
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", end);
+  addEventListener("pointercancel", end);
+};
+
 const toggleAll = (on) => {
   for (const r of pageRows) toggle(r.v, on);
 };
@@ -281,12 +410,21 @@ const toggleAll = (on) => {
 async function selectEvery() {
   if (gathering || !data) return;
   gathering = true;
+  const view = () => JSON.stringify([range, preset, search, list, facets]);
+  const asked = view();
   const last = Math.min(Math.ceil(data.total / 100), SELECT_MAX / 100);
-  for (let p = 1; p <= last; p++) {
-    const res = await api(
-      "GET",
-      `/keys/${sk}/entities/${kind}${qs({ range, preset, sort, search, list, page: p, limit: 100 })}`,
-    );
+  const paths = Array.from({ length: last }, (_, i) =>
+    pathOf(i + 1, { limit: 100 }),
+  );
+  const found = await pooled(
+    paths,
+    (path) => {
+      if (view() !== asked) return null;
+      return path === shownPath ? data : api("GET", path);
+    },
+    3,
+  );
+  for (const res of view() === asked ? found : []) {
     if (!res?.rows) {
       toast(res?.error || `Couldn't select every ${conf.noun[0]}`, "error");
       break;
@@ -296,7 +434,6 @@ async function selectEvery() {
       known.set(r.v, r);
       selected.add(r.v);
     }
-    if (res.rows.length < 100) break;
   }
   gathering = false;
 }
@@ -305,9 +442,9 @@ const targetsOf = (rows) =>
   rows.map((r) => ({ kind: ENTITY_KINDS[kind], value: r.v }));
 
 const confirmText = (rows, action) => {
-  const held = rows.filter((r) => statusOf(sk, r));
+  const held = rows.filter(statusOf);
   if (!held.length) return undefined;
-  const same = held.filter((r) => statusOf(sk, r).action === action).length;
+  const same = held.filter((r) => statusOf(r).action === action).length;
   const other = held.length - same;
   const parts = [];
   if (same)
@@ -345,19 +482,17 @@ async function clearPicked() {
     {
       name: countName(rows.map((r) => r.v)),
       onapplied: refreshAfterChange,
-      restore: rows.map((r) => ({
-        target: { kind: ENTITY_KINDS[kind], value: r.v },
-        block: statusOf(sk, r),
-      })),
     },
   );
   busy = false;
 }
 
 const refreshAfterChange = () => {
+  forgetAnswers();
   selected.clear();
-  load();
   loadEntityLists(sk);
+  countWaiting();
+  return load();
 };
 
 async function removeFrom(l) {
@@ -383,7 +518,7 @@ async function exportCsv() {
   try {
     const res = await fetch(
       url(
-        `server/keys/${sk}/entities/${kind}/export${qs({ range, preset, sort, search, list })}`,
+        `server/keys/${sk}/entities/${kind}/export${qs({ range, preset, sort, search, list, f: facets })}`,
       ),
       { headers: { Authorization: authHeader() } },
     );
@@ -424,25 +559,73 @@ const showLists = $derived(
 const rangeInfo = $derived(RANGES.find((r) => r.id === range) ?? RANGES[1]);
 const pages = $derived(data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1);
 
+const pathOf = (page, change) =>
+  entitiesPath(sk, kind, {
+    range,
+    preset,
+    sort,
+    search,
+    list,
+    f: facets,
+    page,
+    ...change,
+  });
+
+const { rest, leave } = pointer();
+$effect(() => leave);
+const point = (change) => {
+  const path = pathOf(1, change);
+  if (path !== shownPath) rest(() => warm(path));
+};
+const pointRow = (e) => {
+  if (e.buttons) return;
+  const link = e.currentTarget.querySelector("[data-peek] a");
+  rest(() => warmProfile(link));
+};
+
+let shownPath = null;
+const show = (res, path) => {
+  const fresh = path !== shownPath;
+  if (!fresh && JSON.stringify(res) === JSON.stringify(data)) return;
+  shownPath = path;
+  for (const [k, v] of Object.entries(res.labels ?? {})) labels.set(k, v);
+  for (const r of res.rows) known.set(r.v, r);
+  if (kind === "user")
+    rememberPeople(
+      res.rows.map(({ v, name, avatar }) => ({
+        account: v,
+        label: res.labels?.[v],
+        name,
+        avatar,
+      })),
+    );
+  data = res;
+  if (fresh) drawn.restart();
+  cursor = Math.min(cursor, res.rows.length - 1);
+  if (res.counts) counts = res.counts;
+};
+
 async function load() {
   const my = ++seq;
+  const path = pathOf(page);
+  const kept = recall(path);
+  hideCard();
+  if (kept) show(kept, path);
   loading = true;
-  const res = await api(
-    "GET",
-    `/keys/${sk}/entities/${kind}${qs({ range, preset, sort, search, list, page, limit: PAGE })}`,
-  );
+  const res = await ask(path);
   if (my !== seq) return;
   loading = false;
   if (!res || res.error) {
     error = res?.error ?? `Couldn't load ${conf.noun[1]}`;
+    if (path !== shownPath) data = null;
     return;
   }
   error = null;
-  for (const [k, v] of Object.entries(res.labels ?? {})) labels.set(k, v);
-  for (const r of res.rows) known.set(r.v, r);
-  data = res;
-  cursor = Math.min(cursor, res.rows.length - 1);
-  if (res.counts) counts = res.counts;
+  if (!res.rows.length && page > 1) {
+    page = Math.min(page - 1, Math.max(1, Math.ceil(res.total / PAGE)));
+    return;
+  }
+  show(res, path);
 }
 
 $effect(() => {
@@ -450,6 +633,7 @@ $effect(() => {
   preset;
   search;
   list;
+  facets;
   untrack(() => {
     selected.clear();
     anchor = null;
@@ -463,9 +647,15 @@ $effect(() => {
   sort;
   search;
   list;
+  facets;
   page;
   untrack(load);
 });
+
+const turn = (by) => {
+  page += by;
+  document.getElementById("main")?.scrollTo({ top: 0 });
+};
 
 const onSearch = (value) => {
   if (value === search) return;
@@ -473,9 +663,26 @@ const onSearch = (value) => {
   search = value;
 };
 
-const setPreset = (id) => {
-  if (id === preset) return;
-  preset = id;
+const choices = $derived({
+  is: PRESETS.slice(1).map(([value, label]) => ({
+    value,
+    label,
+    n: counts?.[value],
+  })),
+  list: listOptions.slice(1).map(([value, label]) => ({ value, label })),
+});
+const filters = $derived([
+  ...(preset === "all" ? [] : [`is:${preset}`]),
+  ...(list ? [`list:${list}`] : []),
+  ...facets,
+]);
+const setFilters = (next) => {
+  const only = (field) =>
+    next.find((f) => f.startsWith(`${field}:`))?.slice(field.length + 1);
+  const is = only("is");
+  preset = PRESETS.some(([id]) => id === is) ? is : "all";
+  entityLists.filter = only("list") ?? "";
+  facets = next.filter((f) => !/^-?(is|list):/.test(f));
   page = 1;
 };
 
@@ -510,7 +717,7 @@ const exportPicked = () =>
       r.outcomes?.challenge ?? 0,
       r.outcomes?.block ?? 0,
       new Date(r.last).toISOString(),
-      statusOf(sk, r)?.action ?? "",
+      statusOf(r)?.action ?? "",
       r.lists
         .filter((l) => !isKeyList(sk, l.id))
         .map((l) => l.name)
@@ -536,7 +743,7 @@ const explore = (...filters) => {
     ...filters.map((f) => ["f", f]),
     ["range", range],
   ]);
-  return pageHref(`/keys/${sk}/explore?${q}`);
+  return pageHref(`/keys/${sk}/events?${eventsQuery(q)}`);
 };
 
 const wide = "@max-[1179px]:hidden";
@@ -545,96 +752,82 @@ const narrow = "@max-[599px]:hidden";
 
 const COLUMNS = {
   user: [
-    ["risk", "Risk", "w-22 @max-[899px]:w-14", "", "risk"],
-    ["events", "Events", "w-16", narrow, "events"],
-    ["failed", "Failed", "w-16", wide],
-    ["denied", "Denied", "w-16", mid],
-    ["challenged", "Asked for a code", "w-28", wide],
-    ["devices", "Devices", "w-16", wide, "devices"],
-    ["location", "Location", "w-36", wide],
-    ["signals", "Signals", "w-48 @max-[759px]:w-34", narrow],
+    ["risk", "Risk", "w-26 @max-[899px]:w-14", "", "risk"],
+    ["events", "Events", "w-19", narrow, "events"],
+    ["denied", "Blocked", "w-16", mid],
+    ["device", "Device", "w-54", wide, "devices"],
+    ["location", "Location", "w-37", wide],
+    ["signals", "Signals", "w-58 @max-[759px]:w-34", narrow],
   ],
   device: [
-    ["risk", "Risk", "w-22 @max-[899px]:w-14", "", "risk"],
+    ["risk", "Risk", "w-26 @max-[899px]:w-14", "", "risk"],
     ["users", "Users", "w-18", "@max-[479px]:hidden", "users"],
-    ["events", "Events", "w-18", narrow, "events"],
+    ["events", "Events", "w-19", narrow, "events"],
+    ["denied", "Blocked", "w-16", mid],
     ["failed", "Failed", "w-16", wide],
-    ["denied", "Denied", "w-16", mid],
     ["ips", "IPs", "w-16", wide, "ips"],
-    ["location", "Location", "w-36", wide],
-    ["signals", "Signals", "w-48 @max-[759px]:w-34", narrow],
+    ["location", "Location", "w-37", wide],
+    ["signals", "Signals", "w-58 @max-[759px]:w-34", narrow],
   ],
   ip: [
-    ["risk", "Risk", "w-22 @max-[899px]:w-14", "", "risk"],
+    ["risk", "Risk", "w-26 @max-[899px]:w-14", "", "risk"],
     ["users", "Users", "w-18", "@max-[479px]:hidden", "users"],
-    ["devices", "Devices", "w-20", wide, "devices"],
-    ["events", "Events", "w-18", narrow, "events"],
+    ["type", "Type", "w-32", wide],
+    ["events", "Events", "w-19", narrow, "events"],
+    ["denied", "Blocked", "w-16", mid],
     ["failed", "Failed", "w-16", wide],
-    ["denied", "Denied", "w-16", mid],
-    ["location", "Location", "w-36", wide],
-    ["signals", "Signals", "w-48 @max-[759px]:w-34", narrow],
+    ["location", "Location", "w-37", wide],
+    ["signals", "Signals", "w-58 @max-[759px]:w-34", narrow],
   ],
 };
-const DROPPABLE = new Set(["failed", "denied", "challenged", "devices", "ips"]);
-const NUMBERS = new Set([
-  "events",
-  "failed",
-  "denied",
-  "challenged",
-  "devices",
-  "users",
-  "ips",
-]);
+const DROPPABLE = new Set(["failed", "denied", "ips"]);
+const IP_TYPES = {
+  datacenter: "Datacenter",
+  vpn: "VPN",
+  tor: "Tor",
+  proxy: "Proxy",
+};
+const NUMBERS = new Set(["events", "failed", "denied", "users", "ips"]);
 
-const weak = (s) => (/^(account:)?(new_|high_activity)/.test(s) ? 1 : 0);
-const signalCounts = $derived(
-  pageRows
-    .flatMap((r) => r.signals ?? [])
-    .reduce((m, s) => m.set(s, (m.get(s) ?? 0) + 1), new Map()),
-);
 const signalList = (row) =>
-  [...row.signals]
-    .sort(
-      (a, b) =>
-        weak(a) - weak(b) ||
-        (signalCounts.get(a) ?? 0) - (signalCounts.get(b) ?? 0),
-    )
-    .map((s) => {
-      const bare = s.replace(/^account:/, "");
-      const text = signalName(s.startsWith("account:") ? s : `signal:${s}`);
-      return {
-        id: s,
-        text: text === s || text === bare ? humanize(bare) : text,
-        href: pageHref(`/keys/${sk}/signals/${bare}`),
-      };
-    });
+  row.signals.map((s) => {
+    const bare = s.replace(/^account:/, "");
+    const text = signalName(s.startsWith("account:") ? s : `signal:${s}`);
+    return {
+      id: s,
+      text: text === s || text === bare ? humanize(bare) : text,
+      href: pageHref(`/keys/${sk}/signals/${bare}`),
+    };
+  });
 
 const numberOf = (row, id) =>
   ({
-    events: [row.events, ""],
-    failed: [row.failed ?? 0, row.failed >= 3 ? "text-foreground" : ""],
-    denied: [row.outcomes?.block ?? 0, "text-destructive"],
-    challenged: [row.outcomes?.challenge ?? 0, "text-warning-ink"],
-    devices: [row.devices ?? 0, ""],
-    ips: [row.ips ?? 0, ""],
-    users: [row.users ?? 0, row.users >= 3 ? "text-warning-ink" : ""],
+    events: [row.events],
+    failed: [row.failed ?? 0],
+    denied: [row.outcomes?.block ?? 0],
+    ips: [row.ips ?? 0],
+    users: [row.users ?? 0, row.users >= 3 ? "font-medium" : ""],
   })[id];
 
-const columns = $derived(
-  COLUMNS[kind].filter(([id]) =>
-    id === "location"
-      ? !pageRows.length || pageRows.some((r) => r.latest?.country)
+const kept = new Set();
+const useful = (id) =>
+  id === "location"
+    ? pageRows.some((r) => r.latest?.country)
+    : id === "type"
+      ? pageRows.some((r) => r.kinds?.length)
       : !DROPPABLE.has(id) ||
-        pageRows.length < 4 ||
-        new Set(pageRows.map((r) => numberOf(r, id)[0])).size > 1,
-  ),
+        pageRows.some((r) => numberOf(r, id)[0] > (id === "ips" ? 1 : 0));
+const columns = $derived(
+  COLUMNS[kind].filter(([id]) => {
+    if (!pageRows.length) return true;
+    if (useful(id)) kept.add(id);
+    return kept.has(id);
+  }),
 );
 
-const listOf = $derived(
-  listOptions.find(([id]) => id === list)?.[1] ?? "Any list",
+const filtered = $derived(
+  !!search || preset !== "all" || !!list || facets.length > 0,
 );
-
-const filtered = $derived(!!search || preset !== "all" || !!list);
 const listText = $derived(
   list === "none"
     ? " that aren't on a list"
@@ -643,23 +836,37 @@ const listText = $derived(
       : "",
 );
 const emptyText = $derived(
-  list && !search && preset === "all"
+  list && !search && preset === "all" && !facets.length
     ? list === "none"
       ? `Every ${conf.noun[0]} seen in ${rangeInfo.long} is on a list.`
       : `No ${conf.noun[1]}${listText} sent account events in ${rangeInfo.long}. Select rows in the full list and add them with Add to list.`
     : search
-      ? `No ${conf.noun[1]}${listText} match "${search}" in ${rangeInfo.long}.`
-      : preset === "all"
+      ? kind === "ip" && search.includes("/")
+        ? "Search for a /8, /16 or /24 range, or for the start of an IP."
+        : `No ${conf.noun[1]}${listText} match "${search}" in ${rangeInfo.long}.`
+      : preset === "all" && !facets.length
         ? kind === "device"
           ? "They show up once your backend sends a device ID to siteverify."
           : "They show up once your backend sends logins and signups to siteverify."
-        : `No ${PRESETS.find((p) => p[0] === preset)[1].toLowerCase()} ${conf.noun[1]} in ${rangeInfo.long}.`,
+        : `No ${conf.noun[1]}${listText} match this filter in ${rangeInfo.long}.`,
 );
 
+const focusGroup = (fp) => {
+  hideCard();
+  cursor = -1;
+  groupAt = fp;
+  document.querySelector(`tr[data-group="${fp}"]`)?.focus();
+};
 const focusRow = (i) => {
   if (!pageRows.length) return;
+  if (!rowAt(i)) {
+    const group = blocks.find((b) => b.fp && b.rows.includes(pageRows[i]));
+    if (group) return focusGroup(group.fp);
+  }
+  groupAt = null;
   cursor = Math.max(0, Math.min(pageRows.length - 1, i));
-  document.querySelector(`tr[data-row="${cursor}"]`)?.focus();
+  rowAt(cursor)?.focus();
+  if (card.open) peekRow(cursor);
 };
 
 const onkeydown = (e) => {
@@ -677,7 +884,13 @@ const onkeydown = (e) => {
   )
     return;
   const key = e.key.toLowerCase();
+  if (key === "escape" && card.open) {
+    e.preventDefault();
+    hideCard();
+    return;
+  }
   const inRow = e.target.matches?.("tr[data-row]");
+  const inGroup = e.target.matches?.("tr[data-group]");
   const inTable = !!e.target.closest?.("tbody");
   if ((e.metaKey || e.ctrlKey) && key === "a" && inTable) {
     e.preventDefault();
@@ -689,12 +902,40 @@ const onkeydown = (e) => {
   const up = key === "k" || (inTable && e.key === "ArrowUp");
   if (down || up) {
     e.preventDefault();
-    const next = cursor < 0 ? 0 : cursor + (down ? 1 : -1);
-    focusRow(next);
-    if (e.shiftKey && cursor >= 0) {
-      toggle(pageRows[Math.max(0, cursor - (down ? 1 : -1))].v, true);
-      toggle(pageRows[cursor].v, true);
-      anchor = cursor;
+    const before = cursor;
+    const here = lines.findIndex((line) =>
+      groupAt ? line.group?.fp === groupAt : line.row && line.i === cursor,
+    );
+    const to = here < 0 ? 0 : here + (down ? 1 : -1);
+    const line = lines[Math.max(0, Math.min(lines.length - 1, to))];
+    if (line?.group) focusGroup(line.group.fp);
+    else if (line) focusRow(line.i);
+    if (e.shiftKey && line?.row) {
+      if (before >= 0) toggle(pageRows[before].v, true);
+      toggle(line.row.v, true);
+      anchor = line.i;
+    }
+    return;
+  }
+  if (groupAt) {
+    const group = groupOf(groupAt);
+    if (!group) return;
+    const isOpen = opened.includes(groupAt);
+    if (key === "x" || (e.key === " " && inGroup)) {
+      e.preventDefault();
+      pickGroup(group, !group.rows.every((row) => selected.has(row.v)));
+    } else if ((e.key === "Enter" && inGroup) || key === "o") {
+      e.preventDefault();
+      setOpen(groupAt, !isOpen);
+    } else if (inGroup && ["ArrowRight", "ArrowLeft"].includes(e.key)) {
+      e.preventDefault();
+      setOpen(groupAt, e.key === "ArrowRight");
+    } else if (key === "b" || key === "s") {
+      e.preventDefault();
+      act(
+        key === "b" ? "block" : "allow",
+        selected.size ? pickedRows : group.rows,
+      );
     }
     return;
   }
@@ -705,6 +946,10 @@ const onkeydown = (e) => {
   } else if ((e.key === "Enter" && inRow) || key === "o") {
     e.preventDefault();
     open(pageRows[cursor]);
+  } else if (key === "p") {
+    e.preventDefault();
+    if (card.open && nameAt(cursor)?.contains(card.anchor)) hideCard();
+    else peekRow(cursor);
   } else if (key === "b" || key === "s") {
     e.preventDefault();
     const rows = selected.size ? pickedRows : [pageRows[cursor]];
@@ -715,22 +960,21 @@ const onkeydown = (e) => {
 
 <svelte:window {onkeydown} />
 
-<PageHeader title={conf.title}>
-  {#snippet nav()}<span class="flex self-stretch max-md:hidden">{@render kinds("gap-5")}</span>{/snippet}
+<PageHeader title="Data">
+  {#snippet nav()}<span class="flex self-stretch max-md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" /></span>{/snippet}
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onchange={(r) => { range = r; page = 1; }} />
+    <RangePicker value={range} ranges={RANGES} onpeek={(id) => (id ? point({ range: id }) : leave())} onchange={(r) => { range = r; page = 1; }} />
     <Menu>
       {#snippet trigger(props)}
-        <Button size="md" icon aria-label="More" title="More" {...props}><Icon name="more" size={16} /></Button>
+        <Button variant="ghost" size="md" icon aria-label="More" title="More" {...props}><Icon name="more" size={16} /></Button>
       {/snippet}
       <MenuItem icon="ban" onselect={() => openBlock({ siteKey: sk, action: "block", paste: true, fallback: kind === "device" ? "device" : "user", onapplied: refreshAfterChange })}>Block a pasted list</MenuItem>
-      <MenuItem icon="download" disabled={exporting || !data?.total} onselect={exportCsv} hint="Up to 5,000">{exporting ? "Exporting" : "Export CSV"}</MenuItem>
+      <MenuItem icon="download" disabled={exporting || !data?.total} onselect={exportCsv} hint="Up to 5,000">Export CSV</MenuItem>
     </Menu>
   {/snippet}
 </PageHeader>
-<div class="flex items-center gap-x-4 overflow-x-auto border-b border-border ps-2 pe-4 md:hidden">
-  {@render kinds("gap-1")}
-  {#if kind === "user"}<span class="ms-auto flex shrink-0 items-center gap-1">{@render links()}</span>{/if}
+<div class="flex items-center gap-x-2 overflow-x-auto border-b border-border ps-2 pe-2 md:hidden">
+  <PageTabs items={PEOPLE_KINDS} label="Data" compact />
 </div>
 
 {#if adding}
@@ -743,37 +987,8 @@ const onkeydown = (e) => {
   />
 {/if}
 
-{#snippet kinds(gap)}
-  <nav class="flex h-full items-stretch {gap}" aria-label="Accounts directory">
-    {#each PEOPLE_KINDS as t (t.id)}
-      <a
-        href={pageHref(`/keys/${sk}/${t.id}`)}
-        aria-current={tab === t.id ? "page" : undefined}
-        class="relative flex min-h-11 min-w-6 items-center justify-center rounded-sm px-2 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 md:px-0 {tab === t.id ? 'font-medium text-foreground max-md:after:absolute max-md:after:inset-x-2 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:bg-foreground' : 'text-muted-foreground [@media(hover:hover)]:hover:text-foreground'}"
-        onclick={(e) => {
-          e.preventDefault();
-          navigate({ view: "key", siteKey: sk, tab: t.id });
-        }}
-      >{t.label}</a>
-    {/each}
-  </nav>
-{/snippet}
-
-{#snippet links()}
-  {#if waiting}
-    <a href={pageHref(`/keys/${sk}/review`)} class="flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 [@media(hover:hover)]:hover:underline" title="{compact(waiting)} {waiting === 1 ? 'account needs' : 'accounts need'} review" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "review" }); }}>
-      <Icon name="inbox" size={14} class="text-warning-ink" />
-      <span class="whitespace-nowrap tabular-nums">{compact(waiting)} to review</span>
-    </a>
-  {/if}
-  <a href={pageHref(`/keys/${sk}/lists`)} class="flex min-h-11 min-w-6 items-center justify-center gap-1.5 rounded-sm px-1 text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-6 md:px-0 [@media(hover:hover)]:hover:text-foreground" title="Lists and blocks" onclick={(e) => { e.preventDefault(); navigate({ view: "key", siteKey: sk, tab: "lists" }); }}>
-    <Icon name="list" size={14} />
-    <span class="max-lg:sr-only max-md:not-sr-only">Lists</span>
-  </a>
-{/snippet}
-
 {#snippet status(row)}
-  {@const s = statusOf(sk, row)}
+  {@const s = statusOf(row)}
   {@const v = kind === "user" ? row.review?.verdict : null}
   {@const mark = s?.action === "block" ? ["ban", "text-destructive", STATUS_TEXT.block] : v === "fraud" ? ["flag", "text-destructive", "Marked fraud"] : s?.action === "challenge" ? ["shield", "text-warning-ink", STATUS_TEXT.challenge] : v === "suspect" ? ["flag", "text-warning-ink", "Flagged"] : s?.action === "allow" || v === "legit" ? ["check", "text-success-ink", "Safe"] : null}
   {#if mark}
@@ -788,17 +1003,10 @@ const onkeydown = (e) => {
   {/if}
 {/snippet}
 
-{#snippet chip(text, onremove)}
-  <button type="button" class="flex h-8 max-w-48 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground/6 ps-2.5 pe-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-foreground/10" aria-label="Remove filter: {text}" onclick={onremove}>
-    <span class="truncate">{text}</span>
-    <Icon name="x" size={12} class="shrink-0 text-muted-foreground" />
-  </button>
-{/snippet}
-
 {#snippet cell(row, id, hide)}
   {@const l = row.latest}
   {#if NUMBERS.has(id)}
-    {@const [n, tone] = numberOf(row, id)}
+    {@const [n, tone = ""] = numberOf(row, id)}
     <TableCell class="text-end tabular-nums {hide} {n ? tone : 'text-faint-foreground'}">{nf.format(n)}</TableCell>
   {:else if id === "risk"}
     {@const [topLabel, topValue] = topScore(row.scores)}
@@ -823,23 +1031,29 @@ const onkeydown = (e) => {
         <span class="text-muted-foreground">Unknown</span>
       {/if}
     </TableCell>
-  {:else if id === "network"}
+  {:else if id === "device"}
     <TableCell class="max-w-0 {hide}">
-      {#if l.asn}
-        <a href={explore(`asn:${l.asn}`)} class="block truncate {linkCls}" title={l.org ? `${l.org}, AS${l.asn}` : `AS${l.asn}`}>{l.org || `AS${l.asn}`}</a>
+      {#if l.fp}
+        <span class="flex min-w-0 items-center gap-2">
+          <DeviceIcon device={l} size="xs" />
+          <a href={pageHref(`/keys/${sk}/devices/${l.fp}`)} class="truncate {linkCls}" title={pawName(l.fp)}>{pawName(l.fp)}</a>
+          {#if row.devices > 1}<Badge variant="neutral" size="sm" href={hrefOf(row)} class="tabular-nums" aria-label="{row.devices - 1} more {row.devices === 2 ? 'device' : 'devices'}">+{nf.format(row.devices - 1)}</Badge>{/if}
+        </span>
       {:else}
-        <span class="block truncate text-muted-foreground">{l.org || "Unknown"}</span>
+        <span class="text-faint-foreground">None</span>
       {/if}
+    </TableCell>
+  {:else if id === "type"}
+    <TableCell class="max-w-0 truncate {hide}" title={row.kinds.map((k) => IP_TYPES[k]).join(", ") || "No datacenter, VPN, Tor or proxy flags"}>
+      {#if row.kinds.length}{row.kinds.map((k) => IP_TYPES[k]).join(", ")}{:else}<span class="text-faint-foreground">–</span>{/if}
     </TableCell>
   {:else if id === "signals"}
     <TableCell class="max-w-0 {hide}">
       {#if row.signals.length}
         {@const items = signalList(row)}
-        <span class="flex min-w-0 flex-col justify-center leading-tight" title={items.map((s) => s.text).join(", ")}>
+        <span class="flex min-w-0 items-center gap-1.5" title={items.map((s) => s.text).join(", ")}>
           <a href={items[0].href} class="truncate {linkCls}">{items[0].text}</a>
-          {#if items.length > 1}
-            <a href={hrefOf(row)} class="flex w-fit max-w-full min-w-0 text-xs text-muted-foreground {linkCls}"><span class="truncate">{items[1].text}</span>{#if items.length > 2}<span class="shrink-0 tabular-nums">&nbsp;+{items.length - 2}</span>{/if}</a>
-          {/if}
+          {#if items.length > 1}<Badge variant="neutral" size="sm" href={hrefOf(row)} class="tabular-nums" aria-label="{items.length - 1} more signals">+{items.length - 1}</Badge>{/if}
         </span>
       {:else}
         <span class="text-faint-foreground">None</span>
@@ -848,40 +1062,85 @@ const onkeydown = (e) => {
   {/if}
 {/snippet}
 
+{#snippet groupCell(rows, id, hide)}
+  {#if NUMBERS.has(id)}
+    <TableCell class="text-end tabular-nums {hide}">{nf.format(rows.reduce((n, x) => n + numberOf(x, id)[0], 0))}</TableCell>
+  {:else if id === "risk"}
+    {@render cell(riskiest(rows), id, hide)}
+  {:else if id === "device"}
+    {@const l = rows[0].latest}
+    <TableCell class="max-w-0 {hide}">
+      <span class="flex min-w-0 items-center gap-2">
+        <DeviceIcon device={l} size="xs" />
+        <a href={pageHref(`/keys/${sk}/devices/${l.fp}`)} class="truncate {linkCls}" title={pawName(l.fp)}>{pawName(l.fp)}</a>
+      </span>
+    </TableCell>
+  {:else if id === "location"}
+    {@const country = sameIn(rows, (x) => x.latest?.country)}
+    <TableCell class="max-w-0 {hide}">
+      <span class="flex min-w-0 items-center gap-2">
+        {#if country && flagUrl(country)}<img src={flagUrl(country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" />{/if}
+        <span class="truncate">{country ? countryName(country) : `${nf.format(new Set(rows.map((x) => x.latest?.country).filter(Boolean)).size)} countries`}</span>
+      </span>
+    </TableCell>
+  {:else if id === "signals"}
+    {@const items = signalList({ signals: sharedSignals(rows) })}
+    <TableCell class="max-w-0 {hide}">
+      {#if items.length}
+        <span class="flex min-w-0 items-center gap-1.5" title="On all of them: {items.map((x) => x.text).join(', ')}">
+          <span class="truncate">{items[0].text}</span>
+          {#if items.length > 1}<Badge variant="neutral" size="sm" class="tabular-nums">+{items.length - 1}</Badge>{/if}
+        </span>
+      {:else}
+        <span class="text-faint-foreground">None shared</span>
+      {/if}
+    </TableCell>
+  {/if}
+{/snippet}
+
+{#snippet groupRow(group)}
+  {@const { fp, rows } = group}
+  {@const isOpen = opened.includes(fp)}
+  {@const all = rows.every((x) => selected.has(x.v))}
+  <TableRow
+    data-group={fp}
+    tabindex={-1}
+    class="scroll-my-24 cursor-pointer outline-none [&:focus-visible>td:first-child]:shadow-[inset_2px_0_0_var(--color-ring)] {all ? 'bg-brand/7' : 'focus-visible:bg-nav-hover [@media(hover:hover)]:hover:bg-nav-hover'}"
+    onfocusin={() => { cursor = -1; groupAt = fp; }}
+    onclick={(e) => { if (!e.target.closest("a, button, label, [data-slot=checkbox]")) setOpen(fp, !isOpen); }}
+  >
+    <TableCell class="cursor-default ps-4! pe-0! md:ps-5!">
+      <Checkbox label="Select the {rows.length} accounts on {pawName(fp)}" checked={all} indeterminate={!all && rows.some((x) => selected.has(x.v))} onchange={(on) => pickGroup(group, on)} />
+    </TableCell>
+    <TableCell class="max-w-0">
+      <span class="flex min-w-0 items-center gap-2.5">
+        <span class="grid size-6 shrink-0 place-items-center text-muted-foreground"><Icon name="user" size={16} /></span>
+        <span class="truncate font-medium tabular-nums" title="{nf.format(rows.length)} users last seen on {pawName(fp)}{pages > 1 ? ', on this page' : ''}">{nf.format(rows.length)} users</span>
+        <button type="button" class="ms-auto -me-1.5 grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" aria-expanded={isOpen} aria-label="Show users on {pawName(fp)}" onclick={() => setOpen(fp, !isOpen)}><Icon name="right" size={14} class="chevron {isOpen ? 'rotate-90' : ''}" /></button>
+      </span>
+    </TableCell>
+    {#each columns as [id, , , hide = ""] (id)}
+      {#if id === "signals" && showLists}<TableCell class={wide}></TableCell>{/if}
+      {@render groupCell(rows, id, hide)}
+    {/each}
+    <TableCell class="pe-4! text-end whitespace-nowrap text-muted-foreground tabular-nums md:pe-5!">{ago(Math.max(...rows.map((x) => x.last)))}</TableCell>
+  </TableRow>
+{/snippet}
+
 {#snippet lead()}
   {#if allPicked && data && data.total > pageRows.length && selected.size < Math.min(data.total, SELECT_MAX)}
     <Button size="sm" variant="ghost" disabled={gathering} onclick={selectEvery}>
-      {gathering ? "Selecting" : `Select all ${nf.format(Math.min(data.total, SELECT_MAX))}`}
+      Select all {nf.format(Math.min(data.total, SELECT_MAX))}
     </Button>
   {/if}
 {/snippet}
 
 <div class="@container flex flex-col">
-  {#if !data || data.total || filtered || query}
-  <div class="flex items-center gap-2 border-b border-border px-4 py-2 md:px-5">
+  {#if !data || data.total || filtered}
+  <div class="relative z-20 flex items-center gap-2 bg-muted px-4 pt-2 pb-1 md:-mt-11 md:px-5 md:pt-13 {!data || data.rows.length ? '' : 'border-b border-border pb-2'}">
     <div class="min-w-0 flex-1">
-      <PeopleSearch {kind} bind:value={query} onfilter={onSearch} onexit={() => focusRow(0)} />
+      <DataSearch {kind} {filters} query={search} {range} {choices} searching={loading && !!data} onfilter={setFilters} onquery={onSearch} />
     </div>
-    {#if preset !== "all"}{@render chip(PRESETS.find(([id]) => id === preset)[1], () => setPreset("all"))}{/if}
-    {#if list}{@render chip(listOf, () => pickList(""))}{/if}
-    <Menu width="w-60">
-      {#snippet trigger(props)}
-        <Button {...props} size="sm" class="shrink-0 ps-2.5">
-          <Icon name="sliders" size={14} class="text-muted-foreground" />
-          Filter
-        </Button>
-      {/snippet}
-      <MenuLabel>Show</MenuLabel>
-      {#each PRESETS as [id, text] (id)}
-        <MenuItem inset icon={id === preset ? "check" : undefined} hint={counts?.[id] != null ? compact(counts[id]) : undefined} onselect={() => setPreset(id)}>{id === "all" ? `All ${conf.noun[1]}` : text}</MenuItem>
-      {/each}
-      <MenuSeparator />
-      <MenuLabel>List</MenuLabel>
-      {#each listOptions as [id, text] (id)}
-        <MenuItem inset icon={id === list ? "check" : undefined} onselect={() => pickList(id)}>{text}</MenuItem>
-      {/each}
-    </Menu>
-    {#if kind === "user"}<span class="flex shrink-0 items-center gap-4 ps-2 max-md:hidden">{@render links()}</span>{/if}
   </div>
   {/if}
 
@@ -898,15 +1157,15 @@ const onkeydown = (e) => {
         {emptyText}
         {#snippet action()}
           {#if filtered}
-            <Button size="sm" onclick={() => { query = ""; search = ""; preset = "all"; page = 1; pickList(""); }}>Clear filters</Button>
+            <Button size="sm" onclick={() => { search = ""; setFilters([]); }}>Clear filters</Button>
           {/if}
         {/snippet}
       </Empty>
     </div>
   {:else}
-    <div class="overflow-x-auto">
-      <Table flush class="min-w-[640px] table-fixed @max-[599px]:min-w-0 text-[13px] transition-opacity duration-200 [&_[data-slot=table-cell]]:h-10! [&_[data-slot=table-cell]]:px-2.5 [&_[data-slot=table-cell]]:py-0! [&_[data-slot=table-head]]:h-9 [&_[data-slot=table-head]]:px-2.5 {loading && data ? 'opacity-60' : ''}" aria-keyshortcuts="j k x b s">
-        <TableHeader>
+    <div class="overflow-x-auto @min-[640px]:overflow-x-visible">
+      <Table flush class="min-w-[640px] @min-[640px]:overflow-x-visible table-fixed @max-[599px]:min-w-0 text-[13px] [&_[data-slot=table-cell]]:h-13! [&_[data-slot=table-cell]]:px-2.5 [&_[data-slot=table-cell]]:py-0! [&_[data-slot=table-head]]:h-9 [&_[data-slot=table-head]]:px-2.5" aria-keyshortcuts="j k x b s p">
+        <TableHeader class="md:@min-[640px]:sticky md:@min-[640px]:top-11 md:@min-[640px]:z-10 md:before:absolute md:before:inset-x-0 md:before:bottom-full md:before:h-11 md:before:bg-muted md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:bottom-0 md:after:h-px md:after:bg-border">
           <TableRow>
             <TableHead class="w-9 ps-4! pe-0! md:w-10 md:ps-5!">
               <Checkbox label="Select every {conf.noun[0]} on this page" disabled={!pageRows.length} checked={allPicked} indeterminate={somePicked} onchange={toggleAll} />
@@ -916,38 +1175,42 @@ const onkeydown = (e) => {
               {#if id === "signals" && showLists}<TableHead class="w-32 {wide}">Lists</TableHead>{/if}
               <TableHead class="{width} {hide} {NUMBERS.has(id) ? 'text-end' : ''}" aria-sort={sortId && sort === sortId ? "descending" : undefined}>
                 {#if sortId}
-                  <button type="button" class="inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {sort === sortId ? 'text-foreground' : ''} [@media(hover:hover)]:hover:text-foreground" title="Sort by {text.toLowerCase()}" onclick={() => sortBy(sortId)}>
+                  <button type="button" class="inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {sort === sortId ? 'text-foreground' : ''} [@media(hover:hover)]:hover:text-foreground" title="Sort by {id === 'device' ? 'number of devices' : text.toLowerCase()}" onpointerenter={() => point({ sort: sortId })} onpointerleave={leave} onclick={() => sortBy(sortId)}>
                     {#if sort === sortId && NUMBERS.has(id)}<Icon name="down" size={12} />{/if}{text}{#if sort === sortId && !NUMBERS.has(id)}<Icon name="down" size={12} />{/if}
                   </button>
                 {:else}{text}{/if}
               </TableHead>
             {/each}
-            <TableHead class="w-18 pe-4! text-end md:w-22 md:pe-5! @min-[760px]:w-26" aria-sort={sort === "last" ? "descending" : undefined}>
-              <button type="button" class="inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {sort === 'last' ? 'text-foreground' : ''} [@media(hover:hover)]:hover:text-foreground" title="Sort by last seen" onclick={() => sortBy("last")}>
+            <TableHead class="w-18 pe-4! text-end md:w-22 md:pe-5! @min-[760px]:w-24" aria-sort={sort === "last" ? "descending" : undefined}>
+              <button type="button" class="inline-flex cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring {sort === 'last' ? 'text-foreground' : ''} [@media(hover:hover)]:hover:text-foreground" title="Sort by last seen" onpointerenter={() => point({ sort: "last" })} onpointerleave={leave} onclick={() => sortBy("last")}>
                 {#if sort === "last"}<Icon name="down" size={12} />{/if}Last seen
               </button>
             </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody aria-busy={loading}>
-          {#if !data}
-            {#each Array(12) as _, i (i)}
-              <TableRow>
-                <TableCell colspan="14" class="ps-4 md:ps-5"><span class="block h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" style:opacity={1 - i * 0.07}></span></TableCell>
-              </TableRow>
-            {/each}
-          {:else}
-            {#each data.rows as row, i (row.v)}
+            {#each lines.slice(0, drawn.room) as line (line.key)}
+              {#if line.group}
+                {@render groupRow(line.group)}
+              {:else}
+              {@const { row, i, nested } = line}
               {@const l = row.latest}
               {@const picked = selected.has(row.v)}
-              <TableRow
+              <tr
+                data-slot="table-row"
+                transition:move|global={nested}
                 data-row={i}
+                data-id={row.v}
                 tabindex={-1}
                 aria-selected={picked}
-                class="cursor-pointer outline-none focus-visible:bg-nav-hover [&:focus-visible>td:first-child]:shadow-[inset_2px_0_0_var(--color-ring)] [@media(hover:hover)]:hover:bg-nav-hover {picked ? 'bg-nav-active' : ''}"
-                onfocusin={() => (cursor = i)}
+                class="border-b scroll-my-24 [&:has([aria-expanded=true])]:bg-muted/50 cursor-pointer outline-none [&:focus-visible>td:first-child]:shadow-[inset_2px_0_0_var(--color-ring)] {picked ? 'bg-brand/7 focus-visible:bg-brand/11 [@media(hover:hover)]:hover:bg-brand/11' : 'focus-visible:bg-nav-hover [@media(hover:hover)]:hover:bg-nav-hover'}"
+                onfocusin={(e) => { cursor = i; groupAt = null; pointRow(e); }}
+                onfocusout={leave}
+                onpointerenter={pointRow}
+                onpointerleave={leave}
+                onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
                 onclick={(e) => {
-                  if (e.target.closest("a, button, label, [data-slot=checkbox]")) return;
+                  if (swallow || e.target.closest("a, button, label, [data-slot=checkbox]")) return;
                   cursor = i;
                   if (e.shiftKey || e.metaKey || e.ctrlKey) {
                     e.preventDefault();
@@ -957,29 +1220,29 @@ const onkeydown = (e) => {
                   open(row);
                 }}
               >
-                <TableCell class="ps-4! pe-0! md:ps-5!" onpointerdowncapture={(e) => (shiftPick = e.shiftKey)}>
+                <TableCell class="cursor-default select-none ps-4! pe-0! md:ps-5!" onpointerdowncapture={(e) => startSweep(e, i)} onclickcapture={(e) => { if (swallow) { e.preventDefault(); e.stopPropagation(); } }}>
                   <Checkbox label="Select {rowName(row)}" checked={picked} onchange={(on) => { pickRow(i, on, shiftPick); shiftPick = false; }} />
                 </TableCell>
                 <TableCell class="max-w-0">
-                  <span class="flex min-w-0 items-center gap-2">
+                  <span class="flex min-w-0 items-center gap-2.5 {nested ? 'ps-8' : ''}" data-peek {@attach entityHover(kind, row.v, { known: { ...l, ...row, label: nameOf(row.v) }, full: true, side: "right" })}>
                     {#if kind === "user"}
                       {@const name = userName(nameOf(row.v), row.v)}
                       {@const detail = userDetail(nameOf(row.v), row.v)}
-                      <Avatar text={nameOf(row.v)} account={row.v} />
-                      <span class="flex min-w-0 flex-col justify-center leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium @max-[599px]:line-clamp-2 @max-[599px]:whitespace-normal @max-[599px]:[overflow-wrap:anywhere] {linkCls}" title={nameOf(row.v) ? `${name}, ${row.v}` : `${row.v}. Cap keeps only a hash of this account. Sync the user's email and name to see them here.`}>{name.split("@")[0]}{#if name.includes("@")}<wbr />@{name.split("@").slice(1).join("@")}{/if}</a>
-                        {#if detail}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden" title={detail}>{detail}</span>{/if}
+                      <Avatar text={nameOf(row.v)} account={row.v} lookup={!nameOf(row.v)} />
+                      <span class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
+                        <a href={hrefOf(row)} class="truncate font-medium @max-[599px]:line-clamp-2 @max-[599px]:whitespace-normal @max-[599px]:[overflow-wrap:anywhere] {linkCls}">{name.split("@")[0]}{#if name.includes("@")}<wbr class="@min-[600px]:hidden" />@{name.split("@").slice(1).join("@")}{/if}</a>
+                        {#if detail}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden">{detail}</span>{/if}
                       </span>
                     {:else if kind === "device"}
                       <DeviceIcon device={l} />
-                      <span class="flex min-w-0 flex-col justify-center leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium {linkCls}" title="{deviceName(l)}{l.platform ? `, ${l.platform.toLowerCase()}` : ''}, pawprint {row.v}">{pawName(row.v)}</a>
+                      <span class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
+                        <a href={hrefOf(row)} class="truncate font-medium {linkCls}">{pawName(row.v)}</a>
                       </span>
                     {:else}
-                      {#if flagUrl(l.country)}<img src={flagUrl(l.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" />{/if}
-                      <span class="flex min-w-0 flex-col justify-center leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium tabular-nums {linkCls}" title={row.v}>{row.v}</a>
-                        {#if l.org}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden" title={l.asn ? `${l.org}, AS${l.asn}` : l.org}>{l.org}</span>{/if}
+                      {#if flagUrl(l.country)}<img src={flagUrl(l.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover @min-[1180px]:hidden" />{/if}
+                      <span class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
+                        <a href={hrefOf(row)} class="truncate font-medium tabular-nums {linkCls}">{row.v}</a>
+                        {#if l.org}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden">{l.org}</span>{/if}
                       </span>
                     {/if}
                     {@render status(row)}
@@ -996,30 +1259,29 @@ const onkeydown = (e) => {
                   {/if}
                   {@render cell(row, id, hide)}
                 {/each}
-                <TableCell class="pe-4! text-end whitespace-nowrap text-muted-foreground tabular-nums md:pe-5!" title="Last seen {new Date(row.last).toLocaleString()}, first seen {new Date(row.first).toLocaleString()}">{ago(row.last)}</TableCell>
-              </TableRow>
+                <TableCell class="pe-4! text-end whitespace-nowrap text-muted-foreground tabular-nums md:pe-5!" title="Last seen {new Date(row.last).toLocaleString(locale)}, first seen {new Date(row.first).toLocaleString(locale)}">{ago(row.last)}</TableCell>
+              </tr>
+              {/if}
             {/each}
-          {/if}
+            {#if drawn.room < lines.length}<tr aria-hidden="true"><td class="p-0" colspan="99" style:height="{(lines.length - drawn.room) * 52}px"></td></tr>{/if}
         </TableBody>
       </Table>
     </div>
 
     {#if data}
       <div class="flex items-center gap-3 border-t border-border px-4 py-2 text-[13px] md:px-5">
-        <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)} {data.total === 1 ? conf.noun[0] : conf.noun[1]}</span>
+        <span role="status" class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)} {data.total === 1 ? conf.noun[0] : conf.noun[1]}</span>
         {#if pages > 1}
-          {#if pages > 1}
           <Pagination class="mx-0 w-auto">
             <PaginationContent>
               <PaginationItem>
-                <PaginationPrevious disabled={page <= 1 || loading} onclick={() => (page -= 1)} />
+                <PaginationPrevious disabled={page <= 1} onpointerenter={() => page > 1 && warm(pathOf(page - 1))} onclick={() => turn(-1)} />
               </PaginationItem>
               <PaginationItem>
-                <PaginationNext disabled={page >= pages || loading} onclick={() => (page += 1)} />
+                <PaginationNext disabled={page >= pages} onpointerenter={() => page < pages && warm(pathOf(page + 1))} onclick={() => turn(1)} />
               </PaginationItem>
             </PaginationContent>
           </Pagination>
-          {/if}
         {/if}
       </div>
     {/if}
@@ -1034,7 +1296,7 @@ const onkeydown = (e) => {
       onchallenge={() => act("challenge")}
       onallow={() => act("allow")}
       onunblock={pickedHeld.length ? clearPicked : undefined}
-      unblockText={pickedHeld.every((r) => statusOf(sk, r).action === "allow") ? "Remove safe mark" : "Unblock"}
+      unblockText={pickedHeld.every((r) => statusOf(r).action === "allow") ? "Remove safe mark" : "Unblock"}
       onadd={() => (adding = true)}
       onexport={exportPicked}
       onclear={() => selected.clear()}

@@ -165,7 +165,12 @@ if (!redisAvailable) {
       expect(await sendUpdateCheck()).toBe(true);
       expect(await sendUpdateCheck()).toBe(false);
       expect(pings).toHaveLength(1);
-      expect(JSON.parse(pings[0])).toEqual(await usageReport());
+      const { memory } = JSON.parse(pings[0]);
+      expect(Math.log2(memory) % 1).toBe(0);
+      expect(JSON.parse(pings[0])).toEqual({
+        ...(await usageReport()),
+        memory,
+      });
       if (parse) expect(parse(pings[0])?.id).toBe((await usageReport()).id);
     });
 
@@ -231,6 +236,109 @@ if (!redisAvailable) {
       expect(n.enabled).toBe(false);
       expect(n.latest).toBeNull();
       expect(n.advisories).toEqual([]);
+    });
+
+    test("turning it off remembers when and who", async () => {
+      const { off, pausedUntil } = await updateNotices();
+      expect(off.by).toBe("Dashboard");
+      expect(Date.now() - off.at).toBeLessThan(60_000);
+      expect(pausedUntil).toBeNull();
+      await call("PUT", "/server/settings/update-check", {
+        body: { enabled: false },
+        auth: admin,
+      });
+      expect((await updateNotices()).off.at).toBe(off.at);
+    });
+
+    test("a pause stops checks and ends by itself", async () => {
+      const res = await call("PUT", "/server/settings/update-check", {
+        body: { pauseDays: 30 },
+        auth: admin,
+      });
+      expect(res.json.enabled).toBe(false);
+      expect(res.json.pausedUntil - Date.now()).toBeGreaterThan(
+        29 * 86_400_000,
+      );
+      const before = pings.length;
+      await db.send("DEL", ["update-check:lock"]);
+      expect(await sendUpdateCheck({ force: true })).toBe(false);
+      await call("PUT", "/server/settings/update-check", {
+        body: { sidebar: true },
+        auth: admin,
+      });
+      const saved = JSON.parse(await db.get("settings:update-check"));
+      expect(saved.enabled).toBe(true);
+      await db.set(
+        "settings:update-check",
+        JSON.stringify({ ...saved, pausedUntil: Date.now() - 1 }),
+      );
+      const n = await updateNotices();
+      expect(n.enabled).toBe(true);
+      expect(n.off).toBeNull();
+      expect(await sendUpdateCheck()).toBe(true);
+      expect(pings).toHaveLength(before + 1);
+      await call("PUT", "/server/settings/update-check", {
+        body: { enabled: false },
+        auth: admin,
+      });
+      await db.send("DEL", ["update-check:lock"]);
+    });
+
+    test("impact counts what depends on this server only when asked", async () => {
+      const plain = await call("GET", "/server/settings/update-check", {
+        auth: admin,
+      });
+      expect(plain.json.impact).toBeUndefined();
+      const res = await call("GET", "/server/settings/update-check?impact=1", {
+        auth: admin,
+      });
+      expect(res.json.impact).toEqual({
+        sites: 0,
+        users: 0,
+        logins: 0,
+        solves: 0,
+      });
+    });
+
+    test("impact counts sites, people, logins and solves", async () => {
+      const events = await import("../src/events/index.js");
+      const impact = async () =>
+        (
+          await call("GET", "/server/settings/update-check?impact=1", {
+            auth: admin,
+          })
+        ).json.impact;
+      await events.flush();
+      const before = await impact();
+      const login = (account, action = "login:succeeded") =>
+        events.recordEvent({
+          site_key: siteKey,
+          type: "account",
+          account: account.repeat(16),
+          action,
+          outcome: "pass",
+        });
+      login("a");
+      login("a");
+      login("b");
+      login("c", "login:failed");
+      events.recordEvent({
+        site_key: siteKey,
+        type: "redeem",
+        outcome: "pass",
+      });
+      await events.flush();
+      const after = await impact();
+      expect(
+        Object.fromEntries(
+          Object.entries(after).map(([k, n]) => [k, n - before[k]]),
+        ),
+      ).toEqual({
+        sites: 1,
+        users: 2,
+        logins: 3,
+        solves: 1,
+      });
     });
 
     test("turning it back on checks again right away", async () => {

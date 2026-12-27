@@ -16,13 +16,16 @@ const PARTS = [
   ["stepups", "Codes passed", "var(--success)"],
 ];
 
+const parts = $derived(
+  series.some((p) => p.stepups) ? PARTS : PARTS.slice(0, 2),
+);
 const bins = $derived(
   fillBins(
     series,
     range,
-    PARTS.map(([k]) => k),
+    parts.map(([k]) => k),
   ),
 );
 </script>
 
-<BarChart {bins} bucket={range.bucket} parts={PARTS} stacked={false} {height} {label} {onpick} />
+<BarChart {bins} bucket={range.bucket} {parts} stacked={false} {height} {label} {onpick} />

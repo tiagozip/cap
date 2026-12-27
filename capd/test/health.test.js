@@ -42,7 +42,7 @@ if (!redisAvailable) {
 
   describe("shutdown", () => {
     const boot = async () => {
-      const port = 20_000 + Math.floor(Math.random() * 20_000);
+      const port = 20_000 + Math.floor(Math.random() * 12_000);
       const proc = Bun.spawn(["bun", "src/index.js"], {
         cwd: `${import.meta.dir}/..`,
         env: {

@@ -1,66 +1,138 @@
 <script>
-import { onMount } from "svelte";
-import { Button, Empty, Spinner } from "./components/cap/index.js";
+import { onMount, tick, untrack } from "svelte";
+import { Button, Empty } from "./components/cap/index.js";
+import LoadFailed from "./components/cap/LoadFailed.svelte";
 import NotchFilter from "./components/cap/NotchFilter.svelte";
+import ScrollThumb from "./components/cap/ScrollThumb.svelte";
 import Toasts from "./components/Toasts.svelte";
 import {
   Sidebar as KSidebar,
-  SidebarHeader,
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from "./components/ui/index.js";
-import { app, init, navigate } from "./lib/state.svelte.js";
+import { toast } from "./components/ui/toast.svelte.js";
+import { wantLabels } from "./lib/account-labels.svelte.js";
+import { prepare, prepareAll, watchReads } from "./lib/ahead.js";
+import { fadeArrivals } from "./lib/arrive.js";
+import { settleFrame } from "./lib/frame.js";
+import { sinceActed } from "./lib/loading.svelte.js";
+import {
+  failed,
+  loaded,
+  pull,
+  pullAll,
+  ready,
+  warm,
+} from "./lib/pages.svelte.js";
+import { quiet } from "./lib/quiet.js";
+import {
+  app,
+  beforePage,
+  currentRoute,
+  init,
+  keyPath,
+  linkRoute,
+  navigate,
+  openEvents,
+} from "./lib/state.svelte.js";
 import { eventPeek, palette, pushRecent } from "./lib/ui.svelte.js";
+import HoverHost from "./views/accounts/entity/HoverHost.svelte";
+import { warm as warmProfile } from "./views/accounts/place.js";
 import KeyDetail from "./views/KeyDetail.svelte";
 import { accountsOn, isAccountTab, keyTab } from "./views/keyTabs.js";
 import Sidebar from "./views/shell/Sidebar.svelte";
+import { widthStyle } from "./views/shell/width.svelte.js";
 
-const LAZY = {
-  settings: () => import("./views/settings/Settings.svelte"),
-  api: () => import("./views/api/Api.svelte"),
-  home: () => import("./views/shell/Home.svelte"),
-  createKey: () => import("./views/CreateKey.svelte"),
-  project: () => import("./views/shell/ProjectStart.svelte"),
-};
-const views = $state({});
-const failed = $state({});
-const requested = {};
-const want = (name) => {
-  requested[name] ??= LAZY[name]().then(
-    (m) => {
-      failed[name] = false;
-      views[name] = m.default;
-    },
-    () => {
-      delete requested[name];
-      failed[name] = true;
-    },
-  );
-};
+const orTell = (load, what, reset) =>
+  load().catch((error) => {
+    if (reset())
+      toast.error(`Couldn't open ${what}`, {
+        id: "load-failed",
+        lifetime: 12_000,
+        action: { label: "Reload page", run: () => location.reload() },
+      });
+    throw error;
+  });
 const Consent = () => import("./views/api/Consent.svelte");
 const Palette = () => import("./polish/global/Palette.svelte");
 const Shortcuts = () => import("./polish/global/Shortcuts.svelte");
 const EventPeek = () => import("./views/events/EventDrawer.svelte");
 
+beforePage(ready);
+watchReads((path, text) => {
+  const siteKey = /^\/keys\/([^/]+)\//.exec(path)?.[1];
+  const accounts = text.matchAll(/"account":"([0-9a-f]{16})"/g);
+  if (siteKey) wantLabels(siteKey, new Set(Array.from(accounts, (m) => m[1])));
+});
+warm(currentRoute());
 init();
 
-const onKey = $derived(app.route.view === "key" && !!app.key);
-const loading = $derived(
-  !app.ready || (app.route.view === "key" && app.loadingKey && !app.key),
-);
+const POINT_MS = 50;
+let pointed = null;
+let pointTimer;
+
+const warmLink = (link) => {
+  const route = linkRoute(link);
+  if (!route || !app.ready) return;
+  warm(route);
+  warmProfile(link);
+  if (navigator.connection?.saveData) return;
+  const { view, siteKey } = route;
+  prepare(
+    route,
+    view === "key" && siteKey !== app.key?.siteKey ? [keyPath(siteKey)] : [],
+  );
+};
+
+const WARM_EVERY = 10_000;
+const RESTED = 1200;
+let warmedAt = -WARM_EVERY;
+let warmTimer;
+const warmSidebar = () => {
+  if (!app.ready || navigator.connection?.saveData) return;
+  if (performance.now() - warmedAt < WARM_EVERY) return;
+  clearTimeout(warmTimer);
+  if (sinceActed() < RESTED) {
+    warmTimer = setTimeout(() => {
+      if (document.querySelector("[data-slot=sidebar]:hover")) warmSidebar();
+    }, RESTED);
+    return;
+  }
+  warmedAt = performance.now();
+  prepareAll(
+    [...document.querySelectorAll("a[data-slot=sidebar-menu-button][href]")]
+      .map(linkRoute)
+      .filter((r) => r?.view === "key" && r.siteKey === app.key?.siteKey),
+  );
+};
+
+const onPoint = (e) => {
+  if (e.target.closest?.("[data-slot=sidebar]")) warmSidebar();
+  const link = e.target.closest?.("a[href]") ?? null;
+  if (link === pointed) return;
+  pointed = link;
+  clearTimeout(pointTimer);
+  if (link) pointTimer = setTimeout(warmLink, POINT_MS, link);
+};
+
+const onPress = (e) => {
+  const link = e.target.closest?.("a[href]");
+  if (!link || e.button) return;
+  clearTimeout(pointTimer);
+  warmLink(link);
+};
+
 const screen = $derived(
-  loading
+  !app.ready
     ? "loading"
-    : app.route.view in LAZY
-      ? views[app.route.view]
-        ? app.route.view
-        : "pending"
-      : onKey
-        ? "key"
-        : views.home
-          ? "home"
-          : "pending-home",
+    : app.route.view === "settings"
+      ? "settings"
+      : app.route.view === "project"
+        ? "start"
+        : app.route.view === "key" && app.key
+          ? "key"
+          : "home",
 );
 
 $effect(() => {
@@ -69,52 +141,26 @@ $effect(() => {
     pushRecent(`key:${r.siteKey}:${keyTab(r.tab)}`);
   else if (r.view === "settings")
     pushRecent(`settings:${r.section ?? "security"}`);
-  else if (r.view === "api") pushRecent("view:api");
 });
 
 $effect(() => {
-  if (app.route.view in LAZY) want(app.route.view);
-  if (screen === "home" || screen === "pending-home") want("home");
-  if (app.createKeyOpen) want("createKey");
+  if (app.ready)
+    untrack(() =>
+      tick()
+        .then(() => thumb?.sync())
+        .then(tick)
+        .then(() => settleFrame($state.snapshot(app.route))),
+    );
 });
 
-const TOP = 52;
+$effect(() => {
+  if (screen === "home" && !loaded.home) pull("home");
+  if (app.createKeyOpen && !loaded.createKey) pull("createKey");
+});
+
 let main = $state();
-let bar = $state({ top: TOP, height: 0 });
-let dragging = $state(false);
-
-const sync = () => {
-  if (!main) return;
-  const { scrollTop, scrollHeight, clientHeight } = main;
-  const track = clientHeight - TOP - 6;
-  if (scrollHeight <= clientHeight + 1 || track <= 0) {
-    bar = { top: TOP, height: 0 };
-    return;
-  }
-  const height = Math.max(32, (track * clientHeight) / scrollHeight);
-  bar = {
-    top: TOP + ((track - height) * scrollTop) / (scrollHeight - clientHeight),
-    height,
-  };
-};
-
-onMount(() => {
-  let frame = 0;
-  const queue = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(sync);
-  };
-  const ro = new ResizeObserver(queue);
-  ro.observe(main);
-  const mo = new MutationObserver(queue);
-  mo.observe(main, { childList: true, subtree: true });
-  queue();
-  return () => {
-    ro.disconnect();
-    mo.disconnect();
-    cancelAnimationFrame(frame);
-  };
-});
+let side = $state(null);
+let thumb = $state(null);
 
 let paletteMounted = $state(false);
 let shortcutsMounted = $state(false);
@@ -123,10 +169,9 @@ let chordTimer;
 
 $effect(() => {
   if (!app.ready) return;
-  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1500));
-  idle(() => {
+  quiet().then(() => {
     paletteMounted = true;
-    for (const name in LAZY) want(name);
+    pullAll(() => app.route.view !== "oauth");
   });
 });
 
@@ -138,9 +183,13 @@ $effect(() => {
 const GO = {
   o: "activity",
   e: "events",
-  x: "explore",
+  b: "bots",
   n: "accounts",
   u: "users",
+  d: "users",
+  r: "review",
+  c: "account-settings",
+  l: "lists",
   p: "protection",
   s: "configuration",
   i: "settings",
@@ -149,7 +198,7 @@ const GO = {
 
 const go = (target) => {
   if (target === "settings" || target === "api") {
-    navigate({ view: target });
+    navigate({ view: "settings", section: target === "api" ? "api" : null });
     return;
   }
   const siteKey = app.key?.siteKey ?? app.keys[0]?.siteKey;
@@ -170,12 +219,25 @@ const focusSearch = () => {
   attempt();
 };
 
+const typeAhead = (e) => {
+  if (!palette.open || document.querySelector("[data-slot=palette]")) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "Escape") palette.open = false;
+  else if (e.key === "Backspace") palette.early = palette.early.slice(0, -1);
+  else if (e.key.length === 1) palette.early += e.key;
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+};
+
 const onKeydown = (e) => {
   if (!app.ready || app.route.view === "oauth") return;
+  if (e.key === "Meta" || e.key === "Control") paletteMounted = true;
   const key = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key === "k") {
     e.preventDefault();
     palette.shortcuts = false;
+    palette.early = "";
     palette.open = !palette.open;
     return;
   }
@@ -211,6 +273,7 @@ const onKeydown = (e) => {
     e.preventDefault();
     focusSearch();
   } else if (key === "g" && !e.shiftKey) {
+    warmSidebar();
     chord = "g";
     clearTimeout(chordTimer);
     chordTimer = setTimeout(() => {
@@ -222,35 +285,34 @@ const onKeydown = (e) => {
   }
 };
 
-const grab = (e) => {
-  if (e.button !== 0) return;
-  e.preventDefault();
-  const el = e.currentTarget;
-  el.setPointerCapture(e.pointerId);
-  dragging = true;
-  const startY = e.clientY;
-  const startTop = main.scrollTop;
-  const ratio =
-    (main.scrollHeight - main.clientHeight) /
-    (main.clientHeight - TOP - 6 - bar.height);
-  const move = (ev) => {
-    main.scrollTop = startTop + (ev.clientY - startY) * ratio;
-  };
-  const up = () => {
-    dragging = false;
-    el.removeEventListener("pointermove", move);
-    el.removeEventListener("pointerup", up);
-    el.removeEventListener("pointercancel", up);
-  };
-  el.addEventListener("pointermove", move);
-  el.addEventListener("pointerup", up);
-  el.addEventListener("pointercancel", up);
-};
+onMount(() => main && fadeArrivals([main, side].filter(Boolean)));
 
 let sidebarOpen = $state(localStorage.getItem("cap_sidebar") !== "0");
+
+const onFold = (open) => {
+  localStorage.setItem("cap_sidebar", open ? "1" : "0");
+  const { activeElement } = document;
+  if (
+    !(open
+      ? activeElement.matches("[aria-label='Open sidebar']")
+      : side?.contains(activeElement))
+  )
+    return;
+  tick().then(() =>
+    document
+      .querySelector(`[aria-label="${open ? "Close" : "Open"} sidebar"]`)
+      ?.focus({ preventScroll: true }),
+  );
+};
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window
+  onkeydowncapture={typeAhead}
+  onkeydown={onKeydown}
+  onpointerover={onPoint}
+  onpointerdowncapture={onPress}
+  onfocusin={onPoint}
+/>
 
 <a
   class="fixed start-3 top-3 z-[200] -translate-y-24 rounded-lg bg-popover px-3 py-2 text-sm text-popover-foreground shadow-overlay focus-visible:translate-y-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]"
@@ -260,43 +322,28 @@ let sidebarOpen = $state(localStorage.getItem("cap_sidebar") !== "0");
 
 {#if app.route.view === "oauth"}
   {#key app.route.id}
-    {#await Consent() then { default: View }}<View id={app.route.id} />{/await}
+    {#await Consent() then { default: View }}<View id={app.route.id} />{:catch}<LoadFailed what="this page" class="min-h-dvh" />{/await}
   {/key}
 {:else}
-<SidebarProvider bind:open={sidebarOpen} onOpenChange={(v) => localStorage.setItem("cap_sidebar", v ? "1" : "0")} class="h-dvh min-h-0 text-foreground" style="--sidebar-width: 15rem;">
-  <KSidebar variant="inset" label="Main">
-    {#if app.ready}
-      <Sidebar />
-    {:else}
-      <SidebarHeader class="gap-3 p-0">
-        <div class="flex h-9 items-center gap-2 px-2">
-          <img src="./public/logo-small.webp" alt="" width="22" height="22" />
-          <span class="text-[15px] font-semibold">Cap</span>
-        </div>
-      </SidebarHeader>
-      <div class="cap-view-pending flex flex-col px-2 pt-[0.875rem]" aria-hidden="true">
-        <span class="sk-bone h-5 w-32"></span>
-        <span class="sk-bone mt-[1.375rem] mb-[0.6875rem] h-3 w-8"></span>
-        {#each [20, 16, 22, 18] as w}
-          <span class="flex h-[2.3125rem] items-center gap-2.5">
-            <span class="sk-bone size-4"></span>
-            <span class="sk-bone h-3" style:width="{w * 0.25}rem"></span>
-          </span>
-        {/each}
-      </div>
-    {/if}
+<SidebarProvider bind:open={sidebarOpen} onOpenChange={onFold} class="h-dvh min-h-0 text-foreground" style="--sidebar-width: {widthStyle()};">
+  <KSidebar bind:ref={side} variant="inset" label="Main">
+    <Sidebar />
   </KSidebar>
 
   <SidebarInset class="min-h-0 flex-row overflow-hidden md:peer-data-[variant=inset]:shadow-none">
     <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-    <div id="main" tabindex="-1" bind:this={main} onscroll={sync} class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+    <div id="main" tabindex="-1" bind:this={main} class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
     <div class="flex flex-1 flex-col [&>*]:shrink-0">
-    {#if loading || screen.startsWith("pending")}
-      <header class="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-2 md:hidden">
+    {#if screen === "key"}
+      <KeyDetail />
+    {:else if loaded[screen]}
+      {@const View = loaded[screen]}
+      <View section={app.route.section} />
+    {:else}
+      <header class="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-1 md:hidden">
         <SidebarTrigger label="Open menu" />
       </header>
-      {@const lazy = app.route.view in LAZY ? app.route.view : "home"}
-      {#if !loading && failed[lazy]}
+      {#if failed[screen]}
         <div class="grid flex-1 place-items-center p-6">
           <Empty art="offline" title="Couldn't load this page">
             Check your connection, then reload.
@@ -305,63 +352,54 @@ let sidebarOpen = $state(localStorage.getItem("cap_sidebar") !== "0");
             {/snippet}
           </Empty>
         </div>
-      {:else}
-        <div class="cap-view-pending grid flex-1 place-items-center" role="status">
-          <Spinner label={loading ? "Loading dashboard" : "Loading page"} />
-        </div>
       {/if}
-    {:else if screen === "settings"}
-      <views.settings section={app.route.section} />
-    {:else if screen === "api"}
-      <views.api />
-    {:else if screen === "project"}
-      <views.project />
-    {:else if onKey}
-      <KeyDetail />
-    {:else}
-      <views.home />
     {/if}
     </div>
     </div>
-    {#if bar.height}
-      <div
-        class="group absolute end-0.5 z-30 hidden w-3 cursor-default touch-none md:flex md:justify-center"
-        style:top="{bar.top}px"
-        style:height="{bar.height}px"
-        onpointerdown={grab}
-        aria-hidden="true"
-      >
-        <span class="w-1.5 rounded-full bg-foreground/20 transition-[width] duration-150 ease-out group-hover:w-2 group-hover:bg-foreground/35 {dragging ? 'w-2 bg-foreground/45' : ''}"></span>
-      </div>
-    {/if}
+    <ScrollThumb bind:this={thumb} of={main} top={52} slot="panel-scrollbar" />
     </div>
     <div id="detail-pane" class="contents"></div>
-    <div class="pointer-events-none absolute inset-0 z-50 hidden rounded-[inherit] shadow-[inset_0_0_0_1px_var(--border)] md:block" aria-hidden="true"></div>
+    <div data-slot="panel-edge" class="pointer-events-none absolute inset-0 z-50 hidden rounded-[inherit] border border-b-0 border-border md:block" aria-hidden="true"></div>
   </SidebarInset>
 </SidebarProvider>
 {/if}
 
-{#if app.createKeyOpen && views.createKey}
-  <views.createKey />
+{#if app.createKeyOpen && loaded.createKey}
+  <loaded.createKey />
 {/if}
 <Toasts />
+<HoverHost />
 {#if paletteMounted}
-  {#await Palette() then { default: View }}<View />{/await}
+  {#await orTell(Palette, "search", () => {
+    const asked = palette.open;
+    palette.open = false;
+    paletteMounted = false;
+    return asked;
+  }) then { default: View }}<View />{:catch}{/await}
 {/if}
 {#if shortcutsMounted}
-  {#await Shortcuts() then { default: View }}<View />{/await}
+  {#await orTell(Shortcuts, "keyboard shortcuts", () => {
+    palette.shortcuts = false;
+    shortcutsMounted = false;
+    return true;
+  }) then { default: View }}<View />{:catch}{/await}
 {/if}
 {#if eventPeek.id}
-  {#await EventPeek() then { default: View }}
+  {#await orTell(EventPeek, "this event", () => {
+    eventPeek.id = null;
+    return true;
+  }) then { default: View }}
     <View
       bind:open={eventPeek.open}
       id={eventPeek.id}
       siteKey={eventPeek.siteKey}
+      onopen={(id) => {
+        eventPeek.id = id;
+      }}
       onfilter={(f) => {
         eventPeek.open = false;
-        app.eventsPreset = [f];
-        navigate({ view: "key", siteKey: eventPeek.siteKey, tab: "events" });
+        openEvents([f], eventPeek.siteKey);
       }}
     />
-  {/await}
+  {:catch}{/await}
 {/if}

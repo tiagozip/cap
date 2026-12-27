@@ -108,8 +108,25 @@ if (!redisAvailable) {
       expect(await res.json()).toEqual({
         mode: "default",
         color: null,
+        flag: null,
         image: null,
       });
+    });
+
+    test("shows a pride flag and refuses unknown ones", async () => {
+      const put = (body) =>
+        call("PUT", "/server/settings/login-background", { auth: admin, body });
+      expect((await put({ mode: "flag" })).status).toBe(400);
+      for (const flag of ["nope", "__proto__", 'x")'])
+        expect((await put({ mode: "flag", flag })).status).toBe(400);
+      const res = await put({ mode: "flag", flag: "progress" });
+      expect(res.status).toBe(200);
+      expect((await res.json()).flag).toBe("progress");
+      const pub = await (await call("GET", "/login-background.json")).json();
+      expect(pub.mode).toBe("flag");
+      expect(pub.picture).toMatch(
+        /^url\("data:image\/svg\+xml,[^"]+"\) left \/ cover$/,
+      );
     });
 
     test("saves a solid color", async () => {

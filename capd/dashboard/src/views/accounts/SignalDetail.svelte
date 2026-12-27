@@ -1,4 +1,5 @@
 <script>
+import { untrack } from "svelte";
 import { pawName } from "../../../../src/policy/pawname.js";
 import {
   Button,
@@ -11,32 +12,35 @@ import {
   RangePicker,
 } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
-import { SlidingTabs } from "../../components/ui/index.js";
+import { CopyButton, SlidingTabs } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
-import { loadCatalog } from "../../lib/catalog.svelte.js";
+import { ruleLabel } from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
+import { locale, nf } from "../../lib/locale.js";
 import { app, go, pageHref } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
+import { signalName } from "../explore/fields.js";
 import { ruleDraft } from "../rules/draft.svelte.js";
 import { ACTION_LABELS } from "../rules/rules.js";
 import ActionsChart from "./ActionsChart.svelte";
 import Avatar from "./Avatar.svelte";
 import { openBlock } from "./blocking.svelte.js";
 import CustomSignalEditor from "./CustomSignalEditor.svelte";
-import { loadCustomSignals } from "./custom-signals.js";
+import { editorLists, loadCustomSignals } from "./custom-signals.js";
 import DeviceIcon from "./DeviceIcon.svelte";
-import EntityHeader from "./entity/EntityHeader.svelte";
+import { pointer } from "./directory.js";
 import EntityList from "./entity/EntityList.svelte";
 import EntityRow from "./entity/EntityRow.svelte";
 import StatStrip from "./entity/StatStrip.svelte";
 import InsightCard from "./InsightCard.svelte";
 import IpRows from "./IpRows.svelte";
 import ProfileEvents from "./ProfileEvents.svelte";
+import { ahead, early, holdPlace, keep, recall } from "./place.js";
 import {
-  changeOf,
   deviceName,
   drill,
+  foldAt,
   RANGES,
   topScore,
   userName,
@@ -47,47 +51,75 @@ import SignalTuning from "./SignalTuning.svelte";
 const siteKey = app.key.siteKey;
 const name = app.route.id;
 const path = `/keys/${siteKey}/signals/${encodeURIComponent(name)}`;
-const nf = new Intl.NumberFormat();
-
 let range = $state(rangeIn(RANGES));
 $effect(() => setAccountRange(range));
-let data = $state(null);
+let data = $state(untrack(() => recall(`${path}|${range}`)));
+let held = $state(untrack(() => range));
+const listedAs = recall(
+  `signals|${siteKey}|${untrack(() => range)}`,
+)?.signals?.find((s) => s.id === name || s.flag === name);
 let missing = $state(false);
 let failed = $state(null);
-let loading = $state(false);
 let quality = $state(null);
-let editing = $state(null);
+let editing = $state(false);
+let lists = $state([]);
 let loadSeq = 0;
 
 const load = async () => {
   const asked = ++loadSeq;
-  loading = true;
-  const r = await api("GET", `${path}${qs({ range })}`);
+  const key = `${path}|${range}`;
+  const known = recall(key);
+  if (known) {
+    data = known;
+    held = range;
+  }
+  const want = range;
+  const r = (await early(key)) ?? (await api("GET", `${path}${qs({ range })}`));
   if (asked !== loadSeq) return;
-  loading = false;
   if (r?.flag) {
+    keep(key, r);
     data = r;
+    held = want;
     missing = false;
     failed = null;
-  } else if (r?.error === "Signal not found") missing = true;
-  else failed = r?.error ?? "Couldn't load this signal";
+  } else if (r?.error === "Signal not found") {
+    keep(key, null);
+    held = want;
+    missing = true;
+  } else {
+    failed = r?.error ?? "Couldn't load this signal";
+    missing = false;
+    if (held !== want) data = null;
+    if (data) toast(failed, "error");
+  }
 };
 
 $effect(() => {
   range;
-  data = null;
-  failed = null;
-  load();
+  untrack(load);
 });
 
+const { rest, leave } = pointer();
+const peekRange = (r) =>
+  r && r !== range
+    ? rest(() => ahead(`${path}|${r}`, `${path}${qs({ range: r })}`))
+    : leave();
+
 let without = $state(null);
+let tested = $state(false);
+let testSeq = 0;
+const testWithout = async () => {
+  const asked = ++testSeq;
+  const res = await api("GET", `${path}/backtest${qs({ range, off: "true" })}`);
+  if (asked !== testSeq) return;
+  without = res?.risky ? res : null;
+  tested = true;
+};
 $effect(() => {
-  const r = range;
-  without = null;
-  api("GET", `${path}/backtest${qs({ range: r, off: "true" })}`).then((res) => {
-    if (res?.risky && r === range) without = res;
-  });
+  range;
+  untrack(testWithout);
 });
+const reload = () => Promise.all([load(), testWithout()]);
 
 $effect(() => {
   api("GET", `/keys/${siteKey}/review/quality`).then((r) => {
@@ -105,13 +137,9 @@ const createRule = () => {
     enabled: true,
     match: "all",
     action: "challenge",
-    conditions: [
-      data.kind === "signal"
-        ? { field: "account_signal", op: "has", value: data.id }
-        : { field: "flag", op: "has", value: data.flag },
-    ],
+    conditions: [{ field: "account_signal", op: "has", value: data.id }],
   };
-  go(`/keys/${siteKey}/rules`);
+  go(`/keys/${siteKey}/account-settings?section=rules`);
 };
 
 const blockAll = (entity) =>
@@ -131,10 +159,10 @@ const blockAll = (entity) =>
   });
 
 const editCustom = async () => {
-  const [res] = await Promise.all([api("GET", "/lists"), loadCatalog()]);
-  if (!Array.isArray(res))
-    return toast(res?.error || "Couldn't load lists for this signal", "error");
-  editing = res.filter((l) => !l.id.startsWith("blk_"));
+  editing = true;
+  const res = await editorLists();
+  if (res.error) return toast(res.error, "error");
+  lists = res;
 };
 
 async function saveCustom(draft) {
@@ -144,10 +172,10 @@ async function saveCustom(draft) {
     draft,
   );
   if (!res?.success) return res ?? { error: "Couldn't save this signal" };
-  editing = null;
+  editing = false;
   toast("Signal saved");
   await loadCustomSignals(siteKey);
-  load();
+  reload();
   return res;
 }
 
@@ -167,11 +195,11 @@ async function removeCustom() {
   if (!res?.success) return toast(res?.error || "Couldn't delete it", "error");
   toast("Signal deleted");
   await loadCustomSignals(siteKey);
-  go(`/keys/${siteKey}/signals`);
+  go(`/keys/${siteKey}/account-settings?section=checks`);
 }
 
-const rangeLong = $derived(RANGES.find((r) => r.id === range)?.long);
-const rangeFilter = $derived(`range:${range}`);
+const rangeLong = $derived(RANGES.find((r) => r.id === held)?.long);
+const rangeFilter = $derived(`range:${held}`);
 const explore = () => drill([`flag:${data.flag}`, rangeFilter]);
 const signalHref = (s) => pageHref(`/keys/${siteKey}/signals/${s.id}`);
 const SHOWN = 8;
@@ -183,26 +211,7 @@ $effect(() => {
   relTab;
   relatedAll = false;
 });
-const scrollTo = (id) =>
-  document
-    .getElementById(id)
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-const jump = (id) => {
-  if (id !== "signalEvents") {
-    if (!whoTabs.some((t) => t.id === id)) return;
-    whoTab = id;
-    whoAll = false;
-    id = "signalWho";
-  }
-  scrollTo(id);
-};
-
 const fired = $derived(data?.totals.events ?? 0);
-const change = $derived(
-  data?.totals.previous
-    ? changeOf(data.totals.events, data.totals.previous, true)
-    : null,
-);
 const weights = $derived(
   data
     ? [
@@ -224,66 +233,41 @@ const effect = $derived.by(() => {
   const [label, w] = raised.reduce((a, b) => (b[1] > a[1] ? b : a));
   return `On its own it sets ${label.toLowerCase()} to ${w}.`;
 });
-const stats = $derived.by(() => {
-  if (!data) return [];
-  const t = data.totals;
-  const items = [
-    {
-      label: "Events",
-      value: fired,
-      title: change ? `${change.text} on the period before` : undefined,
-      onclick: fired ? () => jump("signalEvents") : null,
-    },
-    {
-      label: "Users",
-      value: t.users,
-      onclick: t.users ? () => jump("users") : null,
-    },
-    ...(t.devices
-      ? [{ label: "Devices", value: t.devices, onclick: () => jump("devices") }]
-      : []),
-    {
-      label: "IPs",
-      value: t.ips,
-      onclick: t.ips ? () => jump("ips") : null,
-    },
-    { label: "Denied", value: t.denied ?? 0, tone: "text-destructive" },
-    {
-      label: "Asked for a code",
-      value: t.challenged ?? 0,
-      tone: "text-warning-ink",
-    },
-  ];
-  if (without?.accounts)
-    items.push({
-      label: "Risky only because of it",
-      value: without.risky.removed,
-      tone: "text-destructive",
-      title: `Without it, ${nf.format(without.risky.removed)} of ${nf.format(without.accounts)} accounts would score below ${without.threshold}`,
-    });
-  if (reviewedN)
-    items.push({
-      label: "Marked fraud",
-      value: `${Math.round((review.fraud / reviewedN) * 100)}%`,
-      title: `${nf.format(review.fraud)} fraud and ${nf.format(review.legit)} legit in the last 90 days`,
-    });
-  return items;
-});
+const facts = $derived(
+  data
+    ? [
+        fired &&
+          (!tested || without?.accounts) && [
+            "Risky only because of it",
+            without ? nf.format(without.risky.removed) : "",
+            without &&
+              `Without it, ${nf.format(without.risky.removed)} of ${nf.format(without.accounts)} accounts would score below ${without.threshold}`,
+          ],
+        reviewedN && [
+          "Marked fraud in 90 days",
+          `${Math.round((review.fraud / reviewedN) * 100)}%`,
+          `${nf.format(review.fraud)} fraud and ${nf.format(review.legit)} safe`,
+        ],
+      ].filter(Boolean)
+    : [],
+);
 const share = (n) => {
   const p = (n / Math.max(fired, 1)) * 100;
   return p >= 1 ? `${Math.round(p)}%` : "<1%";
 };
 const outcome = (u) =>
   u.blocked
-    ? ["Denied", "text-destructive"]
+    ? ["Blocked", "text-destructive"]
     : u.challenged
       ? ["Asked for a code", "text-warning-ink"]
       : u.failed
         ? [`${compact(u.failed)} failed`, "text-destructive"]
         : ["Allowed", "text-muted-foreground"];
+const removedName = (p) =>
+  ruleLabel(p.id) === p.id ? `${p.id}, removed` : "Deleted rule";
 const matchedText = (p) =>
   [
-    p.denied && `${compact(p.denied)} denied`,
+    p.denied && `${compact(p.denied)} blocked`,
     p.challenged && `${compact(p.challenged)} asked for a code`,
   ]
     .filter(Boolean)
@@ -314,16 +298,17 @@ const whoLists = $derived(
       }
     : {},
 );
-const whoLoaded = $derived(whoLists[whoTab]?.length ?? 0);
-const whoTotal = $derived(
-  Math.max(whoTabs.find((t) => t.id === whoTab)?.count ?? 0, whoLoaded),
-);
-const whoFolds = $derived(whoLoaded > SHOWN + 2);
-const whoRows = $derived(
-  whoAll || !whoFolds
-    ? (whoLists[whoTab] ?? [])
-    : (whoLists[whoTab] ?? []).slice(0, SHOWN),
-);
+const whoShown = (id) => {
+  const list = whoLists[id] ?? [];
+  const folds =
+    !(whoAll && id === whoTab) && foldAt(list.length, SHOWN) < list.length;
+  return {
+    rows: folds ? list.slice(0, SHOWN) : list,
+    loaded: list.length,
+    total: Math.max(whoTabs.find((t) => t.id === id)?.count ?? 0, list.length),
+    folds,
+  };
+};
 const relTabs = $derived(
   data
     ? [
@@ -345,121 +330,65 @@ const relShown = $derived(
 );
 const userRings = $derived(ringsVary(data?.users ?? []));
 const userOutcomes = $derived(
-  new Set((whoTab === "users" ? whoRows : []).map((u) => outcome(u)[0])).size >
-    1,
+  new Set(whoShown("users").rows.map((u) => outcome(u)[0])).size > 1,
 );
 const deviceRings = $derived(ringsVary(data?.devices ?? []));
 </script>
 
-<PageHeader title={data?.name ?? "Signal"} back={{ href: pageHref(`/keys/${siteKey}/signals`), label: "All signals" }}>
+<PageHeader title={data?.name ?? listedAs?.name ?? signalName(`signal:${name}`)} back={{ href: pageHref(`/keys/${siteKey}/account-settings?section=checks`), label: "Account protection" }}>
   {#snippet meta()}
     {#if data?.override?.off || custom?.enabled === false}<span class="text-muted-foreground max-sm:hidden" role="status">Turned off</span>{/if}
   {/snippet}
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
-    {#if data}
+    <RangePicker value={range} ranges={RANGES} onpeek={peekRange} onchange={(r) => (range = r)} />
       <Menu width="w-64">
         {#snippet trigger(props)}
-          <Button {...props} size="md" class="pe-3 max-sm:px-2 @max-2xl/header:px-2" aria-label="Actions"><span class="max-sm:hidden @max-2xl/header:hidden">Actions</span><Icon name="down" size={14} class="text-muted-foreground max-sm:hidden @max-2xl/header:hidden" /><Icon name="more" size={16} class="hidden max-sm:block @max-2xl/header:block" /></Button>
+          <Button onpointerenter={() => custom && editorLists()} onfocus={() => custom && editorLists()} {...props} disabled={!data} size="md" class="pe-3 max-sm:px-2 @max-2xl/header:px-2" aria-label="Actions"><span class="max-sm:hidden @max-2xl/header:hidden">Actions</span><Icon name="down" size={14} class="text-muted-foreground max-sm:hidden @max-2xl/header:hidden" /><Icon name="more" size={16} class="hidden max-sm:block @max-2xl/header:block" /></Button>
         {/snippet}
-        <MenuItem icon="plus" onselect={createRule}>Create a rule</MenuItem>
-        <MenuItem icon="events" disabled={!fired} onselect={explore}>Open in Explore</MenuItem>
         {#if custom}
-          <MenuSeparator />
           <MenuItem icon="edit" onselect={editCustom}>Edit signal</MenuItem>
           <MenuItem icon="trash" danger onselect={removeCustom}>Delete signal</MenuItem>
+          <MenuSeparator />
         {/if}
-        <MenuSeparator />
         <MenuLabel>Block everyone it fired on</MenuLabel>
         <MenuItem disabled={!fired} onselect={() => blockAll("user")}>Block users</MenuItem>
         <MenuItem disabled={!fired} onselect={() => blockAll("device")}>Block devices</MenuItem>
         <MenuItem disabled={!fired} onselect={() => blockAll("ip")}>Block IPs</MenuItem>
       </Menu>
-    {/if}
   {/snippet}
 </PageHeader>
 
 {#snippet tabLabel(tab)}{tab.text}<span class="ms-1.5 font-normal text-muted-foreground tabular-nums">{compact(tab.count)}</span>{/snippet}
 
-{#snippet tabStrip(list, set, value)}
-  <SlidingTabs label="List" tabs={list.map((t) => ({ ...t, label: tabLabel }))} flat {value} onChange={set} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-w-[calc(100%+0.5rem)] gap-x-1 overflow-x-auto [scrollbar-width:none]" />
-{/snippet}
-
-<div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
-  {#if missing}
-    <Empty art="signals" title="Cap doesn't have this signal">
-      "{name}" isn't a signal or account reason Cap knows about.
-      {#snippet action()}<Button href={pageHref(`/keys/${siteKey}/signals`)}>Show all signals</Button>{/snippet}
-    </Empty>
-  {:else if failed && !data}
-    <Empty art="offline" title="Couldn't load this signal">
-      {failed}
-      {#snippet action()}<Button onclick={load}>Try again</Button>{/snippet}
-    </Empty>
-  {:else}
-    <header class="flex flex-col gap-4 transition-opacity duration-200 {loading && data ? 'opacity-60' : ''}">
-      {#if data}
-        <div class="[&_.text-xl]:whitespace-normal [&_.text-xl]:wrap-anywhere [&_.text-xl]:overflow-visible">
-        <EntityHeader title={data.name} id={data.id} idLabel="Signal ID" icon="activity" rings={[["ato", "Avg takeover"], ["abuse", "Avg abuse"], ["bot", "Avg bot"]]} scores={fired ? data.average : {}} reasons={{ ato: "Average takeover score on events with it", abuse: "Average abuse score on events with it", bot: "Average bot score on events with it" }}>
-          {#snippet meta()}
-            <p class="max-w-2xl text-[13px] text-pretty text-muted-foreground">{data.description ?? "Cap doesn't have a description for this signal."}</p>
-            {#if data.turnsOn}
-              <p class="text-[13px] text-muted-foreground">Turns on <a href={signalHref(data.turnsOn)} class="text-foreground underline decoration-border underline-offset-4 outline-none focus-visible:decoration-foreground [@media(hover:hover)]:hover:decoration-foreground">{data.turnsOn.name}</a></p>
-            {/if}
-          {/snippet}
-        </EntityHeader>
-        </div>
-        <StatStrip items={stats} />
-      {:else}
-        <div class="h-28 animate-pulse rounded-md bg-muted motion-reduce:animate-none"></div>
-      {/if}
-    </header>
-
-    {#if data}
-      <div class="grid items-start gap-4 transition-opacity duration-200 xl:grid-cols-[minmax(0,1fr)_22rem] {loading ? 'opacity-60' : ''}">
-        <div class="flex min-w-0 flex-col gap-4">
-          <InsightCard title="Trend">
-            {#if fired}
-              <ActionsChart series={data.series} range={data.range} height={132} onpick={(from, to) => drill([`flag:${data.flag}`, `window:${from}-${to}`])} />
-            {:else}
-              <Empty art="signals" title="Not seen in {rangeLong}">
-                Account events show up here once this signal fires.
-                {#snippet action()}{#if range !== "90d"}<Button size="sm" onclick={() => (range = "90d")}>Show the past 90 days</Button>{/if}{/snippet}
-              </Empty>
-            {/if}
-          </InsightCard>
-
-          {#if fired}
-            <InsightCard id="signalWho" title={whoTabs.find((t) => t.id === whoTab)?.text}>
-              {#snippet tabs()}{@render tabStrip(whoTabs, (v) => { whoTab = v; whoAll = false; }, whoTab)}{/snippet}
-              <div class="-my-1.5 flex min-w-0 flex-col">
-                {#if whoTab === "users"}
-                  <EntityList size={whoRows.length} empty="These events didn't name a user.">
-                    {#each whoRows as u (u.account)}
+{#snippet whoList(id)}
+  {@const { rows, loaded, total, folds } = whoShown(id)}
+  {#if id === "users"}
+                  <EntityList size={rows.length} more={loaded - rows.length} onmore={() => (whoAll = true)} empty="These events didn't name a user.">
+                    {#each rows as u (u.account)}
                       {@const [word, tone] = outcome(u)}
                       <EntityRow href={pageHref(`/keys/${siteKey}/users/${u.account}`)} primary={userName(u.label, u.account)} title="{userName(u.label, u.account)}, {u.account}" scores={userRings ? u.scores : null}>
                         {#snippet lead()}<Avatar text={u.label} account={u.account} />{/snippet}
                         {#snippet end()}
                           {#if userOutcomes}<span class="w-28 shrink-0 text-end text-xs whitespace-nowrap max-sm:w-auto {tone}">{word}</span>{/if}
-                          <span class="w-14 shrink-0 text-end text-xs text-muted-foreground tabular-nums max-sm:hidden" title={new Date(u.last).toLocaleString()}>{ago(u.last)}</span>
+                          <span class="w-14 shrink-0 text-end text-xs text-muted-foreground tabular-nums max-sm:hidden" title={new Date(u.last).toLocaleString(locale)}>{ago(u.last)}</span>
                           <span class="w-20 shrink-0 text-end text-xs text-muted-foreground tabular-nums">{nf.format(u.n)} {u.n === 1 ? "event" : "events"}</span>
                         {/snippet}
                       </EntityRow>
                     {/each}
                   </EntityList>
-                {:else if whoTab === "devices"}
-                  <EntityList size={whoRows.length} empty="These events didn't carry a pawprint.">
-                    {#each whoRows as d (d.fp)}
-                      <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Pawprint {d.fp}, {deviceName(d)}" secondary="{compact(d.users)} {d.users === 1 ? 'user' : 'users'}, {ago(d.last)}" meta="{nf.format(d.n)} {d.n === 1 ? 'event' : 'events'}" scores={deviceRings ? d.scores : null}>
+                {:else if id === "devices"}
+                  <EntityList size={rows.length} more={loaded - rows.length} onmore={() => (whoAll = true)} empty="These events didn't carry a device ID.">
+                    {#each rows as d (d.fp)}
+                      <EntityRow href={pageHref(`/keys/${siteKey}/devices/${d.fp}`)} primary={pawName(d.fp)} title="Device {d.fp}, {deviceName(d)}" secondary="{compact(d.users)} {d.users === 1 ? 'user' : 'users'}, {ago(d.last)}" meta="{nf.format(d.n)} {d.n === 1 ? 'event' : 'events'}" scores={deviceRings ? d.scores : null}>
                         {#snippet lead()}<DeviceIcon device={d} />{/snippet}
                       </EntityRow>
                     {/each}
                   </EntityList>
-                {:else if whoTab === "ips"}
-                  <IpRows ips={whoRows} />
-                {:else if whoTab === "countries"}
-                  <EntityList size={whoRows.length} empty="These events didn't carry a location.">
-                    {#each whoRows as c (c.v)}
+                {:else if id === "ips"}
+                  <IpRows ips={rows} more={loaded - rows.length} onmore={() => (whoAll = true)} />
+                {:else if id === "countries"}
+                  <EntityList size={rows.length} more={loaded - rows.length} onmore={() => (whoAll = true)} empty="These events didn't carry a location.">
+                    {#each rows as c (c.v)}
                       <EntityRow onclick={() => drill([`flag:${data.flag}`, `country:${c.v}`, rangeFilter])} primary={countryName(c.v) || c.v} secondary="{compact(c.users)} {c.users === 1 ? 'user' : 'users'}" meta="{compact(c.n)} events">
                         {#snippet lead()}
                           <span class="grid w-4 shrink-0 place-items-center">{#if flagUrl(c.v)}<img src={flagUrl(c.v)} alt="" width="16" height="12" class="h-3 w-4 rounded-[2px] object-cover" />{/if}</span>
@@ -468,22 +397,65 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
                     {/each}
                   </EntityList>
                 {:else}
-                  <EntityList size={whoRows.length} empty="These events didn't carry a network.">
-                    {#each whoRows as n (n.asn)}
-                      <EntityRow onclick={() => drill([`flag:${data.flag}`, `asn:${n.asn}`, rangeFilter])} primary={n.org ?? `AS${n.asn}`} secondary={[n.org && `AS${n.asn}`, n.country && (countryName(n.country) || n.country), `${compact(n.users)} ${n.users === 1 ? "user" : "users"}`].filter(Boolean).join(", ")} meta="{compact(n.n)} events" />
+                  <EntityList size={rows.length} more={loaded - rows.length} onmore={() => (whoAll = true)} empty="These events didn't carry a network.">
+                    {#each rows as n (n.asn)}
+                      <EntityRow onclick={() => drill([`flag:${data.flag}`, `asn:${n.asn}`, rangeFilter])} hover={["network", n.asn, { known: n }]} primary={n.org ?? `AS${n.asn}`} secondary={[n.org && `AS${n.asn}`, n.country && (countryName(n.country) || n.country), `${compact(n.users)} ${n.users === 1 ? "user" : "users"}`].filter(Boolean).join(", ")} meta="{compact(n.n)} events" />
                     {/each}
                   </EntityList>
                 {/if}
-                {#if whoFolds || whoTotal > whoLoaded}
-                  <div class="mt-1 mb-1.5 -ms-2 flex flex-wrap items-center gap-1">
-                    {#if whoFolds}
-                      <Button size="sm" variant="ghost" onclick={() => (whoAll = !whoAll)}>{whoAll ? "Show fewer" : `Show ${nf.format(whoLoaded - SHOWN)} more`}</Button>
-                    {/if}
-                    {#if whoTotal > whoLoaded}
-                      <Button size="sm" variant="ghost" class="pe-2" onclick={explore}>See all {nf.format(whoTotal)} in Explore<Icon name="right" size={13} /></Button>
-                    {/if}
+                {#if total > loaded && !folds}
+                  <div class="mt-1 mb-1.5 -ms-2.5 flex flex-wrap items-center gap-1">
+                    <Button size="sm" variant="ghost" class="pe-2" onclick={explore}>See all {nf.format(total)} in Events<Icon name="right" size={13} /></Button>
                   </div>
                 {/if}
+{/snippet}
+
+{#snippet tabStrip(list, set, value)}
+  <SlidingTabs label="List" tabs={list.map((t) => ({ ...t, label: tabLabel }))} flat {value} onChange={set} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-w-[calc(100%+0.75rem)] gap-x-1 overflow-x-auto [scrollbar-width:none]" />
+{/snippet}
+
+<div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-16 md:px-5">
+  {#if missing}
+    <Empty art="signals" title="Cap doesn't have this signal">
+      "{name}" isn't a signal or account reason Cap knows about.
+      {#snippet action()}<Button href={pageHref(`/keys/${siteKey}/account-settings?section=checks`)}>Show all checks</Button>{/snippet}
+    </Empty>
+  {:else if failed && !data}
+    <Empty art="offline" title="Couldn't load this signal">
+      {failed}
+      {#snippet action()}<Button onclick={load}>Try again</Button>{/snippet}
+    </Empty>
+  {:else}
+    <header class="flex min-h-11 flex-col gap-1 text-[13px]/5 text-muted-foreground">
+      {#if data}
+        {#if data.description || data.turnsOn}
+          <p class="text-pretty">{data.description}{#if data.turnsOn}{data.description ? ". " : ""}Turns on <a href={signalHref(data.turnsOn)} class="text-foreground underline decoration-border underline-offset-4 outline-none focus-visible:decoration-foreground [@media(hover:hover)]:hover:decoration-foreground">{data.turnsOn.name}</a>{/if}</p>
+        {/if}
+        <span class="flex items-center gap-0.5"><span class="truncate" title="Signal ID">{data.id}</span><CopyButton text={data.id} label="Copy signal ID" copiedLabel="Copied signal ID" /></span>
+      {/if}
+    </header>
+
+    {#if data}
+      <div {@attach holdPlace} class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="flex min-w-0 flex-col gap-4">
+          <InsightCard title="Events" count={fired}>
+            {#if fired}
+              <ActionsChart series={data.series} range={data.range} height={132} onpick={(from, to) => drill([`flag:${data.flag}`, `window:${from}-${to}`])} />
+            {:else}
+              <Empty art="signals" title="Not seen in {rangeLong}">
+                Account events show up here once this signal fires.
+                {#snippet action()}{#if range !== "all"}<Button size="sm" onclick={() => (range = "all")}>Show all time</Button>{/if}{/snippet}
+              </Empty>
+            {/if}
+          </InsightCard>
+
+          {#if fired}
+            <InsightCard id="signalWho" title={whoTabs.find((t) => t.id === whoTab)?.text}>
+              {#snippet tabs()}{@render tabStrip(whoTabs, (v) => { whoTab = v; whoAll = false; }, whoTab)}{/snippet}
+              <div data-unroll class="-my-1.5 grid min-w-0 grid-cols-[minmax(0,1fr)]">
+                {#each whoTabs as t (t.id)}
+                  <div class="col-start-1 row-start-1 flex min-w-0 flex-col {t.id === whoTab ? '' : 'invisible'}" inert={t.id !== whoTab}>{@render whoList(t.id)}</div>
+                {/each}
               </div>
             </InsightCard>
           {/if}
@@ -492,13 +464,10 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
         <aside class="grid min-w-0 items-start gap-4 min-[1000px]:grid-cols-2 min-[1000px]:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-1 xl:[&>*:last-child:nth-child(odd)]:col-span-1" aria-label="Weights, rules and related signals">
           <InsightCard title="Score weights">
             {#if data.tunable}
-              {#key data.override}
-                <SignalTuning {siteKey} signal={data} {range} {rangeLong} onsaved={load} />
-              {/key}
+              <SignalTuning {siteKey} signal={data} range={held} {rangeLong} {without} {tested} {facts} onsaved={reload} />
             {:else if custom}
               <StatStrip items={[{ label: "Takeover", value: data.weights.takeover ?? 0 }, { label: "Abuse", value: data.weights.abuse ?? 0 }]} />
-              {#if custom.enabled === false}<p class="text-xs text-muted-foreground">Turned off</p>{/if}
-              <Button size="sm" class="self-start" onclick={editCustom}>Edit weights</Button>
+              <Button size="sm" class="self-start" onpointerenter={editorLists} onfocus={editorLists} onclick={editCustom}>Edit weights</Button>
             {:else}
               <p class="text-[13px] text-pretty text-muted-foreground">{effect}</p>
             {/if}
@@ -507,6 +476,14 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
                 <span>Bot</span>
                 <span class="font-medium tabular-nums">+{data.weights.bot}</span>
               </div>
+            {/if}
+            {#if facts.length && !data.tunable}
+              <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-border pt-3 text-[13px]">
+                {#each facts as [label, value, title] (label)}
+                  <dt class="text-muted-foreground" {title}>{label}</dt>
+                  <dd class="text-end tabular-nums">{value}</dd>
+                {/each}
+              </dl>
             {/if}
           </InsightCard>
 
@@ -518,39 +495,39 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
                   {#if data.policies.using.length}
                     <EntityList size={data.policies.using.length}>
                       {#each data.policies.using as p (p.id)}
-                        <EntityRow href={pageHref(`/keys/${siteKey}/rules`)} primary={p.name} title={p.name} secondary="{ACTION_LABELS[p.action] ?? p.action}{p.enabled ? '' : ', turned off'}" meta={p.events ? `matched ${compact(p.events)}` : "no matches"} />
+                        <EntityRow href={pageHref(`/keys/${siteKey}/account-settings?section=rules`)} primary={p.name} hover={["rule", p.id]} secondary="{ACTION_LABELS[p.action] ?? p.action}{p.enabled ? '' : ', turned off'}" meta={p.events ? `matched ${compact(p.events)}` : "no matches"} />
                       {/each}
                     </EntityList>
-                    <Button size="sm" class="mt-2 self-start sm:hidden" onclick={createRule}>Create a rule</Button>
+                    {#if data.kind === "signal"}<Button size="sm" class="mt-2 mb-1.5 self-start" onclick={createRule}>Create a rule</Button>{/if}
                   {:else}
                     <div class="flex min-h-11 items-center justify-between gap-3">
                       <p class="text-[13px] text-faint-foreground">None</p>
-                      <Button size="sm" onclick={createRule}>Create a rule</Button>
+                      {#if data.kind === "signal"}<Button size="sm" onclick={createRule}>Create a rule</Button>{/if}
                     </div>
                   {/if}
                   {#if data.policies.matched.length}
                     <h3 class="border-t border-border pt-3 text-xs text-muted-foreground">Rules that matched with it</h3>
                     <EntityList size={data.policies.matched.length}>
                       {#each data.policies.matched as p (p.id)}
-                        <EntityRow onclick={() => drill([`flag:${data.flag}`, `rule:${p.id}`, rangeFilter])} primary={p.removed ? `${p.name}, removed` : p.name} title={p.name} secondary={matchedText(p)} meta="{share(p.n)} of events" />
+                        <EntityRow onclick={() => drill([`flag:${data.flag}`, `rule:${p.id}`, rangeFilter])} primary={p.removed ? removedName(p) : p.name} hover={p.removed ? null : ["rule", p.id]} secondary={matchedText(p)} meta="{share(p.n)} of events" />
                       {/each}
                     </EntityList>
                   {/if}
                 {:else if relShown === "together"}
-                  <EntityList size={data.together.length} more={relatedAll ? 0 : data.together.length - SHOWN} onmore={() => (relatedAll = true)}>
-                    {#each (relatedAll ? data.together : data.together.slice(0, SHOWN)) as s (s.flag)}
+                  <EntityList size={data.together.length} more={relatedAll ? 0 : data.together.length - foldAt(data.together.length, SHOWN)} onmore={() => (relatedAll = true)}>
+                    {#each (relatedAll ? data.together : data.together.slice(0, foldAt(data.together.length, SHOWN))) as s (s.flag)}
                       <EntityRow href={signalHref(s)} primary={s.name} title="{nf.format(s.events)} of {nf.format(fired)} events also had {s.name}" meta="{share(s.events)} of events" />
                     {/each}
                   </EntityList>
                 {:else if relShown === "turnedOnBy"}
-                  <EntityList size={data.turnedOnBy.length} more={relatedAll ? 0 : data.turnedOnBy.length - SHOWN} onmore={() => (relatedAll = true)}>
-                    {#each (relatedAll ? data.turnedOnBy : data.turnedOnBy.slice(0, SHOWN)) as s (s.flag)}
+                  <EntityList size={data.turnedOnBy.length} more={relatedAll ? 0 : data.turnedOnBy.length - foldAt(data.turnedOnBy.length, SHOWN)} onmore={() => (relatedAll = true)}>
+                    {#each (relatedAll ? data.turnedOnBy : data.turnedOnBy.slice(0, foldAt(data.turnedOnBy.length, SHOWN))) as s (s.flag)}
                       <EntityRow href={signalHref(s)} primary={s.name} title={s.description ? `${s.name}: ${s.description}` : s.name} meta="{compact(s.events)} events" />
                     {/each}
                   </EntityList>
                 {:else}
-                  <EntityList size={data.eventTypes.length} more={relatedAll ? 0 : data.eventTypes.length - SHOWN} onmore={() => (relatedAll = true)}>
-                    {#each (relatedAll ? data.eventTypes : data.eventTypes.slice(0, SHOWN)) as t (t.event)}
+                  <EntityList size={data.eventTypes.length} more={relatedAll ? 0 : data.eventTypes.length - foldAt(data.eventTypes.length, SHOWN)} onmore={() => (relatedAll = true)}>
+                    {#each (relatedAll ? data.eventTypes : data.eventTypes.slice(0, foldAt(data.eventTypes.length, SHOWN))) as t (t.event)}
                       <EntityRow onclick={() => drill([`flag:${data.flag}`, `action:${t.event}`, rangeFilter])} primary={t.name} meta="{compact(t.n)} events" />
                     {/each}
                   </EntityList>
@@ -561,13 +538,13 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
       </div>
 
       {#if editing}
-        <CustomSignalEditor signal={custom} lists={editing} known={[]} onsave={saveCustom} onclose={() => (editing = null)} />
+        <CustomSignalEditor signal={custom} {lists} onsave={saveCustom} onclose={() => (editing = false)} />
       {/if}
 
       {#if fired}
-        <InsightCard id="signalEvents" title="All events" count={fired}>
+        <InsightCard id="signalEvents" title="Sessions">
           {#snippet aside()}
-            <Button size="sm" variant="ghost" class="-me-2 pe-2" onclick={explore}>Open in Explore<Icon name="right" size={13} /></Button>
+            <Button size="sm" variant="ghost" class="-me-3 pe-2" onclick={explore}>Open in Events<Icon name="right" size={13} /></Button>
           {/snippet}
           <ProfileEvents {siteKey} {path} {range} page={data.events} />
         </InsightCard>

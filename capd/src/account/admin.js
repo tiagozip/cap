@@ -1,26 +1,30 @@
 import { db, hgetall } from "#db";
 import { resolveRange } from "../events/analytics.js";
 import { getQueries, getStore } from "../events/index.js";
-import { profileQueries } from "../events/profile-queries.js";
+import { D1_KEYS, profileQueries } from "../events/profile-queries.js";
 import { IP_KINDS, ipKinds } from "../ipintel.js";
 import { unmapIpv4 } from "../policy/address.js";
 import { isIp } from "../policy/ip.js";
 import { liveEntries, projectLists } from "../policy/lists.js";
 import { pawPattern } from "../policy/pawname.js";
 import { EVENT_LABELS, REASONS, SIGNAL_LABELS } from "../policy/reasons.js";
+import { ruleConditions } from "../policy/rule-order.js";
 import { getRules } from "../policy/rules.js";
 import { blockState } from "./blocking.js";
 import { CONNECTOR_SIGNALS } from "./connector-catalog.js";
 import { CUSTOM_PREFIX, listCustomSignals } from "./custom-signals.js";
+import { matchesLabel } from "./email-names.js";
 import { DORMANT_DAYS, splitAction } from "./policy.js";
-import { labels } from "./profiles.js";
+import { labels, people } from "./profiles.js";
 import { reviewHistory, reviewVerdicts } from "./review.js";
 import {
   BOT_WEIGHTS,
+  covered,
   REASON_SIGNALS,
   riskScores,
   SCORE_WEIGHTS,
   SIGNAL_NAMES,
+  splitScore,
   TRAVEL_KM,
   TRAVEL_KMH,
 } from "./risk.js";
@@ -28,6 +32,7 @@ import { keysOf, projectSettings } from "./scope.js";
 import {
   effectiveWeights,
   listSignalWeights,
+  rankSignals,
   scoreTable,
   tunable,
 } from "./signal-weights.js";
@@ -38,6 +43,7 @@ const MATCH_CAP = 500;
 const LABEL_CHUNK = 500;
 const PAGE_MAX = 100;
 const EXPORT_MAX = 10_000;
+const EXPORT_PAGE = 2_000;
 const SESSION_MAX = 60;
 const STEPUP_WINDOW = 15 * 60_000;
 const SHORT = /^[0-9a-f]{16}$/;
@@ -59,6 +65,21 @@ const fullHash = (sk, short) =>
 const fieldsOf = (record, prefix) =>
   Object.entries(record).filter(([f]) => f.startsWith(prefix));
 
+const chunksOf = (list, size) =>
+  Array.from({ length: Math.ceil(list.length / size) }, (_, i) =>
+    list.slice(i * size, (i + 1) * size),
+  );
+
+const allLabels = async (sk, ids) =>
+  Object.assign(
+    {},
+    ...(await Promise.all(
+      chunksOf(ids, LABEL_CHUNK).map((part) => labels(sk, part)),
+    )),
+  );
+
+const onD1 = () => getStore()?.kind === "d1";
+
 const riskOf = (row, now) => {
   const recent = now - DAY;
   if (row.last_block > recent) return "denied";
@@ -71,13 +92,14 @@ const riskOf = (row, now) => {
 export async function accountDirectory(
   sk,
   { range = "30d", from, to, search, sort, dir, page = 1, limit = 50 } = {},
+  most = PAGE_MAX,
 ) {
   const queries = getQueries();
   if (!queries?.accountDirectory) return null;
   const r = resolveRange({ range, from, to });
   const ctx = { siteKey: await keysOf(sk), from: r.from, to: r.to };
   const now = Date.now();
-  const size = Math.min(Math.max(Number(limit) || 50, 1), PAGE_MAX);
+  const size = Math.min(Math.max(Number(limit) || 50, 1), most);
   const current = Math.max(Number(page) || 1, 1);
   const needle = search?.trim().toLowerCase();
   let accounts;
@@ -85,14 +107,13 @@ export async function accountDirectory(
   if (needle) {
     const ids = await queries.accountIds(ctx, SEARCH_CAP);
     truncated = ids.length >= SEARCH_CAP;
-    const names = {};
-    for (let i = 0; i < ids.length; i += LABEL_CHUNK)
-      Object.assign(names, await labels(sk, ids.slice(i, i + LABEL_CHUNK)));
+    const names = await allLabels(sk, ids);
     const matches = ids.filter(
-      (h) => h.startsWith(needle) || names[h]?.toLowerCase().includes(needle),
+      (h) => h.startsWith(needle) || matchesLabel(names[h], needle),
     );
-    truncated ||= matches.length > MATCH_CAP;
-    accounts = matches.slice(0, MATCH_CAP);
+    const cap = onD1() ? D1_KEYS : MATCH_CAP;
+    truncated ||= matches.length > cap;
+    accounts = matches.slice(0, cap);
     if (!accounts.length)
       return {
         range: { from: r.from, to: r.to },
@@ -112,15 +133,16 @@ export async function accountDirectory(
     since: now - DAY,
   });
   const shorts = rows.map((row) => row.v);
-  const [fulls, flags] = await Promise.all([
-    shorts.length ? db.mget(...shorts.map((h) => `ach:${sk}:${h}`)) : [],
-    queries.accountFlags(ctx, shorts),
+  const [{ fulls, records }, flags] = await Promise.all([
+    recordsOf(sk, shorts),
+    Promise.all(
+      chunksOf(shorts, onD1() ? D1_KEYS : most).map((part) =>
+        queries.accountFlags(ctx, part),
+      ),
+    ),
   ]);
-  const records = await Promise.all(
-    fulls.map((f) => (f ? hgetall(`acct:${sk}:${f}`) : {})),
-  );
   const byAccount = new Map();
-  for (const f of flags) {
+  for (const f of flags.flat()) {
     const entry = byAccount.get(f.a) ?? { methods: [], factors: [] };
     if (f.v.startsWith("method:")) entry.methods.push([f.v.slice(7), f.n]);
     else entry.factors.push([f.v.slice(7), f.n]);
@@ -196,13 +218,14 @@ const iso = (v) => (typeof v === "number" ? new Date(v).toISOString() : v);
 
 export async function accountDirectoryCsv(sk, opts) {
   const lines = [CSV_COLUMNS.map(([name]) => name).join(",")];
+  const size = onD1() ? PAGE_MAX : EXPORT_PAGE;
   let total = 0;
   for (let page = 1; total < EXPORT_MAX; page++) {
-    const res = await accountDirectory(sk, {
-      ...opts,
-      page,
-      limit: PAGE_MAX,
-    });
+    const res = await accountDirectory(
+      sk,
+      { ...opts, page, limit: size },
+      size,
+    );
     if (!res) return null;
     for (const row of res.rows)
       lines.push(
@@ -213,7 +236,7 @@ export async function accountDirectoryCsv(sk, opts) {
         ).join(","),
       );
     total += res.rows.length;
-    if (res.rows.length < PAGE_MAX || page * PAGE_MAX >= res.total) break;
+    if (res.rows.length < size || page * size >= res.total) break;
   }
   return `${lines.join("\n")}\n`;
 }
@@ -499,6 +522,7 @@ async function eventPage(
   const missing = [
     ...new Set(
       page.events
+        .filter((e) => e.score == null)
         .map((e) => e.token_id)
         .filter((t) => t && known[t] === undefined),
     ),
@@ -506,7 +530,11 @@ async function eventPage(
   const scores = {
     ...known,
     ...(missing.length && pq
-      ? await pq.tokenScores(await keysOf(sk), missing)
+      ? await pq.tokenScores(
+          await keysOf(sk),
+          missing,
+          Math.min(...page.events.map((e) => e.ts)) - DAY,
+        )
       : {}),
   };
   const accounts = [
@@ -552,6 +580,16 @@ async function eventPage(
   };
 }
 
+const recordsOf = async (sk, shorts) => {
+  const fulls = shorts.length
+    ? await db.mget(...shorts.map((h) => `ach:${sk}:${h}`))
+    : [];
+  const records = await Promise.all(
+    fulls.map((f) => (f ? hgetall(`acct:${sk}:${f}`) : {})),
+  );
+  return { fulls, records };
+};
+
 const trustedAt = (record, prefix) =>
   fieldsOf(record, prefix).map(([f, v]) => ({
     id: f.slice(prefix.length),
@@ -584,7 +622,7 @@ const seriesOf = async (sk, r, field, value) => {
       filters: [{ field, neg: false, value }],
     },
     bucket,
-    { accounts: false },
+    { accounts: false, brief: true },
   );
   return {
     range: { from: r.from, to: r.to, bucket },
@@ -620,34 +658,55 @@ export async function userProfile(
     field: "account",
     value: short,
   };
-  const entity = await pq.entity(ctx);
-  if (!full && !entity.totals.events) return null;
-  const [activity, events, names, deviceScores, story, facets] =
-    await Promise.all([
-      seriesOf(sk, r, "account", short),
+  const found = pq.entity(ctx);
+  const [
+    entity,
+    activity,
+    events,
+    names,
+    deviceScores,
+    story,
+    facets,
+    lists,
+    blocks,
+    verdicts,
+    history,
+  ] = await Promise.all([
+    found,
+    seriesOf(sk, r, "account", short),
+    found.then((e) =>
       eventPage(
         sk,
         r,
         "account",
         short,
         { cursor, limit, ...narrow },
-        entity.tokenScores,
+        e.tokenScores,
       ),
-      labels(sk, [short]),
+    ),
+    labels(sk, [short]),
+    found.then((e) =>
       pq.latestScores(
-        { siteKey: await keysOf(sk), from: r.from, to: r.to },
+        ctx,
         "fp",
-        entity.devices.map((d) => d.fp),
+        e.devices.map((d) => d.fp),
       ),
-      scoreStory(sk, ctx, entity, Object.keys(entity.tokenScores)),
-      pq.eventFacets(ctx),
-    ]);
-  const lists = await listsFor(sk, [
-    `account:${short}`,
-    ...entity.devices.map((d) => `visitor:${d.fp}`),
-    ...entity.ips.map((i) => `ip:${i.ip}`),
-    ...entity.networks.map((n) => `asn:${Number(n.v)}`),
+    ),
+    found.then((e) => scoreStory(sk, ctx, e, Object.keys(e.tokenScores))),
+    pq.eventFacets(ctx),
+    found.then((e) =>
+      listsFor(sk, [
+        `account:${short}`,
+        ...e.devices.map((d) => `visitor:${d.fp}`),
+        ...e.ips.map((i) => `ip:${i.ip}`),
+        ...e.networks.map((n) => `asn:${Number(n.v)}`),
+      ]),
+    ),
+    blockState(sk, [`account:${short}`], { allow: true }),
+    reviewVerdicts(sk, [short]),
+    reviewHistory(sk, short),
   ]);
+  if (!full && !entity.totals.events) return null;
   const browsers = trustedAt(record, "d:").map((b) => ({
     ...b,
     fp: provedAt(entity.proofs, b.at)?.fp || null,
@@ -720,10 +779,9 @@ export async function userProfile(
     ),
     trust: { networks, browsers },
     lists: lists[`account:${short}`] ?? [],
-    block:
-      (await blockState(sk, [`account:${short}`]))[`account:${short}`] ?? null,
-    review: (await reviewVerdicts(sk, [short]))[short] ?? null,
-    reviewHistory: await reviewHistory(sk, short),
+    block: blocks[`account:${short}`] ?? null,
+    review: verdicts[short] ?? null,
+    reviewHistory: history,
     activity,
     events,
   };
@@ -750,31 +808,38 @@ export async function deviceProfile(
     field: "fp",
     value: fp,
   };
-  const entity = await pq.entity(ctx);
-  if (!entity.totals.events) return null;
-  const shorts = entity.accounts.map((a) => a.account);
-  const [activity, events, names, fulls, lists, accountScores, story, facets] =
-    await Promise.all([
-      seriesOf(sk, r, "fp", fp),
-      eventPage(sk, r, "fp", fp, { cursor, limit, ...narrow }),
-      labels(sk, shorts),
-      shorts.length ? db.mget(...shorts.map((h) => `ach:${sk}:${h}`)) : [],
+  const found = pq.entity(ctx);
+  const owners = found.then((e) => e.accounts.map((a) => a.account));
+  const [
+    entity,
+    activity,
+    events,
+    names,
+    { fulls, records },
+    lists,
+    accountScores,
+    story,
+    facets,
+    blocks,
+  ] = await Promise.all([
+    found,
+    seriesOf(sk, r, "fp", fp),
+    eventPage(sk, r, "fp", fp, { cursor, limit, ...narrow }),
+    owners.then((shorts) => labels(sk, shorts)),
+    owners.then((shorts) => recordsOf(sk, shorts)),
+    found.then((e) =>
       listsFor(sk, [
         `visitor:${fp}`,
-        ...shorts.map((a) => `account:${a}`),
-        ...entity.ips.map((i) => `ip:${i.ip}`),
+        ...e.accounts.map((a) => `account:${a.account}`),
+        ...e.ips.map((i) => `ip:${i.ip}`),
       ]),
-      pq.latestScores(
-        { siteKey: await keysOf(sk), from: r.from, to: r.to },
-        "account",
-        shorts,
-      ),
-      scoreStory(sk, ctx, entity, null),
-      pq.eventFacets(ctx),
-    ]);
-  const records = await Promise.all(
-    fulls.map((f) => (f ? hgetall(`acct:${sk}:${f}`) : {})),
-  );
+    ),
+    owners.then((shorts) => pq.latestScores(ctx, "account", shorts)),
+    scoreStory(sk, ctx, found, null),
+    pq.eventFacets(ctx),
+    blockState(sk, [`visitor:${fp}`], { allow: true }),
+  ]);
+  if (!entity.totals.events) return null;
   const accounts = entity.accounts.map((a, i) => {
     const proofs = entity.proofs.filter((p) => p.account === a.account);
     const browsers = trustedAt(records[i], "d:").filter((b) =>
@@ -841,7 +906,7 @@ export async function deviceProfile(
       (l) => Number.isFinite(l.lat) && Number.isFinite(l.lon),
     ),
     lists: lists[`visitor:${fp}`] ?? [],
-    block: (await blockState(sk, [`visitor:${fp}`]))[`visitor:${fp}`] ?? null,
+    block: blocks[`visitor:${fp}`] ?? null,
     activity,
     events,
   };
@@ -883,7 +948,7 @@ export async function accountRisk(sk, { range = "24h", from, to } = {}) {
     bucketMs: r.bucket,
     threshold: riskyScore,
   });
-  const [names, userScores, deviceScores] = await Promise.all([
+  const [names, userScores, deviceScores, blocks] = await Promise.all([
     labels(
       sk,
       data.users.map((u) => u.account),
@@ -898,6 +963,10 @@ export async function accountRisk(sk, { range = "24h", from, to } = {}) {
       "fp",
       data.devices.map((d) => d.fp),
     ),
+    blockState(
+      sk,
+      data.devices.map((d) => `visitor:${d.fp}`),
+    ),
   ]);
   return {
     ...data,
@@ -909,6 +978,7 @@ export async function accountRisk(sk, { range = "24h", from, to } = {}) {
     devices: data.devices.map((d) => ({
       ...d,
       bot: scoreTriple(deviceScores[d.fp]).bot,
+      block: blocks[`visitor:${d.fp}`] ?? null,
     })),
   };
 }
@@ -932,6 +1002,7 @@ export async function entityDirectory(
     page = 1,
     limit = 50,
     list,
+    filters,
   } = {},
 ) {
   const pq = profileQueries(getStore());
@@ -975,15 +1046,13 @@ export async function entityDirectory(
   }
   if (needle && kind === "user") {
     const ids = await getQueries().accountIds(ctx, SEARCH_CAP);
-    const names = {};
-    for (let i = 0; i < ids.length; i += LABEL_CHUNK)
-      Object.assign(names, await labels(sk, ids.slice(i, i + LABEL_CHUNK)));
+    const names = await allLabels(sk, ids);
     const listed = keys && new Set(keys);
     keys = ids
       .filter(
         (h) =>
           (!listed || listed.has(h)) &&
-          (h.startsWith(needle) || names[h]?.toLowerCase().includes(needle)),
+          (h.startsWith(needle) || matchesLabel(names[h], needle)),
       )
       .slice(0, MATCH_CAP);
     if (!keys.length) return nothing();
@@ -1000,6 +1069,7 @@ export async function entityDirectory(
     exclude,
     prefix,
     paw,
+    filters,
     threshold: (await projectSettings(sk)).riskyScore,
   });
   const accounts = [
@@ -1011,7 +1081,7 @@ export async function entityDirectory(
       ]),
     ),
   ].filter(Boolean);
-  const [names, lists, blocks, verdicts] = await Promise.all([
+  const [names, lists, blocks, verdicts, faces, tuned] = await Promise.all([
     labels(sk, accounts),
     listsFor(
       sk,
@@ -1020,6 +1090,7 @@ export async function entityDirectory(
     blockState(
       sk,
       data.rows.map((row) => ENTITY_LIST_KEY[kind](row.v)),
+      { allow: true },
     ),
     kind === "user"
       ? reviewVerdicts(
@@ -1027,6 +1098,13 @@ export async function entityDirectory(
           data.rows.map((row) => row.v),
         )
       : {},
+    kind === "user"
+      ? people(
+          sk,
+          data.rows.map((row) => row.v),
+        )
+      : {},
+    listSignalWeights(sk),
   ]);
   return {
     kind,
@@ -1040,9 +1118,20 @@ export async function entityDirectory(
     rows: data.rows.map((row) => ({
       ...row,
       scores: { ...row.scores, bot: pct(row.scores.bot) },
+      signals: rankSignals(row.signals, tuned),
+      ...(kind === "ip" && {
+        kinds: kindsOf(
+          { ip: row.v, asn: row.latest.asn, asn_org: row.latest.org },
+          row.signals.map((name) => `signal:${name}`),
+        ),
+      }),
       lists: lists[ENTITY_LIST_KEY[kind](row.v)] ?? [],
       block: blocks[ENTITY_LIST_KEY[kind](row.v)] ?? null,
-      ...(kind === "user" && { review: verdicts[row.v] ?? null }),
+      ...(kind === "user" && {
+        review: verdicts[row.v] ?? null,
+        name: faces[row.v]?.name ?? null,
+        avatar: faces[row.v]?.avatar ?? null,
+      }),
     })),
   };
 }
@@ -1473,7 +1562,7 @@ const tuning = (info, tuned) => {
 
 const rulesUsing = (rules, info) =>
   rules.filter((x) =>
-    x.conditions.some(
+    ruleConditions(x).some(
       (c) =>
         (c.field === "flag" && wants(c.value, info.flag)) ||
         (c.field === "account_signal" &&
@@ -1635,6 +1724,13 @@ const IP_SIGNALS = {
   proxy: "signal:proxy_ip",
 };
 
+const kindsOf = (address, flags) => {
+  const looked = ipKinds(address);
+  return IP_KINDS.filter(
+    (k) => looked.includes(k) || flags.includes(IP_SIGNALS[k]),
+  );
+};
+
 export async function ipProfile(
   sk,
   raw,
@@ -1654,45 +1750,50 @@ export async function ipProfile(
     field: "ip",
     value: ip,
   };
-  const entity = await pq.entity(ctx);
+  const found = pq.entity(ctx);
+  const owners = found.then((e) => e.accounts.map((a) => a.account));
+  const [
+    entity,
+    activity,
+    events,
+    flags,
+    names,
+    { fulls, records },
+    lists,
+    userScores,
+    fpScores,
+    blocks,
+  ] = await Promise.all([
+    found,
+    seriesOf(sk, r, "ip", ip),
+    eventPage(sk, r, "ip", ip, { cursor, limit }),
+    pq.flagCounts(ctx),
+    owners.then((shorts) => labels(sk, shorts)),
+    owners.then((shorts) => recordsOf(sk, shorts)),
+    found.then((e) =>
+      listsFor(sk, [
+        `ip:${ip}`,
+        Number(e.ips[0]?.asn) && `asn:${Number(e.ips[0].asn)}`,
+        ...e.accounts.map((a) => `account:${a.account}`),
+        ...e.devices.map((d) => `visitor:${d.fp}`),
+      ]),
+    ),
+    owners.then((shorts) => pq.latestScores(ctx, "account", shorts)),
+    found.then((e) =>
+      pq.latestScores(
+        ctx,
+        "fp",
+        e.devices.map((d) => d.fp),
+      ),
+    ),
+    blockState(sk, [`ip:${ip}`], { allow: true }),
+  ]);
   if (!entity.totals.events) return null;
-  const shorts = entity.accounts.map((a) => a.account);
-  const fps = entity.devices.map((d) => d.fp);
   const here = entity.ips[0] ?? {};
   const asn = Number(here.asn) || 0;
   const place = entity.locations[0] ?? {};
-  const [activity, events, flags, names, fulls, lists, userScores, fpScores] =
-    await Promise.all([
-      seriesOf(sk, r, "ip", ip),
-      eventPage(sk, r, "ip", ip, { cursor, limit }),
-      pq.flagCounts(ctx),
-      labels(sk, shorts),
-      shorts.length ? db.mget(...shorts.map((h) => `ach:${sk}:${h}`)) : [],
-      listsFor(sk, [
-        `ip:${ip}`,
-        asn && `asn:${asn}`,
-        ...shorts.map((a) => `account:${a}`),
-        ...fps.map((fp) => `visitor:${fp}`),
-      ]),
-      pq.latestScores(
-        { siteKey: await keysOf(sk), from: r.from, to: r.to },
-        "account",
-        shorts,
-      ),
-      pq.latestScores(
-        { siteKey: await keysOf(sk), from: r.from, to: r.to },
-        "fp",
-        fps,
-      ),
-    ]);
-  const records = await Promise.all(
-    fulls.map((f) => (f ? hgetall(`acct:${sk}:${f}`) : {})),
-  );
   const seen = new Set(flags.map((f) => f.v));
-  const looked = ipKinds({ ip, asn, asn_org: here.org });
-  const kinds = IP_KINDS.filter(
-    (k) => looked.includes(k) || seen.has(IP_SIGNALS[k]),
-  );
+  const kinds = kindsOf({ ip, asn, asn_org: here.org }, [...seen]);
   const network = `n:${asn}:${here.country ?? ""}`;
   const accounts = entity.accounts.map((a, i) => ({
     ...a,
@@ -1752,7 +1853,7 @@ export async function ipProfile(
       (l) => Number.isFinite(l.lat) && Number.isFinite(l.lon),
     ),
     lists: lists[`ip:${ip}`] ?? [],
-    block: (await blockState(sk, [`ip:${ip}`]))[`ip:${ip}`] ?? null,
+    block: blocks[`ip:${ip}`] ?? null,
     activity,
     events,
   };
@@ -1764,7 +1865,11 @@ const flagOf = (id) => {
   if (!SIGNAL_ID.test(id ?? "")) return null;
   if (SIGNAL_NAMES.includes(id) || id.startsWith(CUSTOM_PREFIX))
     return `signal:${id}`;
-  if (SIGNAL_CATALOG[id] || SCORE_WEIGHTS[id] || REASON_SIGNALS[id])
+  if (
+    [SIGNAL_CATALOG, SCORE_WEIGHTS, REASON_SIGNALS].some((known) =>
+      Object.hasOwn(known, id),
+    )
+  )
     return `account:${id}`;
   return null;
 };
@@ -2080,7 +2185,7 @@ async function timelineFilters(sk, r, field, value, narrow = {}) {
 
 const FACTOR_KINDS = { ato: "takeover", abuse: "abuse", bot: "bot" };
 
-const factorsOf = (flags, kind, tuned) => {
+const factorsOf = (flags, kind, tuned, { value, proof }) => {
   const seen = new Set();
   const out = [];
   for (const flag of flags ?? []) {
@@ -2092,9 +2197,27 @@ const factorsOf = (flags, kind, tuned) => {
     if (!name || seen.has(name)) continue;
     seen.add(name);
     const weight = effectiveWeights(name, tuned)[FACTOR_KINDS[kind]];
-    if (weight > 0) out.push({ flag, weight });
+    if (weight > 0) out.push({ name, flag, weight });
   }
-  return out.sort((a, b) => b.weight - a.weight);
+  const skip =
+    kind === "bot"
+      ? new Set()
+      : covered([...seen], (n) => {
+          const { takeover, abuse } = effectiveWeights(n, tuned);
+          return takeover > 0 || abuse > 0;
+        });
+  const counted = out
+    .filter((f) => !skip.has(f.name))
+    .sort((a, b) => b.weight - a.weight);
+  const points = splitScore(
+    counted.map((f) => f.weight),
+    proof && kind === "ato" ? 100 : value,
+  );
+  return counted.map(({ flag, weight }, i) => ({
+    flag,
+    weight,
+    points: points[i],
+  }));
 };
 
 const hasFactors = (e) =>
@@ -2109,6 +2232,8 @@ async function attemptFor(sk, e) {
   const page = await getQueries().list(
     {
       siteKey: await keysOf(sk),
+      from: e.ts - DAY,
+      to: e.ts + DAY,
       filters: [
         { field: "token_id", neg: false, value: e.token_id },
         { field: "type", neg: false, value: "account" },
@@ -2177,13 +2302,25 @@ async function scoreStory(sk, ctx, entity, tokens) {
     ),
   );
   const byId = Object.fromEntries(ids.map((id, i) => [id, found[i]]));
+  const trips = Object.fromEntries(
+    await Promise.all(
+      Object.entries(byId)
+        .filter(
+          ([, e]) =>
+            e?.account && e.flags?.includes("signal:impossible_travel"),
+        )
+        .map(async ([id, e]) => [id, await pq.placeBefore(ctx.siteKey, e)]),
+    ),
+  );
   const moment = (x, kind) => {
     if (!x) return null;
     const e = byId[x.event_id] ?? {};
+    const value = kind === "bot" ? pct(x.moment_value) : x.moment_value;
+    const proof = (e.flags ?? []).includes("account:proof");
     return {
       id: x.event_id,
       ts: x.ts,
-      value: kind === "bot" ? pct(x.moment_value) : x.moment_value,
+      value,
       source: e.id && e.id !== x.event_id ? e.id : null,
       type: e.type ?? null,
       action: e.action ?? x.event_action ?? null,
@@ -2197,8 +2334,9 @@ async function scoreStory(sk, ctx, entity, tokens) {
       org: e.asn_org || null,
       browser: e.browser || null,
       os: e.os || null,
-      proof: (e.flags ?? []).includes("account:proof"),
-      factors: factorsOf(e.flags, kind, tuned),
+      proof,
+      cameFrom: trips[x.event_id] ?? null,
+      factors: factorsOf(e.flags, kind, tuned, { value, proof }),
     };
   };
   const pair = (s, kind) => ({
@@ -2211,6 +2349,6 @@ async function scoreStory(sk, ctx, entity, tokens) {
       account_abuse: pair(m.abuse, "abuse"),
       bot: pair(m.bot, "bot"),
     },
-    takeover: takeoverOf(m.risky, entity.proofs, riskyScore),
+    takeover: takeoverOf(m.risky, (await entity).proofs, riskyScore),
   };
 }

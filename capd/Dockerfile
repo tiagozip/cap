@@ -10,11 +10,21 @@ RUN bun install --frozen-lockfile
 COPY capd/vite.config.mjs ./
 COPY capd/dashboard dashboard
 COPY capd/src src
-RUN bun run build
+COPY core/package.json core.json
+COPY core/src core
+RUN rm -rf node_modules/capjs-core/src \
+  && mv core node_modules/capjs-core/src \
+  && mv core.json node_modules/capjs-core/package.json
+ARG CAPD_REVISION=""
+RUN CAPD_REVISION="${CAPD_REVISION}" bun run build
+RUN bun build src/index.js src/events/duckdb2-convert.js \
+  --target=bun --splitting --outdir=server --entry-naming='[name].js' \
+  --external='@duckdb/*' --external=duckdb-v2 --external=javascript-obfuscator
 
 FROM base AS deps
 COPY capd/package.json capd/bun.lock ./
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production \
+  && rm -rf node_modules/@anthropic-ai
 RUN apt-get update \
   && apt-get install -y --no-install-recommends binutils \
   && find node_modules -name 'libduckdb.so' -exec strip -s {} +
@@ -42,8 +52,10 @@ ENV NODE_ENV=production \
 
 COPY --chown=bun:bun capd/package.json ./
 COPY --from=deps --chown=bun:bun /usr/src/app/node_modules node_modules
-COPY --chown=bun:bun capd/src src
+COPY --from=dashboard --chown=bun:bun /usr/src/app/server src
 COPY --chown=bun:bun capd/public public
+COPY LICENSE NOTICE ./
+COPY core/vendor/hashwx-LICENSE.txt core/vendor/hashwx-GPL-3.0.txt core/vendor/
 COPY --from=dashboard --chown=bun:bun /usr/src/app/public/dist public/dist
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \

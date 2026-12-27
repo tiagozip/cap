@@ -1,23 +1,9 @@
 <script>
-import { Dialog } from "bits-ui";
 import { cn } from "../../../lib/utils.js";
 
-let {
-  class: className,
-  showCloseButton = false,
-  ref = $bindable(null),
-  children,
-  ...rest
-} = $props();
+let { class: className, children, ...rest } = $props();
 </script>
 
-<div bind:this={ref} data-slot="dialog-footer" class={cn("mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)} {...rest}>
+<div data-slot="dialog-footer" class={cn("mt-2 flex flex-wrap-reverse justify-end gap-2 max-sm:*:flex-[1_1_8rem] pointer-coarse:[&_[data-button]]:h-11", className)} {...rest}>
   {@render children?.()}
-  {#if showCloseButton}
-    <Dialog.Close
-      class="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg bg-foreground/5 px-3 text-sm text-foreground hover:bg-foreground/10"
-    >
-      Close
-    </Dialog.Close>
-  {/if}
 </div>

@@ -2,7 +2,7 @@
 let {
   copied = false,
   size = 15,
-  strokeWidth = 1.8,
+  strokeWidth = 1.75,
   class: className,
 } = $props();
 
@@ -52,27 +52,28 @@ const geometry = (pose) =>
   @media (prefers-reduced-motion: no-preference) {
     .morph {
       transition-property: x, y, width, height, rx;
-      transition-duration: 340ms;
+      transition-duration: 180ms;
       transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
       transition-delay: 70ms;
     }
     .back {
       transition-property: x, y, width, height, rx, opacity, translate;
-      transition-duration: 340ms, 340ms, 340ms, 340ms, 340ms, 100ms, 160ms;
+      transition-duration: 180ms, 340ms, 340ms, 340ms, 340ms, 100ms, 160ms;
       transition-delay: 70ms, 70ms, 70ms, 70ms, 70ms, 120ms, 0ms;
     }
     .tick {
       transition: stroke-dashoffset 120ms linear;
     }
     [data-copied] .morph {
+      transition-duration: 180ms;
       transition-delay: 0ms;
     }
     [data-copied] .back {
-      transition-duration: 340ms, 340ms, 340ms, 340ms, 340ms, 80ms, 160ms;
+      transition-duration: 180ms, 280ms, 280ms, 280ms, 280ms, 80ms, 160ms;
       transition-delay: 0ms, 0ms, 0ms, 0ms, 0ms, 40ms, 0ms;
     }
     [data-copied] .tick {
-      transition: stroke-dashoffset 220ms cubic-bezier(0.22, 1, 0.36, 1) 130ms;
+      transition: stroke-dashoffset 200ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
     }
   }
 </style>

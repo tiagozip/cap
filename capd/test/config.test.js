@@ -108,7 +108,7 @@ describe("server env fallback", () => {
   };
 
   const start = async (env) => {
-    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
     const eventsDb = join(
       tmpdir(),
       `cap-cfg-${process.pid}-${port}`,
@@ -267,6 +267,7 @@ describe("server env fallback", () => {
 
     const client = new RedisClient(REDIS_URL);
     await client.send("SET", [`${prefix}asset:widget.js`, "window.capTest=1"]);
+    await client.send("SET", [`${prefix}asset:pako_inflate.min.js`, "pako"]);
     await client.send("SET", [
       `${prefix}asset:cache-config`,
       JSON.stringify({

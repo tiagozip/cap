@@ -10,9 +10,12 @@ import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { drawFrame } from "../capd/dashboard/frame/plugin.mjs";
+import { ruleCode } from "../capd/dashboard/rule-code/plugin.mjs";
 import { CONNECTOR_SIGNALS } from "../capd/src/account/connector-catalog.js";
 import { DORMANT_DAYS } from "../capd/src/account/policy.js";
 import { TRAVEL_KM, TRAVEL_KMH } from "../capd/src/account/risk.js";
+import { bundling } from "../capd/vite.config.mjs";
 import {
   BEHAVIOR_WEIGHTS,
   DEFAULT_BEHAVIOR_THRESHOLD,
@@ -147,7 +150,15 @@ const staticFiles = {
 export default defineConfig({
   base: "./",
   publicDir: false,
-  plugins: [demoApi, devFiles, tailwindcss(), svelte(), staticFiles],
+  plugins: [
+    demoApi,
+    devFiles,
+    tailwindcss(),
+    svelte(),
+    drawFrame(),
+    ruleCode(),
+    staticFiles,
+  ],
   resolve: { dedupe: ["svelte"] },
   worker: { format: "es", plugins: () => [demoApi] },
   build: {
@@ -155,6 +166,7 @@ export default defineConfig({
     emptyOutDir: true,
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 1200,
+    rollupOptions: bundling,
   },
   server: {
     port: 5181,

@@ -7,7 +7,6 @@ export const downloadDB = async () => {
 };
 export const deleteDB = downloadDB;
 export const getDownloadProgress = () => ({ active: false, error: null });
-export const clearDownloadError = () => {};
 export const lookup = async () => ({ country: null, asn: null, org: null });
 export const isLoaded = () => false;
 

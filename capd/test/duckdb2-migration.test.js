@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DuckDBInstance } from "@duckdb/node-api";
 import { createDuckdbStore } from "../src/events/duckdb.js";
 import {
   convertFromDuckdb2,
@@ -9,6 +10,7 @@ import {
   recoverWal,
   storageVersion,
 } from "../src/events/open-store.js";
+import { COLUMNS, normalizeEvent } from "../src/events/schema.js";
 
 const writeDuckdb2Store = async (path, count, mode = "") => {
   const proc = Bun.spawn(
@@ -22,7 +24,7 @@ const writeDuckdb2Store = async (path, count, mode = "") => {
     { stdout: "pipe", stderr: "inherit" },
   );
   expect(await proc.exited).toBe(0);
-  expect((await new Response(proc.stdout).text()).trim()).toBe("v2.0.0");
+  expect((await new Response(proc.stdout).text()).trim()).toBe("v2.0.1");
 };
 
 const check = async (path, count) => {
@@ -125,5 +127,60 @@ describe("DuckDB 2.0 event store migration", () => {
     ).toEqual([{ n: 2, blank: 2 }]);
     await store.close();
     expect(await recoverWal(path)).toBe(false);
+  });
+
+  test("a 4.1.5 store keeps its format and takes new events", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cap-format-"));
+    const path = join(dir, "events.duckdb");
+    const old = await DuckDBInstance.create(path);
+    const conn = await old.connect();
+    const types = {
+      string: "VARCHAR NOT NULL DEFAULT ''",
+      int: "BIGINT NOT NULL DEFAULT 0",
+      nint: "BIGINT",
+      nfloat: "DOUBLE",
+      array: "VARCHAR[] NOT NULL DEFAULT []",
+    };
+    await conn.run(
+      `CREATE TABLE events (${COLUMNS.map(([n, k]) => `${n} ${types[k]}`).join(", ")})`,
+    );
+    await conn.run(
+      "INSERT INTO events (id, ts, flags) VALUES ('old', 1, ['a'])",
+    );
+    await conn.run("CHECKPOINT");
+    conn.closeSync();
+    old.closeSync();
+    const before = await storageVersion(path);
+
+    const store = await createDuckdbStore({ path });
+    await store.insert([normalizeEvent({ id: "new", ts: 2, flags: ["b"] })]);
+    await store.close();
+    expect(await storageVersion(path)).toBe(before);
+    const again = await createDuckdbStore({ path });
+    expect(
+      await again.query("SELECT id, flags FROM events ORDER BY ts"),
+    ).toEqual([
+      { id: "old", flags: ["a"] },
+      { id: "new", flags: ["b"] },
+    ]);
+    await again.close();
+  });
+
+  test("a batch that can't be written doesn't stop the next one", async () => {
+    const store = await createDuckdbStore({ path: ":memory:" });
+    const row = (id) => normalizeEvent({ id, ts: 1 });
+    await store.insert([row("a")]);
+    await expect(
+      store.insert([{ ...row("bad"), ts: "not a number" }]),
+    ).rejects.toThrow();
+    await store.insert([row("b")]);
+    await store.deleteSite("nothing");
+    await store.insert([row("c")]);
+    expect(await store.query("SELECT id FROM events ORDER BY id")).toEqual([
+      { id: "a" },
+      { id: "b" },
+      { id: "c" },
+    ]);
+    await store.close();
   });
 });

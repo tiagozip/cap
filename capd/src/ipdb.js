@@ -106,7 +106,7 @@ export async function loadIPDB() {
 
   await openReaders();
 
-  if (reloadTimer) clearInterval(reloadTimer);
+  clearInterval(reloadTimer);
   reloadTimer = setInterval(async () => {
     if (ipdbSettings?.mode && ipdbSettings.mode !== "ipinfo") {
       await openReaders({ onlyChanged: true });
@@ -174,6 +174,7 @@ export async function downloadDB(mode, credentials) {
         ipinfoToken: credentials?.ipinfoToken || "",
         lastUpdated: new Date().toISOString(),
       };
+      closeReaders();
       await db.set("settings:ipdb", JSON.stringify(ipdbSettings));
       return;
     }
@@ -276,30 +277,27 @@ export async function downloadDB(mode, credentials) {
       const contentLength = Number(response.headers.get("content-length")) || 0;
       downloadProgress.total = contentLength;
 
-      const counted = response.body.pipeThrough(
-        new TransformStream({
-          transform(chunk, controller) {
-            downloadProgress.downloaded += chunk.byteLength;
-            controller.enqueue(chunk);
-          },
-        }),
+      const unpacked = new Response(
+        response.body
+          .pipeThrough(
+            new TransformStream({
+              transform(chunk, controller) {
+                downloadProgress.downloaded += chunk.byteLength;
+                controller.enqueue(chunk);
+              },
+            }),
+          )
+          .pipeThrough(new DecompressionStream("gzip")),
       );
       const part = `${file.path}.part`;
       try {
         if (file.isTarGz) {
-          const mmdb = extractMMDBFromTar(
-            Bun.gunzipSync(
-              new Uint8Array(await new Response(counted).arrayBuffer()),
-            ),
-          );
+          const mmdb = extractMMDBFromTar(await unpacked.bytes());
           if (!mmdb)
             throw new Error(`No .mmdb file found in ${file.name} tar archive`);
           await Bun.write(part, mmdb);
         } else {
-          await Bun.write(
-            part,
-            new Response(counted.pipeThrough(new DecompressionStream("gzip"))),
-          );
+          await Bun.write(part, unpacked);
         }
         renameSync(part, file.path);
       } catch (e) {
@@ -325,8 +323,6 @@ export async function downloadDB(mode, credentials) {
     };
     await db.set("settings:ipdb", JSON.stringify(ipdbSettings));
 
-    countryReader = null;
-    asnReader = null;
     await loadIPDB();
   } catch (e) {
     lastDownloadError = e?.message || String(e);
@@ -377,10 +373,6 @@ export function getDownloadProgress() {
   return { ...downloadProgress, error: lastDownloadError };
 }
 
-export function clearDownloadError() {
-  lastDownloadError = null;
-}
-
 export function getStatus() {
   const cityExists = existsSync(CITY_PATH);
   const countryExists = cityExists || existsSync(COUNTRY_PATH);
@@ -411,16 +403,16 @@ export function getStatus() {
   };
 }
 
-export async function deleteDB() {
+function closeReaders() {
   countryReader = null;
   asnReader = null;
-  ipdbSettings = null;
   ipinfoCache.clear();
-  lookupFailures = 0;
-  if (reloadTimer) {
-    clearInterval(reloadTimer);
-    reloadTimer = null;
-  }
+  clearInterval(reloadTimer);
+}
+
+export async function deleteDB() {
+  closeReaders();
+  ipdbSettings = null;
   try {
     if (existsSync(COUNTRY_PATH)) unlinkSync(COUNTRY_PATH);
   } catch {}
@@ -433,9 +425,6 @@ export async function deleteDB() {
   await db.del("settings:ipdb");
 }
 
-let lookupFailures = 0;
-const FAILURE_RELOAD_THRESHOLD = 20;
-
 export async function lookup(ip) {
   const result = { country: null, asn: null, org: null };
   if (!ip) return result;
@@ -443,26 +432,14 @@ export async function lookup(ip) {
   let lookupIp = ip;
   if (lookupIp.startsWith("::ffff:")) lookupIp = lookupIp.slice(7);
 
-  const isPrivate =
-    lookupIp.startsWith("10.") ||
-    lookupIp.startsWith("192.168.") ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(lookupIp) ||
-    lookupIp === "127.0.0.1" ||
-    lookupIp === "::1";
-
   if (ipdbSettings?.mode === "ipinfo" && ipdbSettings.ipinfoToken) {
-    return await ipinfoLookup(lookupIp);
+    return ipinfoLookup(lookupIp);
   }
-
-  let gotResult = false;
 
   if (countryReader) {
     try {
       const c = countryReader.get(lookupIp);
-      if (c?.country?.iso_code) {
-        result.country = c.country.iso_code;
-        gotResult = true;
-      }
+      if (c?.country?.iso_code) result.country = c.country.iso_code;
       if (c?.city?.names?.en) {
         result.city = c.city.names.en;
         result.lat = c.location?.latitude ?? null;
@@ -473,73 +450,60 @@ export async function lookup(ip) {
   if (asnReader) {
     try {
       const a = asnReader.get(lookupIp);
-      if (a?.autonomous_system_number) {
+      if (a?.autonomous_system_number)
         result.asn = `AS${a.autonomous_system_number}`;
-        gotResult = true;
-      }
       if (a?.autonomous_system_organization)
         result.org = a.autonomous_system_organization;
     } catch {}
   }
 
-  if (!isPrivate && (countryReader || asnReader)) {
-    if (gotResult) {
-      lookupFailures = 0;
-    } else {
-      lookupFailures++;
-      if (lookupFailures >= FAILURE_RELOAD_THRESHOLD) {
-        lookupFailures = 0;
-        console.warn("[ipdb] Too many empty lookups, reloading readers");
-        openReaders();
-      }
-    }
-  }
-
   return result;
 }
 
-async function ipinfoLookup(address) {
-  const result = { country: null, asn: null, org: null };
+function ipinfoLookup(address) {
   const ip = rateLimitBucket(address).replace("/64", "");
 
   const cached = ipinfoCache.get(ip);
   if (cached && Date.now() < cached.expires) return cached.data;
   ipinfoCache.delete(ip);
 
-  let ttl = IPINFO_FAILURE_TTL;
+  while (ipinfoCache.size >= IPINFO_CACHE_MAX)
+    ipinfoCache.delete(ipinfoCache.keys().next().value);
+  const entry = { expires: Date.now() + IPINFO_FAILURE_TTL };
+  entry.data = askIpinfo(ip, entry);
+  ipinfoCache.set(ip, entry);
+  return entry.data;
+}
+
+async function askIpinfo(ip, entry) {
+  const result = { country: null, asn: null, org: null };
   try {
     const res = await fetch(
       `https://ipinfo.io/${encodeURIComponent(ip)}?token=${ipdbSettings.ipinfoToken}`,
       { signal: AbortSignal.timeout(3_000) },
     );
-    if (res.ok) {
-      const data = await res.json();
-      if (data.country) result.country = data.country;
-      if (data.city) {
-        const [lat, lon] = String(data.loc ?? "")
-          .split(",")
-          .map(Number);
-        result.city = data.city;
-        result.lat = Number.isFinite(lat) ? lat : null;
-        result.lon = Number.isFinite(lon) ? lon : null;
-      }
-      if (data.org) {
-        const parts = data.org.split(" ");
-        if (parts[0]?.startsWith("AS")) {
-          result.asn = parts[0];
-          result.org = parts.slice(1).join(" ");
-        } else {
-          result.org = data.org;
-        }
-      }
-      ttl = IPINFO_CACHE_TTL;
+    if (!res.ok) return result;
+    const data = await res.json();
+    if (data.country) result.country = data.country;
+    if (data.city) {
+      const [lat, lon] = String(data.loc ?? "")
+        .split(",")
+        .map(Number);
+      result.city = data.city;
+      result.lat = Number.isFinite(lat) ? lat : null;
+      result.lon = Number.isFinite(lon) ? lon : null;
     }
+    if (data.org) {
+      const parts = data.org.split(" ");
+      if (parts[0]?.startsWith("AS")) {
+        result.asn = parts[0];
+        result.org = parts.slice(1).join(" ");
+      } else {
+        result.org = data.org;
+      }
+    }
+    entry.expires = Date.now() + IPINFO_CACHE_TTL;
   } catch {}
-
-  while (ipinfoCache.size >= IPINFO_CACHE_MAX)
-    ipinfoCache.delete(ipinfoCache.keys().next().value);
-  ipinfoCache.set(ip, { expires: Date.now() + ttl, data: result });
-
   return result;
 }
 

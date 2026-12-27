@@ -1,25 +1,12 @@
 <script>
-import { getContext } from "svelte";
 import { cn } from "../../../lib/utils.js";
-import { menuSizes, sizeKey } from "./sizes.js";
 
-let {
-  class: className,
-  inset,
-  ref = $bindable(null),
-  children,
-  ...rest
-} = $props();
-
-const size = getContext(sizeKey);
-const s = $derived(menuSizes[size?.() ?? "default"]);
+let { class: className, children, ...rest } = $props();
 </script>
 
 <div
-  bind:this={ref}
   data-slot="dropdown-menu-label"
-  data-inset={inset || undefined}
-  class={cn("font-medium text-muted-foreground", s.label, s.inset, className)}
+  class={cn("px-2.5 py-1 text-xs font-medium text-muted-foreground", className)}
   {...rest}
 >
   {@render children?.()}

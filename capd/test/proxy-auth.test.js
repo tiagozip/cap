@@ -20,7 +20,7 @@ try {
 }
 
 describe.skipIf(!redisAvailable)("proxy sign-in", () => {
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const port = 20_000 + Math.floor(Math.random() * 12_000);
   const base = `http://127.0.0.1:${port}`;
   const eventsDb = join(tmpdir(), `cap-proxy-${process.pid}`, "events.duckdb");
   let proc;

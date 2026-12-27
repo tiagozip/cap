@@ -1,56 +1,101 @@
-import { app } from "../lib/state.svelte.js";
+import { app, toQuery } from "../lib/state.svelte.js";
+import { GROUP_KINDS } from "./accounts/directory.js";
+import { fromExplore } from "./events/filter.js";
 
-export const ACCOUNT_TABS = [
+const ACCOUNT_TABS = [
   { id: "accounts", label: "Insights" },
-  { id: "explore", label: "Explore" },
   { id: "users", label: "Users" },
   { id: "review", label: "Review" },
   { id: "devices", label: "Devices" },
   { id: "ips", label: "IPs" },
+  { id: "networks", label: "Networks" },
+  { id: "countries", label: "Countries" },
+  { id: "browsers", label: "Browsers" },
+  { id: "systems", label: "Operating systems" },
+  { id: "domains", label: "Email domains" },
+  { id: "endings", label: "Email endings" },
   { id: "clusters", label: "Clusters" },
   { id: "signals", label: "Signals" },
-  { id: "lists", label: "Lists" },
-  { id: "account-settings", label: "Settings" },
-];
-
-export const PEOPLE_KINDS = ACCOUNT_TABS.filter((t) =>
-  ["users", "devices", "ips"].includes(t.id),
-);
-
-export const ACCOUNT_NAV = [
-  { id: "accounts", label: "Insights", tabs: ["accounts"] },
-  { id: "clusters", label: "Clusters", tabs: ["clusters"] },
-  { id: "explore", label: "Explore", tabs: ["explore"] },
-  {
-    id: "users",
-    label: "Users",
-    tabs: ["users", "review", "devices", "ips", "lists"],
-  },
-  { id: "signals", label: "Signals", tabs: ["signals"] },
-  {
-    id: "account-settings",
-    label: "Settings",
-    tabs: ["account-settings"],
-  },
+  { id: "account-settings", label: "Protection" },
 ];
 
 export const DIRECTORY_KINDS = { users: "user", devices: "device", ips: "ip" };
 
-export const MOVED = { metrics: { tab: "signals", hash: "metrics" } };
+export const DATA_TABS = Object.keys({ ...DIRECTORY_KINDS, ...GROUP_KINDS });
+
+export const PEOPLE_KINDS = [
+  { id: "users", label: "Data", tabs: DATA_TABS },
+  { id: "clusters", label: "Clusters" },
+];
+
+export const ACCOUNT_NAV = [
+  { id: "accounts", label: "Insights", tabs: ["accounts"] },
+  { id: "users", label: "Data", tabs: [...DATA_TABS, "clusters"] },
+  { id: "review", label: "Review", tabs: ["review"] },
+  {
+    id: "account-settings",
+    label: "Protection",
+    tabs: ["account-settings", "signals"],
+  },
+];
+
+export const EVENT_VIEWS = [
+  { id: "events", label: "Events" },
+  { id: "bots", label: "Bots" },
+];
+
+const MOVED = {
+  metrics: { tab: "account-settings", query: "section=metrics" },
+  signals: { tab: "account-settings", query: "section=checks" },
+};
+
+const OLD_SECTIONS = {
+  main: "bots",
+  defaults: "bots",
+  networks: "rules",
+  checks: "headless",
+};
+
+export const movedTo = ({ tab, id, query, siteKey }) => {
+  if (id) return null;
+  if (tab === "explore")
+    return { tab: "events", query: toQuery(fromExplore(query)) };
+  const asked = new URLSearchParams(query);
+  if (tab === "domains" && asked.get("by") === "ending")
+    return { tab: "endings", query: "" };
+  const section = asked.get("section");
+  const to =
+    MOVED[tab] ??
+    (keyTab(tab, siteKey) !== "protection"
+      ? null
+      : section === "accounts"
+        ? MOVED[asked.get("show") ?? "signals"]
+        : OLD_SECTIONS[section]
+          ? { tab: "protection", query: `section=${OLD_SECTIONS[section]}` }
+          : null);
+  if (
+    (to?.tab ?? tab) === "account-settings" &&
+    keyTab("account-settings", siteKey) === "project"
+  )
+    return { tab: "project", query: "" };
+  return to;
+};
 
 export const KEY_TABS = [
   { id: "activity", label: "Overview" },
   { id: "events", label: "Events" },
+  { id: "bots", label: "Bots" },
   { id: "gate", label: "Gate" },
-  ...ACCOUNT_TABS.map((t) => ({
+  ...ACCOUNT_TABS.filter((t) => t.id !== "signals").map((t) => ({
     ...t,
     label:
       t.id === "accounts"
         ? "Accounts"
         : t.id === "account-settings"
-          ? "Account settings"
+          ? "Account protection"
           : t.label,
   })),
+  { id: "lists", label: "Lists" },
   { id: "protection", label: "Protection" },
   { id: "configuration", label: "Settings" },
   { id: "audit", label: "Audit log" },
@@ -61,7 +106,7 @@ const ALIASES = {
   rules: "protection",
   detection: "protection",
   integration: "configuration",
-  metrics: "signals",
+  metrics: "account-settings",
 };
 
 export const DETAIL_VIEWS = {
@@ -69,6 +114,7 @@ export const DETAIL_VIEWS = {
   signals: "signal",
   lists: "list",
   clusters: "cluster",
+  review: "agentRun",
 };
 
 export const isAccountTab = (tab) => ACCOUNT_TABS.some((t) => t.id === tab);
@@ -78,8 +124,9 @@ export const accountsOn = (siteKey) =>
 
 export const keyTab = (tab, siteKey = app.route.siteKey) => {
   const t = ALIASES[tab] ?? tab;
-  if (!KEY_TABS.some((x) => x.id === t)) return "activity";
-  return isAccountTab(t) && !accountsOn(siteKey) ? "activity" : t;
+  if (t !== "signals" && !KEY_TABS.some((x) => x.id === t)) return "activity";
+  if (!isAccountTab(t) || !app.keys.length || accountsOn(siteKey)) return t;
+  return t === "account-settings" ? "project" : "activity";
 };
 
 export const PROJECT_SETTINGS_TABS = [

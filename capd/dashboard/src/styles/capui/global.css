@@ -11,33 +11,10 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .dark [data-slot="tooltip-content"],
-  [data-slot="chart-tooltip-content"],
   .toast-pill {
     background: var(--popover);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-  }
-}
-
-.cap-view-pending {
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .cap-view-pending {
-    animation: cap-view-pending 200ms ease-out 400ms forwards;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cap-view-pending {
-    opacity: 1;
-  }
-}
-
-@keyframes cap-view-pending {
-  to {
-    opacity: 1;
   }
 }
 
@@ -54,5 +31,34 @@
   .trail[data-highlighted],
   :hover > .trail {
     transition-duration: var(--speed-highlight-in);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .touch {
+    transition: scale 0.25s var(--spring);
+  }
+
+  .touch:active {
+    scale: 0.98;
+    transition: scale 0.07s var(--ease-out);
+  }
+
+  .trail.touch {
+    transition:
+      scale 0.25s var(--spring),
+      background-color var(--speed-highlight-out) var(--ease-out-quad),
+      color var(--speed-highlight-out) var(--ease-out-quad);
+  }
+
+  .trail.touch:hover {
+    transition-duration:
+      0.4s, var(--speed-highlight-in), var(--speed-highlight-in);
+  }
+
+  .trail.touch:active {
+    transition-duration:
+      0.07s, var(--speed-highlight-in), var(--speed-highlight-in);
+    transition-timing-function: var(--ease-out);
   }
 }

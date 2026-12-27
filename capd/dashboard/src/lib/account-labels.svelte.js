@@ -41,12 +41,15 @@ const flush = async () => {
         "GET",
         `/keys/${siteKey}/accounts/labels?profile=1&h=${batch.join(",")}`,
       );
-      if (res && !res.error)
-        rememberPeople(
-          Object.entries(res).map(([account, p]) =>
-            typeof p === "string" ? { account, label: p } : { account, ...p },
-          ),
-        );
+      if (!res || res.error) {
+        for (const h of batch) asked.delete(`${siteKey}:${h}`);
+        return;
+      }
+      rememberPeople(
+        Object.entries(res).map(([account, p]) =>
+          typeof p === "string" ? { account, label: p } : { account, ...p },
+        ),
+      );
     }),
   );
   if (queues.size && !timer) timer = setTimeout(flush, 30);

@@ -1,18 +1,26 @@
 <script>
+import { untrack } from "svelte";
 import { Row } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { latency } from "../../lib/format.js";
+import { remembered } from "../config-general/remembered.js";
+import Unfold from "../settings-c/Unfold.svelte";
 
 let { siteKey, form, baseline } = $props();
 
 const BINS = 28;
-let solve = $state(null);
+const kept = `solve:${untrack(() => siteKey)}`;
+let solve = $state(remembered.get(kept) ?? null);
 
 $effect(() => {
   let live = true;
-  api("GET", `/keys/${siteKey}/analytics/insights?range=7d`).then((res) => {
-    if (live) solve = res?.solve?.rows ? res.solve : { size: 1, rows: [] };
-  });
+  api("GET", `/keys/${siteKey}/analytics/insights?range=7d&only=solve`).then(
+    (res) => {
+      if (!live || !res?.solve?.rows) return;
+      solve = res.solve;
+      remembered.set(kept, res.solve);
+    },
+  );
   return () => {
     live = false;
   };
@@ -70,9 +78,8 @@ const factor = $derived.by(() => {
 });
 </script>
 
-{#if !stats || stats.total}
-<Row label="Solve time" help="Real visitors over the past 7 days.">
-  <div class="flex min-h-14 w-full max-w-72 flex-col justify-center gap-2">
+<Row label="Solve time, past 7 days">
+  <div class="flex min-h-[4.625rem] w-full flex-col @2xl/row:max-w-sm justify-center gap-2">
     {#if stats?.total}
       <div class="flex h-7 items-end gap-px" aria-hidden="true">
         {#each stats.bins as v, i}
@@ -86,12 +93,13 @@ const factor = $derived.by(() => {
       <p class="text-sm text-muted-foreground tabular-nums">
         Half finish within <span class="font-medium text-foreground">{latency(stats.median)}</span>, 90% within {latency(stats.p90)}.
       </p>
-      {#if factor !== 1}
+      <Unfold open={factor !== 1}>
         <p class="text-sm tabular-nums {factor >= 4 ? 'text-warning-ink' : 'text-muted-foreground'}" role="status">
           About {latency(stats.median * factor)} after you save.
         </p>
-      {/if}
+      </Unfold>
+    {:else if stats}
+      <p class="text-sm text-muted-foreground @2xl/row:text-end">No solve times yet</p>
     {/if}
   </div>
 </Row>
-{/if}

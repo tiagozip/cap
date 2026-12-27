@@ -43,7 +43,7 @@ const clearPrefix = async (prefix) => {
 };
 
 const startServer = async ({ prefix = PREFIX, env = {} } = {}) => {
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const port = 20_000 + Math.floor(Math.random() * 12_000);
   const eventsDb = join(
     tmpdir(),
     `cap-sec-${process.pid}-${port}`,
@@ -288,8 +288,8 @@ describe("regex rules", async () => {
     );
     expect(validateRules([rule("^(a+)+$")]).error).toBeUndefined();
     expect(validateRules([rule("bot")]).error).toBeUndefined();
-    const many = Array.from({ length: 11 }, (_, i) => rule(`bot${i}`));
-    expect(validateRules(many).error).toMatch(/At most 10/);
+    const many = Array.from({ length: 101 }, (_, i) => rule(`bot${i}`));
+    expect(validateRules(many).error).toMatch(/At most 100 /);
   });
 
   test("catastrophic patterns run in linear time on capped input", () => {

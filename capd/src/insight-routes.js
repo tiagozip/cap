@@ -1,11 +1,19 @@
 import { Elysia, t } from "elysia";
 import { db } from "#db";
 import { ENTITY_EXPORT_MAX, entityDirectoryCsv } from "./account/admin.js";
+import { addedBy } from "./account/blocking.js";
 import { listCustomSignals } from "./account/custom-signals.js";
 import { keyListEntries, keyListIndex } from "./account/list-pages.js";
 import { accountsGate, readableKeys, scopeOf } from "./account/scope.js";
 import { authBeforeHandle } from "./auth.js";
+import { readEvents } from "./event-read.js";
 import { expandRange, parseFilters, resolveRange } from "./events/analytics.js";
+import {
+  blockBotSources,
+  botSources,
+  listBots,
+  SOURCE_KINDS,
+} from "./events/bots.js";
 import { checkActivity } from "./events/checks.js";
 import { exportEvents } from "./events/export.js";
 import { getQueries, getStore } from "./events/index.js";
@@ -22,17 +30,39 @@ import {
 } from "./events/queries.js";
 import { checkBudget } from "./events/query-engine.js";
 import { ENUMS, SIGNALS } from "./events/schema.js";
-import { scopeGuard } from "./guards.js";
+import { coversProject, scopeGuard, usesList } from "./guards.js";
 import { backtestAccountRules } from "./policy/backtest.js";
+import { botMarks } from "./policy/bots.js";
 import { eventContextDetail } from "./policy/event-context.js";
 import { listHits } from "./policy/list-hits.js";
-import { getList, projectLists, updateItems } from "./policy/lists.js";
+import { readViews } from "./policy/list-migration.js";
+import {
+  entriesMatching,
+  getList,
+  projectLists,
+  updateItems,
+} from "./policy/lists.js";
 import { previewRules } from "./policy/preview.js";
+import { ruleConditions } from "./policy/rule-order.js";
 import { ruleStats } from "./policy/rule-stats.js";
-import { isListField, validateRules } from "./policy/rules.js";
+import {
+  isListField,
+  keyRules,
+  MAX_RULES,
+  validateRules,
+} from "./policy/rules.js";
 import valkeyRateLimit from "./ratelimit.js";
 
 const keyExists = async (siteKey) => !!(await db.exists(`key:${siteKey}`));
+
+const sourceFields = {
+  by: t.Union(Object.keys(SOURCE_KINDS).map((k) => t.Literal(k))),
+  range: t.Optional(
+    t.Union(["24h", "7d", "30d", "90d"].map((r) => t.Literal(r))),
+  ),
+  from: t.Optional(t.Numeric()),
+  to: t.Optional(t.Numeric()),
+};
 
 const fail = (set, status, error) => {
   set.status = status;
@@ -40,6 +70,22 @@ const fail = (set, status, error) => {
 };
 
 const EXPLORE_RANGES = ["1h", "24h", "7d", "30d", "90d", "1y", "all"];
+
+export const EVENT_SCOPE = {
+  keys: t.Optional(
+    t.Literal("all", {
+      description:
+        "Read the events of every key in the project instead of only this one",
+    }),
+  ),
+  tree: t.Optional(
+    t.String({
+      maxLength: 16_000,
+      description:
+        "JSON filter tree of $and and $or groups of { field, op, value }, on top of f and q",
+    }),
+  ),
+};
 
 const exploreRange = t.Optional(
   t.Union([
@@ -70,7 +116,16 @@ const LIST_KEYS = {
   country: (e) => e.country && `country:${e.country.toUpperCase()}`,
   visitor: (e) => e.fp && `visitor:${e.fp}`,
   account: (e) => e.account && `account:${e.account.toLowerCase()}`,
+  origin: (e) =>
+    e.origin && entriesMatching("origin", e.origin).map((v) => `origin:${v}`),
+  lang: (e) =>
+    e.lang && entriesMatching("lang", e.lang).map((v) => `lang:${v}`),
 };
+
+const listKeysOf = (e) =>
+  Object.values(LIST_KEYS)
+    .flatMap((f) => f(e))
+    .filter(Boolean);
 
 const listEntryLive = (raw) => {
   if (raw == null) return false;
@@ -83,19 +138,12 @@ const listEntryLive = (raw) => {
   }
 };
 
-async function attachLists(rows, siteKey) {
+export async function attachLists(rows, siteKey, scope) {
   if (!rows.length) return rows;
+  if (scope?.siteKeys && !(await coversProject(scope, siteKey))) return rows;
   const lists = (await keyLists(siteKey)).filter((l) => l.count);
   if (!lists.length) return rows.map((r) => ({ ...r, lists: [] }));
-  const entries = [
-    ...new Set(
-      rows.flatMap((r) =>
-        Object.values(LIST_KEYS)
-          .map((f) => f(r))
-          .filter(Boolean),
-      ),
-    ),
-  ];
+  const entries = [...new Set(rows.flatMap(listKeysOf))];
   if (!entries.length) return rows.map((r) => ({ ...r, lists: [] }));
   const hits = await Promise.all(
     lists.map(async (l) => {
@@ -104,9 +152,7 @@ async function attachLists(rows, siteKey) {
     }),
   );
   return rows.map((r) => {
-    const mine = Object.values(LIST_KEYS)
-      .map((f) => f(r))
-      .filter(Boolean);
+    const mine = listKeysOf(r);
     return {
       ...r,
       lists: lists
@@ -118,11 +164,13 @@ async function attachLists(rows, siteKey) {
 
 export const keyLists = async (siteKey) => projectLists(await scopeOf(siteKey));
 
+const PAIRED = new Set(["origin", "lang"]);
+
 export const filterLists = async (siteKey, filter) => {
   const ids = new Set();
   const walk = (n) => {
     if (!n || typeof n !== "object") return;
-    for (const k of n.$and ?? n.$or ?? []) walk(k);
+    for (const k of n.$and ?? n.$or ?? [n.$not]) walk(k);
     if (n.field === "list" && typeof n.value === "string") ids.add(n.value);
   };
   walk(filter);
@@ -137,7 +185,7 @@ export const filterLists = async (siteKey, filter) => {
   const over = shown.find((_, i) => Number(sizes[i]) > cap);
   if (over)
     throw new ExploreError(
-      `${(await db.hget(`list:${over}`, "name")) || over} has ${Number(sizes[shown.indexOf(over)])} entries, and Explore can filter on lists of up to ${cap}`,
+      `${(await db.hget(`list:${over}`, "name")) || over} has ${Number(sizes[shown.indexOf(over)])} entries, and filters can use lists of up to ${cap}`,
     );
   const found = await Promise.all(shown.map((id) => getList(id)));
   const out = {};
@@ -148,10 +196,13 @@ export const filterLists = async (siteKey, filter) => {
       items[kind] ??= [];
       items[kind].push(kind === "asn" ? Number(value) : value);
     }
-    const size = Object.values(items).reduce((a, v) => a + v.length, 0);
+    const size = Object.entries(items).reduce(
+      (a, [kind, v]) => a + v.length * (PAIRED.has(kind) ? 2 : 1),
+      0,
+    );
     if (size > cap)
       throw new ExploreError(
-        `${list.name} has ${size} entries, and Explore can filter on lists of up to ${cap}`,
+        `${list.name} has ${size} entries, and filters can use lists of up to ${cap}`,
       );
     out[list.id] = items;
   }
@@ -160,22 +211,13 @@ export const filterLists = async (siteKey, filter) => {
 
 const VIEW_LIMIT = 30;
 
-const readViews = async (siteKey) => {
-  try {
-    const raw = await db.hget(`key:${siteKey}`, "views");
-    const views = JSON.parse(raw || "[]");
-    return Array.isArray(views) ? views : [];
-  } catch {
-    return [];
-  }
-};
-
 const filterNode = t.Recursive((self) =>
   t.Union([
     t.Object({
       $and: t.Array(self, { maxItems: 20 }),
       off: t.Optional(t.Boolean()),
     }),
+    t.Object({ $not: self, off: t.Optional(t.Boolean()) }),
     t.Object({
       $or: t.Array(self, { maxItems: 20 }),
       off: t.Optional(t.Boolean()),
@@ -198,6 +240,9 @@ const viewSchema = t.Object({
   range: t.Optional(t.Any()),
   split: t.Optional(t.Any()),
   chart: t.Optional(t.String({ maxLength: 10 })),
+  f: t.Optional(t.Array(t.String({ maxLength: 240 }), { maxItems: 24 })),
+  q: t.Optional(t.String({ maxLength: 200 })),
+  keys: t.Optional(t.Union([t.Literal("this"), t.Literal("all")])),
 });
 
 const rangeSchema = t.Optional(
@@ -208,7 +253,7 @@ export const insightRoutes = new Elysia({
   prefix: "/server",
   detail: { security: [{ apiKey: [] }] },
 })
-  .use(valkeyRateLimit({ max: 60, duration: 60_000 }))
+  .use(valkeyRateLimit({ max: 240, duration: 60_000 }))
   .onBeforeHandle(authBeforeHandle)
   .onBeforeHandle(scopeGuard)
   .post(
@@ -216,23 +261,27 @@ export const insightRoutes = new Elysia({
     async ({ params, body, set }) => {
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
-      const { rules, error } = validateRules(body.rules);
+      const { rules, error } = validateRules(body.rules, {
+        known: await keyRules(params.siteKey),
+      });
       if (error) return fail(set, 400, error);
       const lists = new Set((await keyLists(params.siteKey)).map((l) => l.id));
       const missing = rules.find((r) =>
-        r.conditions.some((c) => isListField(c.field) && !lists.has(c.value)),
+        ruleConditions(r).some(
+          (c) => isListField(c.field) && !lists.has(c.value),
+        ),
       );
       if (missing)
         return fail(
           set,
           400,
-          `Rule "${missing.name}" points at a list that doesn't exist`,
+          `Rule "${missing.name}" uses a list that isn't in this key's project`,
         );
       return previewRules(params.siteKey, rules, { range: body.range });
     },
     {
       body: t.Object({
-        rules: t.Array(t.Any(), { maxItems: 100 }),
+        rules: t.Array(t.Any(), { maxItems: MAX_RULES * 2 }),
         range: rangeSchema,
       }),
       detail: {
@@ -278,10 +327,13 @@ export const insightRoutes = new Elysia({
   .get(
     "/lists/:id/hits",
     async ({ params, query, set }) =>
-      (await listHits(params.id, { range: query.range })) ??
-      fail(set, 404, "List not found"),
+      (await listHits(params.id, {
+        range: query.range,
+        entries: query.entries?.split("\n"),
+      })) ?? fail(set, 404, "List not found"),
     {
       query: t.Object({
+        entries: t.Optional(t.String({ maxLength: 16_000 })),
         range: t.Optional(
           t.Union([t.Literal("24h"), t.Literal("7d"), t.Literal("30d")]),
         ),
@@ -290,7 +342,7 @@ export const insightRoutes = new Elysia({
         tags: ["Lists"],
         summary: "List entry hits",
         description:
-          "How many events across all keys matched each IP, ASN, network, country and visitor entry of a list over a range. CIDR and user agent entries aren't counted.",
+          "How many events on the keys of the list's project matched each IP, ASN, network, country and visitor entry over a range. CIDR and user agent entries aren't counted. entries counts only the ones it names, one kind:value per line. Without it, only the list's first 1,000 entries are counted, or 200 on D1.",
       },
     },
   )
@@ -334,7 +386,7 @@ export const insightRoutes = new Elysia({
         tags: ["Lists"],
         summary: "Lists on a key",
         description:
-          "The shared lists this key can use: every operator list, the disposable email domains, and the project's own block, challenge, allow and fraudulent email domain lists. Counts cover the whole instance. Each list has its live entries per kind and the rules on this key and on other keys that use it. keys is how many keys the instance has.",
+          "The lists this key can use: the ones you made in its project, the project's own block, challenge, allow and fraudulent email domain lists, and the disposable email domains, which Cap keeps for the whole server. Each list has its live entries per kind and the rules on this key and on the project's other keys that use it. keys is how many keys the project has.",
       },
     },
   )
@@ -382,7 +434,7 @@ export const insightRoutes = new Elysia({
         tags: ["Lists"],
         summary: "A list's entries on a key",
         description:
-          "One shared list with a page of its live entries, newest first, with each entry's note, who added it and when it expires. User, device and IP entries also carry this key's scores and activity in the range, 7 days by default. search matches the value, note or label, and kind narrows to one entry kind such as account, visitor or ip. The response also names the rules on this key that use the list.",
+          "One list with a page of its live entries, newest first, with each entry's note, who added it and when it expires. User, device and IP entries also carry this key's scores and activity in the range, 7 days by default. search matches the value, note or label, and kind narrows to one entry kind such as account, visitor or ip. The response also names the rules on this key that use the list.",
       },
     },
   )
@@ -404,6 +456,132 @@ export const insightRoutes = new Elysia({
         summary: "Check activity",
         description:
           "How often each risk signal and AI agent fired over a range, with blocks, a time series and the previous period's count, plus the number of solve attempts for rates.",
+      },
+    },
+  )
+  .get(
+    "/keys/:siteKey/bots",
+    async ({ params, query, set }) => {
+      if (!(await keyExists(params.siteKey)))
+        return fail(set, 404, "Key not found");
+      return listBots(params.siteKey, query);
+    },
+    {
+      query: t.Object({
+        range: t.Optional(
+          t.Union([
+            t.Literal("24h"),
+            t.Literal("7d"),
+            t.Literal("30d"),
+            t.Literal("90d"),
+          ]),
+        ),
+        from: t.Optional(t.Numeric()),
+        to: t.Optional(t.Numeric()),
+      }),
+      detail: {
+        tags: ["Analytics"],
+        summary: "Bots",
+        description:
+          "Groups solve attempts by the marks an automation tool leaves, whatever browser, IP or language it claims. Each bot has its attempts, how many passed, its networks and claimed browsers, and 90 days of history. When a rule on the key blocks every attempt of a bot, block has the rule's id and name, since (when the current block started, null when the rule history doesn't say), stopped (attempts that rule turned away since from, up to 90 days back) and last (the bot's latest attempt). block.compare has the attempts and passes in the same number of days before and after the block, up to 30. block.disguise is a bot that first showed up within 30 days after the block, shares at least three marks and two thirds of all marks with the blocked one, and used one of its networks. Everything in block covers the time up to now, whatever range you ask for. setting names the key setting that stops the bot when no rule does: obvious, automation or signal:<id>. The same tool set up the same way gets the same id and name on every server. Visitors with only weak marks aren't listed.",
+      },
+    },
+  )
+  .get(
+    "/keys/:siteKey/bots/:id/sources",
+    async ({ params, query, set }) => {
+      if (!(await keyExists(params.siteKey)))
+        return fail(set, 404, "Key not found");
+      if (!botMarks(params.id).length) return fail(set, 404, "Bot not found");
+      return botSources(params.siteKey, params.id, query);
+    },
+    {
+      query: t.Object({
+        ...sourceFields,
+        passed: t.Optional(t.BooleanString()),
+        page: t.Optional(t.Integer({ minimum: 1, maximum: 10_000 })),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: 1000 })),
+      }),
+      detail: {
+        tags: ["Analytics"],
+        summary: "A bot's sources",
+        description:
+          "The IPs, networks or countries a bot used, busiest first, 50 per page or up to 1,000 with limit, with attempts, how many passed and whether each is on the key's block list. by is ip, network or country. passed keeps only sources with attempts that were flagged but not blocked.",
+      },
+    },
+  )
+  .post(
+    "/keys/:siteKey/bots/:id/blocks",
+    async ({ params, body, set, actor }) => {
+      if (!(await keyExists(params.siteKey)))
+        return fail(set, 404, "Key not found");
+      if (!botMarks(params.id).length) return fail(set, 404, "Bot not found");
+      if (body.action === "unblock" && !body.values && !body.restore)
+        return fail(set, 400, "Pass the values to unblock");
+      const res = await blockBotSources(params.siteKey, params.id, {
+        ...body,
+        actor: addedBy(actor),
+      });
+      return res.error ? fail(set, 400, res.error) : res;
+    },
+    {
+      body: t.Object({
+        ...sourceFields,
+        action: t.Union([t.Literal("block"), t.Literal("unblock")]),
+        passed: t.Optional(t.Boolean()),
+        values: t.Optional(
+          t.Array(t.String({ minLength: 1, maxLength: 64 }), {
+            minItems: 1,
+            maxItems: 10_000,
+          }),
+        ),
+        restore: t.Optional(
+          t.Array(
+            t.Object({
+              value: t.String({ minLength: 1, maxLength: 64 }),
+              previous: t.Object({
+                action: t.Union(
+                  ["block", "challenge", "allow"].map((a) => t.Literal(a)),
+                ),
+                expiresAt: t.Union([t.Number({ minimum: 0 }), t.Null()]),
+                note: t.String({ maxLength: 200 }),
+              }),
+            }),
+            { minItems: 1, maxItems: 10_000 },
+          ),
+        ),
+        expires: t.Optional(
+          t.Union([t.Number({ minimum: 0, maximum: 315_360_000 }), t.Null()]),
+        ),
+      }),
+      detail: {
+        tags: ["Lists"],
+        summary: "Block a bot's sources",
+        description:
+          "Puts IPs, networks or countries a bot used on the key's block list, or takes them off. values picks them. Leave it out to block every one the bot used in the range that isn't blocked yet, up to 10,000. expires is seconds, or null for forever. changed lists what the call changed, with the entry it replaced in previous. To undo a block, send action unblock with the changed values, and pass the ones that have a previous entry in restore instead of values.",
+      },
+    },
+  )
+  .get(
+    "/keys/:siteKey/analytics/unchecked-sites",
+    async ({ params, set }) => {
+      if (!(await keyExists(params.siteKey)))
+        return fail(set, 404, "Key not found");
+      try {
+        return {
+          sites: await getQueries().uncheckedSites({ siteKey: params.siteKey }),
+        };
+      } catch (e) {
+        console.warn("[cap] unchecked sites:", e.message);
+        return { sites: [] };
+      }
+    },
+    {
+      detail: {
+        tags: ["Analytics"],
+        summary: "Sites that never check tokens",
+        description:
+          "Sites where at least 20 people solved in a day and no token from the site reached siteverify. The day ends 2 hours ago, so open forms don't count.",
       },
     },
   )
@@ -441,7 +619,7 @@ export const insightRoutes = new Elysia({
       const regex = getStore()?.dialect?.name !== "d1";
       const [lists, customs] = await Promise.all([
         keyLists(params.siteKey),
-        listCustomSignals(params.siteKey),
+        listCustomSignals(await scopeOf(params.siteKey)),
       ]);
       return {
         fields: Object.entries(EXPLORE_FIELDS).map(([id, def]) => ({
@@ -470,9 +648,9 @@ export const insightRoutes = new Elysia({
     {
       detail: {
         tags: ["Analytics"],
-        summary: "Explore schema",
+        summary: "Event filter schema",
         description:
-          "The fields Explore can filter, group and split by, with each field's type, its operators and the known values of enum fields.",
+          "The fields events can be filtered, grouped and split by, with each field's type, its operators and the known values of enum fields.",
       },
     },
   )
@@ -514,7 +692,7 @@ export const insightRoutes = new Elysia({
           lists: await filterLists(params.siteKey, body.filters),
         });
         if (!body.groupBy)
-          out.rows = await attachLists(out.rows, params.siteKey);
+          out.rows = await attachLists(out.rows, params.siteKey, scope);
         if (!body.groupBy) {
           const names = await profileQueries(getStore())?.asnNames(
             { siteKey: params.siteKey, to: r.to },
@@ -583,7 +761,7 @@ export const insightRoutes = new Elysia({
         tags: ["Analytics"],
         summary: "Explore events",
         description:
-          "Filters a key's events with a tree of $and and $or groups whose leaves are { field, op, value }, then returns totals, a time series that can be split by the top values of one field, and one page of raw events or of groups. Set chart to top, geo or heatmap to get a chart object instead of the series: the top 12 values of the split or group field, event counts per country, or 168 hourly counts from Monday 00:00 in the tz time zone. A list leaf has the field list, the op on or noton, and a list id as its value.",
+          "Filters the events of every key in the key's project that you can read, with a tree of $and and $or groups whose leaves are { field, op, value }, then returns totals, a time series that can be split by the top values of one field, and one page of raw events or of groups. Set chart to top, geo or heatmap to get a chart object instead of the series: the top 12 values of the split or group field, event counts per country, or 168 hourly counts from Monday 00:00 in the tz time zone. A list leaf has the field list, the op on or noton, and a list id as its value.",
       },
     },
   )
@@ -595,6 +773,8 @@ export const insightRoutes = new Elysia({
       const views = await readViews(params.siteKey);
       if (!query.counts || !exploreReady()) return { views };
       const siteKey = await readableKeys(scope, params.siteKey);
+      const seesLists =
+        !scope?.siteKeys || (await coversProject(scope, params.siteKey));
       const counted = views.map((v) => ({ ...v, count: null }));
       const stopAt = Date.now() + READ_LIMITS.timeoutMs;
       let next = 0;
@@ -602,9 +782,16 @@ export const insightRoutes = new Elysia({
         Array.from({ length: Math.min(3, views.length) }, async () => {
           while (next < views.length && Date.now() < stopAt) {
             const v = counted[next++];
+            if (!seesLists && usesList(v.filters)) continue;
             try {
               const r = await resolveExploreRange(params.siteKey, v.range);
-              const ctx = { siteKey, from: r.from, to: r.to };
+              const ctx = {
+                siteKey: v.keys === "this" ? params.siteKey : siteKey,
+                from: r.from,
+                to: r.to,
+                filters: parseFilters(v.f),
+                q: v.q,
+              };
               await checkBudget(getStore(), ctx);
               v.count = await getQueries().exploreCount(
                 ctx,
@@ -621,9 +808,9 @@ export const insightRoutes = new Elysia({
       query: t.Object({ counts: t.Optional(t.BooleanString()) }),
       detail: {
         tags: ["Analytics"],
-        summary: "Saved Explore views",
+        summary: "Saved event views",
         description:
-          "The key's saved Explore views, each with its filters, group, columns and range. With counts=true, each view also carries how many events match it now.",
+          "The key's saved views of the Events page, each with its filters, group, columns and range. With counts=true, each view also carries how many events match it now.",
       },
     },
   )
@@ -646,9 +833,9 @@ export const insightRoutes = new Elysia({
       }),
       detail: {
         tags: ["Analytics"],
-        summary: "Save Explore views",
+        summary: "Save event views",
         description:
-          "Replaces the key's saved Explore views. Each view keeps its filters, group, columns, chart and range.",
+          "Replaces the key's saved views of the Events page. Each view keeps its filters, group, columns, chart and range.",
       },
     },
   )
@@ -688,17 +875,21 @@ export const backtestRoutes = new Elysia({
         return fail(set, 404, "Key not found");
       if (!exploreReady())
         return fail(set, 409, "This server doesn't keep single events");
-      const { rules, error } = validateRules(body.rules);
+      const { rules, error } = validateRules(body.rules, {
+        known: await keyRules(params.siteKey),
+      });
       if (error) return fail(set, 400, error);
       const lists = new Set((await keyLists(params.siteKey)).map((l) => l.id));
       const missing = rules.find((r) =>
-        r.conditions.some((c) => isListField(c.field) && !lists.has(c.value)),
+        ruleConditions(r).some(
+          (c) => isListField(c.field) && !lists.has(c.value),
+        ),
       );
       if (missing)
         return fail(
           set,
           400,
-          `Rule "${missing.name}" points at a list that doesn't exist`,
+          `Rule "${missing.name}" uses a list that isn't in this key's project`,
         );
       try {
         return await backtestAccountRules(params.siteKey, rules, {
@@ -712,7 +903,7 @@ export const backtestRoutes = new Elysia({
     },
     {
       body: t.Object({
-        rules: t.Array(t.Any(), { maxItems: 100 }),
+        rules: t.Array(t.Any(), { maxItems: MAX_RULES * 2 }),
         range: t.Optional(
           t.Union([
             t.Literal("24h"),
@@ -726,7 +917,7 @@ export const backtestRoutes = new Elysia({
         tags: ["Rules"],
         summary: "Backtest account rules on stored account events",
         description:
-          "Replays the account rules of a draft rule list over the key's stored account events, 7d by default, without saving it. Rules run in order, so it also shows what adding, editing, reordering or turning off rules changes. Returns allow, challenge and deny counts before and after, the events and users that change outcome, a daily series, and per rule matches, decisions and the conditions left out because stored events can't replay them.",
+          "Replays the account rules of a draft rule list over the key's stored account events, 7d by default, without saving it. Allow rules run first, then block, challenge and flag, and a rule is left out when one of its unless groups matches, so it also shows what adding, editing or turning off rules changes. Returns allow, challenge and deny counts before and after, the events and users that change outcome, a daily series, and per rule matches, decisions and the conditions left out because stored events can't replay them.",
       },
     },
   );
@@ -740,18 +931,22 @@ export const exportRoutes = new Elysia({
   .onBeforeHandle(scopeGuard)
   .get(
     "/keys/:siteKey/events/export",
-    async ({ params, query, set }) => {
+    async (ctx) => {
+      const { params, query, set } = ctx;
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
-      return exportEvents(params.siteKey, {
-        format: query.format,
-        ...(await expandRange(params.siteKey, query)),
-        filters: parseFilters(query.f),
-        q: query.q?.trim() || undefined,
-      });
+      return readEvents(ctx, (keys, opts) =>
+        exportEvents(keys, {
+          ...opts,
+          format: query.format,
+          name: params.siteKey,
+          keyed: query.keys === "all",
+        }),
+      );
     },
     {
       query: t.Object({
+        ...EVENT_SCOPE,
         format: t.Optional(t.Union([t.Literal("csv"), t.Literal("ndjson")])),
         range: t.Optional(
           t.Union([
@@ -789,6 +984,7 @@ export const exportRoutes = new Elysia({
         search: query.search,
         sort: query.sort,
         list: query.list,
+        filters: parseFilters(query.f),
       });
       if (csv == null)
         return fail(
@@ -825,6 +1021,7 @@ export const exportRoutes = new Elysia({
         from: t.Optional(t.Numeric()),
         to: t.Optional(t.Numeric()),
         list: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+        f: t.Optional(t.Union([t.String(), t.Array(t.String())])),
         preset: t.Optional(
           t.Union(
             ["all", "risky", "new", "challenged", "denied", "failed"].map((p) =>

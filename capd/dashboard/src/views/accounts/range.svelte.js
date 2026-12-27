@@ -1,3 +1,11 @@
+export const RANGES = [
+  { id: "24h", short: "1d", label: "Past day", long: "the last 24 hours" },
+  { id: "7d", short: "7d", label: "Past 7 days", long: "the last 7 days" },
+  { id: "30d", short: "30d", label: "Past 30 days", long: "the last 30 days" },
+  { id: "90d", short: "90d", label: "Past 90 days", long: "the last 90 days" },
+  { id: "all", short: "All", label: "All time", long: "the full history" },
+];
+
 const KEY = "cap_accounts_range";
 
 const stored = () => {
@@ -8,14 +16,14 @@ const stored = () => {
   }
 };
 
-export const accountRange = $state({ id: stored() ?? "7d" });
+let current = stored() ?? "7d";
 
 export const setAccountRange = (id) => {
-  accountRange.id = id;
+  current = id;
   try {
     sessionStorage.setItem(KEY, id);
   } catch {}
 };
 
 export const rangeIn = (ranges) =>
-  ranges.some((r) => r.id === accountRange.id) ? accountRange.id : "7d";
+  ranges.some((r) => r.id === current) ? current : "7d";

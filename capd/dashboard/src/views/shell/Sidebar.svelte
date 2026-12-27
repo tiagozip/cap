@@ -1,5 +1,4 @@
 <script>
-import { untrack } from "svelte";
 import {
   Icon,
   Menu,
@@ -7,6 +6,7 @@ import {
   MenuSeparator,
 } from "../../components/cap/index.js";
 import {
+  Kbd,
   SidebarContent,
   SidebarGroup,
   SidebarGroupLabel,
@@ -14,29 +14,44 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarTrigger,
   useSidebar,
 } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
-import { watchKeyCounts } from "../../lib/live-keys.svelte.js";
-import { app, navigate, pageHref, projectOf } from "../../lib/state.svelte.js";
+import {
+  app,
+  heading,
+  navigate,
+  pageHref,
+  projectOf,
+} from "../../lib/state.svelte.js";
 import SetupEntry from "../../polish/first-run/SetupEntry.svelte";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
+import { activity } from "../../polish/shell/activity.svelte.js";
 import SwitchTrigger from "../../polish/shell/SwitchTrigger.svelte";
-import { loadViews, openView, savedViews } from "../explore/views.svelte.js";
+import {
+  loadWaiting,
+  waitingFor,
+  waitingPath,
+} from "../accounts/waiting.svelte.js";
 import {
   ACCOUNT_NAV,
   accountsOn as accountsFor,
   isAccountTab,
   KEY_TABS,
   keyTab,
+  PROJECT_SETTINGS_TABS,
 } from "../keyTabs.js";
-import UpdateNotice from "./UpdateNotice.svelte";
+import ResizeHandle from "./ResizeHandle.svelte";
 
 const LETTERS = {
   activity: "o",
   events: "e",
-  explore: "x",
   accounts: "n",
-  users: "u",
+  users: "d",
+  review: "r",
+  "account-settings": "c",
+  lists: "l",
   protection: "p",
   configuration: "s",
 };
@@ -45,59 +60,52 @@ const ICONS = {
   activity: "dashboard",
   events: "activity",
   gate: "globe",
-  accounts: "bars",
-  explore: "compass",
-  users: "user",
-  signals: "radar",
   protection: "shield",
   configuration: "settings",
+  lists: "list",
   project: "folder",
-  audit: "clock",
 };
 
 const NAV =
-  "trail h-9 cursor-pointer gap-2.5 rounded-md px-2 text-[14px] focus-visible:ring-inset text-muted-foreground active:bg-nav-active data-active:bg-nav-active data-active:font-normal data-active:text-foreground [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:data-active:hover:bg-nav-active [&_svg]:text-faint-foreground data-active:[&_svg]:text-foreground";
+  "trail touch h-9 [@media(pointer:coarse)]:h-10 cursor-pointer gap-2.5 rounded-md px-2 text-[14px] focus-visible:ring-inset text-muted-foreground active:bg-nav-active data-active:bg-nav-active data-active:font-normal data-active:text-foreground [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:data-active:hover:bg-nav-active [&_svg]:text-faint-foreground data-active:[&_svg]:text-foreground";
 
 const sidebar = useSidebar();
-const onKey = $derived(app.route.view === "key");
-const onProject = $derived(app.route.view === "project");
+const waiting = $derived(!app.ready && !app.keys.length);
+const route = $derived(heading());
+const onKey = $derived(route.view === "key");
+const onProject = $derived(
+  route.view === "project" && app.projects.some((p) => p.id === route.id),
+);
 const current = $derived(
   onProject
     ? null
-    : (app.keys.find((k) => k.siteKey === app.key?.siteKey) ?? app.keys[0]),
+    : (app.keys.find(
+        (k) => k.siteKey === (onKey ? route.siteKey : app.key?.siteKey),
+      ) ?? app.keys[0]),
 );
-const tab = $derived(onKey ? keyTab(app.route.tab) : null);
-const projects = $derived(
-  app.projects.map((p) => {
-    const keys = p.keys
-      .map((x) => app.keys.find((k) => k.siteKey === x.siteKey))
-      .filter(Boolean);
-    const lead = keys.find((k) => k.siteKey === current?.siteKey) ?? keys[0];
-    return keys.length === 1
-      ? { ...lead, id: p.id, name: p.name, keys }
-      : {
-          id: p.id,
-          name: p.name,
-          siteKey: lead?.siteKey,
-          keys,
-          secretOutdated: keys.some((k) => k.secretOutdated),
-          solvesLast24h: keys.reduce((n, k) => n + (k.solvesLast24h || 0), 0),
-        };
-  }),
-);
+const tab = $derived(onKey ? keyTab(route.tab, route.siteKey) : null);
+const projects = $derived.by(() => {
+  const listed = new Map(app.keys.map((k) => [k.siteKey, k]));
+  return app.projects.map(({ id, name, keys }) => ({
+    id,
+    name,
+    keys: keys.map((x) => listed.get(x.siteKey)).filter(Boolean),
+  }));
+});
 const project = $derived(
-  (onProject && projects.find((p) => p.id === app.route.id)) ||
+  (onProject && projects.find((p) => p.id === route.id)) ||
     projects.find((p) => p.id === projectOf(current?.siteKey)?.id) ||
     (current && { id: current.siteKey, name: current.name, keys: [current] }),
 );
 const accountsOn = $derived(accountsFor(current?.siteKey));
+const onProjectPage = $derived(PROJECT_SETTINGS_TABS.some((t) => t.id === tab));
 const inAccounts = $derived(isAccountTab(tab));
 const keyTabs = KEY_TABS.filter(
-  (t) => !isAccountTab(t.id) && t.id !== "project" && t.id !== "audit",
+  (t) =>
+    !isAccountTab(t.id) &&
+    !["bots", "lists", "project", "audit"].includes(t.id),
 );
-const keyItems = $derived(
-  (project?.keys ?? []).map((k) => ({ ...k, id: k.siteKey, keys: [k] })),
-);
+const needsCare = (k) => k.secretOutdated || activity.sites[k.siteKey]?.status;
 let projectMenu = $state(false);
 let accountsOpen = $state(
   (() => {
@@ -109,7 +117,7 @@ let accountsOpen = $state(
   })(),
 );
 const toggleAccounts = () => {
-  const home = tab === ACCOUNT_NAV[0].id && !viewing;
+  const home = tab === ACCOUNT_NAV[0].id;
   accountsOpen = !home || !accountsOpen;
   try {
     localStorage.setItem("cap_sidebar_accounts", accountsOpen ? "1" : "0");
@@ -123,26 +131,9 @@ const pickProject = (p) => {
     go(null, { view: "project", id: p.id });
     return;
   }
-  const target =
-    inAccounts || tab === "project" || tab === "audit"
-      ? tab
-      : (tab ?? "activity");
+  const target = tab ?? "activity";
   go(null, { view: "key", siteKey: p.keys[0].siteKey, tab: target });
 };
-const viewing = $derived(
-  inAccounts && savedViews.siteKey === current?.siteKey
-    ? savedViews.active
-    : null,
-);
-const views = $derived(
-  savedViews.siteKey === current?.siteKey ? savedViews.list : [],
-);
-
-$effect(() => {
-  const sk = current?.siteKey;
-  if (sk && accountsOn) untrack(() => loadViews(sk));
-});
-
 let switcher = $state(false);
 let KeySwitcher = $state(null);
 let loading;
@@ -159,15 +150,21 @@ const loadSwitcher = () => {
 };
 
 $effect(() => {
-  if (switcher) loadSwitcher();
+  if (switcher && !KeySwitcher) loadSwitcher();
+});
+
+const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1500));
+
+$effect(() => {
+  idle(loadSwitcher);
 });
 
 $effect(() => {
-  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1500));
-  idle(loadSwitcher);
-});
-$effect(() => {
-  if (switcher) return watchKeyCounts(10_000);
+  const siteKey = current?.siteKey;
+  if (!accountsOn || !siteKey) return;
+  const sent = window.CAP_FIRST?.answers.has(waitingPath(siteKey));
+  if (sent) loadWaiting(siteKey);
+  else idle(() => loadWaiting(siteKey));
 });
 
 let leader = $state(false);
@@ -210,63 +207,53 @@ const go = (e, route) => {
   navigate(route);
   sidebar.openMobile = false;
 };
+
+const openCreate = () => {
+  app.createKeyOpen = true;
+  sidebar.openMobile = false;
+};
 </script>
 
-<svelte:window onkeydown={shortcut} onblur={() => (leader = false)} />
+<svelte:window
+  onkeydown={shortcut}
+  onblur={() => (leader = false)}
+/>
 
-{#snippet group(title, items, active, path, open)}
-  {#if items.length}
-    <li class="flex h-7 items-end ps-9 pb-1 text-xs text-faint-foreground">{title}</li>
-    {#each items as item (item.id)}
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          href={pageHref(`/keys/${current.siteKey}/${path(item)}`)}
-          isActive={accountsOpen && active === item.id}
-          class="{NAV} h-8 ps-9"
-          onclick={(e) => {
-            e.preventDefault();
-            open(item);
-            sidebar.openMobile = false;
-          }}
-        >
-          <span class="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
-          {#if item.count != null}<span class="shrink-0 text-xs text-faint-foreground tabular-nums">{compact(item.count)}</span>{/if}
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    {/each}
-  {/if}
-{/snippet}
-
-{#snippet navItem(id, label, active, alert = false)}
+{#snippet navItem(id, label, active, { alert = false, inner = false, count = 0 } = {})}
   <SidebarMenuItem>
     <SidebarMenuButton
       href={pageHref(`/keys/${current.siteKey}/${id}`)}
       isActive={active}
-      class={NAV}
+      class="{NAV} {inner ? 'h-8 ps-8.5' : ''}"
       onclick={(e) => go(e, { view: "key", siteKey: current.siteKey, tab: id })}
     >
-      <Icon name={ICONS[id]} size={18} />
+      {#if !inner}<Icon name={ICONS[id]} size={16} />{/if}
       <span class="flex-1">{label}</span>
-      {#if LETTERS[id]}{@render hint(LETTERS[id], alert)}{/if}
+      {#if LETTERS[id]}{@render hint(LETTERS[id], alert, count)}{/if}
     </SidebarMenuButton>
   </SidebarMenuItem>
 {/snippet}
 
-{#snippet hint(letter, alert = false)}
+{#snippet hint(letter, alert = false, count = 0)}
   <span class="sb-end">
     {#if alert}
       <span class="sb-alert" class:on={leader} title="Secret key needs a reset"><span class="sr-only">, secret key needs a reset</span></span>
     {/if}
-    <kbd class="sb-hint" class:on={leader} aria-hidden="true">{letter.toUpperCase()}</kbd>
+    {#if count}
+      <span class="sb-count justify-self-end text-xs text-faint-foreground tabular-nums" class:on={leader}>{compact(count)}<span class="sr-only"> to review</span></span>
+    {/if}
+    <span class="sb-hint" class:on={leader} aria-hidden="true"><Kbd>{letter.toUpperCase()}</Kbd></span>
   </span>
 {/snippet}
+
+{#if !sidebar.isMobile}<ResizeHandle />{/if}
 
 <SidebarHeader class="gap-3 p-0">
   <div class="flex h-9 min-w-0 items-center gap-1.5 px-2">
     <img src="./public/logo-small.webp" alt="" width="22" height="22" />
-    {#if !project}<span class="text-[15px] font-semibold">Cap</span>{/if}
+    {#if !project && !waiting}<span class="text-[15px] font-semibold">Cap</span>{/if}
     {#if project}
-      <Menu align="start" width="w-64" bind:open={projectMenu}>
+      <Menu align="start" width="w-64 max-md:w-56" bind:open={projectMenu}>
         {#snippet trigger(props)}
           <button {...props} type="button" class="trail flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md ps-1.5 pe-1 text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(pointer:coarse)]:h-9" aria-label="Project, {project.name}">
             <span class="truncate">{project.name}</span>
@@ -274,34 +261,38 @@ const go = (e, route) => {
           </button>
         {/snippet}
         {#each projects as p (p.id)}
-          <MenuItem icon={p.id === project.id ? "check" : undefined} inset={p.id !== project.id} hint={projects.filter((o) => o.name === p.name).length > 1 ? p.keys[0]?.siteKey : p.keys.length > 1 ? `${p.keys.length} keys` : undefined} onselect={() => pickProject(p)}>{p.name}</MenuItem>
+          <MenuItem icon={p.id === project.id ? "check" : undefined} inset={p.id !== project.id} hint={projects.filter((o) => o.name === p.name).length > 1 ? p.keys[0]?.siteKey : p.keys.length > 1 ? `${p.keys.length} keys` : undefined} onselect={() => pickProject(p)}>
+            <span class="flex items-center gap-2"><span class="truncate">{p.name}</span>{#if p.keys.some(needsCare)}<span class="shrink-0 text-warning-ink" title="A key needs attention"><Icon name="alert" size={14} /><span class="sr-only">, a key needs attention</span></span>{/if}</span>
+          </MenuItem>
         {/each}
         <MenuSeparator />
         <MenuItem icon="plus" onselect={() => {
           app.createProject = true;
-          app.createKeyOpen = true;
+          openCreate();
         }}>New project</MenuItem>
       </Menu>
     {/if}
+    <SidebarTrigger class="ms-auto -me-1 shrink-0 text-muted-foreground not-hover:before:bg-transparent! max-md:hidden" label="Close sidebar" title="Close sidebar" aria-keyshortcuts="Control+B Meta+B" />
   </div>
 
   {#if current}
     {#if KeySwitcher}
       <KeySwitcher
-        projects={keyItems}
-        current={keyItems.find((k) => k.siteKey === current?.siteKey)}
+        {projects}
+        {project}
+        {current}
         bind:open={switcher}
         hint={leader}
-        tab={inAccounts || tab === "project" ? "activity" : (tab ?? "activity")}
-        onpick={(k) => go(null, { view: "key", siteKey: k.siteKey, tab: inAccounts || tab === "project" ? tab : (tab ?? "activity") })}
+        {tab}
+        onpick={(route) => go(null, route)}
         oncreate={() => {
           app.createKeyProject = project?.id ?? null;
-          app.createKeyOpen = true;
+          openCreate();
         }}
       />
     {:else}
       <SwitchTrigger
-        name={current?.name}
+        name={current.name}
         hint={leader}
         aria-haspopup="dialog"
         aria-expanded="false"
@@ -313,13 +304,14 @@ const go = (e, route) => {
   {/if}
 </SidebarHeader>
 
+{#if !waiting}
 <SidebarContent class="gap-5 p-0 pt-3">
   {#if current}
     <SidebarGroup class="p-0">
       <SidebarGroupLabel class="h-7 px-2 text-xs text-faint-foreground">Key</SidebarGroupLabel>
       <SidebarMenu class="gap-px">
         {#each keyTabs.filter((t) => t.id !== "gate" || current.gate) as t (t.id)}
-          {@render navItem(t.id, t.id === "configuration" ? "Key settings" : t.label, onKey && tab === t.id, t.id === "configuration" && current.secretOutdated)}
+          {@render navItem(t.id, t.id === "configuration" ? "Key settings" : t.label, onKey && (tab === t.id || (t.id === "events" && tab === "bots")), { alert: t.id === "configuration" && current.secretOutdated })}
         {/each}
       </SidebarMenu>
     </SidebarGroup>
@@ -335,31 +327,23 @@ const go = (e, route) => {
               aria-controls="sb-accounts"
               onclick={toggleAccounts}
             >
-              <Icon name="user" size={18} />
+              <Icon name="user" size={16} />
               <span>Accounts</span>
-              <span class="sb-caret -ms-1 grid" class:sb-caret-closed={!accountsOpen} aria-hidden="true"><Icon name="down" size={12} class="shrink-0" /></span>
+              <span class="-ms-1 grid" aria-hidden="true"><Icon name="down" size={12} class="chevron shrink-0 {accountsOpen ? '' : '-rotate-90'}" /></span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <li id="sb-accounts" class="sb-collapse" class:open={accountsOpen} inert={!accountsOpen}>
-            <ul class="flex min-h-0 flex-col gap-px overflow-hidden">
+          <li class="-mt-px">
+            <Unfold open={accountsOpen} id="sb-accounts">
+            <ul class="flex flex-col gap-px pt-px">
               {#each ACCOUNT_NAV as a (a.id)}
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    href={pageHref(`/keys/${current.siteKey}/${a.id}`)}
-                    isActive={accountsOpen && onKey && a.tabs.includes(tab) && !viewing}
-                    class="{NAV} h-8 ps-9"
-                    onclick={(e) => go(e, { view: "key", siteKey: current.siteKey, tab: a.id })}
-                  >
-                    <span class="flex-1">{a.label}</span>
-                    {#if LETTERS[a.id]}{@render hint(LETTERS[a.id])}{/if}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {@render navItem(a.id, a.label, accountsOpen && onKey && a.tabs.includes(tab), { inner: true, count: a.id === "review" ? waitingFor(current.siteKey) : 0 })}
               {/each}
-              {@render group("Saved views", views, viewing, (v) => `explore?view=${v.id}`, (v) => openView(current.siteKey, v.id))}
             </ul>
+            </Unfold>
           </li>
         {/if}
-        {@render navItem("project", "Project settings", onKey && (tab === "project" || tab === "audit"))}
+        {@render navItem("lists", "Lists", onKey && tab === "lists")}
+        {@render navItem("project", "Project settings", onKey && onProjectPage)}
       </SidebarMenu>
     </SidebarGroup>
   {:else}
@@ -368,9 +352,9 @@ const go = (e, route) => {
         <SidebarMenuItem>
           <SidebarMenuButton class={NAV} onclick={() => {
             app.createKeyProject = project?.keys.length ? null : project?.id;
-            app.createKeyOpen = true;
+            openCreate();
           }}>
-            <Icon name="plus" size={18} />
+            <Icon name="plus" size={16} />
             <span>Create your first key</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -379,36 +363,26 @@ const go = (e, route) => {
   {/if}
 
   <SidebarGroup class="mt-auto p-0">
-    <UpdateNotice />
+    {#if app.ready}
+      {#await import("./UpdateNotice.svelte") then { default: UpdateNotice }}<UpdateNotice />{:catch}{/await}
+    {/if}
     <SetupEntry />
     <SidebarMenu class="relative gap-px">
       <SidebarMenuItem>
         <SidebarMenuButton
           href={pageHref(`/settings`)}
-          isActive={app.route.view === "settings"}
+          isActive={route.view === "settings"}
           class={NAV}
           onclick={(e) => go(e, { view: "settings" })}
         >
-          <Icon name="server" size={18} />
+          <Icon name="server" size={16} />
           <span class="flex-1">Instance settings</span>
           {@render hint("i")}
         </SidebarMenuButton>
       </SidebarMenuItem>
       <SidebarMenuItem>
-        <SidebarMenuButton
-          href={pageHref(`/api`)}
-          isActive={app.route.view === "api"}
-          class={NAV}
-          onclick={(e) => go(e, { view: "api" })}
-        >
-          <Icon name="code" size={18} />
-          <span class="flex-1">API and MCP</span>
-          {@render hint("a")}
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-      <SidebarMenuItem>
         <SidebarMenuButton class="{NAV} sb-docs" href="https://trycap.dev/guide/capd/" target="_blank" rel="noopener">
-          <Icon name="book" size={18} />
+          <Icon name="book" size={16} />
           <span class="flex-1">Docs</span>
           <Icon name="external" size={13} class="sb-docs-arrow" />
         </SidebarMenuButton>
@@ -416,6 +390,7 @@ const go = (e, route) => {
     </SidebarMenu>
   </SidebarGroup>
 </SidebarContent>
+{/if}
 
 <style>
   .sb-end {
@@ -432,6 +407,7 @@ const go = (e, route) => {
     width: 6px;
     height: 6px;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--destructive);
   }
 
@@ -440,17 +416,12 @@ const go = (e, route) => {
     scale: 0.5;
   }
 
+  .sb-count.on {
+    opacity: 0;
+  }
+
   .sb-hint {
-    display: grid;
-    place-items: center;
-    min-width: 20px;
-    height: 20px;
-    padding-inline: 4px;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--muted);
-    font: 500 11px/1 var(--font-sans);
-    color: var(--muted-foreground);
+    display: flex;
     opacity: 0;
     scale: 0.9;
     pointer-events: none;
@@ -461,61 +432,7 @@ const go = (e, route) => {
     scale: 1;
   }
 
-
-  .sb-collapse {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-
-  .sb-collapse.open {
-    grid-template-rows: 1fr;
-    opacity: 1;
-  }
-
-  .sb-collapse > ul > :global(*) {
-    opacity: 0;
-  }
-
-  .sb-collapse.open > ul > :global(*) {
-    opacity: 1;
-  }
-
-  .sb-caret-closed {
-    rotate: -90deg;
-  }
-
   @media (prefers-reduced-motion: no-preference) {
-    .sb-caret {
-      transition: rotate 0.15s var(--ease-out-quart);
-    }
-
-    .sb-collapse {
-      transition:
-        grid-template-rows 0.18s var(--ease-out-quart),
-        opacity 0.15s var(--ease-out-quad);
-    }
-
-    .sb-collapse > ul > :global(*) {
-      transition: opacity 0.1s var(--ease-out-quad);
-    }
-
-    .sb-collapse.open > ul > :global(*) {
-      transition-duration: 0.18s;
-    }
-
-    .sb-collapse.open > ul > :global(:nth-child(2)) {
-      transition-delay: 15ms;
-    }
-
-    .sb-collapse.open > ul > :global(:nth-child(3)) {
-      transition-delay: 30ms;
-    }
-
-    .sb-collapse.open > ul > :global(:nth-child(n + 4)) {
-      transition-delay: 45ms;
-    }
-
     .sb-hint {
       transition:
         opacity 120ms ease-out,
@@ -529,14 +446,6 @@ const go = (e, route) => {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    :global(.sb-switcher) {
-      transition: scale 160ms ease-out;
-    }
-
-    :global(.sb-switcher:active) {
-      scale: 0.98;
-    }
-
     :global(.sb-docs-arrow) {
       transition: translate 160ms ease-out;
     }

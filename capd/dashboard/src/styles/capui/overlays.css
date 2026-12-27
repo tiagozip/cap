@@ -3,15 +3,7 @@
   border: 0 solid var(--foreground);
   width: 9px;
   height: 9px;
-}
-
-@supports (color: color-mix(in lab, red, red)) {
-  .popover-arrow {
-    border: 0 solid color-mix(in oklab, var(--foreground) 10%, transparent);
-  }
-}
-
-.popover-arrow {
+  border: 0 solid color-mix(in oklab, var(--foreground) 10%, transparent);
   pointer-events: none;
   transform: rotate(45deg);
 }
@@ -32,8 +24,7 @@
   bottom: -4.5px;
 }
 
-.popover-arrow[data-side="right"],
-.popover-arrow[data-side="inline-end"] {
+.popover-arrow[data-side="right"] {
   clip-path: polygon(0 0, 0 100%, 100% 100%);
   border-bottom-width: 1px;
   border-left-width: 1px;
@@ -41,8 +32,7 @@
   left: -4.5px;
 }
 
-.popover-arrow[data-side="left"],
-.popover-arrow[data-side="inline-start"] {
+.popover-arrow[data-side="left"] {
   clip-path: polygon(0 0, 100% 0, 100% 100%);
   border-top-width: 1px;
   border-right-width: 1px;
@@ -50,58 +40,12 @@
   right: -4.5px;
 }
 
-.popover-arrow[data-side="inline-end"]:is(
-  :lang(ae),
-  :lang(ar),
-  :lang(arc),
-  :lang(bcc),
-  :lang(bqi),
-  :lang(ckb),
-  :lang(dv),
-  :lang(fa),
-  :lang(glk),
-  :lang(he),
-  :lang(ku),
-  :lang(mzn),
-  :lang(nqo),
-  :lang(pnb),
-  :lang(ps),
-  :lang(sd),
-  :lang(ug),
-  :lang(ur),
-  :lang(yi)
-) {
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
-  border-width: 1px 1px 0 0;
-  border-radius: 0 2px 0 0;
-  left: auto;
-  right: -4.5px;
+.toast-pill[data-slot="toast"] {
+  box-shadow:
+    0 0 0 1px var(--overlay-edge),
+    var(--overlay-depth);
 }
 
-.popover-arrow[data-side="inline-start"]:is(
-  :lang(ae),
-  :lang(ar),
-  :lang(arc),
-  :lang(bcc),
-  :lang(bqi),
-  :lang(ckb),
-  :lang(dv),
-  :lang(fa),
-  :lang(glk),
-  :lang(he),
-  :lang(ku),
-  :lang(mzn),
-  :lang(nqo),
-  :lang(pnb),
-  :lang(ps),
-  :lang(sd),
-  :lang(ug),
-  :lang(ur),
-  :lang(yi)
-) {
-  clip-path: polygon(0 0, 0 100%, 100% 100%);
-  border-width: 0 0 1px 1px;
-  border-radius: 0 0 0 2px;
-  left: -4.5px;
-  right: auto;
+[role^="menuitem"] + [data-slot="dropdown-menu-label"] {
+  margin-top: 0.5rem;
 }

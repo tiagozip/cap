@@ -2,7 +2,20 @@ import {
   FILTER_FIELDS,
   TOP_DIMENSIONS,
 } from "../../../capd/src/events/schema.js";
+import {
+  HISTORY_HOURS,
+  siteStatus,
+} from "../../../capd/src/events/site-status.js";
 import { ipKinds } from "../../../capd/src/ipintel.js";
+import {
+  blockedBy,
+  blockedSince,
+  blockWindow,
+  botId,
+  botMarks,
+  botName,
+  disguisesOf,
+} from "../../../capd/src/policy/bots.js";
 import {
   cohortsByPrefix,
   DAY,
@@ -10,8 +23,8 @@ import {
   decodeFp,
   decodeVisit,
   encodeEventId,
-  encodeFp,
   encodeVisit,
+  fpOf,
   HOUR,
   h3,
   hourRate,
@@ -22,17 +35,18 @@ import {
   materialize,
   minuteRate,
   modelFor,
-  PROFILES,
+  overlap,
   quickIdx,
+  rowOf,
   scoreHist,
   solveHist,
   solveMean,
   unit,
   visitAt,
   visitCount,
+  visitFor,
 } from "./model.js";
 
-const P = PROFILES.length;
 const RANGES = {
   "1h": [HOUR, MIN],
   "24h": [DAY, 15 * MIN],
@@ -136,19 +150,33 @@ const parseIp = (value) => {
   return n;
 };
 
-const idxForIp = (model, cohort, value) => {
-  const n = parseIp(value);
-  if (!n) return -1;
-  const hit = cohortsByPrefix().get(`${n[0]}.${n[1]}`);
-  if (!hit || hit[0] !== model || hit[1] !== cohort) return -1;
-  return ipIndex(cohort, n[2], n[3]);
+const placesOf = (model, { field, values }) => {
+  const places = new Map();
+  const add = (cohort, idx) => {
+    if (!places.has(cohort)) places.set(cohort, new Set());
+    places.get(cohort).add(idx);
+  };
+  for (const value of values) {
+    if (field === "ip") {
+      const n = parseIp(value);
+      const [owner, cohort] =
+        (n && cohortsByPrefix().get(`${n[0]}.${n[1]}`)) ?? [];
+      const idx = owner === model ? ipIndex(cohort, n[2], n[3]) : -1;
+      if (idx >= 0) add(cohort, idx);
+      continue;
+    }
+    const d = decodeFp(value);
+    if (d?.k !== model.k) continue;
+    for (const cohort of model.cohorts) {
+      if (cohort.owner == null) {
+        if (d.c === cohort.i && d.idx < cohort.U) add(cohort, d.idx);
+      } else if (d.c === cohort.owner && !d.idx)
+        for (let i = 0; i < cohort.U; i++) add(cohort, i);
+    }
+  }
+  return places;
 };
-
-const idxForFp = (model, cohort, value) => {
-  const d = decodeFp(value);
-  if (!d || d.k !== model.k || d.c !== cohort.i || d.idx >= cohort.U) return -1;
-  return d.idx;
-};
+const NOWHERE = new Set();
 
 const partialCache = new Map();
 const partialIps = (cohort, q) => {
@@ -168,7 +196,19 @@ const intersect = (a, b) => {
   return new Set([...a].filter((x) => b.has(x)));
 };
 
-export function compile(model, filters = [], q) {
+const PLANS = 60;
+
+const compile = (model, filters = [], q) => {
+  const id = JSON.stringify([filters, q]);
+  const known = model.plans.get(id);
+  if (known) return known;
+  const plan = buildPlan(model, filters, q);
+  if (model.plans.size >= PLANS) model.plans.clear();
+  model.plans.set(id, plan);
+  return plan;
+};
+
+function buildPlan(model, filters, q) {
   const groups = new Map();
   for (const f of filters) {
     const key = `${f.field}:${f.neg ? 1 : 0}`;
@@ -181,7 +221,7 @@ export function compile(model, filters = [], q) {
     if (g.field !== "token_id" || g.neg) continue;
     const found = g.values
       .map(decodeVisit)
-      .filter((v) => v && v.k === model.k && model.templates[v.j]);
+      .filter((v) => v && v.k === model.k && model.visits.has(v.j));
     visits = (visits ?? found).filter((v) =>
       found.some((x) => x.m === v.m && x.j === v.j && x.s === v.s),
     );
@@ -190,7 +230,7 @@ export function compile(model, filters = [], q) {
   if (query) {
     const ev = decodeEventId(query);
     const visit = ev ?? decodeVisit(query);
-    if (visit && visit.k === model.k && model.templates[visit.j]) {
+    if (visit && visit.k === model.k && model.visits.has(visit.j)) {
       const target = { ...visit, only: ev ? ev.e : null };
       visits = visits
         ? visits.filter(
@@ -203,9 +243,9 @@ export function compile(model, filters = [], q) {
   const plain = [...groups.values()].filter(
     (g) => !["ip", "fp", "token_id"].includes(g.field),
   );
-  const pools = [...groups.values()].filter(
-    (g) => g.field === "ip" || g.field === "fp",
-  );
+  const pools = [...groups.values()]
+    .filter((g) => g.field === "ip" || g.field === "fp")
+    .map((g) => ({ neg: g.neg, places: placesOf(model, g) }));
   const templates = [];
   let constrained = 0;
   for (const t of model.templates) {
@@ -215,15 +255,7 @@ export function compile(model, filters = [], q) {
     let clientOk = true;
     let serverOk = true;
     for (const g of pools) {
-      const ids = new Set(
-        g.values
-          .map((v) =>
-            g.field === "ip"
-              ? idxForIp(model, cohort, v)
-              : idxForFp(model, cohort, v),
-          )
-          .filter((i) => i >= 0),
-      );
+      const ids = g.places.get(cohort) ?? NOWHERE;
       if (g.neg) {
         if (ids.size) exc = new Set([...(exc ?? []), ...ids]);
       } else {
@@ -252,6 +284,12 @@ export function compile(model, filters = [], q) {
       for (const g of plain) {
         const any = g.values.some((v) => {
           if (g.field === "flag") return ev.flags.includes(v);
+          if (g.field === "bot")
+            return ev.type === "redeem" && botId(ev.flags) === v;
+          if (g.field === "outcome" && (v === "flagged" || v === "allowed")) {
+            const flagged = ev.type === "redeem" && ev.flags.length > 0;
+            return ev.outcome === "pass" && flagged === (v === "flagged");
+          }
           const value = eventValue(g.field, ev, cohort, model);
           if (g.field === "asn") return value === (Number(v) || 0);
           return value === v;
@@ -283,33 +321,51 @@ export function compile(model, filters = [], q) {
   };
 }
 
-const profileRates = (model, m, out) => {
-  for (let p = 0; p < P; p++) out[p] = minuteRate(model, p, m);
-  return out;
-};
+const WHOLE = 1 - 1e-9;
 
 function volumes(model, from, to, bucket, start, nb, fine = bucket < HOUR) {
+  const P = model.classes.length;
   const out = new Float64Array(nb * P);
   const end = Math.min(to, Date.now());
   if (end <= from) return out;
-  if (!fine) {
-    for (let h = Math.floor(from / HOUR); h * HOUR < end; h++) {
-      const hs = h * HOUR;
-      const ov = (Math.min(hs + HOUR, end) - Math.max(hs, from)) / HOUR;
-      if (ov <= 0) continue;
-      const bi = Math.floor((Math.max(hs, from) - start) / bucket);
-      if (bi < 0 || bi >= nb) continue;
-      for (let p = 0; p < P; p++) out[bi * P + p] += hourRate(model, p, h) * ov;
+  const byMinute = (a, b) => {
+    for (
+      let m = Math.max(Math.floor(a / MIN), model.born * 60);
+      m * MIN < b;
+      m++
+    ) {
+      const lo = Math.max(m * MIN, a);
+      const hi = Math.min(m * MIN + MIN, b);
+      const bi = Math.floor((lo - start) / bucket);
+      if (hi <= lo || bi < 0 || bi >= nb) continue;
+      for (const { i, spans } of model.classes) {
+        const part = overlap(spans, lo, hi) / MIN;
+        if (part) out[bi * P + i] += minuteRate(model, i, m) * part;
+      }
     }
+  };
+  if (fine) {
+    byMinute(from, end);
     return out;
   }
-  for (let m = Math.floor(from / MIN); m * MIN < end; m++) {
-    const ms = m * MIN;
-    const ov = (Math.min(ms + MIN, end) - Math.max(ms, from)) / MIN;
-    if (ov <= 0) continue;
-    const bi = Math.floor((Math.max(ms, from) - start) / bucket);
+  for (
+    let h = Math.max(Math.floor(from / HOUR), model.born);
+    h * HOUR < end;
+    h++
+  ) {
+    const lo = Math.max(h * HOUR, from);
+    const hi = Math.min(h * HOUR + HOUR, end);
+    if (hi <= lo) continue;
+    if ((hi - lo) / HOUR < WHOLE) {
+      byMinute(lo, hi);
+      continue;
+    }
+    const bi = Math.floor((lo - start) / bucket);
     if (bi < 0 || bi >= nb) continue;
-    for (let p = 0; p < P; p++) out[bi * P + p] += minuteRate(model, p, m) * ov;
+    for (const { i, spans } of model.classes) {
+      const part = overlap(spans, lo, hi) / HOUR;
+      if (part) out[bi * P + i] += hourRate(model, i, h) * part;
+    }
   }
   return out;
 }
@@ -327,7 +383,7 @@ const CATS = [
   "flagged",
 ];
 
-const categoryOf = (type, outcome) => {
+export const categoryOf = (type, outcome) => {
   if (outcome === "block") return "blocked";
   if (outcome === "limit") return "limited";
   if (type === "challenge" && outcome === "pass") return "challenges";
@@ -346,8 +402,13 @@ const eachEvent = (plan, fn) => {
   }
 };
 
-function units(plan) {
-  const u = Array.from({ length: P }, () => ({
+const units = (plan) => {
+  plan.units ??= unitsOf(plan);
+  return plan.units;
+};
+
+function unitsOf(plan) {
+  const u = plan.model.classes.map(() => ({
     challenges: 0,
     solved: 0,
     failed: 0,
@@ -393,29 +454,44 @@ const distinct = (plan, vol) => {
 
 const dither = (x, k, b, c) => Math.max(0, Math.floor(x + unit(h3(k, b, c))));
 
-function analyticSeries(plan, from, to, bucket) {
-  const nb = Math.max(1, Math.ceil((to - from) / bucket));
-  const vol = volumes(plan.model, from, to, bucket, from, nb);
+const COUNTED = [...CATS, "other"];
+const SUMS = [...COUNTED, "solveSum", "solveN"];
+
+const volumeOf = ({ model }, from, to, bucket) =>
+  volumes(model, from, to, bucket, from, bucketsIn(from, to, bucket));
+
+const bucketsIn = (from, to, bucket) =>
+  Math.max(1, Math.ceil((to - from) / bucket));
+
+function analyticSeries(
+  plan,
+  from,
+  to,
+  bucket,
+  vol = volumeOf(plan, from, to, bucket),
+) {
+  const nb = bucketsIn(from, to, bucket);
   const u = units(plan);
   const series = [];
   const k = plan.model.k;
+  const P = u.length;
+  const width = SUMS.length;
+  const rates = Float64Array.from(u.flatMap((row) => SUMS.map((c) => row[c])));
+  const carry = new Float64Array(COUNTED.length);
   for (let i = 0; i < nb; i++) {
     const b = from + i * bucket;
     const row = { b };
-    for (const [ci, cat] of CATS.entries()) {
-      let x = 0;
-      for (let p = 0; p < P; p++) x += vol[i * P + p] * u[p][cat];
-      row[cat] = dither(x, k, Math.floor(b / MIN), ci);
-    }
-    let other = 0;
-    for (let p = 0; p < P; p++) other += vol[i * P + p] * u[p].other;
-    row.other = dither(other, k, Math.floor(b / MIN), 9);
-    let solveSum = 0;
-    let solveN = 0;
+    const sums = new Float64Array(width);
     for (let p = 0; p < P; p++) {
-      solveSum += vol[i * P + p] * u[p].solveSum;
-      solveN += vol[i * P + p] * u[p].solveN;
+      const v = vol[i * P + p];
+      if (!v) continue;
+      for (let c = 0; c < width; c++) sums[c] += v * rates[p * width + c];
     }
+    for (let c = 0; c < carry.length; c++) {
+      carry[c] += sums[c];
+      row[COUNTED[c]] = Math.round(carry[c]) - Math.round(carry[c] - sums[c]);
+    }
+    const [solveSum, solveN] = sums.subarray(carry.length);
     row.avg_solve =
       solveN > 0.5
         ? Math.round(
@@ -459,7 +535,7 @@ function analyticSummary(plan, from, to, bucket) {
   let agents = 0;
   let solveSum = 0;
   let solveN = 0;
-  for (let p = 0; p < P; p++) {
+  for (let p = 0; p < u.length; p++) {
     agents += vol[p] * u[p].agents;
     solveSum += vol[p] * u[p].solveSum;
     solveN += vol[p] * u[p].solveN;
@@ -482,9 +558,9 @@ function scan(
   const model = plan.model;
   if (plan.visits) {
     for (const v of plan.visits) {
-      const tp = plan.templates.find((x) => x.t.j === v.j);
+      const visit = visitFor(model, v);
+      const tp = plan.templates.find((x) => x.t === visit?.t);
       if (!tp) continue;
-      const visit = visitAt(model, v.m, v.j, v.s);
       if (settled && tp.t.events.some((x) => visit.times[x.i] > now)) continue;
       if (tp.clientMask && (tp.inc || tp.exc)) {
         if (tp.inc && !tp.inc.has(visit.idx)) continue;
@@ -501,23 +577,41 @@ function scan(
     }
     return;
   }
-  const lo = Math.floor((from - MAX_SPAN) / MIN);
+  const lo = Math.max(Math.floor((from - MAX_SPAN) / MIN), model.born * 60);
   const hi = Math.floor((end - 1) / MIN);
-  const rates = new Float64Array(P);
+  const used = [...new Set(plan.templates.map((tp) => tp.t.p))].map(
+    (i) => model.classes[i],
+  );
+  const rates = new Float64Array(model.classes.length);
   const step = descending ? -1 : 1;
+  let hour = null;
+  let idle = false;
   for (
     let m = descending ? hi : lo;
     descending ? m >= lo : m <= hi;
     m += step
   ) {
-    profileRates(model, m, rates);
+    const h = Math.floor(m / 60);
+    if (h !== hour) {
+      hour = h;
+      idle = used.every(({ rate }) => !rate(h));
+    }
+    if (idle) {
+      if (stopAt?.(m)) return;
+      continue;
+    }
+    for (const { i, spans } of used)
+      rates[i] = overlap(spans, m * MIN, (m + 1) * MIN + MAX_SPAN)
+        ? minuteRate(model, i, m)
+        : 0;
     for (const tp of plan.templates) {
       const t = tp.t;
+      if (!rates[t.p]) continue;
       const count = Math.min(127, visitCount(model, t, m, rates));
       for (let s = 0; s < count; s++) {
         let clientPass = true;
         if (tp.inc || tp.exc) {
-          const idx = quickIdx(model, m, t.j, s);
+          const idx = quickIdx(model, m, t, s);
           if ((tp.inc && !tp.inc.has(idx)) || tp.exc?.has(idx))
             clientPass = false;
         }
@@ -527,7 +621,8 @@ function scan(
           if (!(tp.mask & (1 << ev.i))) continue;
           if (ev.client && !clientPass) continue;
           if (!visit) {
-            visit = visitAt(model, m, t.j, s);
+            visit = visitAt(model, m, t, s);
+            if (!visit.real) break;
             if (settled && t.events.some((x) => visit.times[x.i] > now)) break;
           }
           const ts = visit.times[ev.i];
@@ -542,14 +637,14 @@ function scan(
 
 const rowsFor = (plan, from, to) => {
   const rows = [];
-  scan(plan, from, to, { onRow: (v, e) => rows.push(materialize(v, e)) });
+  scan(plan, from, to, { onRow: (v, e) => rows.push(rowOf(v, e)) });
   return rows;
 };
 
 const isFlaggedRow = (r) =>
   r.type === "redeem" && r.outcome === "pass" && r.flags.length > 0;
 
-function summaryRows(rows) {
+export function summaryRows(rows) {
   const out = {
     total: rows.length,
     challenges: 0,
@@ -559,6 +654,9 @@ function summaryRows(rows) {
     limited: 0,
     verified: 0,
     flagged: 0,
+    passed: 0,
+    rejected: 0,
+    challenged: 0,
     agents: 0,
     avg_solve: 0,
     ips: 0,
@@ -571,6 +669,9 @@ function summaryRows(rows) {
   for (const r of rows) {
     const cat = categoryOf(r.type, r.outcome);
     if (cat !== "other") out[cat]++;
+    if (r.outcome === "pass") out.passed++;
+    if (r.outcome === "fail") out.rejected++;
+    if (r.outcome === "challenge") out.challenged++;
     if (isFlaggedRow(r)) out.flagged++;
     if (r.agent) out.agents++;
     if (r.type === "redeem" && r.outcome === "pass" && r.solve_ms != null) {
@@ -586,7 +687,7 @@ function summaryRows(rows) {
   return out;
 }
 
-function seriesRows(rows, from, to, bucket) {
+export function seriesRows(rows, from, to, bucket) {
   const nb = Math.max(1, Math.ceil((to - from) / bucket));
   const series = Array.from({ length: nb }, (_, i) => ({
     b: from + i * bucket,
@@ -597,6 +698,9 @@ function seriesRows(rows, from, to, bucket) {
     limited: 0,
     verified: 0,
     flagged: 0,
+    passed: 0,
+    rejected: 0,
+    challenged: 0,
     avg_solve: 0,
     solveSum: 0,
     solveN: 0,
@@ -606,6 +710,9 @@ function seriesRows(rows, from, to, bucket) {
     if (!row) continue;
     const cat = categoryOf(r.type, r.outcome);
     if (cat !== "other") row[cat]++;
+    if (r.outcome === "pass") row.passed++;
+    if (r.outcome === "fail") row.rejected++;
+    if (r.outcome === "challenge") row.challenged++;
     if (isFlaggedRow(r)) row.flagged++;
     if (r.type === "redeem" && r.outcome === "pass" && r.solve_ms != null) {
       row.solveSum += r.solve_ms;
@@ -625,7 +732,7 @@ const rowValues = (r, dim) => {
   return [v];
 };
 
-function topRows(rows, dim, limit) {
+export function topRows(rows, dim, limit) {
   const map = new Map();
   for (const r of rows) {
     for (const v of rowValues(r, dim)) {
@@ -634,6 +741,8 @@ function topRows(rows, dim, limit) {
       if (r.outcome === "block") cur.blocked++;
       if (isFlaggedRow(r)) cur.flagged++;
       if (dim === "asn") cur.label = r.asn_org;
+      if (dim === "ip")
+        Object.assign(cur, { org: r.asn_org, country: r.country });
       if (dim === "asn_org") cur.label = r.asn;
       if (dim === "city")
         Object.assign(cur, { label: r.country, lat: r.lat, lon: r.lon });
@@ -716,16 +825,71 @@ const emptySummary = () => summaryRows([]);
 
 const dimValues = (model, tp, ev, dim) => {
   if (dim === "flag") return ev.flags;
-  if (dim === "ip" || dim === "fp") return [];
   if (!ev.client && CLIENT_FIELDS.has(dim)) return [];
   const v = eventValue(dim, ev, tp.cohort, model);
   if (v == null || v === "" || v === 0) return [];
   return [v];
 };
 
+const addressGroups = (plan, dim, limit, vol) => {
+  const groups = new Map();
+  for (const tp of plan.templates) {
+    const { cohort } = tp;
+    if (!tp.clientMask || cohort.U > (limit > 1000 ? 20_000 : 512)) continue;
+    const shared = dim === "fp" && cohort.owner != null;
+    const id = shared ? cohort.owner : cohort;
+    const group = groups.get(id) ?? {
+      cohort,
+      inc: tp.inc,
+      size: shared ? 1 : (tp.inc?.size ?? cohort.U),
+      n: 0,
+      blocked: 0,
+    };
+    groups.set(id, group);
+    const w = (vol[tp.t.p] * tp.t.w * tp.fc) / cohort.U;
+    const times = shared ? (tp.inc?.size ?? cohort.U) : 1;
+    for (const ev of tp.t.events) {
+      if (!(tp.clientMask & (1 << ev.i))) continue;
+      for (let i = 0; i < times; i++) {
+        group.n += w;
+        if (ev.outcome === "block") group.blocked += w;
+      }
+    }
+  }
+  return [...groups.values()]
+    .map((g) => ({
+      ...g,
+      n: Math.round(g.n),
+      blocked: Math.round(g.blocked),
+    }))
+    .filter((g) => g.n > 0);
+};
+
+const addressRows = (plan, dim, limit, vol) => {
+  const rows = [];
+  const groups = addressGroups(plan, dim, limit, vol).sort((a, b) => b.n - a.n);
+  for (const { cohort, inc, size, n, blocked } of groups)
+    for (let i = 0, left = size; left > 0 && rows.length < limit; i++) {
+      if (inc && !inc.has(i)) continue;
+      left--;
+      rows.push({
+        value: dim === "ip" ? ipOf(cohort, i) : fpOf(plan.model.k, cohort, i),
+        n,
+        blocked,
+        flagged: 0,
+        ...(dim === "ip" && { org: cohort.org, country: cohort.country }),
+      });
+    }
+  return rows;
+};
+
 function analyticTop(plan, dims, limit, vol) {
   const out = {};
   for (const dim of dims) {
+    if (dim === "ip" || dim === "fp") {
+      out[dim] = addressRows(plan, dim, limit, vol);
+      continue;
+    }
     const map = new Map();
     eachEvent(plan, (tp, ev, x) => {
       const w = vol[tp.t.p] * x;
@@ -746,31 +910,6 @@ function analyticTop(plan, dims, limit, vol) {
         map.set(v, cur);
       }
     });
-    if (dim === "ip" || dim === "fp") {
-      for (const tp of plan.templates) {
-        if (!tp.clientMask || tp.cohort.U > 512) continue;
-        for (const ev of tp.t.events) {
-          if (!(tp.clientMask & (1 << ev.i))) continue;
-          const w = (vol[tp.t.p] * tp.t.w * tp.fc) / tp.cohort.U;
-          for (let i = 0; i < tp.cohort.U; i++) {
-            if (tp.inc && !tp.inc.has(i)) continue;
-            const v =
-              dim === "ip"
-                ? ipOf(tp.cohort, i)
-                : encodeFp(plan.model.k, tp.cohort.i, i);
-            const cur = map.get(v) ?? {
-              value: v,
-              n: 0,
-              blocked: 0,
-              flagged: 0,
-            };
-            cur.n += w;
-            if (ev.outcome === "block") cur.blocked += w;
-            map.set(v, cur);
-          }
-        }
-      }
-    }
     const rows = [...map.values()]
       .map((r) => ({
         ...r,
@@ -907,6 +1046,17 @@ export function overview(siteKey, opts, retention) {
   };
 }
 
+export function eachSeries(siteKey, range, filters, retention) {
+  const { from, to, bucket } = resolveRange({ range }, retention);
+  const plan = planFor(siteKey);
+  if (!plan) return filters.map(() => seriesRows([], from, to, bucket));
+  const vol = volumeOf(plan, from, to, bucket);
+  return filters.map(
+    (filter) =>
+      analyticSeries(planFor(siteKey, [filter]), from, to, bucket, vol).series,
+  );
+}
+
 export function topDimensions(siteKey, opts, retention) {
   const r = resolveRange(
     { range: opts.range, from: opts.from, to: opts.to },
@@ -926,42 +1076,84 @@ export function topDimensions(siteKey, opts, retention) {
   return analyticTop(plan, dims, limit, vol);
 }
 
-function syntheticShared(model, vol, r) {
-  const total = vol.reduce((a, b) => a + b, 0);
-  if (total < 50 || !model.cohorts?.length) return [];
-  const ranked = model.cohorts.toSorted((a, b) => b.weight - a.weight);
-  const bot =
-    ranked.find((c) => /Headless|python|curl/i.test(c.browser ?? "")) ??
-    ranked.at(-1);
-  const picks = [bot, ...ranked.filter((c) => c !== bot).slice(0, 4)];
-  const span = r.to - r.from;
-  return picks
-    .map((c, i) => {
-      const seed = h3(model.k, c.i, i + 7);
-      const u = unit(seed);
-      const rotator = i === 0;
-      const ips = rotator ? 31 + Math.floor(u * 12) : 3 + Math.floor(u * 6);
-      const n = Math.max(
-        ips,
-        Math.round(total * (rotator ? 0.004 : 0.0006 + u * 0.0008)),
-      );
-      const flagged = Math.round(n * (rotator ? 0.7 + u * 0.2 : u * 0.08));
-      const first = r.from + Math.floor(span * unit(h3(seed, 1, 2)) * 0.5);
+export function botIps(siteKey, id, opts, retention) {
+  const r = resolveRange(
+    { range: opts.range ?? "7d", from: opts.from, to: opts.to },
+    retention,
+  );
+  const plan = planFor(siteKey, [{ field: "bot", value: id }]);
+  if (!plan) return 0;
+  const vol = totalVolume(plan.model, r.from, r.to);
+  return addressGroups(plan, "ip", 1e6, vol).reduce((n, g) => n + g.size, 0);
+}
+
+export function botSources(siteKey, id, dim, opts, retention) {
+  const r = resolveRange(
+    { range: opts.range ?? "7d", from: opts.from, to: opts.to },
+    retention,
+  );
+  const list = (filters) => {
+    const plan = planFor(siteKey, [{ field: "bot", value: id }, ...filters]);
+    if (!plan) return [];
+    return plan.exact
+      ? topRows(rowsFor(plan, r.from, r.to), dim, 1e6)
+      : analyticTop(plan, [dim], 1e6, totalVolume(plan.model, r.from, r.to))[
+          dim
+        ];
+  };
+  const passed = list([{ field: "outcome", value: "pass" }]);
+  const through = new Map(passed.map((x) => [x.value, x.n]));
+  return (opts.passed ? passed : list([]))
+    .filter((x) => x.value && Math.round(x.n))
+    .map((x) => ({
+      value: String(x.value),
+      n: Math.round(x.n),
+      passed: Math.round(through.get(x.value) ?? 0),
+      org: x.org ?? x.label ?? null,
+      country: x.country ?? null,
+    }));
+}
+
+function analyticShared(plan, vol, r) {
+  const crews = new Map();
+  eachEvent(plan, (tp, ev, x) => {
+    const { cohort } = tp;
+    if (cohort.owner == null || !ev.client) return;
+    const crew = crews.get(cohort.owner) ?? {
+      cohort,
+      members: new Set(),
+      n: 0,
+      blocked: 0,
+      flagged: 0,
+    };
+    const n = vol[tp.t.p] * x;
+    crew.members.add(cohort);
+    crew.n += n;
+    if (ev.outcome === "block") crew.blocked += n;
+    if (ev.type === "redeem" && ev.flags.length) crew.flagged += n;
+    crews.set(cohort.owner, crew);
+  });
+  return [...crews.values()]
+    .filter((crew) => crew.n >= 50)
+    .map(({ cohort, members, n, blocked, flagged }) => {
+      const fp = fpOf(plan.model.k, cohort, 0);
+      const seen = compile(plan.model, [{ field: "fp", value: fp }]);
+      const list = [...members];
       return {
-        fp: encodeFp(model.k, c.i, (seed >>> 0) % Math.max(1, c.U)),
-        ips,
-        n,
-        networks: rotator ? 11 + Math.floor(u * 6) : 1 + Math.floor(u * 2),
-        countries: rotator ? 6 + Math.floor(u * 5) : 1,
-        blocked: Math.round(n * (rotator ? 0.35 : u * 0.03)),
-        flagged,
-        browser: c.browser ?? "",
-        os: c.os ?? "",
-        first,
-        last: Math.min(Date.now(), r.to - Math.floor(span * u * 0.1)),
+        fp,
+        ips: list.reduce((sum, c) => sum + c.U, 0),
+        n: Math.round(n),
+        networks: new Set(list.map((c) => c.asn)).size,
+        countries: new Set(list.map((c) => c.country)).size,
+        blocked: Math.round(blocked),
+        flagged: Math.round(flagged),
+        browser: cohort.browser,
+        os: cohort.os,
+        first: edge(seen, r.from, r.to) ?? r.from,
+        last: edge(seen, r.from, r.to, true) ?? r.to,
       };
     })
-    .sort((a, b) => b.ips - a.ips || b.n - a.n);
+    .sort((a, b) => b.ips - a.ips);
 }
 
 export function insights(siteKey, opts, retention) {
@@ -1023,13 +1215,8 @@ export function insights(siteKey, opts, retention) {
       (h) => h.n,
     ),
     flow: analyticFlow(plan, vol),
-    previousFlow: analyticFlow(plan, prevVol).map((f) => ({
-      ...f,
-      n: Math.round(
-        f.n * (f.outcome === "block" ? 0.8 : f.outcome === "fail" ? 1.15 : 1),
-      ),
-    })),
-    shared: syntheticShared(plan.model, vol, r),
+    previousFlow: analyticFlow(plan, prevVol),
+    shared: analyticShared(plan, vol, r),
     countries: {
       current: analyticTop(plan, ["country"], 250, vol).country,
       previous: analyticTop(plan, ["country"], 250, prevVol).country,
@@ -1096,9 +1283,8 @@ export function eventDetail(siteKey, id) {
   const model = modelFor(siteKey);
   const d = decodeEventId(id);
   if (!model || !d || d.k !== model.k) return null;
-  const t = model.templates[d.j];
-  if (!t?.events[d.e]) return null;
-  const visit = visitAt(model, d.m, d.j, d.s);
+  const visit = visitFor(model, d);
+  if (!visit?.t.events[d.e]) return null;
   if (visit.times[d.e] !== d.ts || d.ts > Date.now()) return null;
   const event = materialize(visit, d.e);
   const window = { from: event.ts - DAY, to: event.ts + DAY };
@@ -1156,6 +1342,26 @@ export function eventDetail(siteKey, id) {
   };
 }
 
+const HOURS_APART = 11;
+
+export function storedTotal(siteKey, days) {
+  const model = modelFor(siteKey);
+  if (!model) return 0;
+  const each = new Float64Array(model.classes.length);
+  eachEvent(compile(model), (tp, _, x) => {
+    each[tp.t.p] += x;
+  });
+  const now = Math.floor(Date.now() / HOUR);
+  let events = 0;
+  for (let h = now - days * 24; h < now; h += HOURS_APART)
+    for (const { i, spans } of model.classes)
+      events +=
+        (overlap(spans, h * HOUR, h * HOUR + HOUR) / HOUR) *
+        hourRate(model, i, h) *
+        each[i];
+  return events * HOURS_APART;
+}
+
 export function solvesByKey(siteKey) {
   const model = modelFor(siteKey);
   if (!model) return { current: 0, previous: 0 };
@@ -1164,12 +1370,36 @@ export function solvesByKey(siteKey) {
   const u = units(plan);
   const sum = (vol) => {
     let x = 0;
-    for (let p = 0; p < P; p++) x += vol[p] * u[p].solved;
+    for (const [p, row] of u.entries()) x += vol[p] * row.solved;
     return Math.round(x);
   };
   return {
     current: sum(totalVolume(model, now - DAY, now + MIN)),
     previous: sum(totalVolume(model, now - 2 * DAY, now - DAY)),
+  };
+}
+
+export function siteActivity(siteKey) {
+  const model = modelFor(siteKey);
+  if (!model) return { solves: 0, status: null };
+  const u = units(compile(model));
+  const now = Date.now();
+  const start = (Math.floor(now / HOUR) - HISTORY_HOURS) * HOUR;
+  const hourly = volumes(model, start, now, HOUR, start, HISTORY_HOURS + 1);
+  const solved = Array.from({ length: HISTORY_HOURS + 1 }, (_, i) => {
+    let x = 0;
+    for (const [p, row] of u.entries())
+      x += hourly[i * u.length + p] * row.solved;
+    return Math.round(x);
+  });
+  const { current: solves } = solvesByKey(siteKey);
+  return {
+    solves,
+    status: siteStatus({
+      solves,
+      history: solved.slice(0, -1),
+      lastHour: solved.findLastIndex((n) => n > 0),
+    }),
   };
 }
 
@@ -1241,5 +1471,202 @@ export function legacyKeyStats(siteKey, chartDuration = "today") {
         rateLimited: s.limited,
       })),
     },
+  };
+}
+
+const HISTORY_DAYS = 90;
+const AWAY = 7 * DAY;
+const edge = (plan, from, to, descending = false) => {
+  let hit = null;
+  scan(plan, from, to, {
+    descending,
+    settled: true,
+    onRow: (_v, _e, ts) => {
+      hit = descending ? Math.max(hit ?? ts, ts) : Math.min(hit ?? ts, ts);
+    },
+    stopAt: (m) =>
+      hit != null &&
+      (descending ? hit >= m * MIN + MAX_SPAN : hit <= (m + 1) * MIN),
+  });
+  return hit;
+};
+
+export async function bots(siteKey, opts, retention, { rules, revisions }) {
+  const r = resolveRange(
+    { range: opts.range ?? "7d", from: opts.from, to: opts.to },
+    retention,
+  );
+  const now = Date.now();
+  const from = opts.from != null ? Math.max(Number(opts.from), r.from) : r.from;
+  const to = Math.min(r.to, now);
+  const today = Math.floor(now / DAY) * DAY;
+  const historyFrom = today - (HISTORY_DAYS - 1) * DAY;
+  const plan = planFor(siteKey, []);
+  const found = new Map();
+  if (plan)
+    eachEvent(plan, (tp, ev, x) => {
+      const id = ev.type === "redeem" ? botId(ev.flags) : null;
+      if (!id) return;
+      if (!found.has(id)) found.set(id, []);
+      found.get(id).push({ tp, ev, x });
+    });
+  const blockers = [...found.keys()].flatMap((id) => {
+    const marks = botMarks(id);
+    const rule = blockedBy(rules, marks);
+    return rule ? [{ id, marks, rule: rule.id, info: rule }] : [];
+  });
+  const times = await blockedSince(revisions, blockers);
+  const loads = new Map();
+  const load = (a, b) => {
+    const id = `${a}:${b}`;
+    if (!loads.has(id)) loads.set(id, totalVolume(plan.model, a, b));
+    return loads.get(id);
+  };
+  const daily =
+    plan &&
+    volumes(plan.model, historyFrom, now, DAY, historyFrom, HISTORY_DAYS);
+  const list = [...found].map(([id, parts]) => {
+    const vol = load(from, to);
+    const blocker = blockers.find((b) => b.id === id);
+    const since = blocker && times.get(id);
+    const seen = compile(plan.model, [{ field: "bot", value: id }]);
+    const mine = (ev) => ev.outcome === "block" && ev.rule === blocker?.rule;
+    const lets = (ev) => ev.outcome === "pass";
+    const sum = (v, test) =>
+      Math.round(
+        parts.reduce(
+          (a, { tp, ev, x }) => a + (test(ev) ? v[tp.t.p] * x : 0),
+          0,
+        ),
+      );
+    const any = () => true;
+    const history = Array.from({ length: HISTORY_DAYS }, (_, i) =>
+      Math.round(
+        parts.reduce(
+          (a, { tp, x }) =>
+            a + daily[i * plan.model.classes.length + tp.t.p] * x,
+          0,
+        ),
+      ),
+    );
+    const guises = new Map();
+    const networks = new Map();
+    const countries = new Set();
+    const cohorts = new Map();
+    let n = 0;
+    let passed = 0;
+    for (const { tp, ev, x } of parts) {
+      const c = tp.cohort;
+      const w = vol[tp.t.p] * x;
+      const through = lets(ev) ? w : 0;
+      n += w;
+      passed += through;
+      countries.add(c.country);
+      cohorts.set(c, (cohorts.get(c) ?? 0) + w);
+      const g = `${c.browser}|${c.os}`;
+      guises.set(g, {
+        browser: c.browser,
+        os: c.os,
+        n: (guises.get(g)?.n ?? 0) + w,
+      });
+      const at = networks.get(c.asn);
+      networks.set(c.asn, {
+        asn: c.asn,
+        org: c.org,
+        n: (at?.n ?? 0) + w,
+        passed: (at?.passed ?? 0) + through,
+      });
+    }
+    const whole = (rows) =>
+      rows
+        .map((row) => ({
+          ...row,
+          n: Math.round(row.n),
+          ...("passed" in row && { passed: Math.round(row.passed) }),
+        }))
+        .filter((row) => row.n)
+        .sort((a, b) => b.n - a.n);
+    const first = edge(seen, historyFrom, now) ?? now;
+    const before = edge(seen, historyFrom, from, true);
+    const start = edge(seen, from, now) ?? now;
+    const nets = whole([...networks.values()]);
+    const last = edge(seen, from, now, true) ?? now;
+    const window = blocker && blockWindow(since, historyFrom, now);
+    const side = (a, b) => {
+      const v = load(a, b);
+      return { n: sum(v, any), passed: sum(v, lets) };
+    };
+    return {
+      id,
+      name: botName(id),
+      marks: botMarks(id),
+      n: Math.round(n),
+      passed: Math.round(passed),
+      ips: Math.round(
+        [...cohorts].reduce(
+          (a, [c, v]) => a + c.U * (1 - Math.exp(-v / c.U)),
+          0,
+        ),
+      ),
+      countries: countries.size,
+      networkCount: nets.length,
+      first,
+      last,
+      before,
+      status:
+        before == null ? "new" : start - before >= AWAY ? "back" : "active",
+      guises: whole([...guises.values()]).slice(0, 5),
+      networks: nets.slice(0, 5),
+      history,
+      block: blocker
+        ? {
+            ...blocker.info,
+            since,
+            from: window.from,
+            stopped: sum(load(window.from, now), mine),
+            last,
+            compare: window.days
+              ? {
+                  days: window.days,
+                  before: side(since - window.days * DAY, since),
+                  after: side(since, since + window.days * DAY),
+                }
+              : null,
+            disguise: null,
+          }
+        : null,
+    };
+  });
+  const seen = list
+    .filter((b) => b.history.some(Boolean))
+    .map((b) => ({ ...b, n: b.history.reduce((a, n) => a + n, 0) }));
+  for (const { id, block } of list) {
+    if (!block) continue;
+    const homes = new Set(found.get(id).map(({ tp }) => tp.cohort.asn));
+    const match = disguisesOf(id, block.since, historyFrom, seen).find((b) =>
+      found.get(b.id).some(({ tp }) => homes.has(tp.cohort.asn)),
+    );
+    if (!match) continue;
+    const { first, n, shared } = match;
+    const v = load(first, now);
+    const passed = found
+      .get(match.id)
+      .reduce(
+        (a, { tp, ev, x }) => a + (ev.outcome === "pass" ? v[tp.t.p] * x : 0),
+        0,
+      );
+    block.disguise = {
+      id: match.id,
+      name: match.name,
+      first,
+      n,
+      passed: Math.round(passed),
+      shared,
+    };
+  }
+  return {
+    range: { from, to },
+    history: { from: historyFrom, days: HISTORY_DAYS },
+    bots: list.filter((b) => b.n > 0).sort((a, b) => b.n - a.n),
   };
 }

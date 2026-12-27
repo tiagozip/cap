@@ -1,4 +1,4 @@
-import { db } from "#db";
+import { db, hgetall } from "#db";
 import { labels } from "./profiles.js";
 
 export const METRIC_FIELDS = {
@@ -70,6 +70,8 @@ export const PRESETS = [
 
 const MAX_CUSTOM = 20;
 const MEMBER_CAP = 5_000;
+const EXACT_MAX = 16;
+const SPILLED = "";
 const CANDIDATES = 100;
 const CACHE_TTL = 5_000;
 const ID = /^[a-z0-9_]{1,48}$/;
@@ -80,9 +82,10 @@ const cache = new Map();
 export async function getMetrics(sk) {
   const hit = cache.get(sk);
   if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.metrics;
+  const raw = await db.get(`metrics:${sk}`);
   let custom = [];
   try {
-    custom = JSON.parse((await db.get(`metrics:${sk}`)) || "[]");
+    custom = JSON.parse(raw || "[]");
   } catch {}
   const metrics = [...PRESETS, ...custom];
   cache.set(sk, { metrics, ts: Date.now() });
@@ -160,18 +163,42 @@ const bucketsOf = (m, now) => {
   };
 };
 
+const seenKey = (base, member) => `ms:${base}:${member}`;
+const hllKey = (base, bucket, member) => `mh:${base}:${bucket}:${member}`;
+
+const hllValue = async (base, member, all) =>
+  Number(
+    await db.send(
+      "PFCOUNT",
+      all.map((b) => hllKey(base, b, member)),
+    ),
+  ) || 0;
+
+async function distinctValue(base, member, all) {
+  const seen = await hgetall(seenKey(base, member));
+  const last = Object.values(seen);
+  if (!last.length || SPILLED in seen) return hllValue(base, member, all);
+  return last.filter((b) => Number(b) >= all.at(-1)).length;
+}
+
+async function spill(base, member, seen, ttl) {
+  const buckets = Map.groupBy(Object.keys(seen), (of) => seen[of]);
+  await Promise.all(
+    [...buckets].flatMap(([bucket, values]) => {
+      const hll = hllKey(base, bucket, member);
+      return [
+        db.send("PFADD", [hll, ...values]),
+        db.send("EXPIRE", [hll, ttl]),
+      ];
+    }),
+  );
+  await db.send("HSET", [seenKey(base, member), SPILLED, "1"]);
+}
+
 async function windowValue(sk, m, member, now) {
   const base = baseOf(sk, m);
   const { all } = bucketsOf(m, now);
-  if (m.count === "distinct")
-    return (
-      Number(
-        await db.send(
-          "PFCOUNT",
-          all.map((b) => `mh:${base}:${b}:${member}`),
-        ),
-      ) || 0
-    );
+  if (m.count === "distinct") return distinctValue(base, member, all);
   const scores = await Promise.all(
     all.map((b) => db.send("ZSCORE", [`mt:${base}:${b}`, member])),
   );
@@ -182,29 +209,67 @@ async function record(sk, m, member, of, now) {
   const base = baseOf(sk, m);
   const { current, ttl } = bucketsOf(m, now);
   const top = `mt:${base}:${current}`;
-  const [size, seen] = await Promise.all([
-    db.send("ZCARD", [top]),
-    db.send("ZSCORE", [top, member]),
-  ]);
-  if (seen == null && Number(size) >= MEMBER_CAP)
-    await db.send("ZPOPMIN", [top, String(Number(size) - MEMBER_CAP + 1)]);
   if (m.count === "events") {
-    await Promise.all([
-      db.send("ZINCRBY", [top, "1", member]),
+    if (Number(await db.send("ZINCRBY", [top, "1", member])) > 1) return null;
+    const [size] = await Promise.all([
+      db.send("ZCARD", [top]),
       db.send("EXPIRE", [top, ttl]),
     ]);
+    if (Number(size) <= MEMBER_CAP) return null;
+    const popped = pairsOf(
+      await db.send("ZPOPMIN", [top, String(Number(size) - MEMBER_CAP + 1)]),
+    );
+    const [back, score] =
+      popped.find(([name]) => name === member) ?? popped.at(-1) ?? [];
+    if (back != null) await db.send("ZINCRBY", [top, String(score), back]);
     return null;
   }
-  const hll = `mh:${base}:${current}:${member}`;
-  const [changed] = await Promise.all([
-    db.send("PFADD", [hll, String(of)]),
-    db.send("EXPIRE", [hll, ttl]),
+  const trim = async (size) => {
+    if (Number(size) >= MEMBER_CAP)
+      await db.send("ZPOPMIN", [top, String(Number(size) - MEMBER_CAP + 1)]);
+  };
+  const key = seenKey(base, member);
+  const [listed, [last, spilled]] = await Promise.all([
+    db.send("ZSCORE", [top, member]),
+    db.send("HMGET", [key, String(of), SPILLED]),
   ]);
-  if (!changed && seen != null) return null;
-  const value = await windowValue(sk, m, member, now);
+  const count = async () => {
+    if (spilled == null) {
+      if (Number(last) === current && listed != null) return null;
+      const [, , seen] = await Promise.all([
+        db.send("HSET", [key, String(of), String(current)]),
+        db.send("EXPIRE", [key, ttl]),
+        hgetall(key),
+      ]);
+      if (!(SPILLED in seen)) {
+        const last = Object.values(seen);
+        const { all } = bucketsOf(m, now);
+        const earlier =
+          last.length === 1 ? await hllValue(base, member, all) : 0;
+        if (last.length <= EXACT_MAX && !earlier)
+          return last.filter((b) => Number(b) >= all.at(-1)).length;
+        await spill(base, member, seen, ttl);
+        return hllValue(base, member, all);
+      }
+    }
+    const hll = hllKey(base, current, member);
+    const changed = await db.send("PFADD", [hll, String(of)]);
+    if (!Number(changed) && listed != null) return null;
+    const [value] = await Promise.all([
+      hllValue(base, member, bucketsOf(m, now).all),
+      db.send("EXPIRE", [hll, ttl]),
+      db.send("EXPIRE", [key, ttl]),
+    ]);
+    return value;
+  };
+  const [value] = await Promise.all([
+    count(),
+    listed == null && db.send("ZCARD", [top]).then(trim),
+  ]);
+  if (value == null) return null;
   await Promise.all([
     db.send("ZADD", [top, "GT", String(value), member]),
-    db.send("EXPIRE", [top, ttl]),
+    listed == null && db.send("EXPIRE", [top, ttl]),
   ]);
   return value;
 }
@@ -258,6 +323,16 @@ const pairsOf = (reply) =>
         reply[i * 2 + 1],
       ]);
 
+async function eventCounts(base, members, buckets) {
+  if (!members.length) return [];
+  const scores = await Promise.all(
+    buckets.map((b) => db.send("ZMSCORE", [`mt:${base}:${b}`, ...members])),
+  );
+  return members.map((_, i) =>
+    scores.reduce((sum, bucket) => sum + (Number(bucket[i]) || 0), 0),
+  );
+}
+
 export async function topValues(sk, m, limit = 10, now = Date.now()) {
   const base = baseOf(sk, m);
   const { all } = bucketsOf(m, now);
@@ -286,13 +361,16 @@ export async function topValues(sk, m, limit = 10, now = Date.now()) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, CANDIDATES)
     .map(([member]) => member);
-  const counted = await Promise.all(
-    candidates.map(async (value) => ({
-      value,
-      count: await windowValue(sk, m, value, now),
-    })),
-  );
-  const top = counted
+  const counts =
+    m.count === "distinct"
+      ? await Promise.all(candidates.map((c) => distinctValue(base, c, all)))
+      : await eventCounts(
+          base,
+          candidates,
+          all.filter((_, i) => Number(sizes[i])),
+        );
+  const top = candidates
+    .map((value, i) => ({ value, count: counts[i] }))
     .filter((r) => r.count > 0)
     .sort((a, b) => b.count - a.count)
     .slice(0, limit);

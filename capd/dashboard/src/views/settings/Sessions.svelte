@@ -3,20 +3,22 @@ import {
   Button,
   Empty,
   Icon,
-  Skeleton,
+  LoadError,
   Tag,
 } from "../../components/cap/index.js";
-import { api, signOut } from "../../lib/api.js";
+import { api } from "../../lib/api.js";
 import { ago, fullFmt, until } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { samples } from "../../lib/samples.js";
-import { toast, undoable } from "../../lib/ui.svelte.js";
+import { confirm, toast } from "../../lib/ui.svelte.js";
 import { device } from "../../polish/instance-settings/device.js";
-import { leave } from "../../polish/settings-b/motion.js";
+import { unfold } from "../../polish/settings-c/motion.js";
+import Ready from "../../polish/settings-c/Ready.svelte";
+import { recall, remember } from "../../polish/settings-c/seen.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
-let sessions = $state(null);
+let sessions = $state(recall("/settings/sessions") ?? null);
 let error = $state("");
-let busy = $state(null);
 
 const currentHash = (() => {
   try {
@@ -27,12 +29,19 @@ const currentHash = (() => {
 })();
 const isCurrent = (s) => !!currentHash && currentHash.endsWith(s.token);
 
-api("GET", "/settings/sessions").then((r) => {
+const load = async () => {
+  const r = await api("GET", "/settings/sessions");
   if (!Array.isArray(r)) {
     error = r?.error || "Couldn't load sessions";
     return;
   }
+  error = "";
   sessions = r.toSorted((a, b) => isCurrent(b) - isCurrent(a));
+};
+
+load();
+$effect(() => {
+  if (sessions) remember("/settings/sessions", $state.snapshot(sessions));
 });
 
 const others = $derived(sessions?.filter((s) => !isCurrent(s)) ?? []);
@@ -55,106 +64,74 @@ const stamp = (s) =>
     .filter(Boolean)
     .join("\n");
 
-const revokeOthers = async () => {
-  const gone = others;
-  if (!gone.length) return;
-  const before = sessions;
-  await Promise.all(gone.map((s) => leave(rowOf(s))));
-  const tokens = new Set(gone.map((s) => s.token));
-  sessions = sessions.filter((s) => !tokens.has(s.token));
-  undoable({
-    message:
-      gone.length === 1
-        ? "Signed out 1 other browser"
-        : `Signed out ${gone.length} other browsers`,
-    commit: async () => {
-      const results = await Promise.all(
-        gone.map((s) => api("POST", "/logout", { session: s.token })),
-      );
-      const failed = gone.filter(
-        (_, i) => results[i]?.success === false || results[i]?.error,
-      );
-      if (!failed.length) return null;
-      const kept = new Set(failed.map((s) => s.token));
-      sessions = before.filter(
-        (s) => kept.has(s.token) || sessions.some((x) => x.token === s.token),
-      );
-      return failed.length === gone.length
-        ? "Couldn't sign out those browsers"
-        : `Couldn't sign out ${failed.length} of them`;
-    },
-    undo: async () => {
-      const now = new Set(sessions.map((s) => s.token));
-      sessions = before.filter((s) => now.has(s.token) || tokens.has(s.token));
-    },
-  });
+let leaving = $state(new Set());
+const end = async (gone) => {
+  const tokens = gone.map((s) => s.token);
+  leaving = new Set([...leaving, ...tokens]);
+  const results = await Promise.all(
+    tokens.map((session) => api("POST", "/logout", { session })),
+  );
+  const ended = new Set(tokens.filter((_, i) => results[i]?.success));
+  leaving = new Set([...leaving].filter((t) => !tokens.includes(t)));
+  sessions = sessions.filter((s) => !ended.has(s.token));
+  return {
+    failed: gone.length - ended.size,
+    reason: results.find((r) => !r?.success)?.error,
+  };
 };
 
-const rowOf = (s) =>
-  document.querySelector(`[data-session="${CSS.escape(s.token)}"]`);
+const revokeOthers = async () => {
+  const count = others.length;
+  const ok = await confirm({
+    title: `Sign out ${count} other browsers?`,
+    message: "They need the admin key to sign in again.",
+    confirmText: "Sign out browsers",
+    danger: true,
+  });
+  if (!ok || !others.length || leaving.size) return;
+  const gone = others;
+  const { failed, reason } = await end(gone);
+  if (!failed) toast(`Signed out ${gone.length} other browsers`);
+  else if (failed === gone.length)
+    toast(reason || "Couldn't sign out those browsers", "error");
+  else
+    toast(
+      `Signed out ${gone.length - failed} browsers, but ${failed} are still signed in`,
+      "error",
+    );
+};
 
 const revoke = async (s) => {
-  const current = isCurrent(s);
-  if (!current) {
-    await leave(rowOf(s));
-    const at = sessions.indexOf(s);
-    if (at < 0) return;
-    sessions = sessions.filter((x) => x.token !== s.token);
-    undoable({
-      message: "Browser signed out",
-      commit: async () => {
-        const res = await api("POST", "/logout", { session: s.token });
-        return res?.success === false || res?.error
-          ? res.error || "Couldn't sign out that browser"
-          : null;
-      },
-      undo: async () => {
-        sessions = sessions.toSpliced(at, 0, s);
-      },
-    });
-    return;
-  }
-  busy = s.token;
-  const res = await api("POST", "/logout", { session: s.token });
-  busy = null;
-  if (current) {
-    signOut();
-    return;
-  }
-  if (res?.success === false || res?.error) {
-    toast(res.error || "Couldn't sign out that browser", "error");
-    return;
-  }
-  sessions = sessions.filter((x) => x.token !== s.token);
-  toast("Browser signed out");
+  if (leaving.has(s.token)) return;
+  const { failed, reason } = await end([s]);
+  if (failed) toast(reason || "Couldn't sign out that browser", "error");
+  else toast("Browser signed out");
 };
 </script>
 
-<Skeleton data={sessions} sample={samples.sessions} {error} empty={sessions?.length === 0} label="Loading sessions">
+<Ready data={sessions} sample={samples.sessions} {error} empty={sessions?.length === 0}>
   {#snippet errorMessage()}
-    <p class="py-5 text-sm text-destructive" role="alert">{error}</p>
+    <LoadError message={error} onretry={load} />
   {/snippet}
   {#snippet emptyMessage()}
-    <Empty art="devices" title="No one is signed in">
-      Browsers show up here after someone signs in.
-    </Empty>
+    <Empty art="devices" title="No one is signed in" />
   {/snippet}
   {#snippet children(rows)}
-    <ul class="flex flex-col divide-y divide-border" aria-label="Signed-in browsers">
+    <ul class="@container flex flex-col divide-y divide-border" aria-label="Signed-in browsers">
       {#each rows as s (s.token)}
         {@const current = isCurrent(s)}
         {@const d = device(s)}
         {@const flag = flagUrl(s.country)}
-        <li data-session={s.token} class="flex items-center gap-3 py-3.5">
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+        <li class="grid" transition:unfold><div class="min-h-0 min-w-0"><div class="flex min-h-13 items-center gap-3 py-2.5">
+          <span class="flex shrink-0 text-muted-foreground" aria-hidden="true">
             {#if d?.phone}
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>
             {:else}
               <Icon name="monitor" size={16} />
             {/if}
           </span>
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p class="flex min-w-0 items-center gap-2 text-sm font-medium">
+          <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-0.5 @2xl:flex-row @2xl:items-baseline">
+            <p class="flex min-w-0 items-center gap-2 text-sm font-medium @2xl:min-w-60">
               {#if d}
                 <span class="truncate">{d.name}</span>
               {:else}
@@ -173,20 +150,21 @@ const revoke = async (s) => {
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy === s.token}
+              class="-me-2.5 shrink-0 text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
               aria-label="Sign out {d?.name ?? 'session'} {s.token}"
+              loading={leaving.has(s.token)}
               onclick={() => revoke(s)}
             >
-              {busy === s.token ? "Signing out" : "Sign out"}
+              Sign out
             </Button>
           {/if}
-        </li>
+        </div></div></li>
       {/each}
     </ul>
-    {#if others.length > 1}
-      <div class="flex justify-end py-4">
-        <Button onclick={revokeOthers}>Sign out other browsers</Button>
+    <Unfold open={others.length > 1}>
+      <div class="flex justify-end py-2.5">
+        <Button size="sm" loading={leaving.size > 1} onclick={revokeOthers}>Sign out other browsers</Button>
       </div>
-    {/if}
+    </Unfold>
   {/snippet}
-</Skeleton>
+</Ready>

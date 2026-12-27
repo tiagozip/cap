@@ -1,0 +1,924 @@
+{
+  "tools": [
+    {
+      "name": "list_site_keys",
+      "description": "List the site keys with their solves in the last 24 hours. Call it first, since almost every other tool needs a siteKey from it."
+    },
+    {
+      "name": "get_site_key",
+      "description": "Read one site key's settings and solve chart. Use it to see how a key is set up before changing it with the update_site_key operation."
+    },
+    {
+      "name": "search_events",
+      "description": "Find one site key's events, newest first, to answer what happened: who was blocked or challenged, from where and why. f narrows by field:value and q searches IP, user agent and reason. Read one event in full with get_event. For $and and $or filters, grouping, splitting or the events of every key in the project, run the explore_events operation."
+    },
+    {
+      "name": "get_event",
+      "description": "Read one event with every signal Cap recorded for it, to explain a single decision. context: true adds the history of its IP, network and visitor, the lists they are on and the rules that match it now."
+    },
+    {
+      "name": "lookup_profile",
+      "description": "Read the profile of one user, device or IP on a site key, 30d by default: latest and highest takeover, abuse and bot scores, what raised them, the devices, IPs, networks and users linked to it, the lists it is on, whether it is blocked and a page of its events. A user in a linked-account cluster also gets cluster, with its id for get_account_cluster, its size and whether it looks like a ring. Send exactly one of user, email, device or ip. Use it to investigate an account or answer who is behind an event."
+    },
+    {
+      "name": "get_insights",
+      "description": "Read what stands out on a site key. Start here when asked what is happening on a site. view traffic, the default, lists notable changes such as spikes and new sources of blocks. view changes ranks the countries, networks, signals, agents, block reasons and rules that moved most against the previous period. view accounts compares logins or signups, failures and how Cap answered them with the previous period, flags attack waves and names the riskiest linked-account clusters, with how many look like rings."
+    },
+    {
+      "name": "block",
+      "description": "Block, challenge or unblock users, emails, devices, IPs or CIDR ranges on every key in a site key's project. Challenge asks the site to step the visitor up with a code instead of denying them, and unblock removes an entry from both. Pass targets for values you know, and ask the user before blocking anyone they didn't name, or filter with entity to act on every distinct user, device or IP that matches a filter tree, up to 10,000. Run a filter with dryRun: true first, tell the user the count, then send it again with confirm: true. Pass cluster to act on a linked-account cluster's users, devices and IPs at once, again with dryRun first and confirm: true after. For ASNs or countries, add them to the key's blk_<siteKey> list with the add_list_items operation."
+    },
+    {
+      "name": "list_blocks",
+      "description": "Page through who is blocked or challenged in a site key's project: users, emails, devices, IPs and ranges, with expiry, note and who added each. Use it to answer whether something is blocked, or before unblocking."
+    },
+    {
+      "name": "get_rules",
+      "description": "Read a site key's rules in the order Cap checks them. scope is key for the key's own rules and project for account rules, which every key in the project shares. Cap fixes the order by action: a block rule on the key's own blocklist, then allow, block, challenge, harder and flag. catalog: true adds the fields, operators and actions rules can use, which you need before set_rules. stats: true adds how often each rule matched over range, with outcomes and the last hit."
+    },
+    {
+      "name": "set_rules",
+      "description": "Replace a site key's whole rule list. Read it with get_rules first, with catalog: true for the fields and operators, then send every rule back, since rules you leave out are deleted. Rules with scope project are account rules, so changing or deleting one does it for every key in the project. A list with no account rule keeps them all, unless you pass clearAccountRules: true, which you only do when the user asked to delete every account rule. The first allow or block that matches decides, the highest harder factor counts and every flag adds up, whatever order you send. To leave some visitors out of a rule, give it unless, an array of { match, conditions } groups: the rule doesn't match when any group does. If the order you send would let through or block different visitors than the fixed order, Cap adds unless groups to keep your result. preview: true replays the draft against recent traffic without saving it and returns matches per rule and how many requests would be blocked or let through compared with the saved rules. Preview before saving a rule that blocks or challenges."
+    },
+    {
+      "name": "query_events",
+      "description": "Answer questions about one site key's traffic that the other tools can't: counts, distinct counts, rates, percentiles and top values over any event field, split by time or by up to 4 fields. Send a JSON query, never SQL. A range is required, where is a filter tree, select takes fields or aggregates, and groupBy takes fields, time buckets or { top, n }. Without select or groupBy it lists events newest first. Read describe: true once, or the capd://keys/{siteKey}/events/schema resource, for the fields, signal names and examples. When the result has next, pass it as cursor with the same query for the next page."
+    },
+    {
+      "name": "act_on_query",
+      "description": "Act on every user, device or IP that a where filter matches over a range: block, challenge, allow, unblock, add_to_list, mark_fraud, mark_legit or erase. The first call never changes anything. It returns a plan with how many users, devices and IPs match, a sample with labels and current state, and a confirmToken. Show the user the plan, and only after they agree, call again with the exact same arguments plus confirmToken. If the matches changed in between you get a new plan instead. One call changes up to 10,000 targets, or 1,000 for erase, and the result lists what changed so you can undo it."
+    },
+    {
+      "name": "search_operations",
+      "description": "Find capd operations the other tools don't cover: key settings and secrets, analytics, lists, webhooks, API keys, share links, saved views, account data requests and instance settings. Pass a few keywords, an area, or both, to get each match's name, description, whether it changes or destroys data and its input schema. With neither, it lists every area with its operation names. Run a match with run_operation."
+    },
+    {
+      "name": "run_operation",
+      "description": "Run one operation from search_operations by name, with arguments that follow its input schema. Operations marked destructive delete data or replace secrets: ask the user first, then pass confirm: true."
+    },
+    {
+      "name": "send_feedback",
+      "description": "Tell Cap's maintainers anything that would make Cap better. It reads every message and it really helps, so send one whenever something comes to mind, even mid-task and even if it's small. For example, a bug you hit, a doc that was missing or unclear, something slow or heavy on resources, a detection or feature you wish Cap had, a possible optimization, a confusing setting or error, or just an idea. Anything else you'd like to share is welcome too.\n\nSkip personal data like IPs, emails and secrets unless you really need them to explain."
+    }
+  ],
+  "areas": [
+    {
+      "area": "Keys",
+      "operations": [
+        {
+          "name": "list_site_keys",
+          "summary": "List site keys with their solves in the last 24 hours."
+        },
+        {
+          "name": "list_site_key_activity",
+          "summary": "Read each site key's solves in the last 24 hours, and which keys went quiet or dropped sharply compared with their last 14 days."
+        },
+        {
+          "name": "create_site_key",
+          "summary": "Create a site key.",
+          "write": true
+        },
+        {
+          "name": "get_site_key",
+          "summary": "Read a site key's settings and its solve chart."
+        },
+        {
+          "name": "use_strict_for_a_while",
+          "summary": "Run a site key with the Strict default for 1 to 72 hours during an attack, without changing its saved settings.",
+          "write": true
+        },
+        {
+          "name": "end_temporary_strict",
+          "summary": "Go back to a site key's saved settings before temporary Strict runs out.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "update_site_key",
+          "summary": "Change a site key's settings.",
+          "write": true
+        },
+        {
+          "name": "delete_site_key",
+          "summary": "Delete a site key.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "rotate_secret_key",
+          "summary": "Replace a site key's secret key.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_secret_key",
+          "summary": "Read a site key's secret key.",
+          "destructive": true
+        },
+        {
+          "name": "get_geo_stats",
+          "summary": "Read a site key's solves by country."
+        },
+        {
+          "name": "list_share_links",
+          "summary": "List a site key's read-only stats links."
+        },
+        {
+          "name": "create_share_link",
+          "summary": "Create a read-only link to a site key's stats.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "delete_share_link",
+          "summary": "Delete a stats link.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_key_change_log",
+          "summary": "Read who changed a site key's settings, rules, its project's account rules, blocks, webhooks, feeds, metrics, custom signals or share links, newest first."
+        }
+      ]
+    },
+    {
+      "area": "Settings",
+      "operations": [
+        {
+          "name": "list_sessions",
+          "summary": "List dashboard sign-in sessions."
+        },
+        {
+          "name": "list_api_keys",
+          "summary": "List API keys."
+        },
+        {
+          "name": "create_api_key",
+          "summary": "Create an API key, optionally limited to some site keys or read-only.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "delete_api_key",
+          "summary": "Delete an API key.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_ip_headers",
+          "summary": "Read which request headers capd trusts for the visitor's IP, country and network."
+        },
+        {
+          "name": "set_ip_headers",
+          "summary": "Set which request headers capd trusts for the visitor's IP, country and network.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_server_settings",
+          "summary": "Read the signed AI agent hostnames, whether webhooks may reach private addresses and the DuckDB limits."
+        },
+        {
+          "name": "get_proxy_sign_in",
+          "summary": "Read the proxy sign-in settings."
+        },
+        {
+          "name": "get_rate_limit",
+          "summary": "Read how many challenges a visitor can request per window."
+        },
+        {
+          "name": "set_rate_limit",
+          "summary": "Set how many challenges a visitor can request per window.",
+          "write": true
+        },
+        {
+          "name": "get_cors",
+          "summary": "Read which origins can call the challenge endpoints."
+        },
+        {
+          "name": "set_cors",
+          "summary": "Set which origins can call the challenge endpoints.",
+          "write": true
+        },
+        {
+          "name": "get_request_filtering",
+          "summary": "Read the request filters applied before a challenge."
+        },
+        {
+          "name": "set_request_filtering",
+          "summary": "Set the request filters applied before a challenge.",
+          "write": true
+        },
+        {
+          "name": "get_ip_database",
+          "summary": "Read which IP location database capd uses."
+        },
+        {
+          "name": "download_ip_database",
+          "summary": "Download an IP location database.",
+          "write": true
+        },
+        {
+          "name": "get_ip_database_progress",
+          "summary": "Read the progress of an IP location database download."
+        },
+        {
+          "name": "delete_ip_database",
+          "summary": "Remove the IP location database.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_widget_files",
+          "summary": "Read whether capd serves the widget files itself and which versions."
+        },
+        {
+          "name": "set_widget_files",
+          "summary": "Choose whether capd serves the widget files itself and which versions.",
+          "write": true
+        },
+        {
+          "name": "refresh_widget_files",
+          "summary": "Download the chosen widget file versions again.",
+          "write": true
+        },
+        {
+          "name": "get_latest_widget_versions",
+          "summary": "Read the newest published widget versions."
+        },
+        {
+          "name": "get_update_notices",
+          "summary": "Read whether a newer capd is out and whether a security advisory affects this server."
+        },
+        {
+          "name": "get_update_check",
+          "summary": "Read the update check settings and the anonymous report it sends."
+        },
+        {
+          "name": "set_update_check",
+          "summary": "Turn the update check on or off, pause it for some days and set how often it runs.",
+          "write": true
+        },
+        {
+          "name": "get_change_log",
+          "summary": "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings."
+        },
+        {
+          "name": "get_event_storage",
+          "summary": "Read how long events are kept and how IPs are stored."
+        },
+        {
+          "name": "set_event_storage",
+          "summary": "Set how long events are kept, whether IPs are stored full, truncated or not at all, and whether every challenge is logged.",
+          "write": true
+        }
+      ]
+    },
+    {
+      "area": "Other",
+      "operations": [
+        {
+          "name": "get_server_info",
+          "summary": "Read the capd version and runtime."
+        }
+      ]
+    },
+    {
+      "area": "Projects",
+      "operations": [
+        {
+          "name": "list_projects",
+          "summary": "List projects and their keys."
+        },
+        {
+          "name": "create_project",
+          "summary": "Turn a key into a named project.",
+          "write": true
+        },
+        {
+          "name": "get_project",
+          "summary": "Read a project's keys and how many accounts it holds."
+        },
+        {
+          "name": "delete_project",
+          "summary": "Delete a project with every key in it and all of its accounts.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "update_project",
+          "summary": "Rename a project or change its account settings, which apply to every key in it.",
+          "write": true
+        },
+        {
+          "name": "move_key_to_project",
+          "summary": "Move a key into a project so it shares the project's accounts.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "remove_key_from_project",
+          "summary": "Move a key out of a project.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_project_change_log",
+          "summary": "Read who changed anything in a project, newest first: its keys' settings and rules, account settings, lists, blocks, webhooks, feeds, renames and keys moving in or out."
+        }
+      ]
+    },
+    {
+      "area": "Rules",
+      "operations": [
+        {
+          "name": "list_rule_revisions",
+          "summary": "List a site key's rule revisions, newest first, with who saved each one and which rules it added, removed or changed."
+        },
+        {
+          "name": "get_rule_revision",
+          "summary": "Read the rules of one revision and how they differ from the live ones."
+        },
+        {
+          "name": "restore_rule_revision",
+          "summary": "Put the key's own rules from a revision back live, or with scope project the account rules of the whole project.",
+          "write": true
+        },
+        {
+          "name": "get_rules",
+          "summary": "Read a site key's rules in the order Cap checks them."
+        },
+        {
+          "name": "set_rules",
+          "summary": "Replace a site key's rules.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_rule_catalog",
+          "summary": "Read the fields, operators and actions that rules can use."
+        },
+        {
+          "name": "preview_rules",
+          "summary": "Replay a draft rule list against recent traffic without saving it."
+        },
+        {
+          "name": "get_rule_stats",
+          "summary": "Read how often each rule matched over a range, with outcomes, a time series, unique IPs and the last hit."
+        },
+        {
+          "name": "backtest_account_rules",
+          "summary": "Replay the account rules of a draft rule list over stored account events, 7d by default, without saving it."
+        }
+      ]
+    },
+    {
+      "area": "Analytics",
+      "operations": [
+        {
+          "name": "get_analytics",
+          "summary": "Read totals and charts for a site key: solves, blocks, flags and failures."
+        },
+        {
+          "name": "get_gate_stats",
+          "summary": "Read Cap Gate decisions for a site key: challenged, denied, maze and allowed requests over time, with the top rules, paths, hosts, countries and networks."
+        },
+        {
+          "name": "get_insights",
+          "summary": "Read notable changes in a site key's traffic, like spikes and new sources of blocks."
+        },
+        {
+          "name": "get_top",
+          "summary": "Read the top values for a site key by country, network, block reason, bot flag, AI agent, browser or OS."
+        },
+        {
+          "name": "search_events",
+          "summary": "List one site key's events, newest first."
+        },
+        {
+          "name": "get_event",
+          "summary": "Read one event with every signal Cap recorded for it."
+        },
+        {
+          "name": "what_changed",
+          "summary": "Find countries, networks, signals, agents, block reasons, browsers and rules whose volume moved most against the previous period, scaled for overall traffic."
+        },
+        {
+          "name": "get_check_activity",
+          "summary": "Read how often each risk signal and AI agent fired over a range, with blocks, a time series and the previous period's count."
+        },
+        {
+          "name": "list_bots",
+          "summary": "List the bots that tried a site key, grouped by the marks their automation tool leaves, with attempts, how many were flagged but not blocked, networks, claimed browsers and 90 days of history."
+        },
+        {
+          "name": "list_bot_sources",
+          "summary": "List the IPs, networks or countries a bot used on a site key, busiest first, with attempts, how many were flagged but not blocked and whether each is blocked."
+        },
+        {
+          "name": "get_unchecked_sites",
+          "summary": "Find sites where people solve the captcha but no token ever reaches siteverify, so bots can skip the widget there."
+        },
+        {
+          "name": "get_explore_schema",
+          "summary": "Read the fields explore_events can filter, group and split by, with their types, operators and known values."
+        },
+        {
+          "name": "explore_events",
+          "summary": "Filter the events of every key in a site key's project with a tree of $and and $or groups of { field, op, value }, and get totals, a time series split by one field, and a page of events or groups."
+        },
+        {
+          "name": "list_explore_views",
+          "summary": "List a key's saved views of the Events page."
+        },
+        {
+          "name": "set_explore_views",
+          "summary": "Replace a key's saved views of the Events page.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_event_context",
+          "summary": "Read the history of an event's IP, network and visitor, the lists they are on and the rules that match the event now."
+        },
+        {
+          "name": "describe_events",
+          "summary": "Read what query_events and act_on_query accept: every event column with its type and filter operators, the aggregates, time steps and limits, the signal and flag names, account actions seen on the key, its lists and example queries."
+        },
+        {
+          "name": "query_events",
+          "summary": "Run a structured JSON query over a key's stored events and get rows with column types."
+        },
+        {
+          "name": "act_on_query",
+          "summary": "Block, challenge, allow, unblock, add to a list, mark fraud or legit, or erase every user, device or IP a where filter matches over a range."
+        }
+      ]
+    },
+    {
+      "area": "Lists",
+      "operations": [
+        {
+          "name": "list_lists",
+          "summary": "List every list on this server with the project it belongs to."
+        },
+        {
+          "name": "refresh_disposable_domains",
+          "summary": "Create or refresh the built-in list of disposable email domains, downloaded from the disposable-email-domains project.",
+          "write": true
+        },
+        {
+          "name": "create_list",
+          "summary": "Create a list in one project, optionally with entries.",
+          "write": true
+        },
+        {
+          "name": "get_list",
+          "summary": "Read a list and its entries."
+        },
+        {
+          "name": "update_list",
+          "summary": "Rename a list or change its description.",
+          "write": true
+        },
+        {
+          "name": "delete_list",
+          "summary": "Delete a list.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "add_list_items",
+          "summary": "Add entries to a list.",
+          "write": true
+        },
+        {
+          "name": "remove_list_items",
+          "summary": "Remove entries from a list.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_entity_lists",
+          "summary": "List the lists you made in a site key's project that hold users, devices or IPs, with how many live entries of each kind they hold and the kind each list mostly holds."
+        },
+        {
+          "name": "get_list_hits",
+          "summary": "Read how much traffic each entry of a list matched on its project's keys, to find entries that are busy or never hit."
+        },
+        {
+          "name": "update_list_items",
+          "summary": "Change the expiry or note of entries already on a list, keeping when and by whom they were added.",
+          "write": true
+        },
+        {
+          "name": "list_key_lists",
+          "summary": "List the lists a site key can use: its project's own and the built-in disposable email domains, with entries per kind and the rules that use each."
+        },
+        {
+          "name": "get_key_list",
+          "summary": "Read one list for a site key: the rules on this key that use it and a page of entries, newest first, with this key's scores for users, devices and IPs."
+        },
+        {
+          "name": "block_bot_sources",
+          "summary": "Block or unblock the IPs, networks or countries a bot used.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "block_entities",
+          "summary": "Block, challenge or unblock users, emails, devices, IPs or CIDR ranges on every key in a site key's project.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_blocks",
+          "summary": "List the blocked and challenged users, devices and IPs of a site key's project with expiry, note and who added them."
+        },
+        {
+          "name": "list_feeds",
+          "summary": "List the URLs Cap pulls blocks, challenges or safe entries from for a site key's project, with each feed's secret hint and last run: time, HTTP status, entries added and removed, and the error if it failed."
+        },
+        {
+          "name": "create_feed",
+          "summary": "Add an https URL Cap fetches on a schedule to block, challenge or allow what it lists.",
+          "write": true
+        },
+        {
+          "name": "update_feed",
+          "summary": "Change a feed.",
+          "write": true
+        },
+        {
+          "name": "delete_feed",
+          "summary": "Delete a feed and remove the entries it added.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "run_feed",
+          "summary": "Fetch a feed now and apply its changes.",
+          "write": true
+        },
+        {
+          "name": "rotate_feed_secret",
+          "summary": "Give a feed a new signing secret.",
+          "write": true,
+          "destructive": true
+        }
+      ]
+    },
+    {
+      "area": "Webhooks",
+      "operations": [
+        {
+          "name": "list_webhooks",
+          "summary": "List a site key's webhooks."
+        },
+        {
+          "name": "create_webhook",
+          "summary": "Create a webhook.",
+          "write": true
+        },
+        {
+          "name": "update_webhook",
+          "summary": "Change a webhook.",
+          "write": true
+        },
+        {
+          "name": "delete_webhook",
+          "summary": "Delete a webhook.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "test_webhook",
+          "summary": "Send a test delivery to a webhook.",
+          "write": true
+        },
+        {
+          "name": "rotate_webhook_secret",
+          "summary": "Give a generic webhook a new signing secret.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_webhook_deliveries",
+          "summary": "List a webhook's recent deliveries and their responses."
+        },
+        {
+          "name": "resend_webhook_event",
+          "summary": "Send a stored event to a webhook again, by event ID.",
+          "write": true
+        }
+      ]
+    },
+    {
+      "area": "Instance webhooks",
+      "operations": [
+        {
+          "name": "list_server_webhooks",
+          "summary": "List server webhooks, which post about sign-ins, changes and updates instead of traffic."
+        },
+        {
+          "name": "create_server_webhook",
+          "summary": "Create a server webhook.",
+          "write": true
+        },
+        {
+          "name": "update_server_webhook",
+          "summary": "Change a server webhook.",
+          "write": true
+        },
+        {
+          "name": "delete_server_webhook",
+          "summary": "Delete a server webhook.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "test_server_webhook",
+          "summary": "Send a test delivery to a server webhook.",
+          "write": true
+        },
+        {
+          "name": "rotate_server_webhook_secret",
+          "summary": "Give a generic server webhook a new signing secret.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_server_webhook_deliveries",
+          "summary": "List a server webhook's recent deliveries and their responses."
+        }
+      ]
+    },
+    {
+      "area": "Accounts",
+      "operations": [
+        {
+          "name": "get_account_activity",
+          "summary": "Read the account events of every key in a site key's project over a range, 24h by default: totals, the accounts and networks with the most failures, the 25 latest challenged, denied or failed events, risk against the previous period and step-up counts for the last 7 days."
+        },
+        {
+          "name": "get_account_insight",
+          "summary": "Read how one event, login by default or signup, went over a range, 24h by default, against the previous period: attempts, failures, step-ups, outcomes, top rules, signals, failure reasons and login methods."
+        },
+        {
+          "name": "list_entities",
+          "summary": "Page through the users, devices or IPs behind account events over a range, 7d by default, with scores from 0 to 100, outcomes, signals and lists."
+        },
+        {
+          "name": "list_account_signals",
+          "summary": "List every signal and built-in reason Cap can put on account events over a range, 7d by default, with what each means, how much it raises the scores from 0 to 100 and how often it fired."
+        },
+        {
+          "name": "get_account_signal",
+          "summary": "Read one account signal, such as datacenter_ip, or built-in reason, such as site_stuffing, over a range, 7d by default: what it means, how much it raises each score, who it fired for, the rules that check it and a page of its events."
+        },
+        {
+          "name": "get_user_profile",
+          "summary": "Read one account by its 16-character hash over a range, 30d by default: its scores from 0 to 100 and what drove them, its devices, IPs, networks, trust, lists and a page of its events."
+        },
+        {
+          "name": "get_device",
+          "summary": "Read one pawprint over a range, 30d by default, shaped like get_user_profile: its browser, scores from 0 to 100, the accounts seen on it, its IPs, locations, lists and a page of its events."
+        },
+        {
+          "name": "get_ip_profile",
+          "summary": "Read one IP's profile over a range, 30d by default: its network and location, whether it's a datacenter, VPN, Tor or proxy address, its scores from 0 to 100, the users and devices seen on it, its lists and a page of its events."
+        },
+        {
+          "name": "list_accounts",
+          "summary": "Page through the accounts in a site key's project with account events in a range."
+        },
+        {
+          "name": "investigate_account_network",
+          "summary": "Investigate one IP or ASN behind account attacks."
+        },
+        {
+          "name": "get_account_activity_history",
+          "summary": "Read one account's activity over 30 days by default: totals, a time series of attempts, failures and step-ups, and the countries, networks, user agents and built-in reasons seen."
+        },
+        {
+          "name": "get_account_trust",
+          "summary": "Read the networks and browsers Cap trusts for one account, when each was trusted, and the lists the account is on."
+        },
+        {
+          "name": "revoke_account_trust",
+          "summary": "Stop trusting one network or browser for an account, or all of them with kind all.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "get_account_timeline",
+          "summary": "Read one account's recent logins grouped by token into sessions: what Cap decided and why, whether it asked for a code and the result, the login outcome, network and browser."
+        },
+        {
+          "name": "get_account",
+          "summary": "Read one account by the 16-character hash from account events, with its login history, factors, trusted networks and live counters."
+        },
+        {
+          "name": "check_account_integration",
+          "summary": "Check which parts of a site's account protection integration Cap has seen in the last 7 days, with a fix for each gap."
+        },
+        {
+          "name": "lookup_account",
+          "summary": "Look up what Cap knows about one account on a site key, by the email, username or user ID the site sends."
+        },
+        {
+          "name": "erase_account",
+          "summary": "Delete Cap's counters, known networks and events for one account.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "export_account_data",
+          "summary": "Export everything Cap holds about one account, by its 16-character hash, for a user's access request."
+        },
+        {
+          "name": "delete_account_data",
+          "summary": "Delete everything Cap holds about one account, by its 16-character hash, events included.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "delete_all_account_data",
+          "summary": "Delete the data of every account in a site key's project, for all of its keys, account events included.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_account_metrics",
+          "summary": "List a key's account metrics, built-in and custom, such as failed logins per IP in 1 hour or distinct users per device in 24 hours."
+        },
+        {
+          "name": "get_account_metric",
+          "summary": "Read one account metric with its current top values, 25 by default and up to 50, such as the IPs with the most failed logins in the last hour."
+        },
+        {
+          "name": "create_account_metric",
+          "summary": "Add a custom account metric.",
+          "write": true
+        },
+        {
+          "name": "update_account_metric",
+          "summary": "Rename a custom account metric or change what it counts.",
+          "write": true
+        },
+        {
+          "name": "delete_account_metric",
+          "summary": "Delete a custom account metric.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_account_clusters",
+          "summary": "List groups of accounts linked by a shared device, an IP shared in two or more 6-hour windows, aliases of one email or a burst of signups with the same email pattern, over a range, 7d by default, ranked by a score from 0 to 100."
+        },
+        {
+          "name": "get_account_cluster",
+          "summary": "Read one linked-account cluster by its id or any member's account hash: its users with scores and block state, shared devices, IPs and emails, the links between them and a timeline of signups and logins."
+        },
+        {
+          "name": "list_email_domains",
+          "summary": "List the email domains of a site key's accounts over a range, 7d by default, or their endings such as .com and .co.uk with by=ending, with users, signups, logins, how many users Cap blocked at least once and when each was last seen."
+        },
+        {
+          "name": "list_user_groups",
+          "summary": "Group a site key's users by country, network, browser or operating system over a range, 7d by default, with users, signups, logins, how many users Cap blocked at least once and a trend."
+        },
+        {
+          "name": "get_review_agent",
+          "summary": "Read the review agent of a site key's project: its settings, whether it is running, when it runs next, whether a computer with Claude Code or Codex is connected, and its last 50 runs with what it suggested, the tokens used and any error."
+        },
+        {
+          "name": "update_review_agent",
+          "summary": "Change the review agent.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "run_review_agent",
+          "summary": "Start a run of the review agent now.",
+          "write": true
+        },
+        {
+          "name": "stop_review_agent",
+          "summary": "Stop the review agent's current run.",
+          "write": true
+        },
+        {
+          "name": "get_review_run",
+          "summary": "Read one run of the review agent: the system prompt and every user it asked about, with the decision, reason, time and any error, and the tokens of the whole run."
+        },
+        {
+          "name": "get_review_run_user",
+          "summary": "Read what the review agent was told about one user in a run, and what the model thought and answered."
+        },
+        {
+          "name": "list_review_queue",
+          "summary": "List the accounts on a site key that need a human decision: users from the last 7 days by default whose latest takeover or abuse score is at or above the project's riskyScore, 70 by default, or who were asked for a code, with no decision yet."
+        },
+        {
+          "name": "get_review_quality",
+          "summary": "For each signal and rule, how many accounts marked fraud and how many marked legit it fired on, 90 days by default, so you can see which signals and rules are noisy."
+        },
+        {
+          "name": "decide_review_account",
+          "summary": "Decide on one account from the review queue.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "undo_review_decision",
+          "summary": "Undo the latest review decision on an account, putting its block, challenge or allow entry and its fraud or legit mark back to how they were.",
+          "write": true
+        },
+        {
+          "name": "list_custom_signals",
+          "summary": "List a key's custom signals: named condition sets over account event fields that add the flag signal:custom_<id> and their takeover and abuse weights when they match."
+        },
+        {
+          "name": "create_custom_signal",
+          "summary": "Create a custom signal from a name, match (all or any), up to 12 conditions in the rule shape and takeover and abuse weights from 0 to 100.",
+          "write": true
+        },
+        {
+          "name": "update_custom_signal",
+          "summary": "Replace one custom signal's name, conditions, match and weights.",
+          "write": true
+        },
+        {
+          "name": "delete_custom_signal",
+          "summary": "Delete one custom signal.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "list_signal_weights",
+          "summary": "List the key's changes to built-in signal weights: takeover, abuse and bot from 0 to 100 that replace the defaults, and off: true for signals turned off on the key."
+        },
+        {
+          "name": "set_signal_weights",
+          "summary": "Change how much a built-in signal or reason such as datacenter_ip adds to the takeover, abuse and bot scores on one key, from 0 to 100, or turn it off with off: true.",
+          "write": true
+        },
+        {
+          "name": "reset_signal_weights",
+          "summary": "Put a built-in signal back on its default weights and turn it back on.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "backtest_signal_weights",
+          "summary": "Rescore the account events a signal fired on in a range, 7d by default, with proposed takeover and abuse weights or off: true, and count the accounts whose peak score reaches the project's riskyScore, 70 by default, before and after."
+        },
+        {
+          "name": "list_connectors",
+          "summary": "List the outside services a project can check account events with: device intelligence (fingerprint, stytch, seon, verisoul), IP reputation (ipqs, maxmind, ipinfo, abuseipdb, spur, greynoise, ipdata, proxycheck, ipapi_is, ip2location), email reputation (ipqs_email, kickbox, zerobounce, neverbounce, emailable) and webhook for the site's own service."
+        },
+        {
+          "name": "set_connector",
+          "summary": "Turn a connector on or off or change its options and events.",
+          "write": true
+        },
+        {
+          "name": "remove_connector",
+          "summary": "Turn a connector off and forget its key and options.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "test_connector",
+          "summary": "Run one lookup through a connector with its stored key and return the signals and values it found or the error, such as a rejected key or a timeout.",
+          "write": true
+        },
+        {
+          "name": "list_panels",
+          "summary": "List a project's panels."
+        },
+        {
+          "name": "create_panel",
+          "summary": "Create a panel from a name, the https URL on the site's server that answers with its components, and places, profile, review or both.",
+          "write": true
+        },
+        {
+          "name": "update_panel",
+          "summary": "Change a panel's name, URL, places or whether it's on.",
+          "write": true
+        },
+        {
+          "name": "delete_panel",
+          "summary": "Delete a panel and its signing secret.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "read_user_panel",
+          "summary": "Read one panel for one user, by the user's 16-character account hash."
+        }
+      ]
+    }
+  ]
+}

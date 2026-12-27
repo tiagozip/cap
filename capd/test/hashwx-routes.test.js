@@ -32,6 +32,7 @@ if (!redisAvailable) {
     "../src/cap.js"
   );
   const { db } = await import("../src/db.js");
+  const { strictConfig } = await import("../src/strict.js");
   const { hashwxReady, hashwxSeed, hashwxHash, hashwxTarget } = await import(
     "capjs-core"
   );
@@ -155,6 +156,39 @@ if (!redisAvailable) {
       expect(seen.size).toBe(SUB_CHALLENGES);
     });
 
+    test("temporary Strict raises the difficulty and ends on its own", async () => {
+      const until = async (ms) => {
+        await db.send("HSET", [`key:${SITE_KEY}`, "strictUntil", String(ms)]);
+        invalidateKeyCache(SITE_KEY);
+        return (await mint()).challenges.reduce(
+          (n, c) => n + (c.payload?.d ?? 0),
+          0,
+        );
+      };
+      expect(await until(Date.now() + 60_000)).toBe(3_000_000);
+      const saved = JSON.parse(
+        await db.send("HGET", [`key:${SITE_KEY}`, "config"]),
+      );
+      expect(saved.hashwxDifficulty).toBe(DIFFICULTY);
+      expect(await until(Date.now() - 1)).toBe(DIFFICULTY);
+      await db.send("HDEL", [`key:${SITE_KEY}`, "strictUntil"]);
+      invalidateKeyCache(SITE_KEY);
+    });
+
+    test("temporary Strict never makes a key easier or changes its puzzle", () => {
+      const harder = strictConfig({
+        protocol: "hashwx",
+        hashwxDifficulty: 4_500_000,
+      });
+      expect(harder.hashwxDifficulty).toBe(4_500_000);
+      expect(harder.challengeCount).toBe(240);
+      expect(harder.behavior).toBe("block");
+      const sha = strictConfig({ protocol: "sha256-pow" });
+      expect(sha.protocol).toBe("sha256-pow");
+      expect(sha.challengeCount).toBe(240);
+      expect(strictConfig({ challengeCount: 400 }).challengeCount).toBe(500);
+    });
+
     test("accepts valid solutions and issues a token", async () => {
       const body = await mint();
       const res = await redeem({
@@ -275,7 +309,7 @@ if (!redisAvailable) {
       );
       await seedKey({ protocol: "hashwx", hashwxDifficulty: 999_999_999 });
       expect((await mint()).challenges[0].payload.d).toBe(
-        5_000_000 / SUB_CHALLENGES,
+        22_500_000 / SUB_CHALLENGES,
       );
       await seedKey({
         protocol: "hashwx",

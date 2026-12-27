@@ -1,7 +1,6 @@
 <script>
-import { tick, untrack } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import { cubicOut } from "svelte/easing";
-import { slide } from "svelte/transition";
 import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Button,
@@ -9,13 +8,7 @@ import {
   Icon,
   Segmented,
 } from "../../components/cap/index.js";
-import {
-  Card,
-  CopyCheck,
-  createReceipt,
-  PasswordEye,
-  SlidingTabs,
-} from "../../components/ui/index.js";
+import { Card, PasswordEye, SlidingTabs } from "../../components/ui/index.js";
 import { api, qs, url } from "../../lib/api.js";
 import { reasonLabel } from "../../lib/catalog.svelte.js";
 import { latency } from "../../lib/format.js";
@@ -41,6 +34,7 @@ import {
 } from "./embeds.js";
 import Handoff from "./Handoff.svelte";
 import { mcpSetupPrompt, setupPrompt } from "./prompt.js";
+import SetupCap from "./SetupCap.svelte";
 import {
   closeSetup,
   setup,
@@ -74,17 +68,6 @@ const TABS = [
   { id: "api", label: "API", icon: apiIcon },
   { id: "mcp", label: "MCP", icon: mcpIcon },
 ];
-const curlCopied = createReceipt(2000);
-const copyCurl = async () => {
-  const value = await loadSecret();
-  if (!value) return;
-  try {
-    await navigator.clipboard.writeText(verifyCurl(value));
-  } catch {
-    return;
-  }
-  curlCopied.mark();
-};
 const TAB_KEY = "cap_setup_tab";
 let tab = $state(
   (() => {
@@ -96,8 +79,6 @@ let tab = $state(
     }
   })(),
 );
-let tabSwitched = $state(false);
-let paneHeight = $state(0);
 const pickTab = (id) => {
   try {
     localStorage.setItem(TAB_KEY, id);
@@ -115,7 +96,6 @@ const verifyCurl = (value) => `curl -X POST ${endpointOf(siteKey)}siteverify \\
   -d '{"secret": "${value}", "response": "<cap-token>"}'`;
 
 let framework = $state(savedFramework());
-let frameworkSwitched = $state(false);
 const component = $derived(
   framework === "html"
     ? null
@@ -138,10 +118,8 @@ let lang = $state(
     }
   })(),
 );
-let langSwitched = $state(false);
 const server = $derived(verifySnippet(lang, location.origin));
 const pickLang = (value) => {
-  langSwitched = true;
   try {
     localStorage.setItem(LANG_KEY, value);
   } catch {}
@@ -154,23 +132,6 @@ const envHtml = $derived(
   `<span class="text-muted-foreground">CAP_SECRET=</span><span class="${shown ? "" : "blur-[5px] select-none"} transition-[filter] duration-200">${shown ? entry.value : "sk-q9Xv2LmT8rWz4KcN7bHd1sYf"}</span>`,
 );
 
-const done = $derived(stepsDone(counts));
-const current = $derived(done.indexOf(false));
-let statusMoved = $state(false);
-let seenStep = null;
-$effect(() => {
-  if (!counts) return;
-  if (seenStep !== null && current !== seenStep) statusMoved = true;
-  seenStep = current;
-});
-const finished = $derived(current === -1);
-
-const STATUS = [
-  "Waiting for the first challenge…",
-  "Challenge issued, waiting for a solve…",
-  "Solved, waiting for your server to check the token…",
-];
-
 const STEPS = [
   "Add the widget to your page",
   "Solve it once",
@@ -178,23 +139,28 @@ const STEPS = [
 ];
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const reveal = (node) =>
-  slide(node, { duration: calm.matches ? 0 : 320, easing: cubicOut });
-const grow = (node) =>
-  slide(node, { duration: calm.matches ? 0 : 520, easing: cubicOut });
+const reached = $derived(stepsDone(counts).filter(Boolean).length);
+const done = $derived(STEPS.map((_, i) => i < reached));
+const current = $derived(done.indexOf(false));
+const finished = $derived(!!counts && current === -1);
+
+const STATUS = [
+  "Waiting for the first challenge…",
+  "Challenge issued, waiting for a solve…",
+  "Solved, waiting for your server to check the token…",
+  "Your server checked the token",
+];
+
 const shrink = (node) => {
   const h = node.offsetHeight;
   return calm.matches
     ? { duration: 0 }
     : {
-        duration: 520,
+        duration: 180,
         easing: cubicOut,
         css: (t) => `height:${t * h}px;opacity:${t * t};overflow:hidden`,
       };
 };
-const collapse = (node) =>
-  slide(node, { duration: calm.matches ? 0 : 200, easing: cubicOut });
-
 const announce = $derived(
   finished
     ? "Setup complete. Your server verified its first token."
@@ -246,6 +212,13 @@ const receiptText = (i, e) => {
 const HINTS = {
   token_not_found: "Each token can only be checked once.",
   token_expired: "Tokens expire 2 hours after solving.",
+  secret_missing: "Send it as secret.",
+  secret_wrong: "Copy the secret above into your server again.",
+  secret_is_site_key: "The secret starts with sk-.",
+  secret_not_a_secret:
+    "Secrets start with sk-. Check that it isn't the admin key or an API key.",
+  token_missing: "Send the form's cap-token field as response.",
+  token_other_key: "The form and your server use different site keys.",
 };
 
 const lowerFirst = (t) =>
@@ -256,25 +229,25 @@ const problemText = $derived(
     ? ""
     : problem.step === 1
       ? `Cap rejected a solve: ${lowerFirst(reasonLabel(problem.event.reason))}.`
-      : `Your server reached Cap, but the token was rejected: ${lowerFirst(reasonLabel(problem.event.reason))}.${HINTS[problem.event.reason] ? ` ${HINTS[problem.event.reason]}` : ""}`,
+      : `Your server reached Cap, but the check failed: ${lowerFirst(reasonLabel(problem.event.reason))}.${HINTS[problem.event.reason] ? ` ${HINTS[problem.event.reason]}` : ""}`,
 );
 
 async function inspect() {
   for (const i of [0, 1]) {
-    if (done[i] && receipts[i] === null)
+    if (reached > i && receipts[i] === null)
       receipts[i] =
         (await newest([`type:${TYPES[i]}`, "outcome:pass"])) ?? false;
   }
-  if (current !== 1 && current !== 2) {
+  if (reached !== 1 && reached !== 2) {
     problem = null;
     return;
   }
   if (Date.now() - problemAt < 5000) return;
   problemAt = Date.now();
-  const e = await newest([`type:${TYPES[current]}`, "-outcome:pass"]);
+  const e = await newest([`type:${TYPES[reached]}`, "-outcome:pass"]);
   problem =
     e?.reason && Date.now() - e.ts < RECENT
-      ? { step: current, event: e }
+      ? { step: reached, event: e }
       : null;
 }
 
@@ -282,7 +255,7 @@ let inspecting = false;
 $effect(() => {
   if (!counts) return;
   untrack(() => {
-    seenDone ??= [...done];
+    seenDone ??= stepsDone(counts);
     if (startedDone !== false || inspecting) return;
     inspecting = true;
     inspect().finally(() => {
@@ -298,18 +271,14 @@ const go = (route) => {
 
 const dismiss = () => closeSetup(siteKey);
 
+onDestroy(() => {
+  if (finished) dismiss();
+});
+
 const review = () => {
   dismiss();
   go({ view: "key", siteKey, tab: "protection" });
 };
-
-const took = $derived.by(() => {
-  const created = Number(app.key?.created);
-  if (!finished || !created) return "";
-  const minutes = Math.max(1, Math.round((Date.now() - created) / 60_000));
-  if (minutes > 120) return "";
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
-});
 
 let closeButton = $state(null);
 $effect(() => {
@@ -339,13 +308,13 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
 {#snippet agentStack()}
   <span class="flex items-center gap-1">
     {#each ["codex", "claude", "cursor"] as id}
-      <AgentIcon {id} size={14} />
+      <AgentIcon {id} size={14} class="grayscale" />
     {/each}
   </span>
 {/snippet}
-{#snippet manualIcon()}<Icon name="code" size={16} class="max-sm:hidden" />{/snippet}
-{#snippet apiIcon()}<Icon name="key" size={16} class="max-sm:hidden" />{/snippet}
-{#snippet mcpIcon()}<AgentIcon id="mcp" size={16} class="opacity-80 max-sm:hidden" />{/snippet}
+{#snippet manualIcon()}<Icon name="code" size={16} class="max-sm:-me-1.5 max-sm:w-0 max-sm:opacity-0" />{/snippet}
+{#snippet apiIcon()}<Icon name="key" size={16} class="max-sm:-me-1.5 max-sm:w-0 max-sm:opacity-0" />{/snippet}
+{#snippet mcpIcon()}<AgentIcon id="mcp" size={16} class="opacity-80 max-sm:-me-1.5 max-sm:w-0! max-sm:opacity-0" />{/snippet}
 
 {#if !hidden && startedDone === false}
   {#snippet tick(size, draw)}
@@ -356,37 +325,25 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
   {#snippet body()}
     <p class="sr-only" role="status">{announce}</p>
     {#if finished}
-      <div class="flex flex-col items-center gap-4 px-6 py-10 text-center" in:grow>
-        <div class="relative grid size-12 place-items-center" aria-hidden="true">
-          <span class="ring"></span>
-          <span class="badge grid size-12 place-items-center rounded-full bg-success text-background">
-            {@render tick(22, true)}
-          </span>
-        </div>
-        <div class="copy flex flex-col gap-1.5">
-          <h2 id="onboardTitle" class="text-base font-semibold text-balance">Your first token is verified</h2>
-          <p class="max-w-md text-sm text-pretty text-muted-foreground">
-            {took ? `Set up in ${took}.` : "Your form is protected."} {plain ? "The overview fills in as people use it." : "The charts below fill in as people use it."}
-          </p>
-        </div>
-        <div class="cta flex flex-wrap justify-center gap-2">
+      <div class="flex flex-col items-center px-6 py-12 text-center">
+        <div style:--cap="5rem"><SetupCap fill={1} reveal /></div>
+        <h2 id="onboardTitle" class="mt-5 text-xl font-semibold text-balance">Your first token is verified</h2>
+        <div class="mt-6 flex flex-wrap justify-center gap-2">
           <Button variant="primary" bind:ref={closeButton} onclick={dismiss}>Close setup</Button>
           <Button onclick={review}>Review protection</Button>
         </div>
       </div>
     {:else}
-      <div out:shrink>
+      <div>
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 {plain ? 'px-4 pt-4 sm:px-5' : 'px-3 pt-2.5 pb-3.5 sm:px-4'}">
-        <div class="flex flex-col gap-1">
-          <h2 id="onboardTitle" class="text-lg font-semibold">Set up this key</h2>
-          <p class="text-sm text-pretty text-muted-foreground">Add Cap to your site in a few minutes.</p>
-        </div>
-        <div class="flex gap-2">
-          <Button size="sm" onclick={skip}>Skip setup</Button>
-          <Button size="sm" href="https://trycap.dev/guide/capd/" target="_blank" rel="noreferrer"><Icon name="book" size={15} />Read docs</Button>
+        <h2 id="onboardTitle" class="text-lg font-semibold">Set up this key</h2>
+        <div class="flex gap-1 max-sm:-ms-2.5">
+          <Button variant="ghost" size="sm" onclick={skip}>Skip setup</Button>
+          <Button variant="ghost" size="sm" href="https://trycap.dev/guide/capd/" target="_blank" rel="noreferrer"><Icon name="book" size={15} />Read docs</Button>
         </div>
       </div>
-      <div class={plain ? "" : "rounded-lg bg-background pb-4"}>
+      <div class={plain ? "" : "rounded-lg bg-background lg:grid lg:grid-cols-[minmax(0,1fr)_14rem] xl:grid-cols-[minmax(0,1fr)_17rem]"}>
+      <div class="min-w-0 {plain ? '' : 'pb-3'}">
       <div class="px-4 pt-4 sm:px-5">
         <SlidingTabs
           label="Setup"
@@ -396,41 +353,43 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
             (v) => {
               if (!v || v === tab) return;
               tab = v;
-              tabSwitched = true;
               pickTab(v);
             }
           }
-          icons="all"
-          class="inline-flex max-w-full rounded-full bg-foreground/[0.045] p-1"
-          pillClass="rounded-full bg-foreground/[0.07] shadow-[inset_0_0_0_1px_var(--border)]"
-          tabClass="flex h-8 items-center gap-2 rounded-full ps-[9px] pe-3 text-sm font-medium sm:pe-3.5"
+          class="inline-flex max-w-full rounded-lg bg-track p-0.5"
+          pillClass="rounded-md"
+          tabClass="flex h-8 items-center rounded-md px-3 text-sm font-medium"
         />
       </div>
       <div class="mt-4 overflow-hidden">
-      <div class="panel overflow-hidden" class:sized={tabSwitched} style:height={paneHeight ? `${paneHeight}px` : null}>
-      <div bind:clientHeight={paneHeight}>
+      <div class="overflow-hidden">
+      <div class="pb-1">
       {#key tab}
-      <div class:swap={tabSwitched}>
+      <div>
       {#if tab === "agent"}
         <div class="px-4 sm:px-5"><Handoff prompt={agentPrompt} secret /></div>
       {:else if tab === "mcp"}
-        <div class="px-4 sm:px-5"><Handoff prompt={mcpPrompt} /></div>
+        <div class="px-4 sm:px-5">
+          <Handoff prompt={mcpPrompt}>
+            <Button variant="link" class="text-muted-foreground {plain ? 'w-full justify-start' : 'max-sm:w-full max-sm:justify-start sm:ms-auto'} [@media(hover:hover)]:hover:text-foreground" onclick={() => go({ view: "settings", section: "api" })}>Open API and MCP</Button>
+          </Handoff>
+        </div>
       {:else if tab === "api"}
         <div class="flex flex-col gap-3 px-4 sm:px-5">
-          <div class="relative rounded-xl bg-foreground/[0.045] py-3.5 ps-4 pe-12">
-            <pre class="overflow-x-auto font-mono text-[13px] leading-6 text-muted-foreground">{verifyCurl(shown ? entry.value : "sk-••••••••")}</pre>
-            <button
-              type="button"
-              class="absolute top-2 end-2 grid size-8 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none transition-[scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-95 [@media(hover:hover)]:hover:bg-foreground/8 [@media(hover:hover)]:hover:text-foreground"
-              aria-label="Copy command"
-              onclick={copyCurl}
-            >
-              <CopyCheck copied={curlCopied.copied} size={16} />
-              <span class="sr-only" role="status">{curlCopied.copied ? "Copied" : ""}</span>
-            </button>
-          </div>
+          <CodeBlock
+            class="min-w-0"
+            filename="Terminal"
+            language="sh"
+            download={false}
+            lineNumbers={false}
+            code={verifyCurl(shown ? entry.value : "sk-••••••••")}
+            copyText={async () => {
+              const value = await loadSecret();
+              return value ? verifyCurl(value) : null;
+            }}
+          />
           <div class="flex flex-wrap gap-2">
-            <div class="flex h-9 min-w-0 flex-1 basis-64 items-center gap-2 rounded-lg bg-foreground/[0.045] ps-3 pe-1">
+            <div class="flex h-9 min-w-0 flex-1 basis-64 items-center gap-2 rounded-lg border border-border ps-3 pe-1">
               <span class="shrink-0 text-sm text-muted-foreground">Secret key</span>
               <span class="min-w-0 flex-1 truncate font-mono text-[13px]">{shown ? entry.value : "sk-••••••••••••••••••••••••••••••••"}</span>
               <button
@@ -452,9 +411,9 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
         {#each STEPS as step, i}
           {@const isDone = done[i]}
           {@const active = i === current}
-          <li class="step relative flex gap-3 pb-4" class:last={i === STEPS.length - 1} class:filled={isDone}>
+          <li class="step relative flex gap-3 {i === STEPS.length - 1 ? 'pb-1' : 'pb-4'}" class:last={i === STEPS.length - 1} class:filled={isDone}>
             <span
-              class="mark relative z-10 transition-colors duration-200 grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums
+              class="mark relative z-10 grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums
                 {isDone ? 'bg-success text-background' : active ? 'text-foreground' : 'border-2 border-foreground/10 text-muted-foreground'}"
               class:landed={isDone && !seenDone?.[i]}
               aria-hidden="true"
@@ -473,10 +432,10 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                 {step}<span class="sr-only">{isDone ? ", done" : active ? ", waiting for this" : ""}</span>
               </h3>
               {#if isDone && receiptText(i, receipts[i])}
-                <p class="receipt -mt-1.5 truncate text-[13px] text-muted-foreground" class:fresh={!seenDone?.[i]}>{receiptText(i, receipts[i])}</p>
+                <p class="-mt-1.5 truncate text-[13px] text-muted-foreground">{receiptText(i, receipts[i])}</p>
               {/if}
               {#if active && problemText}
-                <div class="problem flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-pretty text-foreground" role="status" in:reveal out:collapse>
+                <div class="problem flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-pretty text-foreground" role="status">
                   <Icon name="info" size={15} class="mt-0.5 shrink-0 text-warning-ink" />
                   <span class="min-w-0 flex-1">{problemText} <button type="button" class="rounded-sm font-medium underline underline-offset-2 duration-150 [@media(hover:hover)]:hover:text-warning-ink" onclick={() => {
                     onnavigate?.();
@@ -485,7 +444,7 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                 </div>
               {/if}
               {#if active}
-                <div class="body flex min-w-0 flex-col gap-2" in:reveal out:collapse>
+                <div class="body flex min-w-0 flex-col gap-2">
                 {#if i === 0}
                   <p class="text-sm text-pretty text-muted-foreground">
                     {framework === "html" ? "Paste this into your page, with the widget inside your form." : "Install the widget, then add it to your form."}
@@ -497,12 +456,11 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                     options={FRAMEWORKS}
                     bind:value={framework}
                     onchange={(id) => {
-                      frameworkSwitched = true;
                       saveFramework(id);
                     }}
                   />
                   {#key framework}
-                    <div class="flex min-w-0 flex-col gap-2" class:swap={frameworkSwitched}>
+                    <div class="flex min-w-0 flex-col gap-2">
                       {#if component}
                         <CodeBlock class="min-w-0" filename="Terminal" language="sh" download={false} lineNumbers={false} code={installCommand(widgetFiles)} />
                         <CodeBlock class="min-w-0" filename={component.filename} language={component.language} download={false} code={component.code} html={highlight(component.code)} />
@@ -527,6 +485,9 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                 {:else}
                   <p class="text-sm text-pretty text-muted-foreground">
                     Send the token to /siteverify with your secret key, and only accept the form when <code class="font-mono text-[0.9em] text-foreground">success</code> is true.
+                    {#if app.key?.config && !app.key.config.blockAutomatedBrowsers}
+                      This key lets {app.key.config.obviousBots === "block" ? "disguised bots" : "bots"} in, and lists what gave them away in <code class="font-mono text-[0.9em] text-foreground">riskFlags</code>.
+                    {/if}
                     {#if counts?.solved}
                       <span class="text-foreground tabular-nums">{counts.solved}</span> {counts.solved === 1 ? "token is" : "tokens are"} waiting for your server.
                     {/if}
@@ -563,7 +524,7 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                   {/if}
                   <Segmented label="Server language" size="sm" class="self-start" options={LANGS} bind:value={lang} onchange={pickLang} />
                   {#key lang}
-                    <div class="grid min-w-0" class:swap={langSwitched}>
+                    <div class="grid min-w-0">
                       <CodeBlock class="min-w-0" filename={server.filename} language={server.language} download={false} code={server.code} html={highlight(server.code)} />
                     </div>
                   {/key}
@@ -581,14 +542,22 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
       </div>
       </div>
       </div>
-      <div class="flex items-center gap-2.5 text-sm {plain ? 'mt-4 min-h-12 border-t border-foreground/10 px-4 py-3 sm:px-5' : 'min-h-11 px-3 py-2.5 sm:px-4'}" role="status">
-        {#if problemText && tab !== "manual"}
-          <Icon name="info" size={15} class="shrink-0 text-warning-ink" />
-          <span class="min-w-0 flex-1 text-pretty">{problemText}</span>
-        {:else}
-          <span class="pulse relative size-2 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
-          {#key current}<span class="min-w-0 flex-1 text-success-ink" class:status={statusMoved}>{STATUS[current]}</span>{/key}
-        {/if}
+      <aside
+        class="flex items-center gap-3 border-t border-border px-4 py-3 text-sm sm:px-5 {plain ? 'mt-3' : 'lg:flex-col lg:justify-center lg:gap-5 lg:border-s lg:border-t-0 lg:px-6 lg:py-8 lg:text-center'}"
+        role="status"
+      >
+        <div class="shrink-0 [--cap:2.5rem] {plain ? '' : 'lg:[--cap:4.5rem]'}"><SetupCap fill={reached / STEPS.length} /></div>
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5 {plain ? '' : 'lg:flex-none'}">
+          {#if problemText && tab !== "manual"}
+            <p class="flex items-start gap-1.5 text-pretty text-start"><Icon name="info" size={15} class="mt-0.5 shrink-0 text-warning-ink" />{problemText}</p>
+          {:else}
+            <p class="font-medium text-pretty">{progress?.lost ? "Can't check for solves, trying again…" : STATUS[current < 0 ? STEPS.length : current]}</p>
+            {#if receiptText(current - 1, receipts[current - 1])}
+              <p class="text-pretty text-muted-foreground tabular-nums">{receiptText(current - 1, receipts[current - 1])}</p>
+            {/if}
+          {/if}
+        </div>
+      </aside>
       </div>
       </div>
     {/if}
@@ -597,7 +566,7 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
     {#if plain}
       <div role="region" aria-labelledby="onboardTitle">{@render body()}</div>
     {:else}
-      <Card id="setup-checklist" tabindex="-1" variant="layered" role="region" aria-labelledby="onboardTitle" class="scroll-mt-20 overflow-hidden outline-none">
+      <Card variant="layered" role="region" aria-labelledby="onboardTitle" class="overflow-hidden">
         {@render body()}
       </Card>
     {/if}
@@ -632,98 +601,18 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
     transform: scaleY(1);
   }
 
-  .pulse::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: inherit;
-    opacity: 0;
-  }
-
-  .ring {
-    position: absolute;
-    inset: 0;
-    border: 1.5px solid var(--success);
-    border-radius: 50%;
-    opacity: 0;
-  }
-
   @media (prefers-reduced-motion: no-preference) {
     .step:not(.last)::after {
-      transition: transform 480ms cubic-bezier(0.2, 0.7, 0.3, 1) 140ms;
+      transition: transform 180ms var(--ease-out) 80ms;
     }
 
     .landed {
-      animation: settle 460ms cubic-bezier(0.34, 1.4, 0.64, 1);
+      animation: settle 250ms var(--spring);
     }
 
     .tick.draw path {
       stroke-dasharray: 1;
-      animation: draw 320ms cubic-bezier(0.65, 0, 0.35, 1) 90ms both;
-    }
-
-    .badge {
-      animation: land 560ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
-    }
-
-    .badge .tick.draw path {
-      animation-duration: 380ms;
-      animation-delay: 220ms;
-    }
-
-    .panel.sized {
-      transition: height 280ms cubic-bezier(0.2, 0.7, 0.3, 1);
-    }
-
-    .swap {
-      animation: swap 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
-    }
-
-    .status {
-      animation: status 360ms cubic-bezier(0.2, 0.7, 0.3, 1);
-    }
-
-    .pulse::after {
-      animation: pulse 1800ms cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
-    }
-
-    .ring {
-      animation: ring 900ms cubic-bezier(0.2, 0.7, 0.3, 1) 120ms;
-    }
-  }
-
-  @keyframes swap {
-    from {
-      opacity: 0;
-      translate: 0 4px;
-      filter: blur(2px);
-    }
-  }
-
-  @keyframes status {
-    from {
-      opacity: 0;
-      translate: 0 6px;
-      filter: blur(3px);
-    }
-  }
-
-  @keyframes pulse {
-    from {
-      opacity: 0.5;
-      scale: 1;
-    }
-    to {
-      opacity: 0;
-      scale: 2.6;
-    }
-  }
-
-  @keyframes land {
-    from {
-      scale: 0.5;
-      opacity: 0;
+      animation: draw 180ms var(--ease-out) 60ms both;
     }
   }
 
@@ -738,16 +627,4 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
       stroke-dashoffset: 1;
     }
   }
-
-  @keyframes ring {
-    from {
-      opacity: 0.45;
-      scale: 1;
-    }
-    to {
-      opacity: 0;
-      scale: 1.8;
-    }
-  }
-
 </style>

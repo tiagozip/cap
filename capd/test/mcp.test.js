@@ -31,7 +31,11 @@ if (!redisAvailable) {
   const { exportRoutes, insightRoutes } = await import(
     "../src/insight-routes.js"
   );
-  const { mcpServer, CATALOG, EXCLUDED } = await import("../src/mcp.js");
+  const { mcpServer, llmsTxt, buildOperations, CATALOG, EXCLUDED } =
+    await import("../src/mcp.js");
+  const { integrationPrompt } = await import(
+    "../src/account/integration-prompt.js"
+  );
   const { oauthServer } = await import("../src/oauth.js");
   const { db } = await import("../src/db.js");
 
@@ -44,12 +48,19 @@ if (!redisAvailable) {
     .use(exportRoutes)
     .use(insightRoutes)
     .use((await import("../src/blocking-routes.js")).blockRoutes)
+    .use((await import("../src/review-agent-routes.js")).reviewAgentRoutes)
     .use((await import("../src/feed-routes.js")).feedRoutes)
     .use((await import("../src/cluster-routes.js")).clusterRoutes)
-    .use((await import("../src/connector-routes.js")).connectorRoutes);
+    .use((await import("../src/connector-routes.js")).connectorRoutes)
+    .use((await import("../src/panel-routes.js")).panelRoutes);
 
-  const call = async (method, path, { body, auth: authHeader, form } = {}) => {
+  const call = async (
+    method,
+    path,
+    { body, auth: authHeader, form, accept } = {},
+  ) => {
     const headers = {};
+    if (accept) headers.Accept = accept;
     if (authHeader) headers.Authorization = authHeader;
     if (body) headers["Content-Type"] = "application/json";
     if (form) headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -187,6 +198,26 @@ if (!redisAvailable) {
       expect(names).toContain("run_operation");
       expect(names).not.toContain("create_site_key");
       for (const t of tools) expect(t.description.length).toBeGreaterThan(40);
+    });
+
+    test("agents learn what belongs in a panel", async () => {
+      const list = (await rpc(full, "prompts/list")).json.result.prompts;
+      expect(list.map((p) => p.name)).toContain("add_panels");
+      const prompt = integrationPrompt({
+        siteKey: "c4f1a9e27b",
+        endpoint: "https://cap.example.com",
+        docs: "https://trycap.dev/guide/capd/accounts",
+      });
+      const llms = llmsTxt(buildOperations(app), "https://cap.example.com");
+      for (const text of [prompt, llms]) {
+        expect(text).toContain("Don't make a panel for");
+        expect(text).toContain("before the backfill in accounts/sync");
+        expect(text).toContain("https://cap.example.com/server/keys/");
+        expect(text).not.toContain("undefined");
+      }
+      expect(prompt.indexOf("6. Add panels")).toBeLessThan(
+        prompt.indexOf("7. Write a small sync"),
+      );
     });
 
     test("send_feedback forwards the message to Cap", async () => {
@@ -448,6 +479,13 @@ if (!redisAvailable) {
       expect(insights.isError).toBe(false);
     });
 
+    test("a resource address with a broken escape is not found", async () => {
+      const r = await rpc(full, "resources/read", {
+        uri: "capd://keys/%/rules",
+      });
+      expect(r.json.error.code).toBe(-32002);
+    });
+
     test("times come back as ISO dates and ISO from and to are accepted", async () => {
       const events = await import("../src/events/index.js");
       const ts = Date.UTC(2026, 10, 30, 12, 0, 0);
@@ -488,6 +526,11 @@ if (!redisAvailable) {
         from: new Date(ts).toISOString(),
       });
       expect(windowed.isError).toBe(false);
+      const { tools } = (await rpc(full, "tools/list")).json.result;
+      const { from, to } = tools.find((t) => t.name === "search_events")
+        .inputSchema.properties;
+      for (const { anyOf } of [from, to])
+        expect(anyOf).toContainEqual({ type: "string" });
     });
 
     test("a user lookup names the cluster the account is in", async () => {
@@ -659,6 +702,15 @@ if (!redisAvailable) {
       return { clientId, id };
     };
 
+    test("an app this server forgot gets a page that says how to fix it", async () => {
+      const page = await call("GET", "/oauth/authorize?client_id=gone", {
+        accept: "text/html",
+      });
+      expect(page.status).toBe(400);
+      expect(page.headers.get("content-type")).toContain("text/html");
+      expect(page.text).toContain("add it again");
+    });
+
     test("metadata points clients at the authorization server", async () => {
       const pr = await call("GET", "/.well-known/oauth-protected-resource/mcp");
       expect(pr.json.resource).toBe("http://localhost/mcp");
@@ -732,9 +784,24 @@ if (!redisAvailable) {
       expect(tools.map((t) => t.name)).toContain("set_rules");
       const created = await tool(tok.json.access_token, "run_operation", {
         name: "create_list",
-        arguments: { name: "From an agent" },
+        arguments: { name: "From an agent", project: keyA },
       });
       expect(created.isError).toBe(false);
+      const worker = `/server/keys/${keyA}/review/agent/worker`;
+      await call("PUT", `/server/keys/${keyA}/config`, {
+        auth: admin,
+        body: { account: { enabled: true } },
+      });
+      const refused = await call("POST", worker, {
+        auth: `Bearer ${tok.json.access_token}`,
+      });
+      expect(refused.status).toBe(403);
+      expect(refused.json.error).toContain("from the dashboard");
+      expect((await call("POST", worker, { auth: admin })).status).toBe(200);
+      await call("PUT", `/server/keys/${keyA}/config`, {
+        auth: admin,
+        body: { account: { enabled: false } },
+      });
 
       const again = await call("POST", "/oauth/token", {
         form: {

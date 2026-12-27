@@ -1,60 +1,47 @@
 <script>
 import { pawName } from "../../../../src/policy/pawname.js";
 import { ago, compact } from "../../lib/format.js";
-import { openEvents } from "../../lib/state.svelte.js";
+import { entityHover } from "../accounts/entity/hover.svelte.js";
 
-let { rows, onpick = openEvents, href } = $props();
+let { rows, href } = $props();
 
-const most = $derived(Math.max(1, ...rows.map((r) => r.ips)));
+const COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem] items-center gap-x-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4rem_4.5rem_4.5rem_8rem_3.5rem_5rem]";
 const bad = (r) => (r.n ? Math.min(1, (r.flagged + r.blocked) / r.n) : 0);
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const percent = (s) => (s && s < 0.01 ? "<1%" : `${Math.round(s * 100)}%`);
 </script>
 
 {#if !rows.length}
   <p class="m-auto max-w-72 py-8 text-center text-sm text-balance text-muted-foreground">No browser showed up from three or more IP addresses in this period.</p>
 {:else}
-  <div class="@container -mx-2 flex flex-col">
-    <div class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_5.5rem_5rem] gap-x-4 px-2 pb-1.5 text-[11px] font-medium text-muted-foreground @max-xl:hidden" aria-hidden="true">
-      <span>Browser</span>
-      <span>Addresses</span>
-      <span class="text-end">Events</span>
-      <span class="text-end">Last seen</span>
+  <div class="@container -mt-1.5 flex flex-col">
+    <div class="{COLUMNS} min-h-7 border-b border-border text-xs text-muted-foreground *:text-end" aria-hidden="true">
+      <span class="text-start!">Browser</span>
+      <span class="text-start! @max-2xl:hidden">Client</span>
+      <span>IPs</span>
+      <span class="@max-2xl:hidden">Networks</span>
+      <span class="@max-2xl:hidden">Countries</span>
+      <span class="@max-2xl:hidden">Flagged or blocked</span>
+      <span>Events</span>
+      <span class="@max-2xl:hidden">Last seen</span>
     </div>
-    <ul class="flex flex-col gap-0.5">
-      {#each rows as r (r.fp)}
+    <ul class="flex flex-col divide-y divide-border/60">
+      {#each rows as r, i (i)}
         {@const share = bad(r)}
-        {@const risky = share >= 0.25}
         <li>
-          <svelte:element
-            this={href ? "a" : "button"}
-            type={href ? undefined : "button"}
-            href={href?.([`fp:${r.fp}`])}
-            class="trail grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-md px-2 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring @xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_5.5rem_5rem] @xl:gap-x-4 [@media(hover:hover)]:hover:bg-nav-hover"
-            title="Show events from this browser"
-            onclick={href ? undefined : () => onpick([`fp:${r.fp}`])}
+          <a
+            href={href([`fp:${r.fp}`])}
+            class="trail touch {COLUMNS} -mx-2 min-h-9 rounded-md px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
           >
-            <span class="flex min-w-0 flex-col">
-              <span class="truncate">{pawName(r.fp)}</span>
-              <span class="truncate text-xs text-muted-foreground">{r.browser || "Unknown"} on {r.os || "unknown"}<span class="ms-2 @xl:hidden">{ago(r.last)}</span></span>
-            </span>
-            <span class="flex min-w-0 flex-col gap-1.5 @max-xl:col-span-2 @max-xl:row-start-2">
-              <span class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                <span class="shrink-0 font-medium tabular-nums">{plural(r.ips, "IP")}</span>
-                <span class="max-w-full shrink-0 truncate text-xs text-muted-foreground">{plural(r.networks, "network")}, {plural(r.countries, "country", "countries")}</span>
-              </span>
-              <span class="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                <span class="block h-full rounded-full {risky ? 'bg-destructive/70' : 'bg-(--chart-1)'}" style:width="{(r.ips / most) * 100}%"></span>
-              </span>
-            </span>
-            <span class="flex flex-col items-end @max-xl:col-start-2 @max-xl:row-start-1">
-              <span class="font-medium tabular-nums">{compact(r.n)}</span>
-              {#if share}
-                <span class="text-xs tabular-nums {risky ? 'text-destructive' : 'text-muted-foreground'}">{percent(share)} flagged</span>
-              {/if}
-            </span>
-            <span class="text-end text-muted-foreground tabular-nums @max-xl:hidden">{ago(r.last)}</span>
-          </svelte:element>
+            <span class="truncate" {@attach entityHover("device", r.fp, { known: { browser: r.browser, os: r.os } })}>{pawName(r.fp)}</span>
+            <span class="truncate text-muted-foreground @max-2xl:hidden">{r.browser || "Unknown"} on {r.os || "unknown"}</span>
+            <span class="text-end font-medium tabular-nums">{r.ips}<span class="sr-only"> IPs</span></span>
+            <span class="text-end text-muted-foreground tabular-nums @max-2xl:hidden">{r.networks}<span class="sr-only"> networks</span></span>
+            <span class="text-end text-muted-foreground tabular-nums @max-2xl:hidden">{r.countries}<span class="sr-only"> countries</span></span>
+            <span class="text-end tabular-nums @max-2xl:hidden {share >= 0.25 ? 'font-medium text-destructive' : 'text-muted-foreground'}">{percent(share)}<span class="sr-only"> flagged or blocked</span></span>
+            <span class="text-end font-medium tabular-nums">{compact(r.n)}<span class="sr-only"> events</span></span>
+            <span class="text-end text-muted-foreground tabular-nums @max-2xl:hidden">{ago(r.last)}</span>
+          </a>
         </li>
       {/each}
     </ul>

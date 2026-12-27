@@ -1,80 +1,88 @@
 <script>
-import { onMount } from "svelte";
-import { Button, Empty } from "../components/cap/index.js";
+import { onMount, untrack } from "svelte";
+import { Button, Empty, toast } from "../components/cap/index.js";
+import { dismissToast } from "../components/ui/toast.svelte.js";
+import { recheck, watchReuse } from "../lib/ahead.js";
 import { loadRuleNames } from "../lib/catalog.svelte.js";
-import { app, pageHref } from "../lib/state.svelte.js";
+import { failed, loaded, pageId, pull } from "../lib/pages.svelte.js";
+import { app, holdPlace, pageHref } from "../lib/state.svelte.js";
 import BlockHost from "./accounts/BlockHost.svelte";
 import { loadCustomSignals } from "./accounts/custom-signals.js";
-import {
-  accountsOn,
-  DETAIL_VIEWS,
-  DIRECTORY_KINDS,
-  keyTab,
-  MOVED,
-} from "./keyTabs.js";
-
-const VIEWS = {
-  activity: () => import("./activity/Activity.svelte"),
-  events: () => import("./events/Events.svelte"),
-  gate: () => import("./gate/Gate.svelte"),
-  explore: () => import("./explore/Explore.svelte"),
-  accounts: () => import("./accounts/Accounts.svelte"),
-  users: () => import("./accounts/UserProfile.svelte"),
-  devices: () => import("./accounts/DeviceProfile.svelte"),
-  directory: () => import("./accounts/Directory.svelte"),
-  review: () => import("./accounts/Review.svelte"),
-  signals: () => import("./accounts/Signals.svelte"),
-  ip: () => import("./accounts/IpProfile.svelte"),
-  clusters: () => import("./accounts/Clusters.svelte"),
-  cluster: () => import("./accounts/ClusterDetail.svelte"),
-  signal: () => import("./accounts/SignalDetail.svelte"),
-  lists: () => import("./accounts/ListsIndex.svelte"),
-  list: () => import("./accounts/ListDetail.svelte"),
-  protection: () => import("./protection/Protection.svelte"),
-  configuration: () => import("./config/Configuration.svelte"),
-  project: () => import("./config/Configuration.svelte"),
-  "account-settings": () => import("./config/Configuration.svelte"),
-  audit: () => import("./audit/Audit.svelte"),
-};
+import { GROUP_KINDS } from "./accounts/directory.js";
+import { accountsOn, DIRECTORY_KINDS, keyTab, movedTo } from "./keyTabs.js";
 
 const page = $derived(keyTab(app.route.tab));
-const kind = $derived(app.route.id ? undefined : DIRECTORY_KINDS[page]);
-const tab = $derived(
-  kind ? "directory" : app.route.id ? (DETAIL_VIEWS[page] ?? page) : page,
+const kind = $derived(
+  app.route.id ? undefined : (DIRECTORY_KINDS[page] ?? GROUP_KINDS[page]),
 );
-const stale = $derived(
-  app.loadingKey &&
-    app.route.view === "key" &&
-    app.route.siteKey !== app.key?.siteKey,
-);
-const views = $state({});
+const tab = $derived(pageId(page, app.route.id));
+const retry = async (id) => {
+  await pull(id);
+  if (!failed[id]) return;
+  const online = await fetch(location.pathname, { cache: "no-store" })
+    .then((r) => r.ok)
+    .catch(() => false);
+  if (online) location.reload();
+};
 
-const failed = $state({});
+let drawn = $state(0);
+let lost = $state(false);
+let touched = false;
+const NEWER = "newer-answers";
 
-const load = (id) => {
-  failed[id] = false;
-  return VIEWS[id]?.()
-    .then(({ default: View }) => {
-      views[id] = View;
-    })
-    .catch(() => {
-      failed[id] = true;
+const redraw = () => {
+  app.focusHeading = !!document
+    .getElementById("main")
+    ?.contains(document.activeElement);
+  holdPlace();
+  drawn += 1;
+};
+
+onMount(() =>
+  watchReuse((found) => {
+    lost = found === "failed";
+    if (found !== "newer") return;
+    if (!touched) {
+      redraw();
+      return;
+    }
+    toast({
+      id: NEWER,
+      message: "This page has newer data",
+      lifetime: null,
+      action: { label: "Refresh", run: redraw },
     });
+  }),
+);
+
+$effect.pre(() => {
+  app.route;
+  untrack(() => {
+    lost = false;
+    touched = false;
+    dismissToast(NEWER);
+  });
+});
+
+const touch = () => {
+  touched = true;
 };
 
 $effect.pre(() => {
-  const to = MOVED[app.route.tab];
-  if (!to || app.route.id) return;
+  const to = movedTo(app.route);
+  if (!to) return;
   history.replaceState(
-    null,
+    history.state,
     "",
-    pageHref(`/keys/${app.route.siteKey}/${to.tab}?show=${to.hash}`),
+    pageHref(
+      `/keys/${app.route.siteKey}/${to.tab}${to.query ? `?${to.query}` : ""}`,
+    ),
   );
-  app.route = { ...app.route, tab: to.tab };
+  app.route = { ...app.route, tab: to.tab, query: to.query };
 });
 
 $effect(() => {
-  if (!views[tab]) load(tab);
+  if (!loaded[tab]) pull(tab);
 });
 
 let signalsFor = null;
@@ -86,48 +94,42 @@ $effect(() => {
   }
   loadRuleNames(sk);
 });
-
-onMount(() => {
-  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1200));
-  idle(() => {
-    for (const id of Object.keys(VIEWS)) if (!views[id]) load(id);
-  });
-});
 </script>
 
-{#key `${app.key.siteKey}/${page}/${app.route.id ?? ""}`}
-  {#if views[tab]}
-    {@const View = views[tab]}
-    <div class="kd-view flex flex-1 flex-col" class:stale aria-busy={stale || undefined}>
+<svelte:window
+  onpointerdowncapture={touch}
+  onkeydowncapture={touch}
+  onwheelcapture={touch}
+  ontouchstartcapture={touch}
+/>
+
+{#snippet notLoaded(retry)}
+  <div class="flex flex-1 items-center justify-center p-6">
+    <Empty art="offline" title="Couldn't load this page">
+      Check your connection, then try again.
+      {#snippet action()}
+        <Button onclick={retry}>Try again</Button>
+      {/snippet}
+    </Empty>
+  </div>
+{/snippet}
+
+{#if lost}
+  {@render notLoaded(recheck)}
+{/if}
+
+{#key `${app.key.siteKey}/${page}/${app.route.id ?? ""}/${drawn}`}
+  {#if loaded[tab]}
+    {@const View = loaded[tab]}
+    <div
+      class="flex flex-1 flex-col {app.next ? 'pointer-events-none' : ''}"
+      hidden={lost}
+    >
       <View {kind} />
     </div>
   {:else if failed[tab]}
-    <div class="flex flex-1 items-center justify-center p-6">
-      <Empty art="offline" title="Couldn't load this page">
-        Check your connection, then try again.
-        {#snippet action()}
-          <Button onclick={() => load(tab)}>Try again</Button>
-        {/snippet}
-      </Empty>
-    </div>
+    {@render notLoaded(() => retry(tab))}
   {/if}
 {/key}
 
 <BlockHost />
-
-<style>
-  .kd-view.stale {
-    opacity: 0.55;
-    pointer-events: none;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .kd-view {
-      transition: opacity 160ms ease-out;
-    }
-
-    .kd-view.stale {
-      transition: opacity 240ms ease-out 150ms;
-    }
-  }
-</style>

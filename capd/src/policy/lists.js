@@ -1,11 +1,12 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { db, hgetall } from "#db";
 import { every, later, runtime } from "#platform";
 import { unmapIpv4 } from "./address.js";
 import {
   canonicalCidr,
   canonicalIp,
-  ipInCidr,
+  cidrIndex,
+  ipv4Index,
   parseCidr,
   parseIp,
 } from "./ip.js";
@@ -20,15 +21,67 @@ export const ENTRY_KINDS = [
   "visitor",
   "account",
   "email_domain",
+  "origin",
+  "lang",
 ];
 
 const DOMAIN =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 
 const MAX_ITEMS = 100_000;
-export const LIST_KINDS = ["user", "device", "ip"];
+export const LIST_KINDS = [
+  "user",
+  "device",
+  "ip",
+  "asn",
+  "country",
+  "ua",
+  "email_domain",
+  "origin",
+  "lang",
+  "mixed",
+];
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const LANG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/;
+
+const hostOf = (value) => {
+  const raw = value.toLowerCase();
+  try {
+    return new URL(
+      raw.includes("://") ? raw : `http://${raw}`,
+    ).hostname.replace(/\.$/, "");
+  } catch {
+    return "";
+  }
+};
+
+const firstLive = (map, keys, live) =>
+  keys.find((k) => map.has(k) && live(map.get(k)));
+
+const langsOf = (tag) => {
+  const parts = tag.toLowerCase().replaceAll("_", "-").split("-");
+  return parts.map((_, i) => parts.slice(0, parts.length - i).join("-"));
+};
+
+export const entriesMatching = (kind, value) =>
+  kind === "origin"
+    ? parentsOf(hostOf(value), 1)
+    : kind === "lang"
+      ? langsOf(value)
+      : [value.toLowerCase()];
+
+const parentsOf = (host, least) => {
+  const parts = host.split(".");
+  return parts
+    .slice(0, Math.max(1, parts.length - least + 1))
+    .map((_, i) => parts.slice(i).join("."));
+};
 const CACHE_TTL = 5_000;
+const RELOAD_AFTER = 600_000;
+const BUILD_CHUNK = 2_000;
 const cache = new Map();
+const loading = new Map();
+const writing = new Map();
 const listeners = new Set();
 
 export function onListChange(fn) {
@@ -76,6 +129,16 @@ export function normalizeEntry(kind, rawValue) {
     const v = value.toLowerCase().replace(/^.*@/, "").replace(/\.$/, "");
     return DOMAIN.test(v) ? `email_domain:${v}` : null;
   }
+  if (kind === "origin") {
+    const host = hostOf(value.replace(/^\*\./, ""));
+    return DOMAIN.test(host) || HOST_LABEL.test(host) || parseIp(host)
+      ? `origin:${host}`
+      : null;
+  }
+  if (kind === "lang") {
+    const v = value.toLowerCase().replaceAll("_", "-");
+    return v.length <= 16 && LANG.test(v) ? `lang:${v}` : null;
+  }
   return null;
 }
 
@@ -94,6 +157,12 @@ export const parseMeta = (raw) => {
   }
 };
 
+const projectOfList = (id, meta) =>
+  isKeyList(id) ? id.slice(4) : meta?.project || null;
+
+export const listProject = async (id) =>
+  projectOfList(id, { project: await db.hget(`list:${id}`, "project") });
+
 export async function listLists() {
   const ids = await db.smembers("lists");
   const lists = await Promise.all(
@@ -109,6 +178,7 @@ export async function listLists() {
         description: meta.description || "",
         created: Number(meta.created) || 0,
         count: Number(count) || 0,
+        project: projectOfList(id, meta),
         ...(LIST_KINDS.includes(meta.kind) && { kind: meta.kind }),
         ...(meta.source && {
           source: meta.source,
@@ -149,6 +219,7 @@ export async function getList(id) {
     name: meta.name,
     description: meta.description || "",
     created: Number(meta.created) || 0,
+    project: projectOfList(id, meta),
     ...(LIST_KINDS.includes(meta.kind) && { kind: meta.kind }),
     ...(meta.source && {
       source: meta.source,
@@ -158,21 +229,30 @@ export async function getList(id) {
   };
 }
 
-const sameName = async (name, except) => {
-  const wanted = String(name ?? "")
+const nameKey = (name) =>
+  String(name ?? "")
     .trim()
     .toLowerCase();
-  return (await listLists()).some(
-    (l) =>
-      l.id !== except &&
-      !isKeyList(l.id) &&
-      l.name.trim().toLowerCase() === wanted,
-  );
-};
 
-export async function createList({ name, description = "", id: wanted, kind }) {
-  if (!wanted && (await sameName(name))) return null;
-  const id = wanted || `l_${randomBytes(5).toString("hex")}`;
+export const customLists = async (project) =>
+  (await listLists()).filter((l) => isOperatorList(l) && l.project === project);
+
+const sameName = async (name, project, except) =>
+  (await customLists(project)).some(
+    (l) => l.id !== except && nameKey(l.name) === nameKey(name),
+  );
+
+const newListId = () => `l_${randomBytes(5).toString("hex")}`;
+
+export async function createList({
+  name,
+  description = "",
+  id: wanted,
+  kind,
+  project = null,
+}) {
+  if (!wanted && (await sameName(name, project))) return null;
+  const id = wanted || newListId();
   await db.hmset(`list:${id}`, [
     "name",
     name,
@@ -181,6 +261,7 @@ export async function createList({ name, description = "", id: wanted, kind }) {
     "created",
     String(Date.now()),
     ...(LIST_KINDS.includes(kind) ? ["kind", kind] : []),
+    ...(project ? ["project", project] : []),
   ]);
   await db.sadd("lists", id);
   return id;
@@ -188,7 +269,11 @@ export async function createList({ name, description = "", id: wanted, kind }) {
 
 export async function updateList(id, { name, description }) {
   if (!(await db.exists(`list:${id}`))) return false;
-  if (name != null && !isKeyList(id) && (await sameName(name, id)))
+  if (
+    name != null &&
+    !isKeyList(id) &&
+    (await sameName(name, await listProject(id), id))
+  )
     return "duplicate";
   const fields = [];
   if (name != null) fields.push("name", name);
@@ -203,8 +288,106 @@ export async function deleteList(id) {
     db.del(`list:${id}:items`),
     db.srem("lists", id),
   ]);
-  cache.delete(id);
+  await changed(id);
 }
+
+async function freeName(name, project, except) {
+  const taken = new Set(
+    (await customLists(project))
+      .filter((l) => l.id !== except)
+      .map((l) => nameKey(l.name)),
+  );
+  let free = name;
+  for (let n = 2; taken.has(nameKey(free)); n++)
+    free = `${name.slice(0, 75)} ${n}`;
+  return free;
+}
+
+export const copyIdOf = (id, project) =>
+  `l_${createHash("sha256").update(`${id}:${project}`).digest("hex").slice(0, 10)}`;
+
+const originsOf = (meta) => meta?.copiedFrom?.split(" ") ?? [];
+
+export async function copiesIn(project, ids) {
+  const wanted = [...new Set(ids)];
+  if (!wanted.length) return new Map();
+  const lists = (
+    await Promise.all(
+      (
+        await customLists(project)
+      ).map(async ({ id }) => ({
+        id,
+        meta: await hgetall(`list:${id}`),
+      })),
+    )
+  ).sort((a, b) => (Number(b.meta.copied) || 0) - (Number(a.meta.copied) || 0));
+  return new Map(
+    wanted
+      .map((id) => [
+        id,
+        lists.find((l) => originsOf(l.meta).includes(id))?.id ??
+          lists.find((l) => l.id === copyIdOf(id, project))?.id,
+      ])
+      .filter(([, copy]) => copy),
+  );
+}
+
+export async function copyList(id, project, to = newListId()) {
+  if (!(await db.exists(`list:${to}`))) {
+    const meta = await hgetall(`list:${id}`);
+    const items = (await hgetall(`list:${id}:items`)) ?? {};
+    const copied = (await hgetall(`list:${to}:items`)) ?? {};
+    const missing = Object.entries(items).filter(([k, v]) => copied[k] !== v);
+    const stale = Object.keys(copied).filter((k) => !(k in items));
+    for (let i = 0; i < missing.length; i += 1000)
+      await db.send("HSET", [
+        `list:${to}:items`,
+        ...missing.slice(i, i + 1000).flat(),
+      ]);
+    for (let i = 0; i < stale.length; i += 1000)
+      await db.send("HDEL", [`list:${to}:items`, ...stale.slice(i, i + 1000)]);
+    const name = await freeName(meta.name, project, to);
+    if (!(await db.exists(`list:${to}`)))
+      await db.hmset(
+        `list:${to}`,
+        Object.entries({
+          ...meta,
+          name,
+          project,
+          copiedFrom: [...originsOf(meta), id].slice(-20).join(" "),
+          copied: String(Date.now()),
+        }).flat(),
+      );
+  }
+  await db.sadd("lists", to);
+  await changed(to);
+  return to;
+}
+
+export async function moveLists(from, project) {
+  for (const { id, name } of await customLists(from))
+    await db.hmset(`list:${id}`, [
+      "name",
+      await freeName(name, project),
+      "project",
+      project,
+    ]);
+}
+
+export async function deleteLists(project) {
+  for (const { id } of await customLists(project)) await deleteList(id);
+}
+
+export const swapListIds = (value, ids) =>
+  JSON.parse(
+    [...ids].reduce(
+      (raw, [from, to]) => raw.replaceAll(`"${from}"`, `"${to}"`),
+      JSON.stringify(value),
+    ),
+  );
+
+export const usesListId = (value, id) =>
+  JSON.stringify(value ?? null).includes(`"${id}"`);
 
 export async function addItems(id, items, by) {
   if (!(await db.exists(`list:${id}`)))
@@ -237,8 +420,7 @@ export async function addItems(id, items, by) {
   if (size + fresh.length > MAX_ITEMS) {
     return { success: false, error: `Lists hold at most ${MAX_ITEMS} entries` };
   }
-  if (args.length) await db.send("HSET", [`list:${id}:items`, ...args]);
-  cache.delete(id);
+  if (args.length) await write(id, "HSET", args, args);
   emitChange(id, "created", fresh);
   return { success: true, added: args.length / 2, rejected };
 }
@@ -261,20 +443,116 @@ export async function removeItems(id, items) {
     : [];
   const present = unique.filter((_, i) => values[i] != null);
   const removed = present.length
-    ? Number(await db.send("HDEL", [`list:${id}:items`, ...present])) || 0
+    ? Number(
+        await write(
+          id,
+          "HDEL",
+          present,
+          present.flatMap((entry) => [entry, null]),
+        ),
+      ) || 0
     : 0;
-  cache.delete(id);
   if (removed) emitChange(id, "removed", present);
   return { success: true, removed };
 }
 
-async function compile(id) {
+const revKey = (id) => `listrev:${id}`;
+
+async function changed(id) {
+  forget(id);
+  await db.send("SET", [revKey(id), crypto.randomUUID(), "EX", "86400"]);
+  forget(id);
+}
+
+const forget = (id) => {
+  cache.delete(id);
+  loading.delete(id);
+};
+
+const usable = (hit, rev) =>
+  hit?.rev === rev && Date.now() - hit.loaded < RELOAD_AFTER;
+
+async function write(id, command, args, changes) {
+  const turn = {};
+  const alone = !writing.has(id);
+  writing.set(id, turn);
+  try {
+    const result = await db.send(command, [`list:${id}:items`, ...args]);
+    if (runtime !== "bun") {
+      await changed(id);
+      return result;
+    }
+    const rev = crypto.randomUUID();
+    const before = await db.send("SET", [
+      revKey(id),
+      rev,
+      "EX",
+      "86400",
+      "GET",
+    ]);
+    const hit = cache.get(id);
+    if (
+      alone &&
+      writing.get(id) === turn &&
+      usable(hit, before) &&
+      patch(hit.m, changes)
+    ) {
+      hit.rev = rev;
+      loading.delete(id);
+    } else forget(id);
+    return result;
+  } catch (e) {
+    forget(id);
+    throw e;
+  } finally {
+    if (writing.get(id) === turn) writing.delete(id);
+  }
+}
+
+async function load(id) {
+  const hit = cache.get(id);
+  const rev = await db.get(revKey(id));
+  const now = Date.now();
+  if (usable(hit, rev)) return { ...hit, ts: now };
+  const raw = await hgetall(`list:${id}:items`);
+  return { m: await build(raw), rev, ts: now, loaded: now };
+}
+
+function compile(id) {
   const hit = cache.get(id);
   if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.m;
-  const raw = await hgetall(`list:${id}:items`);
+  const running = loading.get(id);
+  if (running) return running;
+  const job = load(id)
+    .then((entry) => {
+      if (loading.get(id) === job) cache.set(id, entry);
+      return entry.m;
+    })
+    .finally(() => {
+      if (loading.get(id) === job) loading.delete(id);
+    });
+  loading.set(id, job);
+  return job;
+}
+
+const expiryOf = (raw) => (raw.startsWith('{"e":0,') ? 0 : parseMeta(raw).e);
+
+const MAPS = {
+  asn: "asns",
+  org: "orgs",
+  country: "countries",
+  visitor: "visitors",
+  account: "accounts",
+  email_domain: "domains",
+  origin: "origins",
+  lang: "langs",
+};
+
+async function build(raw) {
   const m = {
     ips: new Map(),
-    cidrs: [],
+    ipv4s: ipv4Index(),
+    cidrs: cidrIndex(),
     asns: new Map(),
     orgs: new Map(),
     countries: new Map(),
@@ -282,22 +560,55 @@ async function compile(id) {
     visitors: new Map(),
     accounts: new Map(),
     domains: new Map(),
+    origins: new Map(),
+    langs: new Map(),
   };
-  for (const [entry, value] of Object.entries(raw)) {
-    const { e } = parseMeta(value);
+  let done = 0;
+  for (const entry in raw) {
+    if (++done % BUILD_CHUNK === 0) await new Promise(setImmediate);
+    const e = expiryOf(raw[entry]);
     const { kind, value: v } = splitEntry(entry);
-    if (kind === "ip") m.ips.set(canonicalIp(v) ?? v, e);
-    else if (kind === "cidr") m.cidrs.push([parseCidr(v), e, v]);
-    else if (kind === "asn") m.asns.set(Number(v), e);
-    else if (kind === "org") m.orgs.set(v, e);
-    else if (kind === "country") m.countries.set(v, e);
-    else if (kind === "ua") m.uas.push([v.toLowerCase(), e, v]);
-    else if (kind === "visitor") m.visitors.set(v, e);
-    else if (kind === "account") m.accounts.set(v, e);
-    else if (kind === "email_domain") m.domains.set(v, e);
+    if (kind === "ip") {
+      const ip = canonicalIp(v);
+      const addr = ip && parseIp(ip);
+      if (addr?.v4) m.ipv4s.load(addr.int, e);
+      else m.ips.set(ip ?? v, e);
+    } else if (kind === "cidr") {
+      const parsed = parseCidr(v);
+      if (parsed) m.cidrs.add(parsed, [e, v]);
+    } else if (kind === "ua") m.uas.push([v.toLowerCase(), e, v]);
+    else if (MAPS[kind]) m[MAPS[kind]].set(kind === "asn" ? Number(v) : v, e);
   }
-  cache.set(id, { m, ts: Date.now() });
+  m.ipv4s.seal();
   return m;
+}
+
+function patch(m, changes) {
+  for (let i = 0; i < changes.length; i += 2) {
+    const raw = changes[i + 1];
+    const { kind, value: v } = splitEntry(changes[i]);
+    const e = raw === null ? null : expiryOf(raw);
+    if (kind === "ip") {
+      const addr = parseIp(v);
+      if (!addr?.v4) return false;
+      if (raw === null) m.ipv4s.delete(addr.int);
+      else m.ipv4s.set(addr.int, e);
+    } else if (kind === "cidr") {
+      const parsed = parseCidr(v);
+      if (!parsed) return false;
+      m.cidrs.remove(parsed, ([, value]) => value === v);
+      if (raw !== null) m.cidrs.add(parsed, [e, v]);
+    } else if (kind === "ua") {
+      m.uas = m.uas.filter(([, , value]) => value !== v);
+      if (raw !== null) m.uas.push([v.toLowerCase(), e, v]);
+    } else {
+      const map = m[MAPS[kind]];
+      const key = kind === "asn" ? Number(v) : v;
+      if (raw === null) map.delete(key);
+      else map.set(key, e);
+    }
+  }
+  return true;
 }
 
 export async function matchList(id, ctx) {
@@ -305,14 +616,16 @@ export async function matchList(id, ctx) {
   const now = Date.now();
   const live = (e) => !e || e > now;
   const unmapped = ctx.ip ? unmapIpv4(ctx.ip) : null;
-  const ip = unmapped
-    ? (canonicalIp(unmapped) ?? unmapped.toLowerCase())
-    : null;
-  if (ip && m.ips.has(ip) && live(m.ips.get(ip))) return `ip:${ip}`;
-  const addr = ip && m.cidrs.length ? parseIp(ip) : null;
-  if (addr)
-    for (const [parsed, e, raw] of m.cidrs)
-      if (live(e) && ipInCidr(addr, parsed)) return `cidr:${raw}`;
+  const canonical = unmapped && canonicalIp(unmapped);
+  const ip = canonical ?? unmapped?.toLowerCase();
+  const addr = canonical && parseIp(canonical);
+  const held = addr?.v4 ? m.ipv4s.get(addr.int) : m.ips.get(ip);
+  if (held != null && live(held)) return `ip:${ip}`;
+  const range =
+    ip &&
+    m.cidrs.size &&
+    m.cidrs.find(addr ?? parseIp(ip)).find(([e]) => live(e));
+  if (range) return `cidr:${range[1]}`;
   if (ctx.asn && m.asns.has(ctx.asn) && live(m.asns.get(ctx.asn)))
     return `asn:${ctx.asn}`;
   const org = ctx.asn_org?.toLowerCase();
@@ -335,12 +648,20 @@ export async function matchList(id, ctx) {
   if (account && m.accounts.has(account) && live(m.accounts.get(account)))
     return `account:${account}`;
   if (ctx.email_domain && m.domains.size) {
-    const parts = ctx.email_domain.toLowerCase().split(".");
-    for (let i = 0; i < parts.length - 1; i++) {
-      const d = parts.slice(i).join(".");
-      if (m.domains.has(d) && live(m.domains.get(d)))
-        return `email_domain:${d}`;
-    }
+    const d = firstLive(
+      m.domains,
+      parentsOf(ctx.email_domain.toLowerCase(), 2),
+      live,
+    );
+    if (d) return `email_domain:${d}`;
+  }
+  if (ctx.origin && m.origins.size) {
+    const o = firstLive(m.origins, parentsOf(hostOf(ctx.origin), 1), live);
+    if (o) return `origin:${o}`;
+  }
+  if (ctx.lang && m.langs.size) {
+    const l = firstLive(m.langs, langsOf(ctx.lang), live);
+    if (l) return `lang:${l}`;
   }
   return null;
 }
@@ -390,7 +711,7 @@ export async function refreshDisposableList() {
     "refreshed",
     String(now),
   ]);
-  cache.delete(id);
+  await changed(id);
   return { success: true, id, count: args.length / 2 };
 }
 
@@ -455,7 +776,7 @@ export const isKeyList = (id) =>
   id.startsWith("frd_");
 
 export const projectLists = async (pid) =>
-  (await listLists()).filter((l) => !isKeyList(l.id) || l.id.slice(4) === pid);
+  (await listLists()).filter((l) => l.source || l.project === pid);
 
 export async function ensureKeyFraudList(siteKey) {
   const id = keyFraudListId(siteKey);
@@ -508,19 +829,19 @@ const ENTITY_ENTRY_KINDS = { account: "user", visitor: "device", ip: "ip" };
 
 export const isOperatorList = (l) => !l.source && !isKeyList(l.id);
 
-export async function liveEntries(id) {
+export async function liveMetas(id) {
   const raw = await hgetall(`list:${id}:items`);
   const now = Date.now();
   return Object.entries(raw ?? {})
-    .filter(([, value]) => {
-      const { e } = parseMeta(value);
-      return !e || e > now;
-    })
-    .map(([entry]) => entry);
+    .map(([entry, value]) => [entry, parseMeta(value)])
+    .filter(([, { e }]) => !e || e > now);
 }
 
-export async function entityListCounts() {
-  const lists = (await listLists()).filter(isOperatorList);
+export const liveEntries = async (id) =>
+  (await liveMetas(id)).map(([entry]) => entry);
+
+export async function entityListCounts(pid) {
+  const lists = await customLists(pid);
   const counted = await Promise.all(
     lists.map(async (l) => {
       const counts = { user: 0, device: 0, ip: 0 };
@@ -529,12 +850,13 @@ export async function entityListCounts() {
         if (kind) counts[kind]++;
       }
       const total = counts.user + counts.device + counts.ip;
-      if (l.count && !total) return null;
+      const own = Object.hasOwn(counts, l.kind) ? l.kind : null;
+      if (!total && (l.count || (l.kind && !own))) return null;
       const kind = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
       return {
         id: l.id,
         name: l.name,
-        kind: l.kind ?? (total ? kind : "user"),
+        kind: own ?? (total ? kind : "user"),
         count: total,
         counts,
       };
@@ -551,13 +873,13 @@ export async function updateItems(id, items) {
   const raw = found.length
     ? await db.send("HMGET", [`list:${id}:items`, ...found])
     : [];
+  const stored = new Map(found.map((entry, i) => [entry, raw?.[i]]));
   const now = Date.now();
   const args = [];
   const missing = [];
   items.forEach((item, i) => {
     const entry = entries[i];
-    const at = entry ? found.indexOf(entry) : -1;
-    const current = at >= 0 ? raw?.[at] : null;
+    const current = stored.get(entry);
     const meta = current == null ? null : parseMeta(current);
     if (!meta || (meta.e && meta.e <= now)) {
       missing.push(item.value);
@@ -575,7 +897,6 @@ export async function updateItems(id, items) {
     }
     args.push(entry, JSON.stringify(next));
   });
-  if (args.length) await db.send("HSET", [`list:${id}:items`, ...args]);
-  cache.delete(id);
+  if (args.length) await write(id, "HSET", args, args);
   return { success: true, updated: args.length / 2, missing };
 }

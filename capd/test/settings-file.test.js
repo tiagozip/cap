@@ -149,6 +149,64 @@ if (!redisAvailable) {
       );
     });
 
+    test("applies the sign-in background and proxy sign-in", async () => {
+      const get = async (p) => (await call("GET", p, { auth: admin })).json;
+      const apply = (name, settings) =>
+        applySettingsFile(writeJson(name, { cap: "settings", settings }));
+      await apply("sign-in", {
+        loginBackground: { mode: "color", color: "#1D3B5A" },
+        proxyAuth: { mode: "allow", header: "X-My-Proxy" },
+      });
+      expect(await get("/server/settings/login-background")).toMatchObject({
+        mode: "color",
+        color: "#1d3b5a",
+      });
+      expect(await get("/server/settings/proxy-auth")).toMatchObject({
+        mode: "off",
+        header: "X-My-Proxy",
+      });
+      const { rotateProxySecret } = await import("../src/proxy-auth.js");
+      await rotateProxySecret();
+      await apply("proxy-on", { proxyAuth: { mode: "allow" } });
+      expect(await get("/server/settings/proxy-auth")).toMatchObject({
+        mode: "allow",
+        header: "X-My-Proxy",
+      });
+      await expect(
+        apply("proxy-bad", { proxyAuth: { header: "Cookie" } }),
+      ).rejects.toThrow("standard header");
+    });
+
+    test("applies crash reports and keeps them when a file leaves them out", async () => {
+      const apply = async (name, updateCheck) => {
+        await applySettingsFile(
+          writeJson(name, { cap: "settings", settings: { updateCheck } }),
+        );
+        return JSON.parse(await db.get("settings:update-check"));
+      };
+      expect(
+        await apply("crash-off", { enabled: true, errorReports: false }),
+      ).toMatchObject({ enabled: true, errorReports: false });
+      expect(
+        await apply("crash-old", {
+          enabled: true,
+          sidebar: true,
+          interval: "daily",
+        }),
+      ).toMatchObject({ interval: "daily", errorReports: false });
+      expect(
+        (await apply("crash-on", { errorReports: true })).errorReports,
+      ).toBe(true);
+      expect(() =>
+        readSettingsFile(
+          writeJson("crash-bad", {
+            cap: "settings",
+            settings: { updateCheck: { errorReports: "no" } },
+          }),
+        ),
+      ).toThrow("updateCheck.errorReports");
+    });
+
     test("rejects values the API would reject, and names them", () => {
       const path = writeJson("bad", {
         cap: "settings",

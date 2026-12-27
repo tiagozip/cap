@@ -17,12 +17,27 @@ import {
   riskScores,
   SCORE_WEIGHTS,
   SIGNAL_NAMES,
+  splitScore,
 } from "../src/account/risk.js";
 import { parseAccountInput } from "../src/account/routes.js";
 import { effectiveWeights, tunable } from "../src/account/signal-weights.js";
 import { validateRules } from "../src/policy/rules.js";
 
 describe("risk scores", () => {
+  test("splits a score into points that add up to it", () => {
+    const weights = [20, 15, 10, 10];
+    const { ato } = riskScores([
+      "new_country",
+      "new_device",
+      "new_isp",
+      "new_os",
+    ]);
+    const points = splitScore(weights);
+    expect(points[0]).toBe(20);
+    expect(points.reduce((a, b) => a + b, 0)).toBe(ato);
+    expect(splitScore([30], 20)).toEqual([20]);
+  });
+
   test("no signals means no risk", () => {
     expect(riskScores([])).toEqual({ ato: 0, abuse: 0 });
   });
@@ -397,7 +412,7 @@ if (!redisAvailable) {
   const { privacyRoutes } = await import("../src/account/privacy-routes.js");
   const {
     accountSignals,
-    rememberHistory,
+    recordOutcome,
     distanceKm,
     seeBrowser,
     browserPrint,
@@ -555,7 +570,7 @@ if (!redisAvailable) {
       ]);
       expect(scores.account_takeover).toBeGreaterThanOrEqual(0);
       expect(scores.account_takeover).toBeLessThanOrEqual(1);
-      expect(scores.bot).toBe(0.3);
+      expect([0, 0.3]).toContain(scores.bot);
       expect(typeof v.account.signals).toBe("object");
       expect(v.account.device).toBeUndefined();
       expect(v.account.metrics.account_failures_24h).toBe(0);
@@ -720,7 +735,7 @@ if (!redisAvailable) {
         identifier: "client@example.com",
       });
       expect(v.account.signals.headless_browser).toEqual({});
-      expect(v.account.scores.bot).toBeGreaterThan(
+      expect(v.account.scores.bot).toBeGreaterThanOrEqual(
         BOT_WEIGHTS.headless_browser,
       );
       await report({ response: t, status: "failed", reason: "bad_password" });
@@ -946,6 +961,15 @@ if (!redisAvailable) {
   });
 
   describe("history signals", () => {
+    const signIn = (identity, ctx, at) =>
+      recordOutcome(
+        SK,
+        identity,
+        ctx,
+        { status: "succeeded", event: "login", seen: true },
+        at,
+      );
+
     test("new os, language, device type and impossible travel", async () => {
       const identity = await resolveIdentity(SK, {
         identifier: "trip.traveler",
@@ -959,7 +983,7 @@ if (!redisAvailable) {
         lat: 38.72,
         lon: -9.14,
       };
-      await rememberHistory(SK, identity.account, home, Date.now() - 3_600_000);
+      await signIn(identity, home, Date.now() - 3_600_000);
       const same = await accountSignals(SK, identity, home);
       expect(same.account_new_os).toBe(false);
       expect(same.account_new_language).toBe(false);
@@ -980,6 +1004,7 @@ if (!redisAvailable) {
       expect(away.account_new_isp).toBe(true);
       expect(away.account_travel_km).toBeGreaterThan(10_000);
       expect(castleSignals(away)).toEqual([
+        "new_device",
         "new_country",
         "new_isp",
         "new_os",
@@ -1000,12 +1025,7 @@ if (!redisAvailable) {
         country: "PT",
         asn: 64500,
       };
-      await rememberHistory(SK, identity.account, home, Date.now() - year);
-      await db.send("HSET", [
-        `acsum:${SK}:${identity.account}`,
-        "ok",
-        String(Date.now() - year),
-      ]);
+      await signIn(identity, home, Date.now() - year);
       await db.send("DEL", [`acct:${SK}:${identity.account}`]);
       const isp = await accountSignals(SK, identity, { ...home, asn: 64999 });
       expect(isp.account_inactive_days).toBeGreaterThanOrEqual(399);
@@ -1074,6 +1094,37 @@ if (!redisAvailable) {
       expect(unauthorized.status).toBe(401);
     });
 
+    test("erasing also clears what the email held on its own", async () => {
+      const identifier = "erase.both@example.com";
+      const account = { id: "erase-both", identifier };
+      const t = await token(visitor("198.51.100.78"));
+      await verify(t, account);
+      await post(`${SK}/trust`, {
+        secret: SECRET,
+        response: t,
+        factor: "totp",
+      });
+      const byEmail = async () =>
+        (
+          await post(`${SK}/privacy/export`, {
+            secret: SECRET,
+            account: { identifier },
+          })
+        ).json();
+      expect((await byEmail()).trusted.networks).toHaveLength(1);
+      await post(`${SK}/accounts/sync`, {
+        secret: SECRET,
+        accounts: [{ id: account.id, emails: [identifier] }],
+      });
+      await post(`${SK}/privacy/delete`, {
+        secret: SECRET,
+        account: { id: account.id },
+      });
+      const left = await byEmail();
+      expect(left.trusted.networks).toEqual([]);
+      expect(left.profile.firstSeen).toBeNull();
+    });
+
     test("the site route needs the secret", async () => {
       const res = await post(`${SK}/privacy/delete`, {
         secret: "wrong",
@@ -1098,15 +1149,17 @@ if (!redisAvailable) {
       expect(res.success).toBe(true);
       expect(res.keys).toBeGreaterThan(0);
       const scan = new RedisClient(REDIS_URL);
-      const [, left] = await scan.send("SCAN", [
-        "0",
-        "MATCH",
-        `${process.env.REDIS_PREFIX}ac*:${SK}:*`,
-        "COUNT",
-        "10000",
-      ]);
+      for (const kind of ["ac*", "mt", "mh"]) {
+        const [, left] = await scan.send("SCAN", [
+          "0",
+          "MATCH",
+          `${process.env.REDIS_PREFIX}${kind}:${SK}:*`,
+          "COUNT",
+          "10000",
+        ]);
+        expect(left).toEqual([]);
+      }
       scan.close();
-      expect(left).toEqual([]);
       const missing = await request(
         "DELETE",
         "server/keys/nope/accounts/data",

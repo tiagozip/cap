@@ -7,6 +7,7 @@ import { createQueries } from "./queries.js";
 import { normalizeEvent } from "./schema.js";
 
 const FLUSH_MS = 1000;
+const FLUSH_SOON_MS = 250;
 const FLUSH_AT = 1000;
 const BUFFER_MAX = 100_000;
 const SPLIT_AFTER = 3;
@@ -29,6 +30,9 @@ let queries = null;
 let buffer = [];
 let dropped = 0;
 let flushing = null;
+let flushTimer = null;
+let flushedAt = 0;
+let pruning = null;
 let failures = 0;
 let pausedUntil = 0;
 let lastError = null;
@@ -72,6 +76,28 @@ export async function importLegacyCounters(target) {
   await db.del(done);
 }
 
+const DELETES = {
+  deleteSite: () => true,
+  deleteAccounts: (event) => event.account,
+  deleteAccount: (event, account) => event.account === account,
+};
+
+const bufferedDeletes = (target) =>
+  Object.fromEntries(
+    Object.entries(DELETES)
+      .filter(([name]) => target[name])
+      .map(([name, matches]) => [
+        name,
+        async (siteKey, account) => {
+          await flush();
+          buffer = buffer.filter(
+            (e) => e.site_key !== siteKey || !matches(e, account),
+          );
+          return target[name](siteKey, account);
+        },
+      ]),
+  );
+
 export async function initEvents() {
   try {
     const raw = await db.get("settings:analytics");
@@ -105,6 +131,7 @@ export async function initEvents() {
     );
     store = await fallbackStore();
   }
+  store = { ...store, ...bufferedDeletes(store) };
   queries = store.queries ?? createQueries(store);
 
   if (store.insertRollups)
@@ -117,40 +144,49 @@ export async function initEvents() {
     );
 
   if (!bufferEvents) return;
-  every(flush, FLUSH_MS);
+  flushLater();
   later(pruneEvents, 30_000);
   every(pruneEvents, 3_600_000);
 }
 
 async function anonymizeIps() {
-  if (!store?.replaceIps || !settings.anonymizeDays) return 0;
-  if (settings.ipMode === "none") return 0;
-  const p = store.dialect.param;
+  const target = store;
+  if (!target?.replaceIps || !settings.anonymizeDays) return 0;
+  const p = target.dialect.param;
   const cutoff = Date.now() - settings.anonymizeDays * DAY;
-  const range = `ts >= ${p("p0", "Int64")} AND ts < ${p("p1", "Int64")}`;
+  const { everySite } = target.dialect;
+  const range = `${everySite ? `${everySite} AND ` : ""}ts >= ${p("p0", "Int64")} AND ts < ${p("p1", "Int64")}`;
   let from = Number(await db.get("analytics:anonymized")) || 0;
   let changed = 0;
   for (let i = 0; i < ANONYMIZE_WINDOWS && from < cutoff; i++) {
-    const [next] = await store.query(
-      `SELECT min(ts) AS t FROM events WHERE ${range} AND ip <> ''`,
-      { p0: from, p1: cutoff },
-    );
-    const first = Number(next?.t);
-    if (next?.t == null || first < from) {
+    const next = target.firstIpTs
+      ? await target.firstIpTs(from, cutoff)
+      : (
+          await target.query(
+            `SELECT min(ts) AS t FROM events WHERE ${range} AND ip <> ''`,
+            { p0: from, p1: cutoff },
+          )
+        )[0]?.t;
+    if (store !== target) return changed;
+    const first = Number(next);
+    if (next == null || first < from) {
       from = cutoff;
       break;
     }
     from = first;
     const to = Math.min(from + DAY, cutoff);
-    const rows = await store.query(
+    const rows = await target.query(
       `SELECT DISTINCT ip FROM events WHERE ${range} AND ip <> ''`,
       { p0: from, p1: to },
     );
+    if (store !== target) return changed;
     const pairs = rows
       .map(({ ip }) => [ip, maskIp(ip, "truncate")])
       .filter(([a, b]) => a !== b);
-    for (let j = 0; j < pairs.length; j += ANONYMIZE_CHUNK)
-      await store.replaceIps(pairs.slice(j, j + ANONYMIZE_CHUNK), from, to);
+    for (let j = 0; j < pairs.length; j += ANONYMIZE_CHUNK) {
+      if (store !== target) return changed;
+      await target.replaceIps(pairs.slice(j, j + ANONYMIZE_CHUNK), from, to);
+    }
     changed += pairs.length;
     from = to;
     await db.set("analytics:anonymized", String(from));
@@ -159,17 +195,36 @@ async function anonymizeIps() {
   return changed;
 }
 
-export const pruneEvents = () =>
-  Promise.all([
+export const pruneEvents = () => {
+  pruning = Promise.all([
     settings.retentionDays > 0 && store?.prune(settings.retentionDays),
     anonymizeIps(),
   ]).catch((e) => console.warn("[cap] event prune:", e.message));
+  return pruning;
+};
+
+const flushLater = () => {
+  if (flushTimer || !buffer.length || !store) return;
+  const now = Date.now();
+  flushTimer = later(
+    () => {
+      flushTimer = null;
+      flush();
+    },
+    Math.max(
+      FLUSH_SOON_MS,
+      Math.min(FLUSH_MS, flushedAt + FLUSH_MS - now),
+      pausedUntil - now,
+    ),
+  );
+};
 
 export async function flush() {
   if (flushing || !buffer.length || !store || Date.now() < pausedUntil)
     return flushing;
   const batch = buffer;
   buffer = [];
+  flushedAt = Date.now();
   flushing = (async () => {
     let saved = batch;
     try {
@@ -262,6 +317,7 @@ export async function flush() {
     }
   })().finally(() => {
     flushing = null;
+    flushLater();
   });
   return flushing;
 }
@@ -307,6 +363,7 @@ export function recordEvent(raw, extra) {
   } else {
     buffer.push(event);
     if (buffer.length >= FLUSH_AT) flush();
+    else flushLater();
   }
   for (const fn of listeners) {
     try {
@@ -316,15 +373,12 @@ export function recordEvent(raw, extra) {
   return event;
 }
 
-export function contextFields(ctx) {
-  if (!ctx) return {};
-  return Object.fromEntries(
-    Object.entries(ctx).filter(([k]) => k !== "headers"),
-  );
-}
+export const contextFields = ({ headers, ...fields }) => fields;
 
 export const getQueries = () => queries;
 export const getStore = () => store;
+export const keepsEvents = () =>
+  !!store && !["off", "redis"].includes(store.kind);
 export const getSettings = () => settings;
 
 export async function storageStatus() {
@@ -370,5 +424,8 @@ export async function closeEvents() {
     if (!flushing) attempts++;
     await flush();
   }
-  await store?.close();
+  const closing = store;
+  store = null;
+  await pruning;
+  await closing?.close();
 }

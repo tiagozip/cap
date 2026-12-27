@@ -1,10 +1,9 @@
 import { isIP } from "node:net";
 import { Elysia, t } from "elysia";
 import { db } from "#db";
-import { lookup } from "#ipdb";
 import { runtime } from "#platform";
 import { reportError } from "../error-reports.js";
-import { networkBrowser } from "../events/context.js";
+import { ipContext, networkBrowser } from "../events/context.js";
 import { recordEvent } from "../events/index.js";
 import { OLD_SECRET_ERROR } from "../hash-migration.js";
 import { isPrivateAddress, unmapIpv4 } from "../policy/address.js";
@@ -23,6 +22,7 @@ import {
   siteFingerprint,
 } from "./identity.js";
 import { metricFields, metricFlags, trackMetrics } from "./metrics.js";
+import { keepUserId } from "./panels.js";
 import {
   ACCOUNT_EVENTS,
   ACCOUNTS_OFF,
@@ -47,7 +47,6 @@ import {
 import { eraseAccount, exportAccount } from "./privacy.js";
 import {
   avatarOf,
-  forgetProfile,
   labelOf,
   saveFallbackLabel,
   saveLabel,
@@ -67,13 +66,14 @@ import {
   accountSignals,
   browserPrint,
   deviceFamily,
-  forgetAccount,
   learnCallingCode,
   networkOf,
   noteIntegration,
   noteSpray,
   parseFactors,
   parseProfile,
+  profileFields,
+  REFUSED,
   recordAttempt,
   recordOutcome,
   recordProfile,
@@ -409,8 +409,13 @@ async function measure(sk, action, identity, ctx) {
 
 async function decide(sk, keyConfig, input, identity, ctx, extra) {
   const config = accountConfig(keyConfig);
-  const raw =
-    extra.signals ?? (await accountSignals(sk, identity, ctx, input.profile));
+  const tagged = input.event === "login" && input.passwordTag;
+  const [raw, sprayed, tuned, metrics] = await Promise.all([
+    extra.signals ?? accountSignals(sk, identity, ctx, input.profile),
+    tagged && sprayCount(sk, input.passwordTag).catch(() => 0),
+    getSignalWeights(sk).catch(() => ({})),
+    extra.metrics,
+  ]);
   const signals = {
     ...raw,
     account_proven: config.networkProof
@@ -419,18 +424,13 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
         ? raw.account_known_device
         : raw.account_proven,
   };
-  if (input.event === "login" && input.passwordTag)
-    signals.password_tag_accounts_1h = await sprayCount(
-      sk,
-      input.passwordTag,
-    ).catch(() => 0);
+  if (tagged) signals.password_tag_accounts_1h = sprayed;
   const builtin = evaluateAccount(input.event, signals, {
     ...extra,
     method: input.method,
     config,
   });
   const result = extra.result ?? {};
-  const tuned = await getSignalWeights(sk).catch(() => ({}));
   const overrides = scoreTable(tuned);
   const mail = emailChecks(input.event, signals, config.email);
   signals.signup_surge =
@@ -461,10 +461,25 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
     overrides,
     weights: linked?.weights,
   });
+  const observe =
+    config.mode !== "enforce" && !config.sensitiveEvents.includes(input.event);
+  const flagsNow = () => [
+    ...(Array.isArray(result.flags) ? result.flags : []),
+    ...(extra.leaked ? [`leaked:${extra.leaked}`] : []),
+    ...builtin.reasons.map((r) => `account:${r}`),
+    ...(observe && builtin.verdict !== "allow"
+      ? [`account_observe:${builtin.verdict}`]
+      : []),
+    ...eventFlags(input, extra.factor),
+    ...(extra.proof ? ["account:proof"] : []),
+    ...named.map((n) => `signal:${n}`),
+    ...mail.hits.map((c) => `email:${c}`),
+  ];
   const custom = await customSignalHits(sk, {
     ...ctx,
     ...result,
     ...signals,
+    flags: flagsNow(),
     account: identity.account,
     account_event: input.event,
     account_method: input.method,
@@ -505,8 +520,6 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
     builtin.verdict = "challenge";
     builtin.reasons.push("high_abuse_risk");
   }
-  const observe =
-    config.mode !== "enforce" && !config.sensitiveEvents.includes(input.event);
   let verdict = observe ? "allow" : builtin.verdict;
   const flags = [];
   let ruleIds = [];
@@ -520,6 +533,7 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
           ...ctx,
           ...result,
           ...signals,
+          flags: flagsNow(),
           account: identity.account,
           account_event: input.event,
           account_method: input.method,
@@ -531,10 +545,7 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
           risk_ato: scores.ato,
           risk_abuse: scores.abuse,
           ...Object.fromEntries(
-            Object.entries(extra.metrics ?? {}).map(([id, v]) => [
-              `metric:${id}`,
-              v,
-            ]),
+            Object.entries(metrics).map(([id, v]) => [`metric:${id}`, v]),
           ),
         },
         "account",
@@ -549,7 +560,7 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
         .filter(Boolean);
       flags.push(
         ...metricFlags(
-          extra.metrics,
+          metrics,
           matched
             .flatMap((r) => r.conditions)
             .filter((c) => c.field.startsWith("metric:"))
@@ -679,21 +690,25 @@ async function loginVisitor(ctx, remoteip) {
   const ip = typeof remoteip === "string" ? unmapIpv4(remoteip.trim()) : "";
   if (!ctx || !isIP(ip) || isPrivateAddress(ip)) return ctx;
   if (rangeOf({ ip }) === rangeOf(ctx)) return ctx;
-  const geo = await lookup(ip).catch(() => ({}));
-  if (Number(geo.asn) > 0 && Number(geo.asn) === ctx.asn) return ctx;
+  const { country, asn, asn_org, nb } = await ipContext(
+    ip,
+    ctx.ua ?? "",
+    ctx.lang ?? "",
+  );
+  if (asn > 0 && asn === ctx.asn) return ctx;
   return {
     ...ctx,
     ip,
-    country: geo.country || "",
-    asn: Number(geo.asn) || 0,
-    asn_org: geo.org || "",
+    country,
+    asn,
+    asn_org,
     city: "",
     lat: null,
     lon: null,
     fp: "",
     fpc: "",
     fpr: null,
-    nb: networkBrowser(ip, ctx.ua ?? "", ctx.lang ?? ""),
+    nb,
     login_ip_mismatch: true,
   };
 }
@@ -709,13 +724,19 @@ export async function assessSiteverify(
   if (!accountsSupported) return { verdict: "allow", available: false };
   const sk = await scopeOf(siteKey);
   const keyConfig = await projectConfig(siteKey, siteConfig);
-  const input = parseAccountInput(rawInput);
-  if (!input) return { error: "account needs an identifier or an id" };
-  if (input.error) return { error: input.error };
   const config = accountConfig(keyConfig);
   if (!config.enabled) return { verdict: "allow", disabled: true };
+  const refuse = async (error) => {
+    await noteIntegration(sk, ["sv_refused", `${REFUSED}${error}`]).catch(
+      () => {},
+    );
+    return { error };
+  };
+  const input = parseAccountInput(rawInput);
+  if (!input) return refuse("account needs an identifier or an id");
+  if (input.error) return refuse(input.error);
   const identity = await resolveIdentity(sk, input);
-  if (!identity) return { error: "account needs an identifier or an id" };
+  if (!identity) return refuse("account needs an identifier or an id");
   const visitor = await loginVisitor(visitorOf(record), remoteip);
   const ctx = visitor && {
     ...visitor,
@@ -726,26 +747,29 @@ export async function assessSiteverify(
     ctx.fp = ctx.fpr;
     ctx.fpc = "";
   }
-  const [metrics, connectors] = await Promise.all([
-    measure(sk, `${input.action}:attempt`, identity, ctx),
-    runConnectors(sk, {
-      event: input.event,
-      method: input.method,
-      account: identity.account,
-      ip: ctx?.ip,
-      country: ctx?.country,
-      asn: ctx?.asn,
-      email:
-        identity.email?.domain && input.identifier
-          ? normalizeIdentifier(input.identifier)
-          : null,
-      fingerprint: input.fingerprint,
-      deviceTokens: input.deviceTokens,
-      properties: input.properties,
-    }).catch(() => null),
-  ]);
+  const existing =
+    input.id != null ||
+    db
+      .send("EXISTS", [`acct:${sk}:${identity.account}`])
+      .then((n) => Number(n) > 0)
+      .catch(() => false);
+  const connectors = await runConnectors(sk, {
+    event: input.event,
+    method: input.method,
+    account: identity.account,
+    ip: ctx?.ip,
+    country: ctx?.country,
+    asn: ctx?.asn,
+    email:
+      identity.email?.domain && input.identifier
+        ? normalizeIdentifier(input.identifier)
+        : null,
+    fingerprint: input.fingerprint,
+    deviceTokens: input.deviceTokens,
+    properties: input.properties,
+  }).catch(() => null);
   const d = await decide(sk, keyConfig, input, identity, ctx, {
-    metrics,
+    metrics: measure(sk, `${input.action}:attempt`, identity, ctx),
     connectors,
     result: {
       flags: Array.isArray(record?.f) ? record.f : [],
@@ -769,18 +793,14 @@ export async function assessSiteverify(
         range: ctx ? rangeOf(ctx) : null,
       },
     ).catch(() => {});
-  const exists =
-    input.id != null ||
-    Number(
-      await db
-        .send("EXISTS", [`acct:${sk}:${identity.account}`])
-        .catch(() => 0),
-    ) > 0;
+  const exists = await existing;
   try {
     await Promise.all([
       recordAttempt(sk, identity, ctx, {
         ...input,
         sent: d.verdict !== "challenge",
+        signals: d.signals,
+        known: input.id == null ? exists : null,
       }),
       exists &&
         identity.typed &&
@@ -791,6 +811,7 @@ export async function assessSiteverify(
           String(PHONE_ALIAS_TTL),
         ]),
       exists && recordProfile(sk, identity, input.profile),
+      input.id != null && keepUserId(sk, identity.account, input.id),
       exists &&
         saveLabel(sk, identity.account, input.label, {
           name: input.displayName ?? undefined,
@@ -825,66 +846,66 @@ export async function assessSiteverify(
         input.fingerprint && "sv_fingerprint",
         ctx?.asn ? "sv_network" : "sv_no_network",
       ]),
+      tokenId &&
+        db.send("SET", [
+          `acctx:${siteKey}:${tokenId}`,
+          JSON.stringify({
+            c:
+              record?.c && ctx?.login_ip_mismatch
+                ? {
+                    ...record.c,
+                    ip: ctx.ip,
+                    country: ctx.country,
+                    asn: ctx.asn,
+                    asn_org: ctx.asn_org,
+                    city: "",
+                    lat: null,
+                    lon: null,
+                    lm: 1,
+                    si: record.c.ip,
+                    sa: record.c.asn,
+                  }
+                : (record?.c ?? null),
+            dv: ctx?.device ?? record?.dv ?? null,
+            fr: ctx?.fpr ?? null,
+            idn: {
+              ident: identity.ident,
+              account: identity.account,
+              mapped: identity.mapped,
+              canonical: identity.canonical,
+              email: identity.email,
+              callingCode: identity.callingCode,
+              phoneType: identity.phoneType,
+              phone: identity.phone,
+              phoneBlock: identity.phoneBlock,
+            },
+            ev: input.event,
+            n: input.name,
+            m: input.method,
+            pv: input.provider,
+            fa: input.factor,
+            au: input.auth,
+            pr: input.properties,
+            pt: input.passwordTag,
+            cc: identity.callingCode,
+            v: d.verdict,
+            o: d.observed,
+            ra: d.scores.ato,
+            rb: d.scores.abuse,
+            sg: d.named,
+            sig: d.signals,
+            cn: d.connectors,
+            bs: d.bot,
+            a: record?.a ?? null,
+            t: record?.t ?? null,
+            s: record?.s ?? null,
+            vd: record?.v ?? null,
+            f: Array.isArray(record?.f) ? record.f.slice(0, 64) : [],
+          }),
+          "EX",
+          String(CTX_TTL),
+        ]),
     ]);
-    if (tokenId)
-      await db.send("SET", [
-        `acctx:${siteKey}:${tokenId}`,
-        JSON.stringify({
-          c:
-            record?.c && ctx?.login_ip_mismatch
-              ? {
-                  ...record.c,
-                  ip: ctx.ip,
-                  country: ctx.country,
-                  asn: ctx.asn,
-                  asn_org: ctx.asn_org,
-                  city: "",
-                  lat: null,
-                  lon: null,
-                  lm: 1,
-                  si: record.c.ip,
-                  sa: record.c.asn,
-                }
-              : (record?.c ?? null),
-          dv: ctx?.device ?? record?.dv ?? null,
-          fr: ctx?.fpr ?? null,
-          idn: {
-            ident: identity.ident,
-            account: identity.account,
-            mapped: identity.mapped,
-            canonical: identity.canonical,
-            email: identity.email,
-            callingCode: identity.callingCode,
-            phoneType: identity.phoneType,
-            phone: identity.phone,
-            phoneBlock: identity.phoneBlock,
-          },
-          ev: input.event,
-          n: input.name,
-          m: input.method,
-          pv: input.provider,
-          fa: input.factor,
-          au: input.auth,
-          pr: input.properties,
-          pt: input.passwordTag,
-          cc: identity.callingCode,
-          v: d.verdict,
-          o: d.observed,
-          ra: d.scores.ato,
-          rb: d.scores.abuse,
-          sg: d.named,
-          sig: d.signals,
-          cn: d.connectors,
-          bs: d.bot,
-          a: record?.a ?? null,
-          t: record?.t ?? null,
-          s: record?.s ?? null,
-          vd: record?.v ?? null,
-          f: Array.isArray(record?.f) ? record.f.slice(0, 64) : [],
-        }),
-        "EX",
-        String(CTX_TTL),
-      ]);
   } catch (e) {
     console.error("[cap] couldn't record the account attempt:", e);
     reportError(e, "account attempt");
@@ -916,9 +937,9 @@ export async function assessSiteverify(
 export async function checkSecret(siteKey, secret) {
   if (typeof secret !== "string" || !secret)
     return [400, "Missing required parameters"];
-  const [secretHash, config] = await Promise.all([
-    db.hget(`key:${siteKey}`, "secretHash"),
-    db.hget(`key:${siteKey}`, "config"),
+  const [secretHash, config] = await db.hmget(`key:${siteKey}`, [
+    "secretHash",
+    "config",
   ]);
   if (!secretHash) return [404, "Invalid site key or secret"];
   if (!isCurrentHash(secretHash)) return [403, OLD_SECRET_ERROR];
@@ -953,10 +974,6 @@ async function loadContext(siteKey, response) {
 }
 
 async function contextIdentity(sk, saved, account) {
-  const named =
-    account?.identifier != null ||
-    account?.email != null ||
-    account?.id != null;
   const parsed = parseAccountInput(
     {
       event: saved?.ev,
@@ -966,7 +983,7 @@ async function contextIdentity(sk, saved, account) {
       password_tag: saved?.pt ?? undefined,
       ...account,
     },
-    !named && !!saved?.idn,
+    !!saved?.idn,
   );
   if (!parsed || parsed.error) return { input: parsed };
   const input = {
@@ -975,7 +992,10 @@ async function contextIdentity(sk, saved, account) {
     auth: parsed.auth ?? saved?.au ?? null,
     properties: parsed.properties ?? saved?.pr ?? null,
   };
-  const identity = named ? await resolveIdentity(sk, input) : saved.idn;
+  const identity =
+    input.identifier != null || input.id != null
+      ? await resolveIdentity(sk, input)
+      : saved.idn;
   if (!identity)
     return { input: { error: "account needs an identifier or an id" } };
   return {
@@ -1096,7 +1116,7 @@ export const accountServer = new Elysia({
           account: identity.account,
           type: identity.phoneType,
         });
-      const metrics = await measure(
+      const metrics = measure(
         sk,
         [input.action, reported, reason].filter(Boolean).join(":"),
         identity,
@@ -1109,6 +1129,7 @@ export const accountServer = new Elysia({
             connectors: foreign ? undefined : saved?.cn,
             leaked,
             proof,
+            factor,
             result: {
               flags: saved?.f ?? [],
               score: saved?.s,
@@ -1156,13 +1177,28 @@ export const accountServer = new Elysia({
           leaked,
           event: input.event,
           seen: d?.verdict === "allow" && !d?.observed,
-        })
-          .then(() => db.send("EXISTS", [`acct:${sk}:${identity.account}`]))
-          .then(
-            (n) =>
-              (Number(n) || input.id != null) &&
-              recordProfile(sk, identity, input.profile),
+        }).then(
+          async () =>
+            profileFields(input.profile).length &&
+            (input.id != null ||
+              Number(
+                await db.send("EXISTS", [`acct:${sk}:${identity.account}`]),
+              )) &&
+            recordProfile(sk, identity, input.profile),
+        ),
+        metrics,
+        reported === "succeeded" &&
+          body.account &&
+          saveFallbackLabel(
+            sk,
+            identity.account,
+            input.label ??
+              identifierKey(
+                normalizeIdentifier(input.identifier ?? input.phone?.e164),
+              ),
+            true,
           ),
+        input.id != null && keepUserId(sk, identity.account, input.id),
         syncUser(sk, input),
         noteIntegration(sk, [
           reported === "succeeded"
@@ -1584,13 +1620,3 @@ export const accountServer = new Elysia({
       },
     },
   );
-
-export async function forget(sk, input) {
-  const parsed = parseAccountInput(input);
-  if (!parsed || parsed.error) return false;
-  const identity = await resolveIdentity(sk, parsed);
-  if (!identity) return false;
-  await forgetProfile(sk, identity.account);
-  await forgetAccount(sk, identity);
-  return true;
-}

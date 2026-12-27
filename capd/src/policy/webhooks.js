@@ -1,26 +1,28 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { db } from "#db";
 import { defer, later, runtime } from "#platform";
+import { CUSTOM_PREFIX, getCustomSignals } from "../account/custom-signals.js";
 import {
   SECOND_FACTORS,
   SEND_EVENTS,
   SENSITIVE_EVENTS,
   splitAction,
 } from "../account/policy.js";
-import { keysOf, scopeOf } from "../account/scope.js";
-import { getQueries, onEvent } from "../events/index.js";
+import { keysOf, scopeOf, storeOf } from "../account/scope.js";
+import { getQueries, keepsEvents, onEvent } from "../events/index.js";
 import { openFields, sealFields } from "../secret-box.js";
 import { getServerSettings } from "../server-settings.js";
 import { isLocalHostname, resolvePublicAddress } from "./address.js";
-import { onListChange } from "./lists.js";
+import { listProject, onListChange } from "./lists.js";
+import { UNPROVEN_CALLS } from "./reasons.js";
 import { getRules } from "./rules.js";
 import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
+import { botOf, firstSighting, HISTORY_DAYS } from "./webhook-bots.js";
 import {
   buildRequests,
   cleanServiceConfig,
   formatMessage,
   publicServiceConfig,
-  SERVICE_IDS,
   serviceLabel,
   serviceUrls,
   WEBHOOK_SERVICES,
@@ -40,6 +42,7 @@ export const WEBHOOK_TRIGGERS = [
   "flagged",
   "score",
   "agent",
+  "bot_new",
   "rule",
   "reason",
   "account_failed",
@@ -53,6 +56,7 @@ export const WEBHOOK_TRIGGERS = [
   "entity_blocked",
   "entity_unblocked",
   "entity_challenged",
+  "review_done",
   "config_changed",
 ];
 
@@ -64,7 +68,7 @@ export const ENTITY_TRIGGERS = {
 
 const ENTITY_CHUNK = 100;
 
-export const ACCOUNT_FAIL_REASONS = [
+const ACCOUNT_FAIL_REASONS = [
   "bad_password",
   "unknown_account",
   "locked",
@@ -104,12 +108,10 @@ export const INSTANCE_TRIGGERS = [
   "security",
 ];
 
-export const NOTICE_TRIGGERS = ["update", "security"];
+const NOTICE_TRIGGERS = ["update", "security"];
 const CHANGE_TRIGGERS = ["keys", "access", "settings"];
 
 export const WEBHOOK_DIGESTS = [0, 60, 300, 900, 3600];
-
-export { SERVICE_IDS as WEBHOOK_SERVICE_IDS };
 
 export const WEBHOOK_MIN_COUNTS = [0, 5, 10, 25, 50, 100, 500];
 
@@ -130,6 +132,10 @@ const SEALED_FIELDS = ["secret", "headers", "config"];
 const PAUSE_OUTAGE_MS = 10 * 60_000;
 const DROP_LOG_MS = 1_000;
 const DIGEST_KEEP = 50;
+const BOT_CHECKS_PER_HOUR = 60;
+const BOT_MESSAGES_PER_HOUR = 10;
+const DASHBOARD_URL = "settings:dashboard-url";
+const DASHBOARD_TTL = 60_000;
 const RESERVED_HEADERS = new Set([
   "host",
   "content-type",
@@ -142,9 +148,39 @@ const RESERVED_HEADERS = new Set([
 ]);
 
 const cache = new Map();
+const loads = new Map();
 const queues = new Map();
 const digests = new Map();
 const names = new Map();
+let dashboard = { url: "", ts: 0 };
+
+const DASHBOARD_PAGE = /\/(?:keys|settings|api|projects|oauth)(?:\/.*)?$/;
+
+const isLocalUrl = (url) => isLocalHostname(new URL(url).hostname);
+
+export async function dashboardUrl() {
+  if (Date.now() - dashboard.ts < DASHBOARD_TTL) return dashboard.url;
+  const url = await db.get(DASHBOARD_URL).catch(() => dashboard.url);
+  dashboard = { url: url || "", ts: Date.now() };
+  return dashboard.url;
+}
+
+export async function noteDashboard(request) {
+  let page;
+  try {
+    page = new URL(request.headers.get("referer"));
+  } catch {
+    return;
+  }
+  if (page.protocol !== "https:" && page.protocol !== "http:") return;
+  const root = page.pathname.replace(DASHBOARD_PAGE, "/").replace(/[^/]*$/, "");
+  const url = `${page.origin}${root}`;
+  const known = await dashboardUrl();
+  if (url === known || url.length > 300) return;
+  if (known && isLocalUrl(url) && !isLocalUrl(known)) return;
+  dashboard = { url, ts: Date.now() };
+  await db.set(DASHBOARD_URL, url);
+}
 
 export const allowPrivate = () => getServerSettings().webhookAllowPrivate;
 
@@ -158,35 +194,90 @@ async function readHooks(scope) {
   }
 }
 
+const writeHooks = (scope, hooks) =>
+  hooks.length
+    ? db.set(
+        `webhooks:${scope}`,
+        JSON.stringify(
+          hooks.map((h) => sealFields(String(scope), h, SEALED_FIELDS)),
+        ),
+      )
+    : db.del(`webhooks:${scope}`);
+
+export async function splitHooks(siteKey, store) {
+  const hooks = await readHooks(siteKey);
+  const own = (h) =>
+    !Array.isArray(h.keys) || (h.keys.length === 1 && h.keys[0] === siteKey);
+  await writeHooks(
+    store,
+    hooks.filter((h) => !own(h)),
+  );
+  await writeHooks(siteKey, hooks.filter(own));
+}
+
+export async function handHooksTo(siteKey, store) {
+  const hooks = [...(await readHooks(siteKey)), ...(await readHooks(store))];
+  await writeHooks(
+    siteKey,
+    hooks.map((h) => ({ ...h, keys: [siteKey] })),
+  );
+  await writeHooks(store, []);
+}
+
+export const forgetHooks = () => {
+  cache.clear();
+  loads.clear();
+};
+
+const forget = (pid) => {
+  cache.delete(pid);
+  loads.delete(pid);
+};
+
 const projectOf = (scope) =>
   scope === INSTANCE ? INSTANCE : scopeOf(String(scope));
 
-export async function getWebhooks(scope) {
-  const pid = await projectOf(scope);
+export const getWebhooks = async (scope) => hooksIn(await projectOf(scope));
+
+async function loadHooks(pid) {
+  if (pid === INSTANCE) return readHooks(pid);
+  const store = await storeOf(pid);
+  const keys = [store, ...(await keysOf(pid)).filter((k) => k !== store)];
+  const stored = await Promise.all(keys.map(readHooks));
+  return keys.flatMap((k, i) =>
+    stored[i].map((h) =>
+      k === store && Array.isArray(h.keys) ? h : { ...h, keys: [k] },
+    ),
+  );
+}
+
+function hooksIn(pid) {
   const hit = cache.get(pid);
   if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.hooks;
-  let hooks;
-  if (pid === INSTANCE) hooks = await readHooks(pid);
-  else {
-    const keys = [pid, ...(await keysOf(pid)).filter((k) => k !== pid)];
-    const stored = await Promise.all(keys.map(readHooks));
-    hooks = keys.flatMap((k, i) =>
-      stored[i].map((h) =>
-        k === pid && Array.isArray(h.keys) ? h : { ...h, keys: [k] },
-      ),
-    );
-  }
-  cache.set(pid, { hooks, ts: Date.now() });
-  return hooks;
+  if (loads.has(pid)) return loads.get(pid);
+  const load = loadHooks(pid)
+    .then((hooks) => {
+      if (loads.get(pid) === load) cache.set(pid, { hooks, ts: Date.now() });
+      return hooks;
+    })
+    .finally(() => {
+      if (loads.get(pid) === load) loads.delete(pid);
+    });
+  loads.set(pid, load);
+  return load;
 }
 
 export const coversKey = (hook, siteKey) =>
   !hook.keys?.length || hook.keys.includes(siteKey);
 
-export async function cleanHookKeys(scope, input) {
-  if (scope === INSTANCE || !Array.isArray(input)) return [];
+export async function cleanHookKeys(scope, input, previous = []) {
+  if (scope === INSTANCE || !Array.isArray(input) || !input.length) return [];
   const keys = await keysOf(await scopeOf(scope));
-  return [...new Set(input.map(String))].filter((k) => keys.includes(k));
+  const wanted = [...new Set(input.map(String))];
+  const inside = wanted.filter((k) => keys.includes(k));
+  if (inside.length) return inside;
+  const stored = wanted.filter((k) => previous.includes(k));
+  return stored.length ? stored : null;
 }
 
 const serviceOf = (hook) => hook.service ?? "generic";
@@ -335,6 +426,16 @@ export function validateWebhook(input, current, scope) {
     (t) => allowed.includes(t),
   );
   if (!triggers.length) return { error: "Pick at least one trigger" };
+  if (
+    triggers.includes("bot_new") &&
+    !current?.triggers.includes("bot_new") &&
+    !keepsEvents()
+  )
+    return {
+      error:
+        "Cap needs stored events to tell which bots are new, and this server doesn't keep any.",
+      field: "triggers",
+    };
   const digest = instance ? 0 : Number(input.digest ?? current?.digest ?? 0);
   if (digest && runtime === "cloudflare-workers")
     return {
@@ -409,17 +510,15 @@ export function validateWebhook(input, current, scope) {
 
 export async function saveWebhooks(scope, hooks) {
   const pid = await projectOf(scope);
-  const previous = await getWebhooks(pid);
+  const store = pid === INSTANCE ? pid : await storeOf(pid);
+  const previous = await hooksIn(pid);
   if (hooks.length > MAX_WEBHOOKS && hooks.length > previous.length)
     return false;
-  await db.set(
-    `webhooks:${pid}`,
-    JSON.stringify(hooks.map((h) => sealFields(String(pid), h, SEALED_FIELDS))),
-  );
+  await writeHooks(store, hooks);
   if (pid !== INSTANCE)
     for (const k of await keysOf(pid))
-      if (k !== pid) await db.del(`webhooks:${k}`);
-  cache.delete(pid);
+      if (k !== store) await db.del(`webhooks:${k}`);
+  forget(pid);
   for (const old of previous) {
     const next = hooks.find((h) => h.id === old.id);
     if (!next) {
@@ -437,6 +536,8 @@ export const newWebhookId = () => `wh_${randomBytes(6).toString("hex")}`;
 const isAccount = (event) => event.type === "account" && !!event.action;
 
 function hit(hook, event, t) {
+  if (event.type === "siteverify" && UNPROVEN_CALLS.has(event.reason))
+    return false;
   const f = hook.filters ?? {};
   const any = (list, v) => !list?.length || list.includes(v);
   if (t === "all") return true;
@@ -498,13 +599,13 @@ function hit(hook, event, t) {
   return false;
 }
 
+const fromWanted = ({ filters }, event) =>
+  !filters?.countries?.length ||
+  filters.countries.includes(event.country) !== !!filters.exceptCountries;
+
 export function matchedTriggers(hook, event) {
   if (!hook.enabled) return [];
-  const f = hook.filters ?? {};
-  if (f.countries?.length) {
-    const listed = f.countries.includes(event.country);
-    if (listed === !!f.exceptCountries) return [];
-  }
+  if (!fromWanted(hook, event)) return [];
   const covered = !event.site_key || coversKey(hook, event.site_key);
   return hook.triggers.filter(
     (t) => (covered || t.startsWith("account_")) && hit(hook, event, t),
@@ -609,15 +710,19 @@ async function keyContext(siteKey) {
   if (!siteKey) return {};
   const hit = names.get(siteKey);
   if (hit && Date.now() - hit.ts < 60_000) return hit.context;
-  const [keyName, rules] = await Promise.all([
+  const [keyName, rules, signals] = await Promise.all([
     db.hget(`key:${siteKey}`, "name").catch(() => ""),
     getRules(siteKey).catch(() => []),
+    scopeOf(siteKey)
+      .then(getCustomSignals)
+      .catch(() => []),
   ]);
   const context = {
     keyName: keyName || "",
-    ruleNames: Object.fromEntries(
-      rules.filter((r) => r.name).map((r) => [r.id, r.name]),
-    ),
+    ruleNames: Object.fromEntries([
+      ...rules.filter((r) => r.name).map((r) => [r.id, r.name]),
+      ...signals.map((s) => [`${CUSTOM_PREFIX}${s.id}`, s.name]),
+    ]),
   };
   names.set(siteKey, { context, ts: Date.now() });
   return context;
@@ -644,9 +749,11 @@ async function requestsFor(hook, payload) {
       },
     ];
   }
-  const message = formatMessage(payload, {
-    ...(await keyContext(payload.site_key)),
-  });
+  const [context, url] = await Promise.all([
+    keyContext(payload.site_key),
+    dashboardUrl(),
+  ]);
+  const message = formatMessage(payload, { ...context, dashboard: url });
   return buildRequests(service, hook.config, message);
 }
 
@@ -663,19 +770,17 @@ export async function deliver(hook, payload, attempt = 0) {
     status = 0;
   }
   const ok = status >= 200 && status < 300;
-  const error = ok ? null : failureText(status);
   await logDelivery(hook.id, {
     at: started,
     ms: Date.now() - started,
     status,
     ok,
-    error,
     attempt,
     event: payload.event?.id ?? null,
     count: payload.count ?? undefined,
     kind: payload.type,
   }).catch(() => {});
-  return { ok, status, error };
+  return { ok, status, error: ok ? null : failureText(status) };
 }
 
 export async function settle(hook, payload, ok, status) {
@@ -698,7 +803,7 @@ export async function settle(hook, payload, ok, status) {
   }
   await db.del(key, since).catch(() => {});
   const siteKey = hook.siteKey ?? payload.site_key;
-  cache.delete(await projectOf(siteKey));
+  forget(await projectOf(siteKey));
   const hooks = await getWebhooks(siteKey);
   if (!hooks.some((h) => h.id === hook.id && h.enabled)) return;
   await saveWebhooks(
@@ -841,7 +946,7 @@ const slim = (e) => ({
 function collect(hook, event) {
   let d = digests.get(hook.id);
   if (!d) {
-    d = { from: Date.now(), count: 0, events: [] };
+    d = { from: Date.now(), count: 0, events: [], keys: new Set() };
     digests.set(hook.id, d);
     later(() => {
       if (digests.get(hook.id) !== d) return;
@@ -857,12 +962,14 @@ function collect(hook, event) {
             to: Date.now(),
             count: d.count,
             events: d.events,
+            ...(d.keys.size > 1 && { site_keys: [...d.keys] }),
           });
         })
         .catch(() => {});
     }, hook.digest * 1000);
   }
   d.count++;
+  d.keys.add(event.site_key);
   if (d.events.length < DIGEST_KEEP) d.events.push(slim(event));
 }
 
@@ -902,7 +1009,61 @@ const ACCOUNT_SAMPLES = {
   },
 };
 
+const sampleBot = (siteKey) => {
+  const event = {
+    id: "test",
+    ts: Date.now(),
+    site_key: siteKey,
+    type: "redeem",
+    outcome: "block",
+    reason: "instr_automated_browser",
+    ip: "203.0.113.7",
+    country: "US",
+    asn_org: "Example Hosting",
+    flags: ["webdriver_true", "headless_token"],
+  };
+  return {
+    type: "cap.bot_new",
+    test: true,
+    site_key: siteKey,
+    bot: botOf(event),
+    checked_days: HISTORY_DAYS,
+    event,
+  };
+};
+
 export function testPayload(siteKey, hook) {
+  if (hook.triggers.every((t) => t === "bot_new")) return sampleBot(siteKey);
+  if (hook.triggers.every((t) => t === "review_done"))
+    return {
+      type: "cap.review",
+      test: true,
+      site_key: siteKey,
+      run: {
+        at: Date.now(),
+        ms: 21_000,
+        trigger: "schedule",
+        looked: 2,
+        block: 1,
+        challenge: 0,
+        allow: 1,
+        unsure: 0,
+        applied: 0,
+        left: 0,
+        input: 3_100,
+        output: 240,
+        error: null,
+        sample: [
+          {
+            account: "0123456789abcdef",
+            label: "test@example.com",
+            decision: "block",
+            reason: "12 signups from one device in an hour",
+            applied: false,
+          },
+        ],
+      },
+    };
   if (hook.triggers.every((t) => t === "config_changed"))
     return {
       type: "cap.config_changed",
@@ -1031,7 +1192,7 @@ export async function notifyUpdates({ current, latest, advisories }) {
 
 const LIST_ITEMS_SHOWN = 20;
 
-export const actorLabel = (a) =>
+const actorLabel = (a) =>
   !a
     ? "Cap"
     : a.type === "mcp"
@@ -1045,7 +1206,8 @@ export const actorLabel = (a) =>
             : a.name || "Dashboard";
 
 export async function notifyConfigChange(entry) {
-  const targets = [INSTANCE, ...(entry.siteKey ? [entry.siteKey] : [])];
+  const home = entry.siteKey ?? (entry.kind === "rules" ? entry.project : null);
+  const targets = [INSTANCE, ...(home ? [home] : [])];
   const payload = {
     type: "cap.config_changed",
     at: entry.at,
@@ -1057,7 +1219,8 @@ export async function notifyConfigChange(entry) {
     const hooks = await getWebhooks(scope).catch(() => []);
     for (const hook of hooks) {
       if (!hook.enabled || !hook.triggers.includes("config_changed")) continue;
-      if (scope !== INSTANCE && !coversKey(hook, scope)) continue;
+      if (entry.siteKey && scope !== INSTANCE && !coversKey(hook, scope))
+        continue;
       enqueue({ ...hook, siteKey: scope }, payload);
       sent++;
     }
@@ -1069,6 +1232,8 @@ export async function notifyListChange({ id, action, items }) {
   const name = (await db.hget(`list:${id}`, "name").catch(() => "")) || id;
   const n = items.length;
   const what = `${n} ${n === 1 ? "entry" : "entries"}`;
+  const project = await listProject(id).catch(() => null);
+  const [siteKey] = project ? await keysOf(project).catch(() => []) : [];
   return notifyInstance({
     trigger: "list_items",
     action,
@@ -1076,7 +1241,7 @@ export async function notifyListChange({ id, action, items }) {
       action === "created"
         ? `Added ${what} to the list "${name}"`
         : `Removed ${what} from the list "${name}"`,
-    list: { id, name },
+    list: { id, name, project, siteKey },
     items: items.slice(0, LIST_ITEMS_SHOWN),
     count: n,
   });
@@ -1112,7 +1277,64 @@ export async function notifyEntities(siteKey, changes) {
   return sent;
 }
 
+export async function notifyReview(project, run) {
+  const keys = await keysOf(project);
+  let sent = 0;
+  for (const hook of await getWebhooks(keys[0])) {
+    const siteKey = keys.find((k) => coversKey(hook, k));
+    if (!hook.enabled || !siteKey || !hook.triggers.includes("review_done"))
+      continue;
+    enqueue(hook, { type: "cap.review", site_key: siteKey, run });
+    sent++;
+  }
+  return sent;
+}
+
+async function underLimit(name, siteKey, max) {
+  const key = `webhooks:${name}:${siteKey}:${Math.floor(Date.now() / 3_600_000)}`;
+  const n = Number(await db.send("INCR", [key]));
+  if (n === 1) await db.send("EXPIRE", [key, "3600"]);
+  return n <= max;
+}
+
+export async function announceBot(event, hooks) {
+  const wanted = hooks.filter(
+    (h) =>
+      h.enabled &&
+      h.triggers.includes("bot_new") &&
+      coversKey(h, event.site_key) &&
+      fromWanted(h, event),
+  );
+  const bot = wanted.length ? botOf(event) : null;
+  if (!bot || !keepsEvents()) return 0;
+  const { site_key: siteKey } = event;
+  const seen = `webhooks:bot:${siteKey}:${bot.id}`;
+  if (await db.get(seen)) return 0;
+  if (!(await underLimit("bot-checks", siteKey, BOT_CHECKS_PER_HOUR))) return 0;
+  const claimed = await db.send("SET", [
+    seen,
+    "1",
+    "EX",
+    String(HISTORY_DAYS * 86_400),
+    "NX",
+  ]);
+  if (claimed !== "OK") return 0;
+  const payload = await firstSighting(event, bot).catch(async () => {
+    await db.del(seen);
+    return null;
+  });
+  if (!payload) return 0;
+  if (!(await underLimit("bot-messages", siteKey, BOT_MESSAGES_PER_HOUR)))
+    return 0;
+  for (const hook of wanted) enqueue(hook, payload);
+  return wanted.length;
+}
+
+let started = false;
+
 export function startWebhooks() {
+  if (started) return;
+  started = true;
   onListChange((change) => {
     defer(notifyListChange(change).catch(() => {}));
   });
@@ -1120,6 +1342,8 @@ export function startWebhooks() {
     if (event.type === "gate") return;
     const queued = getWebhooks(event.site_key)
       .then(async (hooks) => {
+        if (!hooks.length) return;
+        await announceBot(event, hooks).catch(() => {});
         const wanted = hooks
           .map((hook) => [hook, matchedTriggers(hook, event)])
           .filter(([, hits]) => hits.length);

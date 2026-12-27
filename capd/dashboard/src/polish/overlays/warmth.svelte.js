@@ -1,15 +1,14 @@
-export const warmth = $state({ on: false, instant: false });
+export const warmth = $state({ on: false });
 
 let cool;
 
 export const tooltipOpened = (open) => {
   clearTimeout(cool);
-  if (!open) {
-    cool = setTimeout(() => {
-      warmth.on = false;
-    }, 400);
+  if (open) {
+    warmth.on = true;
     return;
   }
-  warmth.instant = warmth.on;
-  warmth.on = true;
+  cool = setTimeout(() => {
+    warmth.on = false;
+  }, 400);
 };

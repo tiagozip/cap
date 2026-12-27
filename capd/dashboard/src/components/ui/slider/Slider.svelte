@@ -1,55 +1,61 @@
+<script module>
+const thumbClasses = {
+  default: "[--slider-thumb:1.25rem] pointer-coarse:[--slider-thumb:1.75rem]",
+  sm: "[--slider-thumb:18px] pointer-coarse:[--slider-thumb:1.5rem]",
+};
+</script>
+
 <script>
 import { Slider } from "bits-ui";
 import { cn } from "../../../lib/utils.js";
 
 let {
   class: className,
-  type = "single",
   value = $bindable(),
   min = 0,
   max = 100,
-  orientation = "horizontal",
   size = "default",
   thumbLabel,
-  ref = $bindable(null),
   ...rest
 } = $props();
 
-const thumbClasses = { default: "size-[26px]", sm: "size-4" };
 let pointer = false;
 let keyboardFocus = $state(false);
+const detents = $derived((max - min) / (rest.step ?? 1) <= 40);
 </script>
 
 <Slider.Root
-  bind:ref
-  {type}
-  bind:value={() => value ?? (type === "multiple" ? [min, max] : min), (v) => (value = v)}
+  type="single"
+  bind:value={() => value ?? min, (v) => (value = v)}
   {min}
   {max}
-  {orientation}
+  thumbPositioning="exact"
   data-slot="slider"
   class={cn(
-    "relative flex touch-none items-center select-none data-disabled:opacity-50 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
+    "relative flex items-center cursor-pointer data-disabled:cursor-not-allowed after:absolute after:-inset-y-3 after:inset-x-0 pointer-coarse:after:-inset-y-[19px] select-none data-disabled:opacity-50 data-[orientation=horizontal]:w-full",
     className,
   )}
+  data-detents={detents || undefined}
+  data-keys={keyboardFocus || undefined}
   onpointerdown={() => {
     pointer = true;
+    keyboardFocus = false;
   }}
   {...rest}
 >
   {#snippet children({ thumbItems })}
     <span
       data-slot="slider-track"
-      data-orientation={orientation}
-      class="relative grow overflow-hidden rounded-full bg-(--slider-track) select-none [--slider-track:color-mix(in_oklch,var(--muted),var(--foreground)_10%)] data-[orientation=horizontal]:h-1.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5 dark:[--slider-track:var(--muted)]"
+      class="relative grow overflow-hidden rounded-full bg-input select-none h-1.5 w-full"
     >
-      <Slider.Range data-slot="slider-range" class="bg-primary select-none data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full" />
+      <Slider.Range data-slot="slider-range" class="slider-range bg-brand select-none h-full" />
     </span>
-    {#each thumbItems as { index } (index)}
+    {#each thumbItems as { index, value } (index)}
       <Slider.Thumb
         {index}
+        style="--at: {(value - min) / (max - min)}"
         data-slot="slider-thumb"
-        aria-label={Array.isArray(thumbLabel) ? thumbLabel[index] : thumbLabel}
+        aria-label={thumbLabel}
         onfocus={() => {
           keyboardFocus = !pointer;
           pointer = false;
@@ -58,9 +64,9 @@ let keyboardFocus = $state(false);
           keyboardFocus = true;
         }}
         class={cn(
-          "slider-thumb relative block shrink-0 cursor-grab rounded-full bg-primary data-active:cursor-grabbing ring-offset-background outline-hidden transition-ring select-none after:absolute after:-inset-2 data-disabled:pointer-events-none",
+          "slider-thumb size-(--slider-thumb) relative z-10 block shrink-0 cursor-grab rounded-full border border-black/25 bg-white dark:border-transparent data-active:cursor-grabbing outline-none select-none after:absolute after:-inset-2 data-disabled:pointer-events-none",
           thumbClasses[size],
-          keyboardFocus && "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          keyboardFocus && "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         )}
       />
     {/each}
@@ -68,17 +74,38 @@ let keyboardFocus = $state(false);
 </Slider.Root>
 
 <style>
+  :global(.slider-thumb) {
+    margin-inline-start: calc(var(--slider-thumb) * (0.5 - var(--at)));
+  }
+
   @media (prefers-reduced-motion: no-preference) {
+    :global([data-slot="slider"]) {
+      --slide: 0.1s var(--ease-out);
+    }
+
+    :global([data-slot="slider"][data-detents]) {
+      --slide: 0.24s var(--spring);
+    }
+
     :global(.slider-thumb) {
       transition:
-        scale 180ms cubic-bezier(0.23, 1, 0.32, 1),
-        color var(--ring-duration) var(--ease-out),
-        background-color var(--ring-duration) var(--ease-out),
-        box-shadow var(--ring-duration) var(--ease-out);
+        scale 0.25s var(--spring),
+        left var(--slide),
+        right var(--slide);
+    }
+
+    :global(.slider-range) {
+      transition:
+        left var(--slide),
+        right var(--slide);
     }
 
     :global(.slider-thumb[data-active]) {
-      scale: 1.12;
+      scale: 1.15;
+    }
+
+    :global([data-slot="slider"][data-keys]) {
+      --slide: 0s;
     }
   }
 </style>

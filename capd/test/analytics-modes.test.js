@@ -45,7 +45,7 @@ if (!redisAvailable) {
   });
 
   const start = async (env) => {
-    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
     const eventsDb = join(
       tmpdir(),
       `cap-modes-${process.pid}-${port}`,

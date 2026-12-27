@@ -1,4 +1,15 @@
 import { t } from "elysia";
+import { PROXY_MODES } from "./proxy-auth.js";
+
+const HEADER_NAME = "[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}";
+
+export const headerName = t.String({
+  pattern: `^\\s*${HEADER_NAME}\\s*$`,
+});
+
+const optionalHeaderName = t.Optional(
+  t.String({ pattern: `^\\s*(${HEADER_NAME})?\\s*$` }),
+);
 
 export const settingsSchemas = {
   ratelimit: t.Object({
@@ -10,12 +21,12 @@ export const settingsSchemas = {
   }),
   filtering: t.Object({
     blockNonBrowserUA: t.Optional(t.Boolean()),
-    requiredHeaders: t.Optional(t.Array(t.String())),
+    requiredHeaders: t.Optional(t.Array(headerName)),
   }),
   headers: t.Object({
-    ipHeader: t.Optional(t.String()),
-    countryHeader: t.Optional(t.String()),
-    asnHeader: t.Optional(t.String()),
+    ipHeader: optionalHeaderName,
+    countryHeader: optionalHeaderName,
+    asnHeader: optionalHeaderName,
   }),
   analytics: t.Object({
     retentionDays: t.Optional(t.Integer({ minimum: 0, maximum: 3650 })),
@@ -27,6 +38,7 @@ export const settingsSchemas = {
   }),
   assets: t.Object({
     enabled: t.Optional(t.Boolean()),
+    autoUpdate: t.Optional(t.Boolean()),
     widget: t.Optional(t.String({ maxLength: 40 })),
     wasm: t.Optional(t.String({ maxLength: 40 })),
   }),
@@ -42,8 +54,26 @@ export const settingsSchemas = {
     ),
     duckdbThreads: t.Optional(t.Integer({ minimum: 1, maximum: 64 })),
   }),
+  proxyAuth: t.Object({
+    mode: t.Optional(t.Union(PROXY_MODES.map((m) => t.Literal(m)))),
+    header: t.Optional(t.String({ pattern: "^[A-Za-z0-9-]{1,64}$" })),
+  }),
+  loginBackground: t.Object({
+    mode: t.Optional(
+      t.Union([t.Literal("default"), t.Literal("color"), t.Literal("flag")]),
+    ),
+    color: t.Optional(t.String({ pattern: "^(#[0-9a-fA-F]{6})?$" })),
+    flag: t.Optional(t.String({ maxLength: 40 })),
+  }),
   updateCheck: t.Object({
     enabled: t.Optional(t.Boolean()),
+    pauseDays: t.Optional(
+      t.Integer({
+        minimum: 1,
+        description:
+          "Pause update checks for this many days. They turn back on afterwards.",
+      }),
+    ),
     sidebar: t.Optional(t.Boolean()),
     errorReports: t.Optional(t.Boolean()),
     interval: t.Optional(

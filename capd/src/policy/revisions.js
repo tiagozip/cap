@@ -25,6 +25,8 @@ const shape = (r) =>
     factor: r.factor ?? null,
     note: r.note ?? null,
     conditions: r.conditions,
+    unless: r.unless ?? null,
+    expires: r.expires ?? null,
   });
 
 const FIELDS = [
@@ -35,6 +37,8 @@ const FIELDS = [
   ["factor", "puzzle factor"],
   ["note", "note"],
   ["conditions", "conditions"],
+  ["unless", "exceptions"],
+  ["expires", "end date"],
 ];
 
 export function diffRules(before = [], after = []) {
@@ -72,7 +76,7 @@ export async function currentRevision(sk) {
   return Number(await db.get(countKey(sk)).catch(() => 0)) || 0;
 }
 
-export async function addRevision(sk, previous, rules, by) {
+export async function addRevision(sk, { previous, rules, by, scope, changes }) {
   const push = (entry) => {
     const raw = JSON.stringify(entry);
     return db.send("LPUSH", [
@@ -83,7 +87,7 @@ export async function addRevision(sk, previous, rules, by) {
     ]);
   };
   let n = Number(await db.incr(countKey(sk)));
-  if (n === 1 && previous?.length) {
+  if (n === 1 && previous.length) {
     await push({
       n,
       at: Date.now(),
@@ -93,13 +97,7 @@ export async function addRevision(sk, previous, rules, by) {
     });
     n = Number(await db.incr(countKey(sk)));
   }
-  await push({
-    n,
-    at: Date.now(),
-    by: by ?? CAP_ACTOR,
-    rules,
-    changes: diffRules(previous ?? [], rules),
-  });
+  await push({ n, at: Date.now(), by: by ?? CAP_ACTOR, scope, rules, changes });
   await db.send("LTRIM", [listKey(sk), "0", String(KEEP - 1)]);
   return n;
 }
@@ -109,16 +107,36 @@ const rows = async (sk, start, stop) =>
     .map(parse)
     .filter(Boolean);
 
-export async function listRevisions(sk) {
-  const out = [];
-  for (let i = 0; i < KEEP; i += SCAN) {
-    const page = await rows(sk, i, i + SCAN - 1);
-    out.push(
-      ...page.map(({ rules, ...r }) => ({ ...r, count: rules?.length ?? 0 })),
-    );
-    if (page.length < SCAN) break;
+export async function* walkRevisions(sk, size = 10) {
+  for (let i = 0; i < KEEP; i += size) {
+    const page = await rows(sk, i, i + size - 1);
+    yield* page;
+    if (page.length < size) return;
   }
-  return out;
+}
+
+const inScope = (rev, older, scope, pick) => {
+  if (rev.scope && rev.scope !== scope) return null;
+  const { rules, ...entry } = rev;
+  const own = pick(rules ?? []);
+  const known = rev.scope || rev.truncated || (!older && rev.n > 1);
+  const changes =
+    known || older?.truncated
+      ? rev.changes
+      : diffRules(pick(older?.rules ?? []), own);
+  if (!diffCount(changes) && !changes.moved) return null;
+  return { ...entry, scope, changes, count: own.length };
+};
+
+export async function listRevisions(sk, scope, pick) {
+  const out = [];
+  let newer = null;
+  for await (const rev of walkRevisions(sk, SCAN)) {
+    if (newer) out.push(inScope(newer, rev, scope, pick));
+    newer = rev;
+  }
+  if (newer) out.push(inScope(newer, null, scope, pick));
+  return out.filter(Boolean);
 }
 
 export async function getRevision(sk, n) {
@@ -132,3 +150,11 @@ export async function getRevision(sk, n) {
 }
 
 export const deleteRevisions = (sk) => db.del(listKey(sk), countKey(sk));
+
+export async function copyRevisions(from, to) {
+  const entries = await db.send("LRANGE", [listKey(from), "0", "-1"]);
+  if (!entries?.length) return;
+  await deleteRevisions(to);
+  await db.send("LPUSH", [listKey(to), ...entries.toReversed()]);
+  await db.set(countKey(to), String(await currentRevision(from)));
+}

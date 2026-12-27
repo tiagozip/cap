@@ -1,13 +1,13 @@
 import { RE2JS } from "re2js";
-import { db } from "#db";
 import { accountConfig, REASONS } from "../account/policy.js";
 import { labels } from "../account/profiles.js";
-import { keysOf, scopeOf } from "../account/scope.js";
+import { keysOf, projectAccount, scopeOf } from "../account/scope.js";
 import { resolveRange } from "../events/analytics.js";
 import { getPublicSettings, getStore } from "../events/index.js";
 import { scanEvents } from "../events/queries.js";
 import { checkBudget } from "../events/query-engine.js";
 import { liveEntries, splitEntry } from "./lists.js";
+import { isAccountFlag, ruleConditions } from "./rule-order.js";
 import { compileRules, fieldSpec, getRules } from "./rules.js";
 
 const DAY = 86_400_000;
@@ -15,6 +15,7 @@ const SAMPLE_EVENTS = 20;
 const SAMPLE_USERS = 12;
 const LIST_CAP = { d1: 500, other: 5000 };
 const UA_CAP = 50;
+const MATCH_CHUNK = 90;
 const OUTCOMES = ["allow", "challenge", "deny"];
 
 const TEXT_COLUMNS = {
@@ -35,6 +36,7 @@ const NUMBER_COLUMNS = {
 };
 const NULLABLE = new Set(["risk_ato", "risk_abuse"]);
 const SIGNAL_BOOLS = { account_new_device: "signal:new_device" };
+const UNSTORED_KINDS = new Set(["email_domain", "origin"]);
 const LIST_FIELDS = new Set(["list", "account_list"]);
 
 const SKIP_REASONS = {
@@ -56,10 +58,10 @@ const dialectFns = (d) => {
   const ch = d.name === "clickhouse";
   const d1 = d.name === "d1";
   return {
-    contains: (c, p) =>
+    contains: (c, p, low = `lower(${c})`) =>
       ch
         ? `positionCaseInsensitive(${c}, ${p}) > 0`
-        : `instr(lower(${c}), lower(${p})) > 0`,
+        : `instr(${low}, lower(${p})) > 0`,
     ends: (c, p) =>
       ch
         ? `endsWith(${c}, ${p})`
@@ -103,16 +105,16 @@ async function loadLists(ids, cap) {
       const entries = await liveEntries(id).catch(() => null);
       if (!entries) return;
       const all = entries.map(splitEntry);
-      const kept = all.filter((e) => e.kind !== "email_domain");
-      const emails = all.length - kept.length;
-      out[id] = kept.length > cap ? { emails } : { entries: kept, emails };
+      const kept = all.filter((e) => !UNSTORED_KINDS.has(e.kind));
+      const unstored = all.length - kept.length;
+      out[id] = kept.length > cap ? { unstored } : { entries: kept, unstored };
     }),
   );
   return out;
 }
 
 function compileCondition(c, env) {
-  const { d, fx, add, config, ipMasked } = env;
+  const { d, fx, add, once, config, ipMasked } = env;
   const spec = fieldSpec(c.field);
   const lower = (v) => String(v).toLowerCase();
 
@@ -120,7 +122,7 @@ function compileCondition(c, env) {
     const list = env.lists[c.value];
     if (!list) return { skip: "missing" };
     if (!list.entries) return { skip: "size" };
-    if (!list.entries.length && list.emails) return { skip: "unstored" };
+    if (!list.entries.length && list.unstored) return { skip: "unstored" };
     const by = {};
     for (const { kind, value } of list.entries) {
       by[kind] ??= [];
@@ -142,7 +144,8 @@ function compileCondition(c, env) {
     }
     if ((ips.length || prefixes.length) && ipMasked) partial.push("masked");
     else {
-      if (ips.length) parts.push(`lower(ip) IN (${lits(ips.map(lower))})`);
+      if (ips.length)
+        parts.push(`${once("lower(ip)")} IN (${lits(ips.map(lower))})`);
       for (const p of prefixes)
         parts.push(p ? d.startsWith("ip", quote(d, p)) : "ip != ''");
     }
@@ -151,17 +154,23 @@ function compileCondition(c, env) {
         `asn IN (${by.asn.map(Number).filter(Number.isFinite).join(", ")})`,
       );
     if (by.org?.length)
-      parts.push(`lower(asn_org) IN (${lits(by.org.map(lower))})`);
+      parts.push(`${once("lower(asn_org)")} IN (${lits(by.org.map(lower))})`);
     if (by.country?.length)
       parts.push(
-        `upper(country) IN (${lits(by.country.map((v) => v.toUpperCase()))})`,
+        `${once("upper(country)")} IN (${lits(by.country.map((v) => v.toUpperCase()))})`,
       );
     for (const ua of (by.ua ?? []).slice(0, UA_CAP))
-      parts.push(fx.contains("ua", quote(d, ua)));
+      parts.push(fx.contains("ua", quote(d, ua), once("lower(ua)")));
     if (by.visitor?.length) parts.push(`fp IN (${lits(by.visitor)})`);
     if (by.account?.length)
       parts.push(`account IN (${lits(by.account.map((a) => a.slice(0, 16)))})`);
-    if (list.emails) partial.push("unstored");
+    if (by.lang?.length) {
+      const lang = once("lower(lang)");
+      parts.push(`${lang} IN (${lits(by.lang)})`);
+      for (const l of by.lang)
+        parts.push(d.startsWith(lang, quote(d, `${l}-`)));
+    }
+    if (list.unstored) partial.push("unstored");
     const any = parts.length ? `(${parts.join(" OR ")})` : "1 = 0";
     return { sql: c.op === "not_in_list" ? `NOT (${any})` : any, partial };
   }
@@ -170,13 +179,21 @@ function compileCondition(c, env) {
 
   if (c.field in TEXT_COLUMNS || c.field === "account_event") {
     const col =
-      c.field === "account_event" ? fx.head("action") : TEXT_COLUMNS[c.field];
-    const low = `lower(${col})`;
+      c.field === "account_event"
+        ? once(fx.head("action"))
+        : TEXT_COLUMNS[c.field];
+    const low = once(
+      c.field === "account_event"
+        ? `lower(${fx.head("action")})`
+        : `lower(${col})`,
+    );
+    const known = c.strict ? `${col} != '' AND ` : "";
     if (c.op === "eq") return { sql: `${low} = ${add(lower(c.value))}` };
-    if (c.op === "neq") return { sql: `${low} != ${add(lower(c.value))}` };
+    if (c.op === "neq")
+      return { sql: `${known}${low} != ${add(lower(c.value))}` };
     if (c.op === "contains" || c.op === "not_contains") {
-      const hit = fx.contains(col, add(lower(c.value)));
-      return { sql: c.op === "contains" ? hit : `NOT (${hit})` };
+      const hit = fx.contains(col, add(lower(c.value)), low);
+      return { sql: c.op === "contains" ? hit : `${known}NOT (${hit})` };
     }
     if (c.op === "starts_with")
       return {
@@ -204,7 +221,7 @@ function compileCondition(c, env) {
       if (values.length)
         parts.unshift(`${low} IN (${values.map(add).join(", ")})`);
       const any = parts.length > 1 ? `(${parts.join(" OR ")})` : parts[0];
-      return { sql: c.op === "in" ? any : `NOT (${any})` };
+      return { sql: c.op === "in" ? any : `${known}NOT (${any})` };
     }
     return { skip: "unstored" };
   }
@@ -220,21 +237,25 @@ function compileCondition(c, env) {
     return { sql: `NOT (${missing}) AND ${col} ${sym} ${n}` };
   }
 
-  if (c.field === "account_signal") {
-    const v = String(c.value);
+  if (c.field === "account_signal" || isAccountFlag(c)) {
+    const v = c.field === "flag" ? String(c.value) : `signal:${c.value}`;
     const hit = v.endsWith("*")
-      ? fx.anyFlag((x) => d.startsWith(x, add(`signal:${v.slice(0, -1)}`)))
-      : d.flagHas(add(`signal:${v}`));
+      ? fx.anyFlag((x) => d.startsWith(x, add(v.slice(0, -1))))
+      : d.flagHas(add(v));
     return { sql: c.op === "has" ? hit : `NOT (${hit})` };
   }
 
   if (c.field === "account_method") {
     const one = (v) => d.flagHas(add(`method:${lower(v)}`));
     if (c.op === "eq") return { sql: one(c.value) };
-    if (c.op === "neq") return { sql: `NOT (${one(c.value)})` };
+    const not = (hit) =>
+      c.strict
+        ? `${fx.anyFlag((x) => d.startsWith(x, add("method:")))} AND NOT (${hit})`
+        : `NOT (${hit})`;
+    if (c.op === "neq") return { sql: not(one(c.value)) };
     if (c.op === "in" || c.op === "not_in") {
       const any = `(${c.value.map(one).join(" OR ")})`;
-      return { sql: c.op === "in" ? any : `NOT (${any})` };
+      return { sql: c.op === "in" ? any : not(any) };
     }
     if (c.op === "starts_with")
       return {
@@ -248,7 +269,7 @@ function compileCondition(c, env) {
       const hit = fx.anyFlag(
         (x) => `${d.startsWith(x, pre)} AND ${fx.contains(x, needle)}`,
       );
-      return { sql: c.op === "contains" ? hit : `NOT (${hit})` };
+      return { sql: c.op === "contains" ? hit : not(hit) };
     }
     return { skip: "pattern" };
   }
@@ -256,7 +277,7 @@ function compileCondition(c, env) {
   if (c.field === "account_sensitive") {
     const events = config.sensitiveEvents;
     const hit = events.length
-      ? `${fx.head("action")} IN (${events.map((e) => quote(d, e)).join(", ")})`
+      ? `${once(fx.head("action"))} IN (${events.map((e) => quote(d, e)).join(", ")})`
       : "1 = 0";
     return { sql: c.op === "is_true" ? hit : `NOT (${hit})` };
   }
@@ -274,7 +295,7 @@ function compileCondition(c, env) {
 }
 
 const PARTIAL_LABELS = {
-  unstored: "Email domains on the list",
+  unstored: "Email domains and websites on the list",
   masked: "IPs on the list",
   range: "IP ranges on the list",
 };
@@ -287,7 +308,7 @@ const conditionLabel = (c) =>
 function compileRuleSql(rule, env) {
   const parts = [];
   const skipped = [];
-  for (const c of rule.conditions) {
+  const compile = (c) => {
     const out = compileCondition(c, env);
     for (const why of out.partial ?? [])
       skipped.push({
@@ -296,22 +317,43 @@ function compileRuleSql(rule, env) {
         why,
         partial: true,
       });
+    return out;
+  };
+  for (const c of rule.conditions) {
+    const out = compile(c);
     if (out.skip) {
       skipped.push({ field: c.field, label: conditionLabel(c), why: out.skip });
       continue;
     }
     parts.push(`(${out.sql})`);
   }
+  const exceptions = (rule.unless ?? []).flatMap(({ match, conditions }) => {
+    const tests = conditions.map((c) => [c, compile(c)]);
+    const missed = tests.filter(([, out]) => out.skip);
+    for (const [c, { skip: why }] of missed)
+      skipped.push({ field: c.field, label: conditionLabel(c), why });
+    if (match === "all" ? missed.length : missed.length === tests.length)
+      return [];
+    const sql = tests
+      .filter(([, out]) => !out.skip)
+      .map(([, out]) => `(${out.sql})`)
+      .join(match === "any" ? " OR " : " AND ");
+    return [`CASE WHEN ${sql} THEN 0 ELSE 1 END = 1`];
+  });
+  const main = parts.join(rule.match === "any" ? " OR " : " AND ");
   return {
-    sql: parts.length
-      ? parts.join(rule.match === "any" ? " OR " : " AND ")
-      : null,
+    sql: main ? [`(${main})`, ...exceptions].join(" AND ") : null,
     skipped: skipped.map((s) => ({ ...s, reason: SKIP_REASONS[s.why] })),
   };
 }
 
 const ruleKey = (r) =>
-  JSON.stringify([r.match, r.conditions.map(({ re, cidrs, ...c }) => c)]);
+  JSON.stringify(
+    [r, ...(r.unless ?? [])].map(({ match, conditions }) => [
+      match,
+      conditions.map(({ re, cidrs, ...c }) => c),
+    ]),
+  );
 
 export async function runBacktest(
   store,
@@ -321,14 +363,23 @@ export async function runBacktest(
   const d = store.dialect;
   const fx = dialectFns(d);
   const values = {};
-  let n = 0;
+  const names = new Map();
   const add = (v) => {
     if (d.name === "d1") return quote(d, v);
-    const name = `p${n++}`;
-    values[name] = String(v);
-    return d.param(name, "String");
+    const text = String(v);
+    if (!names.has(text)) {
+      const name = `p${names.size}`;
+      names.set(text, name);
+      values[name] = text;
+    }
+    return d.param(names.get(text), "String");
   };
-  const env = { d, fx, add, lists, config, ipMasked };
+  const derived = new Map();
+  const once = (sql) => {
+    if (!derived.has(sql)) derived.set(sql, `e${derived.size}`);
+    return derived.get(sql);
+  };
+  const env = { d, fx, add, once, lists, config, ipMasked };
   const columns = new Map();
   const prep = (set) =>
     set
@@ -346,19 +397,19 @@ export async function runBacktest(
   const savedSet = prep(saved);
 
   const live = (set) => set.filter((x) => x.rule.enabled && x.col.sql);
-  const outcome = (set) => {
-    const on = live(set);
-    const terminal = on.filter(
-      (x) => x.rule.action === "block" || x.rule.action === "allow",
-    );
-    const challenge = on.filter((x) => x.rule.action === "challenge");
-    const tail = challenge.length
-      ? `CASE WHEN ${challenge.map((x) => `${x.col.name} = 1`).join(" OR ")} THEN 1 ELSE base END`
-      : "base";
-    return terminal.length
-      ? `CASE ${terminal.map((x) => `WHEN ${x.col.name} = 1 THEN ${x.rule.action === "block" ? 2 : 0}`).join(" ")} ELSE ${tail} END`
-      : tail;
+  const OUTCOME = { allow: 0, challenge: 1, block: 2 };
+  const outcomeOf = (set, at, base) => OUTCOME[set[at]?.rule.action] ?? base;
+  const outcomeSql = (set, at) => {
+    const cases = Object.entries(OUTCOME).flatMap(([action, outcome]) => {
+      const ids = live(set).filter((x) => x.rule.action === action);
+      return ids.length
+        ? `WHEN ${at} IN (${ids.map((x) => x.i).join(", ")}) THEN ${outcome}`
+        : [];
+    });
+    return cases.length ? `CASE ${cases.join(" ")} ELSE base END` : "base";
   };
+  const inline = d.name === "duckdb";
+  const test = ({ col }) => (inline ? col.sql : `${col.name} = 1`);
   const decider = (set) => {
     const on = live(set);
     const order = [
@@ -369,7 +420,7 @@ export async function runBacktest(
       ...on.filter((x) => x.rule.action === "flag"),
     ];
     return order.length
-      ? `CASE ${order.map((x) => `WHEN ${x.col.name} = 1 THEN ${x.i}`).join(" ")} ELSE -1 END`
+      ? `CASE ${order.map((x) => `WHEN ${test(x)} THEN ${x.i}`).join(" ")} ELSE -1 END`
       : "-1";
   };
 
@@ -377,63 +428,89 @@ export async function runBacktest(
     .map((r) => quote(d, `account:${r}`))
     .join(", ");
   const base = `CASE WHEN rule = '' THEN (CASE WHEN outcome = 'challenge' THEN 1 ELSE 0 END) WHEN ${fx.anyFlag((x) => d.startsWith(x, "'account_observe:'"))} THEN 0 WHEN ${config.mode === "enforce" ? fx.anyFlag((x) => `${x} IN (${reasons})`) : "1 = 0"} THEN 1 ELSE 0 END`;
-  const mcols = [...columns.values()]
+  const mcols = (inline ? [] : [...columns.values()])
     .map(
       (c) =>
         `${c.sql ? `CASE WHEN ${c.sql} THEN 1 ELSE 0 END` : "0"} AS ${c.name}`,
     )
     .join(", ");
-  const inner = `SELECT ts, id, account, ip, country, asn_org, action, ${d.bucket(DAY)} AS day, ${base} AS base${mcols ? `, ${mcols}` : ""}
-    FROM events WHERE site_key IN (${[siteKey].flat().map(add).join(", ")}) AND ts >= ${Math.trunc(from)} AND ts < ${Math.trunc(to)} AND type = 'account'
+  const scope = `site_key IN (${[siteKey].flat().map(add).join(", ")}) AND ts >= ${Math.trunc(from)} AND ts < ${Math.trunc(to)} AND type = 'account'
     AND (${fx.ends("action", "':attempt'")} OR ${fx.ends("action", "':succeeded'")})`;
-  const mid = `(SELECT *, ${outcome(savedSet)} AS b4, ${outcome(draftSet)} AS af, ${decider(draftSet)} AS dr, ${decider(savedSet)} AS sr FROM (${inner}) AS x) AS y`;
-  const sum = (cond) => `sum(CASE WHEN ${cond} THEN 1 ELSE 0 END)`;
-  const pairs = OUTCOMES.flatMap((_, a) => OUTCOMES.map((_, b) => [a, b]));
-  const daily = `SELECT day, count(*) AS n,
-    ${pairs.map(([a, b]) => `${sum(`b4 = ${a} AND af = ${b}`)} AS t${a}${b}`).join(", ")}
-    ${draftSet.map((x) => `, sum(${x.col.name}) AS r${x.i}m, ${sum(`dr = ${x.i}`)} AS r${x.i}d, ${sum(`dr = ${x.i} AND b4 != af`)} AS r${x.i}c`).join("")}
-    ${savedSet.map((x) => `, ${sum(`sr = ${x.i}`)} AS s${x.i}d`).join("")}
-    FROM ${mid} GROUP BY day ORDER BY day`;
+  const reduced = [...derived].map(([sql, name]) => `, ${sql} AS ${name}`);
+  const source = `(SELECT *${reduced.join("")} FROM events WHERE ${scope}) AS events`;
+  const inner = `(SELECT *, ${d.bucket(DAY)} AS day, ${base} AS base${mcols ? `, ${mcols}` : ""} FROM ${source}) AS events`;
+  const judged = `(SELECT ts, id, account, ip, country, asn_org, action, day, base, ${decider(draftSet)} AS dr, ${decider(savedSet)} AS sr FROM ${inner}) AS y`;
+  const moved = `(SELECT *, ${outcomeSql(savedSet, "sr")} AS b4, ${outcomeSql(draftSet, "dr")} AS af FROM ${judged}) AS z`;
+  const usedBy = (sql) =>
+    Object.fromEntries(
+      (sql.match(/[${]p\d+\b/g) ?? []).map((p) => [
+        p.slice(1),
+        values[p.slice(1)],
+      ]),
+    );
+  const scan = (sql) => scanEvents(store, sql, usedBy(sql), siteKey);
 
   const num = (v) => Number(v) || 0;
-  const rows = await scanEvents(store, daily, values, siteKey);
-  const tally = (row, a, b) => num(row[`t${a}${b}`]);
+  const matches = {};
+  const matchable = [...new Set(draftSet.map((x) => x.col))].filter(
+    (c) => c.sql,
+  );
+  const countMatches = async () => {
+    for (let i = 0; i < matchable.length; i += MATCH_CHUNK) {
+      const [row] = await scan(
+        `SELECT ${matchable
+          .slice(i, i + MATCH_CHUNK)
+          .map((c) => `sum(CASE WHEN ${c.sql} THEN 1 ELSE 0 END) AS ${c.name}`)
+          .join(", ")} FROM ${source}`,
+      );
+      Object.assign(matches, row);
+    }
+  };
+  const [rows] = await Promise.all([
+    scan(
+      `SELECT day, base, dr, sr, count(*) AS n FROM ${judged} GROUP BY day, base, dr, sr`,
+    ),
+    countMatches(),
+  ]);
   const empty = () => ({ allow: 0, challenge: 0, deny: 0 });
   const before = empty();
   const after = empty();
   const moves = new Map();
   const byDay = new Map();
+  const decided = {};
+  const altered = {};
+  const was = {};
+  const bump = (counts, key, k) => {
+    counts[key] = (counts[key] ?? 0) + k;
+  };
   let events = 0;
   let changed = 0;
   for (const row of rows) {
-    const day = {
-      day: num(row.day),
-      before: empty(),
-      after: empty(),
-      changed: 0,
-    };
-    events += num(row.n);
-    for (const [a, b] of pairs) {
-      const k = tally(row, a, b);
-      day.before[OUTCOMES[a]] += k;
-      day.after[OUTCOMES[b]] += k;
-      if (a === b) continue;
-      day.changed += k;
-      moves.set(`${a}${b}`, (moves.get(`${a}${b}`) ?? 0) + k);
-    }
-    for (const o of OUTCOMES) {
-      before[o] += day.before[o];
-      after[o] += day.after[o];
-    }
-    changed += day.changed;
-    byDay.set(day.day, day);
+    const k = num(row.n);
+    const at = num(row.day);
+    const a = outcomeOf(savedSet, num(row.sr), num(row.base));
+    const b = outcomeOf(draftSet, num(row.dr), num(row.base));
+    if (!byDay.has(at))
+      byDay.set(at, { day: at, before: empty(), after: empty(), changed: 0 });
+    const day = byDay.get(at);
+    events += k;
+    bump(day.before, OUTCOMES[a], k);
+    bump(day.after, OUTCOMES[b], k);
+    bump(before, OUTCOMES[a], k);
+    bump(after, OUTCOMES[b], k);
+    bump(decided, num(row.dr), k);
+    bump(was, num(row.sr), k);
+    if (a === b) continue;
+    day.changed += k;
+    changed += k;
+    bump(altered, num(row.dr), k);
+    moves.set(`${a}${b}`, (moves.get(`${a}${b}`) ?? 0) + k);
   }
   const series = [];
   for (let t = Math.floor(from / DAY) * DAY; t < to; t += DAY)
     series.push(
       byDay.get(t) ?? { day: t, before: empty(), after: empty(), changed: 0 },
     );
-  const total = (key) => rows.reduce((s, row) => s + num(row[key]), 0);
 
   const savedById = new Map(savedSet.map((x) => [x.rule.id, x]));
   const draftIds = new Set(draftSet.map((x) => x.rule.id));
@@ -448,18 +525,12 @@ export async function runBacktest(
 
   const [users, samples] = changed
     ? await Promise.all([
-        scanEvents(
-          store,
+        scan(
           `SELECT account, count(*) AS n, max(ts) AS last, max(b4) AS hb, max(af) AS ha, count(*) OVER () AS total
-            FROM ${mid} WHERE b4 != af AND account != '' GROUP BY account ORDER BY n DESC, last DESC LIMIT ${SAMPLE_USERS}`,
-          values,
-          siteKey,
+            FROM ${moved} WHERE b4 != af AND account != '' GROUP BY account ORDER BY n DESC, last DESC LIMIT ${SAMPLE_USERS}`,
         ),
-        scanEvents(
-          store,
-          `SELECT ts, id, account, ip, country, asn_org, action, b4, af, dr FROM ${mid} WHERE b4 != af ORDER BY ts DESC LIMIT ${SAMPLE_EVENTS}`,
-          values,
-          siteKey,
+        scan(
+          `SELECT ts, id, account, ip, country, asn_org, action, b4, af, dr FROM ${moved} WHERE b4 != af ORDER BY ts DESC LIMIT ${SAMPLE_EVENTS}`,
         ),
       ])
     : [[], []];
@@ -482,16 +553,16 @@ export async function runBacktest(
     series,
     rules: draftSet.map((x) => ({
       ...present(x),
-      matched: total(`r${x.i}m`),
-      decided: total(`r${x.i}d`),
-      changed: total(`r${x.i}c`),
+      matched: num(matches[x.col.name]),
+      decided: num(decided[x.i]),
+      changed: num(altered[x.i]),
       was: savedById.has(x.rule.id)
-        ? total(`s${savedById.get(x.rule.id).i}d`)
+        ? num(was[savedById.get(x.rule.id).i])
         : null,
     })),
     removed: savedSet
       .filter((x) => !draftIds.has(x.rule.id))
-      .map((x) => ({ ...present(x), was: total(`s${x.i}d`) })),
+      .map((x) => ({ ...present(x), was: num(was[x.i]) })),
     samples: {
       users: users.map((u) => ({
         account: u.account,
@@ -526,19 +597,16 @@ export async function backtestAccountRules(
   const store = getStore();
   if (!store?.dialect) return null;
   const pid = await scopeOf(siteKey);
-  const [saved, rawConfig] = await Promise.all([
+  const [saved, account] = await Promise.all([
     getRules(siteKey),
-    db.hget(`key:${pid}`, "config"),
+    projectAccount(pid),
   ]);
-  let keyConfig = {};
-  try {
-    keyConfig = JSON.parse(rawConfig || "{}");
-  } catch {}
+  const keyConfig = { account };
   const draft = compileRules(rules);
   const ids = new Set(
     [...draft, ...saved]
       .filter((r) => r.accountStage)
-      .flatMap((r) => r.conditions)
+      .flatMap(ruleConditions)
       .filter((c) => LIST_FIELDS.has(c.field))
       .map((c) => c.value),
   );

@@ -13,6 +13,10 @@ export const SIGNAL_GROUPS = [
         "Viewport doesn't match the window, as with an emulated device",
       ],
       ["window_exceeds_screen", "The window is larger than the screen"],
+      [
+        "gecko_window_geometry",
+        "Firefox reports a page outside its own window",
+      ],
       ["geometry_quantized", "Text measures in whole pixels, as in Camoufox"],
       [
         "geometry_unmeasured",
@@ -55,6 +59,7 @@ export const SIGNAL_GROUPS = [
         "WebGL renders in software, as on a VM or a server with no GPU",
         "weak",
       ],
+      ["webgl_render_mismatch", "WebGL draws in software but names a real GPU"],
       [
         "canvas_noise",
         "Canvas reads back differently each time, as in Brave, private windows and noise extensions",
@@ -119,6 +124,11 @@ export const SIGNAL_GROUPS = [
       ],
       ["automation_globals", "Automation tool variables found in the page"],
       [
+        "driver_flash",
+        "nodriver or zendriver drew its click marker in the page",
+      ],
+      ["chromedriver_globals", "ChromeDriver looked for its own variables"],
+      [
         "signals_bot",
         "Browser signals found Node, webdriver, an automation framework or a constant Math.random, or no signal result came back",
       ],
@@ -130,6 +140,31 @@ export const SIGNAL_GROUPS = [
       [
         "signals_tamper",
         "Browser signals found patched navigator values or forged prototypes",
+      ],
+      ["plugin_list_forged", "The browser's plugin list was forged"],
+      [
+        "request_init_engine",
+        "Makes requests like Chrome but claims to be another browser",
+      ],
+      [
+        "request_init_not_blink",
+        "Claims to be desktop Chrome but makes requests like another browser",
+      ],
+      [
+        "request_init_order",
+        "Reads request options in an order no browser uses",
+      ],
+      [
+        "ua_header_mismatch",
+        "The User-Agent header doesn't match navigator.userAgent",
+      ],
+      [
+        "brands_header_mismatch",
+        "The Sec-CH-UA header doesn't match navigator.userAgentData",
+      ],
+      [
+        "language_header_mismatch",
+        "The Accept-Language header doesn't match the browser's languages",
       ],
       ["signals_missing", "The browser signal result is missing", "weak"],
       [
@@ -297,11 +332,12 @@ export const KNOWN_AGENTS = [
   ],
 ];
 
-const SIGNAL_ACTIONS = new Set(["off", "report", "block"]);
+export const DETECTION_ACTIONS = ["off", "report", "harder", "block", "allow"];
+const SIGNAL_ACTIONS = new Set(DETECTION_ACTIONS);
 export const DEFAULT_OFF_SIGNALS = new Set(["desktop_app"]);
 export const signalAction = (actions, flag) =>
   actions?.[flag] ?? (DEFAULT_OFF_SIGNALS.has(flag) ? "off" : "report");
-const AGENT_ACTIONS = new Set(["allow", "report", "block"]);
+const AGENT_ACTIONS = new Set(["allow", "off", "report", "harder", "block"]);
 
 export function cleanSignalActions(input) {
   const out = {};
@@ -339,19 +375,182 @@ export const SIGNED_AGENTS = new Set([
   "agi-agent",
 ]);
 
-const INTERACTION_FLAGS = [
-  "interaction_synthetic_clicks",
-  "interaction_synthetic_keydowns",
-];
+export const BYPASSES = ["automation", "scripted", "behavior", "agents"];
+export const cleanBypass = (input) =>
+  BYPASSES.filter((id) => input?.includes(id));
+const IGNORABLE = ["automation", "agents"];
+export const cleanIgnore = (input) =>
+  IGNORABLE.filter((id) => input?.includes(id));
+export const HARDER_FACTOR = 2;
+
+export const BLOCKED_WITH = {
+  automation: [
+    "probe_incomplete",
+    "geometry_quantized",
+    "geometry_unmeasured",
+    "webdriver_true",
+    "webdriver_stripped",
+    "gecko_contradiction",
+    "window_exceeds_screen",
+    "viewport_override",
+    "headless_token",
+    "stealth_patches",
+    "juggler_package",
+    "chrome_object_missing",
+    "worker_mismatch",
+    "webgl_render_mismatch",
+    "arch_mismatch",
+    "devtools_globals",
+    "gecko_window_geometry",
+    "driver_flash",
+    "chromedriver_globals",
+    "signals_bot",
+    "plugin_list_forged",
+    "request_init_engine",
+  ],
+  scripted: ["interaction_synthetic_clicks", "interaction_synthetic_keydowns"],
+};
+const INTERACTION_FLAGS = BLOCKED_WITH.scripted;
+
+export const OBVIOUS_BOT = new Set([
+  "webdriver_true",
+  "headless_token",
+  "juggler_package",
+  "automation_globals",
+  "driver_flash",
+  "chromedriver_globals",
+]);
+const BROWSER_MARKS = new Set([
+  ...BLOCKED_WITH.automation,
+  "automation_globals",
+  "html_automation_attr",
+]);
+
+const setsObvious = (config, flags) =>
+  !!config.obviousBots && flags.some((f) => OBVIOUS_BOT.has(f));
+
+export const blocksBrowser = (config, flags) => {
+  if (setsObvious(config, flags)) return config.obviousBots === "block";
+  return (
+    config.blockAutomatedBrowsers === true &&
+    flags.some((f) => BROWSER_MARKS.has(f))
+  );
+};
+
+const detectionSetTo = (config, flags, action, hits) => {
+  const obvious = setsObvious(config, flags);
+  if (
+    obvious &&
+    config.obviousBots === action &&
+    flags.some((f) => OBVIOUS_BOT.has(f) && hits(f))
+  )
+    return "detection:obvious";
+  const listed = config[action === "allow" ? "bypass" : "harder"];
+  const id = ["automation", "scripted"].find(
+    (id) =>
+      listed?.includes(id) &&
+      !(obvious && id === "automation") &&
+      flags.some((f) => BLOCKED_WITH[id].includes(f) && hits(f)),
+  );
+  return id && `detection:${id}`;
+};
+
+const trustedAgent = (agent) =>
+  agent.verified || !SIGNED_AGENTS.has(agent.name);
+
+const agentOverride = (config, agent) =>
+  trustedAgent(agent)
+    ? (config.agentActions?.[agent.name] ?? config.agentActions?.["*"])
+    : undefined;
+
+const agentAllowed = (config, agent) => {
+  if (!agent?.detected) return false;
+  const override = agentOverride(config, agent);
+  if (override) return override === "allow";
+  return (
+    (config.allowVerifiedAgents === true && agent.verified === true) ||
+    (trustedAgent(agent) && config.bypass?.includes("agents") === true)
+  );
+};
+
+export function bypassFor(config, result) {
+  const actions = config.signalActions ?? {};
+  const flags = result.riskFlags ?? [];
+  const signal = flags.find((f) => actions[f] === "allow");
+  if (signal) return `signal:${signal}`;
+  const agent = result.behavior?.agent ?? result.agent;
+  if (agentAllowed(config, agent)) return `agent:${agent.name}`;
+  const detection = detectionSetTo(
+    config,
+    flags,
+    "allow",
+    (f) => actions[f] !== "block",
+  );
+  if (detection) return detection;
+  return config.bypass?.includes("behavior") &&
+    result.behavior?.verdict === "automated"
+    ? "detection:behavior"
+    : null;
+}
+
+export const agentIgnored = (config, agent) => {
+  if (!agent?.detected) return false;
+  const override = agentOverride(config, agent);
+  return override
+    ? override === "off"
+    : config.ignore?.includes("agents") === true;
+};
+
+export function harderFor(config, result) {
+  const actions = config.signalActions ?? {};
+  const flags = result.riskFlags ?? [];
+  const signal = flags.find((f) => actions[f] === "harder");
+  if (signal) return `signal:${signal}`;
+  const agent = result.behavior?.agent ?? result.agent;
+  if (agent?.detected) {
+    const action =
+      agentOverride(config, agent) ??
+      (config.harder?.includes("agents") ? "harder" : "");
+    if (action === "harder") return `agent:${agent.name}`;
+  }
+  const detection = detectionSetTo(config, flags, "harder", (f) => !actions[f]);
+  if (detection) return detection;
+  return config.harder?.includes("behavior") &&
+    result.behavior?.verdict === "automated"
+    ? "detection:behavior"
+    : null;
+}
+
+export const signalIgnored = (config, flag) =>
+  signalAction(config.signalActions, flag) === "off" ||
+  (!config.signalActions?.[flag] &&
+    (config.obviousBots && OBVIOUS_BOT.has(flag)
+      ? config.obviousBots === "off"
+      : config.ignore?.includes("automation") === true &&
+        BLOCKED_WITH.automation.includes(flag)));
+
+export function stopsBot(config, marks) {
+  if (bypassFor(config, { riskFlags: marks })) return null;
+  if (blocksBrowser(config, marks))
+    return setsObvious(config, marks) ? "obvious" : "automation";
+  const signal = marks.find((f) => config.signalActions?.[f] === "block");
+  return signal ? `signal:${signal}` : null;
+}
+
+export const asksAfterSolve = (config, rules) =>
+  config.harder?.length > 0 ||
+  config.obviousBots === "harder" ||
+  Object.values(config.signalActions ?? {}).includes("harder") ||
+  Object.values(config.agentActions ?? {}).includes("harder") ||
+  rules.some((r) => r.enabled && r.action === "harder" && !r.requestOnly);
 
 export function applySignalPolicy(config, result) {
   const actions = config.signalActions ?? {};
   const flags = [];
   let blockedBy = null;
   for (const flag of result.riskFlags ?? []) {
-    const action = signalAction(actions, flag);
-    if (action === "off") continue;
-    if (action === "block" && !blockedBy) blockedBy = flag;
+    if (signalIgnored(config, flag)) continue;
+    if (actions[flag] === "block" && !blockedBy) blockedBy = flag;
     flags.push(flag);
   }
   if (!blockedBy && INTERACTION_FLAGS.some((f) => actions[f] === "block")) {
@@ -364,10 +563,7 @@ export function applySignalPolicy(config, result) {
   const agent = result.behavior?.agent ?? result.agent;
   let agentBlocked = false;
   if (agent?.detected) {
-    const trusted = agent.verified || !SIGNED_AGENTS.has(agent.name);
-    const override = trusted
-      ? (config.agentActions?.[agent.name] ?? config.agentActions?.["*"])
-      : undefined;
+    const override = agentOverride(config, agent);
     if (override) {
       agentBlocked = override === "block";
     } else {

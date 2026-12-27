@@ -1,29 +1,11 @@
-const nf = new Intl.NumberFormat();
-
-const joinWords = (words) =>
-  words.length < 2
-    ? (words[0] ?? "")
-    : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+import { nf } from "../../lib/locale.js";
+import { joinWords, userName } from "./profile.js";
 
 const count = (n, one, many) => (n === 1 ? one : `${nf.format(n)} ${many}`);
 
-export const linkText = (links) => {
-  const text = joinWords(
-    [
-      links.device && count(links.device, "a shared device", "shared devices"),
-      links.ip && count(links.ip, "a shared IP", "shared IPs"),
-      links.email &&
-        count(links.email, "aliases of one email", "sets of email aliases"),
-      links.pattern &&
-        count(links.pattern, "one email pattern", "email patterns"),
-    ].filter(Boolean),
-  );
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
-};
-
 export const clusterName = (c) => {
   const first = c.sample?.find((s) => s.label) ?? c.sample?.[0];
-  const name = first?.label ?? (first ? "Unknown user" : "Accounts");
+  const name = first ? userName(first.label, first.account) : "Users";
   return c.size > 1 ? `${name} and ${nf.format(c.size - 1)} more` : name;
 };
 

@@ -1,9 +1,11 @@
 import { Elysia, t } from "elysia";
 import { db } from "#db";
 import { clusterDetail, listClusters } from "./account/clusters.js";
+import { listEmailDomains } from "./account/email-domains.js";
 import { accountsGate, keysOf, scopeOf } from "./account/scope.js";
+import { listUserGroups } from "./account/user-groups.js";
 import { authBeforeHandle } from "./auth.js";
-import { expandRange, resolveRange } from "./events/analytics.js";
+import { expandRange, parseFilters, resolveRange } from "./events/analytics.js";
 import { getStore } from "./events/index.js";
 import { profileQueries } from "./events/profile-queries.js";
 import { scopeGuard } from "./guards.js";
@@ -115,6 +117,94 @@ export const clusterRoutes = new Elysia({
         summary: "Read one linked-account cluster",
         description:
           "The cluster that holds an account, by the cluster id or any member's account hash, over a range, 7d by default. nodes lists its users with scores from 0 to 100 and block state, its shared devices and IPs with how many members used each, and its shared email aliases and patterns. edges lists every link between an account and a device, IP or email, and timeline counts signups, logins and failed logins per bucket. 404 means the account isn't in a cluster in that range.",
+      },
+    },
+  )
+  .get(
+    "/keys/:siteKey/email-domains",
+    async ({ params, query, set }) => {
+      if (!(await db.exists(`key:${params.siteKey}`)))
+        return fail(set, 404, "Key not found");
+      if (!ready())
+        return fail(
+          set,
+          501,
+          "This analytics backend doesn't keep account events",
+        );
+      const sk = await scopeOf(params.siteKey);
+      const ctx = await rangeOf(sk, query);
+      return {
+        range: { from: ctx.from, to: ctx.to, bucket: ctx.bucket },
+        ...(await listEmailDomains(
+          sk,
+          { ...ctx, filters: parseFilters(query.f) },
+          query,
+        )),
+      };
+    },
+    {
+      query: t.Object({
+        ...range,
+        by: t.Optional(t.Union([t.Literal("domain"), t.Literal("ending")])),
+        f: t.Optional(t.Union([t.String(), t.Array(t.String())])),
+        search: t.Optional(t.String({ maxLength: 120 })),
+        sort: t.Optional(
+          t.Union(
+            ["users", "signups", "blocked", "last"].map((s) => t.Literal(s)),
+          ),
+        ),
+        page: t.Optional(t.Integer({ minimum: 1, maximum: 20_000 })),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: 100 })),
+      }),
+      detail: {
+        tags: ["Accounts"],
+        summary: "List email domains",
+        description:
+          "The email domains of the accounts with events in a range, 7d by default, or their endings such as .com and .co.uk with by=ending. Each row has its users, successful signups and logins, blocked for the users Cap blocked at least once and last for the latest event. Domains also have a kind of disposable, relay or free, or null. sort takes users, signups, blocked for the highest share of blocked users, or last. f filters the users as on the entities endpoint, such as country:DE. Accounts whose synced label isn't an email are left out. Only the 20,000 most recently seen accounts are read. accounts says how many were, and truncated is true when there were more.",
+      },
+    },
+  )
+  .get(
+    "/keys/:siteKey/user-groups",
+    async ({ params, query, set }) => {
+      if (!(await db.exists(`key:${params.siteKey}`)))
+        return fail(set, 404, "Key not found");
+      if (!ready())
+        return fail(
+          set,
+          501,
+          "This analytics backend doesn't keep account events",
+        );
+      const ctx = await rangeOf(await scopeOf(params.siteKey), query);
+      return {
+        range: { from: ctx.from, to: ctx.to },
+        ...(await listUserGroups(
+          { ...ctx, filters: parseFilters(query.f) },
+          query,
+        )),
+      };
+    },
+    {
+      query: t.Object({
+        ...range,
+        by: t.Union(
+          ["country", "network", "browser", "os"].map((s) => t.Literal(s)),
+        ),
+        f: t.Optional(t.Union([t.String(), t.Array(t.String())])),
+        search: t.Optional(t.String({ maxLength: 120 })),
+        sort: t.Optional(
+          t.Union(
+            ["users", "signups", "blocked", "last"].map((s) => t.Literal(s)),
+          ),
+        ),
+        page: t.Optional(t.Integer({ minimum: 1, maximum: 20_000 })),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: 100 })),
+      }),
+      detail: {
+        tags: ["Accounts"],
+        summary: "Group users by country, network, browser or system",
+        description:
+          "The countries, networks, browsers or operating systems behind account events in a range, 7d by default, picked with by. Each row has its value, a name, its users, successful signups and logins, blocked for the users Cap blocked at least once, last for the latest event and trend for the users in each of about 24 equal steps of the range. value is a two-letter code for a country and the ASN for a network. f keeps the events that match, such as browser:Firefox, in the form the events endpoint takes. sort takes users, signups, blocked for the highest share of blocked users, or last.",
       },
     },
   );

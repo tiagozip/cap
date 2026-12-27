@@ -8,22 +8,26 @@ import {
   Textarea,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { nf } from "../../lib/locale.js";
+import { unfold } from "../../polish/settings-c/motion.js";
 import {
   applyBlocks,
   DURATIONS,
   parseTargets,
+  secondsLeft,
   TARGET_KINDS,
   TARGET_NOUNS,
 } from "./blocking.svelte.js";
+import { pooled } from "./selection.js";
 
 let { request, onclose } = $props();
 
+const SHOWN = 100;
 const NOUNS = {
   user: ["user", "users"],
   device: ["device", "devices"],
   ip: ["IP", "IPs"],
 };
-const nf = new Intl.NumberFormat();
 const bulk = !!request.filter;
 const paste = !!request.paste;
 const noun = NOUNS[request.entity] ?? ["entry", "entries"];
@@ -41,10 +45,19 @@ const ACTIONS = [
 let action = $state(
   ACTIONS.some(([id]) => id === request.action) ? request.action : "block",
 );
+const current = request.block;
 let duration = $state(
-  action === "allow" ? "2592000" : onlyIps ? "86400" : "forever",
+  current
+    ? current.expiresAt
+      ? "keep"
+      : "forever"
+    : action === "allow"
+      ? "2592000"
+      : onlyIps
+        ? "86400"
+        : "forever",
 );
-let note = $state(request.note ?? "");
+let note = $state(current?.note ?? request.note ?? "");
 let text = $state("");
 let saving = $state(false);
 let error = $state("");
@@ -54,6 +67,9 @@ let previewError = $state("");
 const parsed = $derived(paste ? parseTargets(text, request.fallback) : []);
 const good = $derived(parsed.filter((t) => t.kind));
 const bad = $derived(parsed.filter((t) => !t.kind));
+const shown = $derived(
+  parsed.length > SHOWN ? [...bad, ...good].slice(0, SHOWN) : parsed,
+);
 const kinds = $derived(
   Object.entries(
     good.reduce((acc, t) => {
@@ -62,6 +78,19 @@ const kinds = $derived(
     }, {}),
   ),
 );
+
+let found = $state.raw(
+  request.gather
+    ? null
+    : { targets: request.targets, summary: request.summary },
+);
+let gatherError = $state("");
+const gather = async () => {
+  gatherError = "";
+  found = (await request.gather()) ?? null;
+  if (!found) gatherError = `Couldn't load who is in ${request.name}.`;
+};
+if (request.gather) gather();
 
 const scope = () => ({
   filter: request.filter,
@@ -87,7 +116,7 @@ const count = $derived(
     ? (preview?.count ?? null)
     : paste
       ? good.length
-      : request.targets.length,
+      : (found?.targets.length ?? null),
 );
 const who = $derived(
   bulk
@@ -106,7 +135,7 @@ const subject = $derived(
       ? (request.name ?? `every ${noun[0]} in this view`)
       : (request.name ?? who),
 );
-const many = $derived(paste || bulk || count > 1);
+const many = $derived(paste || bulk || !!request.gather || count > 1);
 const title = $derived(
   {
     challenge: `Ask ${subject} for a code`,
@@ -123,9 +152,9 @@ const effect = $derived(
   {
     challenge: "Cap asks for a code at their next login or signup.",
     allow:
-      "Cap lets their logins and signups through on this key, ahead of your other account rules.",
+      "Cap lets their logins and signups through on every key in the project, ahead of your other account rules.",
   }[action] ??
-    "Cap denies their logins, signups and other account events on this key.",
+    "Cap blocks their logins, signups and other account events on every key in the project.",
 );
 
 const sampleText = (s) =>
@@ -143,40 +172,43 @@ async function submit() {
     error = `No ${noun[1]} in this view to block.`;
     return;
   }
+  if (!found && !paste && !bulk) return gather();
   saving = true;
   const pasted = paste
-    ? await Promise.all(
-        good.map(async ({ kind, value }) => {
-          if (
-            !["user", "device"].includes(kind) ||
-            !/^[0-9a-f]{6,15}$/i.test(value)
-          )
-            return { kind, value };
-          const found = await Promise.all(
-            ["user", "device"].map((k) =>
-              api(
-                "GET",
-                `/keys/${request.siteKey}/entities/${k}?range=90d&limit=2&search=${encodeURIComponent(value)}`,
-              ).then((r) =>
-                (r?.rows ?? []).map((row) => ({ kind: k, value: row.v })),
-              ),
+    ? await pooled(good, async ({ kind, value }) => {
+        if (
+          !["user", "device"].includes(kind) ||
+          !/^[0-9a-f]{6,15}$/i.test(value)
+        )
+          return { kind, value };
+        const found = await Promise.all(
+          ["user", "device"].map((k) =>
+            api(
+              "GET",
+              `/keys/${request.siteKey}/entities/${k}?range=90d&limit=2&search=${encodeURIComponent(value)}`,
+            ).then((r) =>
+              (r?.rows ?? []).map((row) => ({ kind: k, value: row.v })),
             ),
-          );
-          const hits = found.flat();
-          return hits.length === 1 ? hits[0] : { kind, value };
-        }),
-      )
+          ),
+        );
+        const hits = found.flat();
+        return hits.length === 1 ? hits[0] : { kind, value };
+      })
     : [];
   const body = {
     action,
-    ...(bulk ? scope() : { targets: paste ? pasted : request.targets }),
-    expires: duration === "forever" ? null : Number(duration),
+    ...(bulk ? scope() : { targets: paste ? pasted : found.targets }),
+    expires:
+      duration === "keep"
+        ? secondsLeft(current)
+        : duration === "forever"
+          ? null
+          : Number(duration),
     ...(note.trim() && { note: note.trim() }),
   };
   const r = await applyBlocks(request.siteKey, body, {
     name: paste ? undefined : bulk ? who : request.name,
     onapplied: request.onapplied,
-    restore: request.restore,
   });
   saving = false;
   if (r) open = false;
@@ -189,21 +221,22 @@ async function submit() {
       <Textarea id="blockPaste" rows={5} class="text-sm" placeholder={"ana@example.com\n203.0.113.7\n198.51.100.0/24"} bind:value={text} invalid={!!error} aria-describedby={error ? "blockPaste-error" : "blockPasteHelp"} oninput={() => (error = "")} />
     </Field>
     {#if parsed.length}
-      <div class="-mt-2 flex flex-col gap-2" id="blockPasteHelp">
+      <div class="-mt-2 flex flex-col gap-2" id="blockPasteHelp" in:unfold>
         <p class="text-[13px] text-muted-foreground tabular-nums" role="status">
           {kinds.map(([k, n]) => `${nf.format(n)} ${TARGET_NOUNS[k][n === 1 ? 0 : 1]}`).join(", ") || "Nothing to block yet"}{bad.length ? `, ${nf.format(bad.length)} not recognized` : ""}
         </p>
         <ul class="flex max-h-40 flex-col overflow-y-auto rounded-md border border-border text-[13px]" aria-label="How each line was read">
-          {#each parsed as t (`${t.kind}:${t.value}`)}
+          {#each shown as t (`${t.kind}:${t.value}`)}
             <li class="flex h-8 shrink-0 items-center gap-3 border-b border-border px-2.5 last:border-b-0">
               <span class="min-w-0 flex-1 truncate tabular-nums {t.kind ? '' : 'text-muted-foreground line-through'}" title={t.value}>{t.value}</span>
               <span class="shrink-0 text-xs {t.kind ? 'text-muted-foreground' : 'text-destructive'}">{t.kind ? TARGET_KINDS[t.kind] : "Not recognized"}</span>
             </li>
           {/each}
+          {#if parsed.length > SHOWN}<li class="flex h-8 shrink-0 items-center px-2.5 text-muted-foreground tabular-nums">and {nf.format(parsed.length - SHOWN)} more</li>{/if}
         </ul>
       </div>
     {:else}
-      <p class="-mt-2 text-[13px] text-pretty text-muted-foreground" id="blockPasteHelp">One per line or separated by commas. Anything that isn't an email, IP or range is read as {request.fallback === "device" ? "a pawprint" : "your site's user id or a user hash"}, and the 8-character ids shown in tables work too.</p>
+      <p class="-mt-2 text-[13px] text-pretty text-muted-foreground" id="blockPasteHelp">One per line or separated by commas. Anything that isn't an email, IP or range is read as {request.fallback === "device" ? "a device" : "your site's user id or a user hash"}, and the 8-character ids shown in tables work too.</p>
     {/if}
   {/if}
 
@@ -212,7 +245,7 @@ async function submit() {
       {#if previewError}
         <p class="text-destructive">{previewError}</p>
       {:else if !preview}
-        <span class="h-5 w-56 animate-pulse rounded bg-muted motion-reduce:animate-none"></span>
+        <p class="text-muted-foreground">{noun[1].replace(/^./, (c) => c.toUpperCase())} that match {request.within ?? "the filters and range in this view"}.</p>
       {:else}
         <p class="text-pretty">
           <span class="font-medium tabular-nums">{nf.format(preview.count)} {preview.count === 1 ? noun[0] : noun[1]}</span>
@@ -248,8 +281,10 @@ async function submit() {
     </ul>
   {/if}
 
-  {#if request.summary}
-    <p class="text-[13px] text-pretty tabular-nums" role="status">{request.summary}</p>
+  {#if gatherError}
+    <p class="min-h-5 text-[13px] text-destructive" role="alert">{gatherError}</p>
+  {:else if request.gather || found?.summary}
+    <p class="min-h-5 text-[13px] text-pretty tabular-nums" role="status">{found?.summary ?? ""}</p>
   {/if}
 
   <div class="flex flex-col gap-1.5">
@@ -258,7 +293,7 @@ async function submit() {
   </div>
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">For</span>
-    <Segmented label="How long" size="sm" bind:value={duration} options={DURATIONS} />
+    <Segmented label="How long" size="sm" bind:value={duration} options={current?.expiresAt ? [["keep", "Keep"], ...DURATIONS] : DURATIONS} />
   </div>
   <Field label="Note" for="blockNote" optional>
     <Input id="blockNote" maxlength={200} placeholder="Why, for whoever looks next" bind:value={note} />
@@ -266,6 +301,6 @@ async function submit() {
 
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
-    <Button variant={action === "block" ? "danger" : "primary"} disabled={saving || (bulk && !preview && !previewError)} onclick={submit}>{saving ? "Saving" : confirmText}</Button>
+    <Button variant={action === "block" ? "danger" : "primary"} disabled={saving || (bulk && !preview && !previewError) || (!!request.gather && !found && !gatherError)} onclick={submit}>{gatherError ? "Try again" : confirmText}</Button>
   {/snippet}
 </Dialog>

@@ -31,20 +31,23 @@ const originOf = () => {
 
 <script>
 import { Dialog } from "bits-ui";
+import { aboveKeyboard } from "../../../polish/overlays/keyboard.js";
 import Icon from "../icon/Icon.svelte";
 import DialogOverlay from "./DialogOverlay.svelte";
 import { dialogContentVariants } from "./variants.js";
 
 let {
   class: className,
-  size = "default",
-  showCloseButton = true,
-  portalProps,
   overlayClass,
-  ref = $bindable(null),
   children,
   ...rest
 } = $props();
+
+let ref = $state(null);
+
+$effect(() => {
+  if (ref) return aboveKeyboard(ref);
+});
 
 $effect(() => {
   const origin = ref && originOf();
@@ -59,18 +62,16 @@ $effect(() => {
 });
 </script>
 
-<Dialog.Portal {...portalProps}>
+<Dialog.Portal>
   <DialogOverlay class={overlayClass} />
-  <Dialog.Content bind:ref data-slot="dialog-content" class={dialogContentVariants({ size, class: className })} {...rest}>
+  <Dialog.Content bind:ref data-slot="dialog-content" class={dialogContentVariants({ class: className })} {...rest}>
     {@render children?.()}
-    {#if showCloseButton}
-      <Dialog.Close
-        data-slot="dialog-close"
-        class="absolute end-5 top-5 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground transition-[scale,box-shadow] duration-150 ease-out hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
-      >
-        <Icon name="x" class="size-4" />
-        <span class="sr-only">Close</span>
-      </Dialog.Close>
-    {/if}
+    <Dialog.Close
+      data-slot="dialog-close"
+      class="absolute end-5 top-5 inline-flex size-8 max-sm:end-3 max-sm:top-4 pointer-coarse:size-10 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[scale] duration-150 ease-out [@media(hover:hover)]:hover:bg-foreground/7 [@media(hover:hover)]:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
+    >
+      <Icon name="x" class="size-4" />
+      <span class="sr-only">Close</span>
+    </Dialog.Close>
   </Dialog.Content>
 </Dialog.Portal>

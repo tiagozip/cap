@@ -15,11 +15,22 @@
             pref = "system";
           }
         }
+        try {
+          const flag = JSON.parse(localStorage.getItem("cap_flag"));
+          if (flag) {
+            document.documentElement.dataset.flag = flag.id;
+            for (const name of ["image", "light", "dark", "side"]) document.documentElement.style.setProperty(`--flag-${name}`, flag[name]);
+          }
+        } catch {}
         const dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", dark);
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
       })();
     </script>
+    <style>
+      [data-holding] #app { opacity: 0; }
+      #cap-frame * { animation: none !important; transition: none !important; }
+    </style>
   </head>
   <body>
     <div id="app"></div>

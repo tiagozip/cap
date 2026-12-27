@@ -7,28 +7,17 @@ import Icon from "../icon/Icon.svelte";
 
 let {
   class: className,
-  side = "end",
+  side,
   showCloseButton = true,
   overlayClass,
-  portalProps,
-  ref = $bindable(null),
   children,
   ...rest
 } = $props();
 
-const rtl = $derived(
-  typeof document !== "undefined" && document.documentElement.dir === "rtl",
-);
+let ref = $state(null);
 const physicalSide = $derived(
-  side === "start"
-    ? rtl
-      ? "right"
-      : "left"
-    : side === "end"
-      ? rtl
-        ? "left"
-        : "right"
-      : side,
+  side ??
+    (globalThis.document?.documentElement.dir === "rtl" ? "left" : "right"),
 );
 
 $effect(() => {
@@ -36,11 +25,11 @@ $effect(() => {
 });
 </script>
 
-<Dialog.Portal {...portalProps}>
+<Dialog.Portal>
   <Dialog.Overlay
     data-slot="sheet-overlay"
     class={cn(
-      "fixed inset-0 z-50 bg-black/25 backdrop-blur-[2px] dark:bg-black/40",
+      "fixed inset-0 z-50 bg-black/25 dark:bg-black/40",
       overlayClass,
     )}
   />
@@ -49,11 +38,9 @@ $effect(() => {
     data-slot="sheet-content"
     data-side={physicalSide}
     class={cn(
-      "fixed z-50 flex flex-col overflow-hidden rounded-2xl bg-popover bg-clip-padding text-sm text-popover-foreground outline-none",
-      "data-[side=bottom]:inset-x-3 data-[side=bottom]:bottom-3 data-[side=bottom]:h-auto",
-      "data-[side=top]:inset-x-3 data-[side=top]:top-3 data-[side=top]:h-auto",
-      "data-[side=left]:inset-y-3 data-[side=left]:left-3 data-[side=left]:w-[440px] data-[side=left]:max-w-[calc(100%-1.5rem)]",
-      "data-[side=right]:inset-y-3 data-[side=right]:right-3 data-[side=right]:w-[440px] data-[side=right]:max-w-[calc(100%-1.5rem)]",
+      "fixed z-50 flex flex-col overflow-hidden rounded-3xl bg-popover bg-clip-padding text-sm text-popover-foreground outline-none",
+      "data-[side=left]:inset-y-2 data-[side=left]:left-2 sm:data-[side=left]:inset-y-3 sm:data-[side=left]:left-3 data-[side=left]:w-[440px] data-[side=left]:max-w-[calc(100%-1rem)]",
+      "data-[side=right]:inset-y-2 data-[side=right]:right-2 sm:data-[side=right]:inset-y-3 sm:data-[side=right]:right-3 data-[side=right]:w-[440px] data-[side=right]:max-w-[calc(100%-1rem)]",
       className,
     )}
     {...rest}
@@ -62,9 +49,9 @@ $effect(() => {
     {#if showCloseButton}
       <Dialog.Close
         data-slot="sheet-close"
-        class="absolute end-4 top-4 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 transition-[scale] duration-150 ease-out hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
+        class="absolute end-4 top-4 inline-flex size-8 cursor-pointer pointer-coarse:size-10 items-center justify-center rounded-lg text-muted-foreground outline-none active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 transition-[scale] duration-150 ease-out [@media(hover:hover)]:hover:bg-foreground/7 [@media(hover:hover)]:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
       >
-        <Icon name="x" class="size-4" stroke={1.8} />
+        <Icon name="x" class="size-4" />
         <span class="sr-only">Close</span>
       </Dialog.Close>
     {/if}

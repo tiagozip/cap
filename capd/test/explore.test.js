@@ -105,6 +105,8 @@ if (!redisAvailable) {
     action: "login:failed:bad_password",
     ip: "203.0.113.9",
     country: "NL",
+    origin: "eu.shop.example:8443",
+    lang: "pt-BR",
     city: "Amsterdam",
     asn: 64501,
     asn_org: "Bad Hosting",
@@ -117,7 +119,7 @@ if (!redisAvailable) {
       "signal:datacenter_ip",
       "account:site_stuffing",
     ],
-    score: 0.9,
+    score: 0.94,
     ts: now - 120_000,
   });
   ev({
@@ -125,6 +127,8 @@ if (!redisAvailable) {
     action: "login:failed:bad_password",
     ip: "203.0.113.9",
     country: "NL",
+    origin: "eu.shop.example:8443",
+    lang: "pt-BR",
     city: "Amsterdam",
     asn: 64501,
     asn_org: "Bad Hosting",
@@ -161,7 +165,10 @@ if (!redisAvailable) {
   });
   await events.flush();
 
-  const listId = await lists.createList({ name: "Bad networks" });
+  const listId = await lists.createList({
+    name: "Bad networks",
+    project: siteKey,
+  });
   await lists.addItems(listId, [{ kind: "ip", value: "203.0.113.9" }]);
 
   afterAll(async () => {
@@ -231,6 +238,7 @@ if (!redisAvailable) {
       expect(await count(leaf("score", "gt", 50))).toBe(2);
       expect(await count(leaf("score", "lt", 15))).toBe(1);
       expect(await count(leaf("score", "between", [20, 75]))).toBe(2);
+      expect(await count(leaf("score", "eq", 94))).toBe(1);
       expect(await count(leaf("asn", "eq", 64501))).toBe(2);
       expect(await count(leaf("flag", "eq", "method:passkey"))).toBe(1);
       expect(await count(leaf("flag", "starts", "account:"))).toBe(1);
@@ -349,6 +357,25 @@ if (!redisAvailable) {
       expect(asn.json.series.keys.sort()).toEqual([64500, 64501]);
     });
 
+    test("filters by website and language entries", async () => {
+      const id = await lists.createList({ name: "Sites", project: siteKey });
+      try {
+        await lists.addItems(id, [{ kind: "origin", value: "shop.example" }]);
+        expect(await count(leaf("list", "on", id))).toBe(2);
+        await lists.removeItems(id, [
+          { kind: "origin", value: "shop.example" },
+        ]);
+        await lists.addItems(id, [{ kind: "lang", value: "pt" }]);
+        expect(await count(leaf("list", "on", id))).toBe(2);
+        const r = await explore({ filters: leaf("country", "eq", "NL") });
+        expect(r.json.rows.every((x) => x.lists.some((l) => l.id === id))).toBe(
+          true,
+        );
+      } finally {
+        await lists.deleteList(id);
+      }
+    });
+
     test("attaches list membership to raw events", async () => {
       const r = await explore({ filters: leaf("country", "eq", "NL") });
       expect(
@@ -361,7 +388,10 @@ if (!redisAvailable) {
     test("filters by list membership", async () => {
       expect(await count(leaf("list", "on", listId))).toBe(2);
       expect(await count(leaf("list", "noton", listId))).toBe(2);
-      const people = await lists.createList({ name: "Watched people" });
+      const people = await lists.createList({
+        name: "Watched people",
+        project: siteKey,
+      });
       await lists.addItems(people, [
         { kind: "account", value: A },
         { kind: "org", value: "Cloud Corp" },

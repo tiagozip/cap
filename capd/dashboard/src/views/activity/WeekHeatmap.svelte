@@ -1,15 +1,17 @@
 <script>
 import { compact } from "../../lib/format.js";
+import { locale } from "../../lib/locale.js";
 
 let { hours, mode = "all", onpick } = $props();
 
+const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
 const DAYS = Array.from({ length: 7 }, (_, i) =>
-  new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(
-    new Date(Date.UTC(2024, 0, 1 + i, 12)),
-  ),
+  dayFmt.format(new Date(Date.UTC(2024, 0, 1 + i, 12))),
 );
-const hourFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
-const hourLabel = (h) => hourFmt.format(new Date(2024, 0, 1, h));
+const hourFmt = new Intl.DateTimeFormat(locale, { hour: "numeric" });
+const HOURS = Array.from({ length: 24 }, (_, h) =>
+  hourFmt.format(new Date(2024, 0, 1, h)),
+);
 
 let hover = $state(null);
 const uid = $props.id();
@@ -32,10 +34,20 @@ const grid = $derived.by(() => {
   return cells;
 });
 
+const rows = $derived.by(() => {
+  const all = DAYS.map((_, d) => d);
+  if (!hours.length) return all;
+  const at = hours.map((r) => r.b);
+  if (Math.max(...at) - Math.min(...at) >= 5 * 86_400_000) return all;
+  return all.filter((d) =>
+    grid.slice(d * 24, d * 24 + 24).some((c) => c.weeks),
+  );
+});
+
 const value = (c) => (mode === "bad" ? c.bad : c.n);
 const max = $derived(Math.max(1, ...grid.map(value)));
 const color = $derived(
-  mode === "bad" ? "var(--destructive)" : "var(--chart-2)",
+  mode === "bad" ? "var(--destructive)" : "var(--chart-3)",
 );
 const fill = (c) => {
   const v = value(c);
@@ -43,7 +55,7 @@ const fill = (c) => {
   return `color-mix(in oklab, ${color} ${Math.round(12 + (v / max) * 88)}%, var(--muted))`;
 };
 
-const dateFmt = new Intl.DateTimeFormat(undefined, {
+const dateFmt = new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
 });
@@ -101,10 +113,13 @@ function onkeydown(e) {
     }
     const h = hover % 24;
     if (Math.abs(move) === 1) hover = hover - h + ((h + move + 24) % 24);
-    else hover = (hover + move + 168) % 168;
+    else {
+      const at = rows.indexOf(Math.floor(hover / 24)) + Math.sign(move);
+      hover = rows.at(at % rows.length) * 24 + h;
+    }
   } else if (e.key === "Home" || e.key === "End") {
     e.preventDefault();
-    hover = (day ?? 0) * 24 + (e.key === "Home" ? 0 : 23);
+    hover = (day ?? rows[0]) * 24 + (e.key === "Home" ? 0 : 23);
   } else if (e.key === "Enter" && hover != null) {
     e.preventDefault();
     pick(hover);
@@ -113,12 +128,11 @@ function onkeydown(e) {
 </script>
 
 <div
-  data-bone="block"
   class="heat -m-1 flex flex-col gap-1 rounded-md p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
   role="grid"
   tabindex="0"
   aria-activedescendant={hover == null ? undefined : `${uid}-${hover}`}
-  aria-label="Events by weekday and hour{peak != null ? `, busiest on ${DAYS[Math.floor(peak / 24)]} at ${hourLabel(peak % 24)}` : ''}. Use the arrow keys to read each hour{onpick ? ' and Enter to see its events' : ''}."
+  aria-label="Events by weekday and hour{peak != null ? `, busiest on ${DAYS[Math.floor(peak / 24)]} at ${HOURS[peak % 24]}` : ''}. Use the arrow keys to read each hour{onpick ? ' and Enter to see its events' : ''}."
   {onkeydown}
   onclick={(e) => e.target.closest?.("[role=gridcell]") && hover != null && pick(hover)}
   onfocusout={(e) => !e.currentTarget.contains(e.relatedTarget) && (hover = null)}
@@ -129,18 +143,17 @@ function onkeydown(e) {
     <div class="grid h-8 grid-cols-24 items-end gap-[2px] sm:gap-[3px]">
       {#each byHour as v, h (h)}
         <span
-          class="col rounded-[2px]"
+          class="rounded-[2px]"
           style:height="{Math.max(v ? 6 : 0, (v / hourMax) * 100)}%"
           style:background={hour === h ? color : `color-mix(in oklab, ${color} 35%, var(--muted))`}
-          style:--delay="{h * 14}ms"
         ></span>
       {/each}
     </div>
     <span></span>
   </div>
-  {#each DAYS as label, d (label)}
+  {#each rows as d (d)}
     <div class="grid grid-cols-[2.25rem_1fr_2.5rem] items-center gap-2" role="row">
-      <span role="rowheader" class="text-[11px] transition-[color] duration-150 {day === d ? 'text-foreground' : 'text-muted-foreground'}">{label}</span>
+      <span role="rowheader" class="text-[11px] {day === d ? 'text-foreground' : 'text-muted-foreground'}">{DAYS[d]}</span>
       <div class="grid grid-cols-24 gap-[2px] sm:gap-[3px]">
         {#each { length: 24 } as _, h (h)}
           {@const c = grid[d * 24 + h]}
@@ -148,22 +161,21 @@ function onkeydown(e) {
             id="{uid}-{d * 24 + h}"
             role="gridcell"
             tabindex="-1"
-            aria-label="{hourLabel(h)}, {c.n} events, {c.bad} flagged or blocked"
-            class="cell h-3.5 rounded-[2px] sm:aspect-square sm:h-auto sm:rounded-[3px] {onpick && c.last ? 'cursor-pointer' : ''} {hover === d * 24 + h ? 'outline outline-1 outline-offset-1 outline-foreground/70' : ''}"
+            aria-label="{HOURS[h]}, {c.n} events, {c.bad} flagged or blocked"
+            class="h-3.5 rounded-[2px] sm:aspect-square sm:h-auto {onpick && c.last ? 'cursor-pointer' : ''} {hover === d * 24 + h ? 'outline outline-1 outline-offset-1 outline-foreground/70' : ''}"
             style:background={fill(c)}
-            style:--delay="{h * 14 + d * 10}ms"
             onpointerenter={() => (hover = d * 24 + h)}
           ></span>
         {/each}
       </div>
-      <span class="text-right text-[11px] tabular-nums transition-[color] duration-150 {day === d ? 'text-foreground' : 'text-muted-foreground'}" aria-hidden="true">{byDay[d] ? compact(byDay[d]) : ""}</span>
+      <span class="text-right text-[11px] tabular-nums {day === d ? 'text-foreground' : 'text-muted-foreground'}" aria-hidden="true">{byDay[d] ? compact(byDay[d]) : ""}</span>
     </div>
   {/each}
   <div class="grid grid-cols-[2.25rem_1fr_2.5rem] gap-2">
     <span></span>
     <div class="relative h-4 text-[11px] text-muted-foreground" aria-hidden="true">
       {#each [0, 6, 12, 18] as h (h)}
-        <span class="absolute" style:left="{(h / 24) * 100}%">{hourLabel(h)}</span>
+        <span class="absolute" style:left="{(h / 24) * 100}%">{HOURS[h]}</span>
       {/each}
     </div>
     <span></span>
@@ -173,46 +185,12 @@ function onkeydown(e) {
 <p class="mt-3 min-h-5 border-t border-border pt-3 text-sm text-pretty text-muted-foreground" role="status">
   {#if hover != null}
     {@const c = grid[hover]}
-    <span class="text-foreground">{c.weeks === 1 ? dateFmt.format(c.last) : DAYS[day]}, {hourLabel(hour)} to {hourLabel((hour + 1) % 24)}{c.weeks > 1 ? `, over ${c.weeks} weeks` : ""}</span>:
+    <span class="text-foreground">{c.weeks === 1 ? dateFmt.format(c.last) : DAYS[day]}, {HOURS[hour]} to {HOURS[(hour + 1) % 24]}{c.weeks > 1 ? `, over ${c.weeks} weeks` : ""}</span>:
     <span class="font-medium text-foreground tabular-nums">{compact(c.n)}</span> events,
     <span class="font-medium text-foreground tabular-nums">{compact(c.bad)}</span> flagged or blocked{#if c.n && c.bad}{" "}({c.bad / c.n < 0.01 ? "<1" : Math.round((c.bad / c.n) * 100)}%){/if}{#if versus(value(c))}, {versus(value(c))}{/if}
   {:else if peak != null}
-    {mode === "bad" ? "Most flagged and blocked traffic" : "Busiest"} on {DAYS[Math.floor(peak / 24)]} around {hourLabel(peak % 24)}, in your time zone
+    {mode === "bad" ? "Most flagged and blocked traffic" : "Busiest"} on {DAYS[Math.floor(peak / 24)]} around {HOURS[peak % 24]}, in your time zone
   {:else}
     Nothing in this period.
   {/if}
 </p>
-
-<style>
-  @media (prefers-reduced-motion: no-preference) {
-    .cell {
-      transition: background-color 260ms var(--ease-out);
-      animation: cell-in 420ms var(--ease-out) var(--delay) backwards;
-    }
-
-    .col {
-      transform-origin: bottom;
-      transition-property: background-color, height;
-      transition-duration: 150ms, 320ms;
-      animation: col-in 520ms var(--ease-out) var(--delay) backwards;
-    }
-  }
-
-  :global(.enter) .cell,
-  :global(.enter) .col {
-    animation: none;
-  }
-
-  @keyframes col-in {
-    from {
-      transform: scaleY(0);
-    }
-  }
-
-  @keyframes cell-in {
-    from {
-      opacity: 0;
-      transform: scale(0.6);
-    }
-  }
-</style>

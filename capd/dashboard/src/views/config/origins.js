@@ -36,7 +36,3 @@ export function normalizeOrigin(value) {
     return "";
   }
 }
-
-export const sameList = (a, b) =>
-  (!a?.length && !b?.length) ||
-  (a?.length === b?.length && a.every((v, i) => v === b[i]));

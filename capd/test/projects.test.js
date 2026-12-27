@@ -28,9 +28,17 @@ if (!redisAvailable) {
   const { auth } = await import("../src/auth.js");
   const { server } = await import("../src/server.js");
   const { projectRoutes } = await import("../src/project-routes.js");
+  const { policyRoutes } = await import("../src/policy-routes.js");
+  const { auditRoutes } = await import("../src/audit-routes.js");
+  const { record } = await import("../src/audit.js");
   const { db } = await import("#db");
 
-  const app = new Elysia().use(auth).use(server).use(projectRoutes);
+  const app = new Elysia()
+    .use(auth)
+    .use(server)
+    .use(projectRoutes)
+    .use(policyRoutes)
+    .use(auditRoutes);
 
   const call = async (method, path, body) => {
     const headers = { Authorization: admin };
@@ -168,6 +176,27 @@ if (!redisAvailable) {
       });
     });
 
+    test("a project keeps its change log with no key and with the next one", async () => {
+      const { id } = (await call("POST", "/projects", { name: "Logged" })).json
+        .project;
+      const { siteKey } = (
+        await call("POST", "/keys", { name: "Main", project: id })
+      ).json;
+      const log = async (pid, query = "") =>
+        (await call("GET", `/projects/${pid}/audit${query}`)).json.entries.map(
+          (e) => e.summary,
+        );
+      await record({ project: siteKey, kind: "lists", summary: "shared" });
+      await record({ siteKey, kind: "rules", summary: "own" });
+      const { project } = (await call("DELETE", `/keys/${siteKey}`)).json;
+      expect(await log(project)).toEqual(["own", "shared"]);
+      expect(await log(project, "?siteKey=project")).toEqual(["shared"]);
+      const next = (await call("POST", "/keys", { name: "New", project })).json;
+      expect(await log(next.siteKey)).toEqual(["own", "shared"]);
+      const own = await call("GET", `/keys/${next.siteKey}/audit`);
+      expect(own.json.entries).toEqual([]);
+    });
+
     test("deleting a plain key leaves no empty project behind", async () => {
       const { siteKey } = (await call("POST", "/keys", { name: "Solo" })).json;
       const del = await call("DELETE", `/keys/${siteKey}`);
@@ -220,6 +249,147 @@ if (!redisAvailable) {
       await call("DELETE", `/keys/${siteKey}`);
       expect(await db.exists(`conn:${siteKey}`)).toBeFalsy();
       expect(await db.exists(`connst:${siteKey}`)).toBeFalsy();
+    });
+
+    describe("moving the key a project is named after", () => {
+      const rule = (name, conditions, action = "block") => ({
+        name,
+        match: "all",
+        action,
+        conditions,
+      });
+      const accountRule = rule("Too many failures", [
+        { field: "account_failures_1h", op: "gt", value: "5" },
+      ]);
+      const keyRule = rule("Block curl", [
+        { field: "ua", op: "contains", value: "curl" },
+      ]);
+      const newKey = async (name, project) =>
+        (await call("POST", "/keys", { name, ...(project && { project }) }))
+          .json.siteKey;
+      const names = async (key) =>
+        (await call("GET", `/keys/${key}/rules`)).json.map((r) => r.name);
+      const account = async (key) =>
+        (await call("GET", `/keys/${key}`)).json.key.config.account;
+      const projectOf = async (key) =>
+        (await call("GET", `/keys/${key}`)).json.key.project;
+
+      const setup = async () => {
+        const one = await newKey("One");
+        const pid = one;
+        await call("POST", "/projects", { siteKey: one, name: "Acme" });
+        const two = await newKey("Two", pid);
+        await call("PATCH", `/projects/${pid}`, {
+          account: { enabled: true, maxFactor: 7 },
+        });
+        await call("PUT", `/keys/${one}/rules`, {
+          rules: [keyRule, accountRule],
+        });
+        await db.set(`acct:${pid}:abcdef`, "x");
+        return { one, two, pid };
+      };
+
+      const kept = async ({ two, pid }) => {
+        expect(await db.get(`acct:${pid}:abcdef`)).toBe("x");
+        expect(await projectOf(two)).toMatchObject({
+          id: pid,
+          name: "Acme",
+          keys: [{ siteKey: two }],
+        });
+        expect((await account(two)).enabled).toBe(true);
+        expect((await account(two)).maxFactor).toBe(7);
+        expect(await names(two)).toEqual(["Too many failures"]);
+        expect((await call("GET", `/projects/${pid}`)).status).toBe(200);
+      };
+
+      test("to a new project keeps the accounts, settings and rules in the old one", async () => {
+        const p = await setup();
+        const moved = await call("DELETE", `/projects/${p.pid}/keys/${p.one}`);
+        expect(moved.status).toBe(200);
+        await kept(p);
+        const own = await projectOf(p.one);
+        expect(own.id).toStartWith("p_");
+        expect(own).toMatchObject({ name: "One", keys: [{ siteKey: p.one }] });
+        expect((await account(p.one))?.enabled ?? false).toBe(false);
+        expect(await names(p.one)).toEqual(["Block curl"]);
+      });
+
+      test("to another project and back again", async () => {
+        const p = await setup();
+        const other = await newKey("Other");
+        const moved = await call("POST", `/projects/${other}/keys`, {
+          siteKey: p.one,
+          discard: true,
+        });
+        expect(moved.status).toBe(200);
+        await kept(p);
+        expect((await projectOf(p.one)).id).toBe(other);
+        expect(await names(p.one)).toEqual(["Block curl"]);
+        await call("PATCH", `/projects/${p.pid}`, {
+          account: { maxFactor: 3 },
+        });
+        expect((await account(p.two)).maxFactor).toBe(3);
+        expect((await account(p.one))?.maxFactor).not.toBe(3);
+
+        const back = await call("POST", `/projects/${p.pid}/keys`, {
+          siteKey: p.one,
+        });
+        expect(back.status).toBe(200);
+        expect((await projectOf(p.one)).id).toBe(p.pid);
+        expect((await account(p.one)).maxFactor).toBe(3);
+        expect((await names(p.one)).toSorted()).toEqual([
+          "Block curl",
+          "Too many failures",
+        ]);
+        await call("PUT", `/keys/${p.one}/config`, {
+          difficulty: 5,
+          account: { maxFactor: 4 },
+        });
+        expect((await account(p.two)).maxFactor).toBe(4);
+      });
+
+      test("deleting it leaves the project alone", async () => {
+        const p = await setup();
+        expect((await call("DELETE", `/keys/${p.one}`)).status).toBe(200);
+        await kept(p);
+        await call("PUT", `/keys/${p.two}/rules`, {
+          rules: [keyRule, { ...accountRule, name: "Changed" }],
+        });
+        expect((await names(p.two)).toSorted()).toEqual([
+          "Block curl",
+          "Changed",
+        ]);
+        const listed = (await call("GET", "/projects")).json;
+        expect(listed.find((x) => x.id === p.pid)?.name).toBe("Acme");
+        expect((await call("DELETE", `/projects/${p.pid}`)).status).toBe(200);
+        expect(await db.get(`acct:${p.pid}:abcdef`)).toBeNull();
+        expect(await db.exists(`rules:own:${p.pid}`)).toBeFalsy();
+      });
+
+      test("webhooks stay with the project unless they only cover that key", async () => {
+        const p = await setup();
+        const hook = (name, keys) => ({
+          name,
+          url: "https://example.com/hook",
+          triggers: ["block"],
+          keys,
+        });
+        for (const h of [hook("All", []), hook("Mine", [p.one])]) {
+          const made = await call("POST", `/keys/${p.one}/webhooks`, h);
+          expect(made.status).toBe(200);
+        }
+        await call("DELETE", `/projects/${p.pid}/keys/${p.one}`);
+        const of = async (key) =>
+          (await call("GET", `/keys/${key}/webhooks`)).json.map((h) => h.name);
+        expect(await of(p.two)).toEqual(["All"]);
+        expect(await of(p.one)).toEqual(["Mine"]);
+      });
+
+      test("the last key can't be moved out", async () => {
+        const only = await newKey("Only");
+        const res = await call("DELETE", `/projects/${only}/keys/${only}`);
+        expect(res.status).toBe(409);
+      });
     });
 
     test("an unknown project ID is refused when creating a key", async () => {

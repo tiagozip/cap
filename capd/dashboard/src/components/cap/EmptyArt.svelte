@@ -30,8 +30,10 @@ let { name, size = 64, class: className = "" } = $props();
     <g class="faint">
       <path d="M12 21h12M12 27h18" />
     </g>
-    <rect x="44" y="24" width="14" height="26" rx="3" />
-    <path class="faint" d="M49.5 45h3" />
+    <g>
+      <rect x="44" y="24" width="14" height="26" rx="3" />
+      <path class="faint" d="M49.5 45h3" />
+    </g>
   {:else if name === "lists"}
     <path class="faint" d="M20 8h25a5 5 0 0 1 5 5v33" />
     <rect x="13" y="14" width="31" height="42" rx="4" />
@@ -39,23 +41,17 @@ let { name, size = 64, class: className = "" } = $props();
     <circle cx="20" cy="33" r="1.5" />
     <circle cx="20" cy="41" r="1.5" />
     <g class="faint">
-      <path d="M25 25h12M25 33h9M25 41h11" />
-    </g>
-  {:else if name === "blocks"}
-    <circle class="faint" cx="32" cy="32" r="22" stroke-dasharray="2 5" />
-    <circle cx="32" cy="32" r="13" />
-    <path d="M22.8 22.8l18.4 18.4" />
-  {:else if name === "rules"}
-    <path d="M32 8l18 6.5v13c0 12.5-7.6 21.5-18 26.5-10.4-5-18-14-18-26.5v-13z" />
-    <circle class="accent-fill" cx="25" cy="25" r="1.5" />
-    <g class="faint">
-      <path d="M29 25h10M25 32h14M25 39h9" />
+      <path d="M25 25h12" />
+      <path d="M25 33h9" />
+      <path d="M25 41h11" />
     </g>
   {:else if name === "webhooks"}
     <rect x="7" y="24" width="16" height="16" rx="4" />
     <circle class="accent-fill" cx="15" cy="32" r="2" stroke="none" />
-    <path d="M27 32h10" />
-    <path d="M34 28.5l3.5 3.5-3.5 3.5" />
+    <g>
+      <path d="M27 32h10" />
+      <path d="M34 28.5l3.5 3.5-3.5 3.5" />
+    </g>
     <rect x="41" y="19" width="16" height="26" rx="3.5" />
     <path d="M41 32h16" />
     <g class="faint">
@@ -65,9 +61,11 @@ let { name, size = 64, class: className = "" } = $props();
     <circle cx="45.25" cy="38.5" r="1" fill="currentColor" stroke="none" />
   {:else if name === "keys"}
     <g transform="rotate(-35 32 32)">
-      <circle cx="19" cy="32" r="11" />
-      <circle class="faint" cx="19" cy="32" r="3.5" />
-      <path d="M30 32h27M46 32v7M52 32v6" />
+      <g>
+        <circle cx="19" cy="32" r="11" />
+        <circle class="faint" cx="19" cy="32" r="3.5" />
+        <path d="M30 32h27M46 32v7M52 32v6" />
+      </g>
     </g>
   {:else if name === "history"}
     <path d="M33 55H19a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4h15l11 11v13" />
@@ -86,21 +84,27 @@ let { name, size = 64, class: className = "" } = $props();
   {:else if name === "inbox"}
     <path d="M10 37l5.6-15a3 3 0 0 1 2.8-2h27.2a3 3 0 0 1 2.8 2l5.6 15v11a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4z" />
     <path class="faint" d="M10 37h12l3 5h14l3-5h12" />
-    <path class="accent-stroke" d="M26.5 30l4 4 7.5-8" />
+    <path d="M26.5 30l4 4 7.5-8" />
     <g class="faint">
       <path d="M32 7v4M20.5 10.5l2 3M43.5 10.5l-2 3" />
     </g>
   {:else if name === "search"}
-    <circle cx="28" cy="28" r="14" />
-    <path d="M38 38l13 13" />
+    <g>
+      <circle cx="28" cy="28" r="14" />
+      <path d="M38 38l13 13" />
+    </g>
     <g class="faint">
       <path d="M22 25.5h12M22 31h7" />
     </g>
   {:else if name === "offline"}
-    <rect x="6" y="25" width="15" height="14" rx="3.5" />
-    <path d="M21 28.5h5M21 35.5h5" />
-    <rect x="43" y="25" width="15" height="14" rx="3.5" />
-    <path class="faint" d="M38 28.5h5M38 35.5h5" />
+    <g>
+      <rect x="6" y="25" width="15" height="14" rx="3.5" />
+      <path d="M21 28.5h5M21 35.5h5" />
+    </g>
+    <g>
+      <rect x="43" y="25" width="15" height="14" rx="3.5" />
+      <path class="faint" d="M38 28.5h5M38 35.5h5" />
+    </g>
     <g class="faint">
       <path d="M32 18v4M32 42v4M26 20l1.5 2.5M38 20l-1.5 2.5" />
     </g>
@@ -139,11 +143,7 @@ let { name, size = 64, class: className = "" } = $props();
   }
 
   .accent-fill {
-    fill: var(--info);
+    fill: currentColor;
     stroke: none;
-  }
-
-  .accent-stroke {
-    stroke: var(--success);
   }
 </style>

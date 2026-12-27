@@ -182,41 +182,55 @@ export const CITIES = {
   KP: [["Pyongyang", 39.04, 125.76, 1]],
 };
 
+const memo = (fn) => {
+  const known = new Map();
+  return (key) => {
+    if (!known.has(key)) known.set(key, fn(key));
+    return known.get(key);
+  };
+};
+
+const offset = memo((zone) => {
+  const name =
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      timeZoneName: "longOffset",
+    })
+      .formatToParts(0)
+      .find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+  const [, sign, h = "0", m = "0"] =
+    /GMT([+-])?(\d+)?:?(\d+)?/.exec(name) ?? [];
+  return (sign === "-" ? -1 : 1) * (Number(h) + Number(m) / 60);
+});
+
+const totalOf = memo((country) =>
+  CITIES[country].reduce((s, c) => s + c[3], 0),
+);
+
+const zoneOf = memo((place) => {
+  const [country, city, lon] = place.split("|");
+  const zones = COUNTRY_ZONES[country] ?? [];
+  const named = zones.find((z) => z.endsWith(`/${city.replaceAll(" ", "_")}`));
+  if (named || zones.length < 2) return named ?? zones[0] ?? null;
+  return zones.reduce((best, z) =>
+    Math.abs(offset(z) - lon / 15) < Math.abs(offset(best) - lon / 15)
+      ? z
+      : best,
+  );
+});
+
+export const zoneFor = ({ country, city, lon }) =>
+  city ? zoneOf(`${country}|${city}|${lon}`) : null;
+
 export const cityFor = (country, seed) => {
   const list = CITIES[country];
   if (!list) return null;
-  const total = list.reduce((s, c) => s + c[3], 0);
-  let at = ((Math.imul(seed + 1, 2654435761) >>> 0) / 2 ** 32) * total;
+  let at =
+    ((Math.imul(seed + 1, 2654435761) >>> 0) / 2 ** 32) * totalOf(country);
   for (const [city, lat, lon, w] of list) {
     at -= w;
     if (at >= 0) continue;
-    const offset = (zone) => {
-      const name =
-        new Intl.DateTimeFormat("en-US", {
-          timeZone: zone,
-          timeZoneName: "longOffset",
-        })
-          .formatToParts(0)
-          .find((p) => p.type === "timeZoneName")?.value ?? "GMT";
-      const [, sign, h = "0", m = "0"] =
-        /GMT([+-])?(\d+)?:?(\d+)?/.exec(name) ?? [];
-      return (sign === "-" ? -1 : 1) * (Number(h) + Number(m) / 60);
-    };
-    const zones = COUNTRY_ZONES[country] ?? [];
-    const named = zones.find((z) =>
-      z.endsWith(`/${city.replaceAll(" ", "_")}`),
-    );
-    const tz =
-      named ??
-      zones.reduce(
-        (best, z) =>
-          best == null ||
-          Math.abs(offset(z) - lon / 15) < Math.abs(offset(best) - lon / 15)
-            ? z
-            : best,
-        null,
-      );
-    return { city, lat, lon, tz };
+    return { city, lat, lon };
   }
   return null;
 };

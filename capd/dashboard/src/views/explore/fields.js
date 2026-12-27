@@ -1,11 +1,10 @@
-import { pawName } from "../../../../src/policy/pawname.js";
 import { EVENT_LABELS, SIGNAL_LABELS } from "../../../../src/policy/reasons.js";
 import {
-  EVENT_TYPES,
   FACTOR_NAMES,
   METHOD_NAMES,
   OUTCOMES,
   reasonLabel,
+  ruleLabel,
   signalInfo,
 } from "../../lib/catalog.svelte.js";
 import { countryName } from "../../lib/geo.js";
@@ -14,40 +13,17 @@ import {
   eventSentence,
   FILTER_LABELS,
   filterValueLabel,
-  splitFilter,
 } from "../events/labels.js";
-
-export const RANGES = [
-  { id: "1h", short: "1h", label: "Past hour", long: "the last hour" },
-  { id: "24h", short: "1d", label: "Past day", long: "the last 24 hours" },
-  { id: "7d", short: "7d", label: "Past 7 days", long: "the last 7 days" },
-  { id: "30d", short: "30d", label: "Past 30 days", long: "the last 30 days" },
-  { id: "90d", short: "90d", label: "Past 90 days", long: "the last 90 days" },
-  { id: "1y", short: "1y", label: "Past year", long: "the last year" },
-  { id: "all", short: "All", label: "All time", long: "the full history" },
-];
 
 export const FIELD_LABELS = {
   ...FILTER_LABELS,
-  action: "Event",
-  outcome: "Outcome",
-  rule: "Rule",
-  type: "Source",
-  account: "User",
-  fp: "Device",
-  asn_org: "ISP",
-  asn: "ASN",
-  os: "Operating system",
-  platform: "Device type",
   flag: "Raw flag",
   signal: "Signal",
-  id: "Event id",
+  id: "Event ID",
   ua: "User agent",
   ts: "Time",
   solve_ms: "Solve time in ms",
   agent_verified: "Verified AI agent",
-  agent_confidence: "AI agent confidence",
-  verdict: "Bot verdict",
   score: "Bot score",
   risk_ato: "Takeover score",
   risk_abuse: "Abuse score",
@@ -78,62 +54,6 @@ export const FIELD_GROUPS = [
   ],
 ];
 
-export const FIELD_HINTS = {
-  action: "What the user did, like a login that succeeded",
-  outcome: "Allowed, asked for a code or blocked",
-  rule: "The rule that decided the outcome",
-  signal: "Named risk signals, like new device",
-  list: "The user, device or IP is on a list",
-  reason: "Why Cap answered the way it did",
-  account: "Search by email or label",
-  fp: "Pawprint",
-  asn_org: "Internet provider",
-  type: "Account events or captcha traffic",
-  flag: "Every flag on the event, unnamed",
-};
-
-export const SOURCES = {
-  account: "Account event",
-  challenge: "Widget challenge",
-  redeem: "Widget solve",
-  siteverify: "Server token check",
-};
-
-export const FIELD_ORDER = [
-  "action",
-  "outcome",
-  "rule",
-  "account",
-  "list",
-  "signal",
-  "country",
-  "city",
-  "ip",
-  "asn_org",
-  "asn",
-  "fp",
-  "browser",
-  "os",
-  "platform",
-  "risk_ato",
-  "risk_abuse",
-  "score",
-  "type",
-  "reason",
-  "origin",
-  "lang",
-  "agent",
-  "verdict",
-  "flag",
-  "ua",
-  "token_id",
-  "id",
-  "protocol",
-  "agent_confidence",
-  "agent_verified",
-  "solve_ms",
-];
-
 export const OP_LABELS = {
   eq: "is",
   neq: "is not",
@@ -154,20 +74,18 @@ export const OP_LABELS = {
 };
 
 export const GROUPS = {
-  none: { label: "Events", one: "Event", total: "events" },
-  account: { label: "Users", one: "User", total: "users" },
-  fp: { label: "Devices", one: "Device", total: "devices" },
-  ip: { label: "IPs", one: "IP", total: "ips" },
-  country: { label: "Countries", one: "Country", total: "countries" },
-  asn: { label: "ISPs", one: "ISP" },
+  none: { label: "Events", one: "Event" },
+  account: { label: "Users", one: "User" },
+  fp: { label: "Devices", one: "Device" },
+  ip: { label: "IPs", one: "IP" },
+  country: { label: "Countries", one: "Country" },
+  asn: { label: "Networks", one: "Network" },
   browser: { label: "Browsers", one: "Browser" },
   os: { label: "Operating systems", one: "Operating system" },
   action: { label: "Event names", one: "Event name" },
   outcome: { label: "Outcomes", one: "Outcome" },
   rule: { label: "Rules", one: "Rule" },
 };
-
-export const BASE_GROUPS = ["none", "account", "fp", "ip", "country"];
 
 export const CHANGE_FLAGS = [
   "signal:new_device",
@@ -182,7 +100,8 @@ export const COLUMNS = {
   policy: { label: "Outcome" },
   changes: {
     label: "Changed",
-    title: "New device, country, ISP or operating system, or impossible travel",
+    title:
+      "New device, country, network or operating system, or impossible travel",
   },
   scores: {
     label: "Scores",
@@ -191,10 +110,14 @@ export const COLUMNS = {
   event: { label: "Event" },
   user: { label: "User" },
   location: { label: "Location" },
-  connection: { label: "Connection" },
+  connection: { label: "IP" },
   device: { label: "Device" },
   lists: { label: "Lists" },
   signals: { label: "Signals" },
+  rule: { label: "Rule", field: "rule" },
+  city: { label: "City", field: "city" },
+  isp: { label: "Network", field: "asn_org" },
+  fp: { label: "Device ID", field: "fp" },
   type: { label: "Source", field: "type" },
   reason: { label: "Reason", field: "reason" },
   origin: { label: "Website", field: "origin" },
@@ -206,22 +129,10 @@ export const COLUMNS = {
   solve: { label: "Solve time" },
   ua: { label: "User agent", field: "ua" },
   token_id: { label: "Token", field: "token_id" },
-  id: { label: "Event id", field: "id" },
+  id: { label: "Event ID", field: "id" },
 };
 
-export const DEFAULT_COLUMNS = [
-  "time",
-  "policy",
-  "scores",
-  "event",
-  "user",
-  "location",
-  "connection",
-  "device",
-  "signals",
-];
-
-export const POLICY = {
+export const ANSWERS = {
   pass: ["Allowed", "text-foreground"],
   challenge: ["Asked for a code", "font-medium text-warning-ink"],
   block: ["Blocked", "font-medium text-destructive"],
@@ -229,10 +140,13 @@ export const POLICY = {
   limit: ["Rate limited", "font-medium text-violet"],
 };
 
-export const RISK_LEVELS = [
+export const outcomeWord = (outcome) =>
+  ANSWERS[outcome] ?? [OUTCOMES[outcome]?.label ?? outcome, "text-foreground"];
+
+const RISK_LEVELS = [
   [70, "High risk", "text-destructive", "bg-destructive"],
   [40, "Elevated", "text-warning-ink", "bg-warning"],
-  [20, "Notice", "text-foreground", "bg-muted-foreground"],
+  [20, "Low", "text-foreground", "bg-muted-foreground"],
   [0, "Clean", "text-success-ink", "bg-success"],
 ];
 
@@ -250,7 +164,7 @@ export const scoreTone = (v) =>
 
 const WORDS = {
   ip: "IP",
-  isp: "ISP",
+  isp: "Network",
   os: "OS",
   vpn: "VPN",
   tor: "Tor",
@@ -268,10 +182,12 @@ export const humanize = (id) => {
     .join(" ");
 };
 
-export const signalName = (flag) =>
-  flag.startsWith("signal:")
-    ? (SIGNAL_LABELS[flag.slice(7)] ?? humanize(flag.slice(7)))
-    : signalInfo(flag).text;
+export const signalName = (flag) => {
+  if (flag.startsWith("signal:"))
+    return SIGNAL_LABELS[flag.slice(7)] ?? humanize(flag.slice(7));
+  const { text } = signalInfo(flag);
+  return /^[a-z]+(_[a-z]+)+$/.test(text) ? humanize(text) : text;
+};
 
 export const isSignal = (flag) =>
   flag.startsWith("signal:") ||
@@ -280,7 +196,6 @@ export const isSignal = (flag) =>
 const EVENT_NAMES = {
   ...EVENT_LABELS,
   ...ACCOUNT_EVENTS,
-  signup: "Registration",
   custom: "Custom event",
   profile_update: "Profile update",
   profile_reset: "Profile reset",
@@ -335,19 +250,18 @@ export function eventName(e) {
   return how && !/ using |,/.test(title) ? `${title} using ${how}` : title;
 }
 
-export const shortHash = (h) => (h ? h.slice(0, 8) : "");
-
 export function valueLabel(field, value, labels = {}) {
   if (value == null || value === "") return "Empty";
   if (field === "signal")
     return signalName(`signal:${String(value).replace(/^signal:/, "")}`);
   if (field === "account") return labels[value] ?? "Unknown user";
   if (field === "list") return labels[value] ?? "A deleted list";
-  if (field === "fp") return pawName(value);
-  if (field === "type") return SOURCES[value] ?? EVENT_TYPES[value] ?? value;
   if (field === "action") return actionName(value);
-  if (field === "outcome") return POLICY[value]?.[0] ?? OUTCOMES[value]?.label;
-  if (field === "rule") return labels[value] ?? humanize(value);
+  if (field === "outcome") return outcomeWord(value)[0];
+  if (field === "rule") {
+    const label = labels[value] ?? ruleLabel(value);
+    return label === value ? humanize(value) : label;
+  }
   if (field === "country") return countryName(String(value).toUpperCase());
   if (field === "flag") return signalName(String(value));
   if (field === "verdict") return humanize(value);
@@ -400,9 +314,17 @@ export function toTree(group) {
   };
 }
 
+export function prune(n) {
+  if (!n || n.off) return null;
+  const kids = n.$and ?? n.$or;
+  if (!kids) return n;
+  const items = kids.map(prune).filter(Boolean);
+  return items.length ? { [n.$or ? "$or" : "$and"]: items } : null;
+}
+
 export function fromTree(tree) {
   const walk = (n) => {
-    if (n?.$and || n?.$or)
+    if (Array.isArray(n?.$and ?? n?.$or))
       return {
         id: uid(),
         join: n.$or ? "or" : "and",
@@ -422,47 +344,3 @@ export function fromTree(tree) {
   if (!root) return emptyRoot();
   return root.items ? root : { id: uid(), join: "and", items: [root] };
 }
-
-export function leafFromFilter(f) {
-  const { neg, field, value } = splitFilter(f);
-  if (field === "method" || field === "factor")
-    return {
-      id: uid(),
-      field: "flag",
-      op: neg ? "neq" : "eq",
-      value: `${field}:${value}`,
-    };
-  if (field === "flag" && value.startsWith("signal:") && !value.includes(","))
-    return {
-      id: uid(),
-      field: "signal",
-      op: neg ? "neq" : "eq",
-      value: value.slice(7),
-    };
-  if (field === "flag" && value.includes(","))
-    return {
-      id: uid(),
-      field,
-      op: neg ? "nin" : "in",
-      value: value.split(","),
-    };
-  if (field === "action" && !neg && value.split(":").length < 3)
-    return {
-      id: uid(),
-      field,
-      op: "starts",
-      value: value.includes(":") ? value : `${value}:`,
-    };
-  return {
-    id: uid(),
-    field,
-    op: neg ? "neq" : "eq",
-    value: field === "asn" ? Number(value) : value,
-  };
-}
-
-export const countActive = (group) =>
-  group.items.reduce(
-    (a, i) => a + (i.off || group.off ? 0 : i.items ? countActive(i) : 1),
-    0,
-  );

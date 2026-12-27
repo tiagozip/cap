@@ -2,39 +2,44 @@ export const PRESETS = [
   {
     id: "relaxed",
     name: "Relaxed",
-    text: "The quickest check. Bots that run a real browser can get through.",
+    text: "Flags bots and blocks nothing",
     config: {
       protocol: "hashwx",
       hashwxDifficulty: 500_000,
       instrumentation: true,
+      obviousBots: null,
       blockAutomatedBrowsers: false,
       blockAutomatedInteractions: false,
       behavior: "off",
+      blockAgents: "off",
       sha256Fallback: true,
     },
   },
   {
     id: "balanced",
     name: "Balanced",
-    text: "A short wait on older phones. Checks the browser and flags bots.",
+    text: "Blocks obvious bots, such as Puppeteer and Selenium, and flags the rest, with a puzzle twice as long",
     config: {
       protocol: "hashwx",
       hashwxDifficulty: 1_000_000,
       instrumentation: true,
+      obviousBots: "block",
       blockAutomatedBrowsers: false,
       blockAutomatedInteractions: false,
       behavior: "report",
+      blockAgents: "off",
       sha256Fallback: false,
     },
   },
   {
     id: "strict",
     name: "Strict",
-    text: "A longer wait. Blocks automation it detects.",
+    text: "Blocks every bot Cap detects, scripted clicks and robotic movement, with a puzzle three times as long as Balanced",
     config: {
       protocol: "hashwx",
       hashwxDifficulty: 3_000_000,
       instrumentation: true,
+      obviousBots: null,
       blockAutomatedBrowsers: true,
       blockAutomatedInteractions: true,
       behavior: "block",
@@ -42,10 +47,3 @@ export const PRESETS = [
     },
   },
 ];
-
-export const presetOf = (values) =>
-  PRESETS.find((p) =>
-    Object.entries(p.config).every(
-      ([k, v]) => k === "sha256Fallback" || values[k] === v,
-    ),
-  )?.id ?? "custom";
