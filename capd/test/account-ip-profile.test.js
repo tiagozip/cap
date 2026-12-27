@@ -165,7 +165,7 @@ if (!redisAvailable) {
     account: ALICE,
     action: "login:attempt",
     outcome: "pass",
-    ts: now - 60 * 86_400_000,
+    ts: now - 45 * 86_400_000,
   });
   await events.flush();
 
