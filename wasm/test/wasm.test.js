@@ -31,13 +31,14 @@ const FIXTURES = [
 ];
 
 describe("solve_pow", () => {
-  test.each(
-    FIXTURES,
-  )("solves salt=%s target=%s with valid nonce", (salt, target) => {
-    const nonce = solve_pow(salt, target);
-    const hash = sha256Hex(`${salt}${nonce}`);
-    expect(hash.startsWith(target)).toBe(true);
-  });
+  test.each(FIXTURES)(
+    "solves salt=%s target=%s with valid nonce",
+    (salt, target) => {
+      const nonce = solve_pow(salt, target);
+      const hash = sha256Hex(`${salt}${nonce}`);
+      expect(hash.startsWith(target)).toBe(true);
+    },
+  );
 
   test("returns a BigInt", () => {
     const nonce = solve_pow("abc", "f");

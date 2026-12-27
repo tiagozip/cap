@@ -1,0 +1,20 @@
+Cap
+https://github.com/tiagozip/cap
+
+Cap is licensed under the Apache License 2.0, except for HashWX.
+
+HashWX
+Copyright (c) 2020-2026 tevador <tevador@gmail.com>
+https://github.com/tevador/hashwx
+
+This package contains HashWX as browser/hashwx.wasm.
+It is licensed under the GNU Lesser General Public License, version 3.
+The license is in licenses/hashwx-LICENSE.txt, and the GNU General Public
+License it builds on is in licenses/hashwx-GPL-3.0.txt.
+
+Source code: https://github.com/tevador/hashwx/tree/74b567a31276a4c5d7cb232a5b7639467f49f961
+
+To build it yourself, check out that commit, install CMake and Emscripten,
+and run "emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release" followed by
+"cmake --build build". You can replace the hashwx.wasm in Cap with your own
+build.

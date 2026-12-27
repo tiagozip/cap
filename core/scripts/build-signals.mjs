@@ -11,7 +11,7 @@ const out = await build({
   legalComments: "none",
   target: "es2020",
 });
-const code = `function(){${out.outputFiles[0].text};return capSignals.default()}`;
+const code = `function(pause){${out.outputFiles[0].text};return capSignals.default(pause)}`;
 await Bun.write(
   `${root}src/signals.js`,
   `export const SIGNALS = ${JSON.stringify(code)};\n`,

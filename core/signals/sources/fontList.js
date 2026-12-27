@@ -58,7 +58,9 @@ const FONTS = [
 ];
 const FALLBACKS = ["monospace", "sans-serif", "serif"];
 
-export default ({ frame }) => {
+const BATCH = 6;
+
+export default async ({ frame, pause }) => {
   const doc = frame().document;
   const box = doc.createElement("div");
   box.style.cssText =
@@ -70,16 +72,23 @@ export default ({ frame }) => {
     return el;
   };
   const size = (el) => `${el.offsetWidth}x${el.offsetHeight}`;
-  const base = FALLBACKS.map(span);
-  const probes = FONTS.map((font) => [
-    font,
-    FALLBACKS.map((fallback) => span(`"${font}",${fallback}`)),
-  ]);
   doc.body.appendChild(box);
-  const baseSizes = base.map(size);
-  const found = probes
-    .filter(([, spans]) => spans.some((el, i) => size(el) !== baseSizes[i]))
-    .map(([font]) => font);
-  box.remove();
-  return found;
+  try {
+    const baseSizes = FALLBACKS.map(span).map(size);
+    const found = [];
+    for (let i = 0; i < FONTS.length; i += BATCH) {
+      await pause();
+      const probes = FONTS.slice(i, i + BATCH).map((font) => [
+        font,
+        FALLBACKS.map((fallback) => span(`"${font}",${fallback}`)),
+      ]);
+      for (const [font, spans] of probes) {
+        if (spans.some((el, j) => size(el) !== baseSizes[j])) found.push(font);
+      }
+      box.replaceChildren();
+    }
+    return found;
+  } finally {
+    box.remove();
+  }
 };

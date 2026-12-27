@@ -912,6 +912,48 @@ describe("verifyInstrumentationResult with probe", () => {
     expect(v.blockedBy).toEqual(["webdriver_true"]);
   });
 
+  test("a quick block still reports what the probe saw", async () => {
+    const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
+    const S = chromeHuman();
+    S.webdriver = true;
+    const v = verifyInstrumentationResult(
+      r,
+      boundPayload(r, { p: S, ag: ["a_webdriver_true"] }),
+    );
+    expect(v.valid).toBe(false);
+    expect(v.reason).toBe("instr_automated_browser");
+    expect(v.blockedBy).toEqual(["webdriver_true"]);
+    expect(v.riskFlags.filter((id) => id === "webdriver_true")).toHaveLength(1);
+    expect(v.traits).toBeDefined();
+  });
+
+  test("a quick block names its check when the probe looks clean or is missing", async () => {
+    const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
+    for (const p of [chromeHuman(), null]) {
+      const v = verifyInstrumentationResult(
+        r,
+        boundPayload(r, { p, ag: ["a_automation_globals"] }),
+      );
+      expect(v.valid).toBe(false);
+      expect(v.reason).toBe("instr_automated_browser");
+      expect(v.blockedBy).toEqual(["automation_globals"]);
+    }
+  });
+
+  test("gecko claiming to be chrome is flagged, not called automation", async () => {
+    const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
+    const S = firefoxHuman();
+    S.ua =
+      "Mozilla/5.0 (Linux; Android 17; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
+    const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
+    expect(v.valid).toBe(true);
+    expect(v.riskFlags).toContain("engine_mismatch");
+    S.juggler = true;
+    const bot = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
+    expect(bot.valid).toBe(false);
+    expect(bot.blockedBy).toEqual(["juggler_package"]);
+  });
+
   test("blocking mode requires the probe", async () => {
     const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
     const v = verifyInstrumentationResult(r, boundPayload(r));

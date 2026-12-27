@@ -11,6 +11,7 @@ export interface InstrumentationOptions {
   obfuscationLevel?: number;
   ttlMs?: number;
   behavior?: boolean;
+  behaviorEnforced?: boolean;
   noWasm?: boolean;
 }
 
@@ -19,6 +20,7 @@ export interface InstrumentationBinding {
   sl: number[];
   hs: [number, number];
   j: [number, number];
+  ly?: [number, number, number];
 }
 
 export interface GeneratedInstrumentation {
@@ -32,6 +34,7 @@ export interface GeneratedInstrumentation {
   detectAutomatedInteractions?: boolean;
   blockAutomatedInteractions?: boolean;
   behavior?: boolean;
+  behaviorEnforced?: boolean;
   noWasm?: boolean;
   instrumentation: string;
 }
@@ -120,6 +123,7 @@ export function verifyWebBotAuth(
     now?: number;
     maxSkewSec?: number;
     trustedOrigins?: string[];
+    authority?: string | null;
     nonceCheck?: (nonce: string, ttlMs: number) => boolean | Promise<boolean>;
   },
 ): Promise<{
@@ -177,7 +181,7 @@ export interface GenerateChallengeOptions {
     opts: InstrumentationOptions,
   ) => Promise<GeneratedInstrumentation>;
 
-  format?: 2;
+  format?: 1 | 2;
   protocols?: ProtocolName[];
   keypair?: RswKeypair | SerializedRswKeypair;
   t?: number;
@@ -222,11 +226,52 @@ export interface ProbeVector {
   plugins?: { length: number } | null;
   pdfViewerEnabled?: boolean | null;
   engine?: { hasMozInnerScreenX: boolean; hasChrome: boolean } | null;
-  screen?: { width: number; height: number } | null;
+  screen?: { width: number; height: number; dpr?: number } | null;
   innerWH?: [number, number] | null;
   outerWH?: [number, number] | null;
   isExtended?: boolean | null;
   fontWidths?: number[] | null;
+  maxTouchPoints?: number | null;
+  juggler?: boolean | null;
+  evalLen?: number | null;
+  langs?: [number, boolean] | null;
+  activeText?: [string, boolean] | null;
+  stealth?: { iframe: boolean; runtime: boolean } | null;
+  lies?: string[] | null;
+  cv?: [number, number] | null;
+  tzo?: number | null;
+  ws?: number | null;
+  na?: number | null;
+  ig?: string[] | null;
+  sd?: string[] | null;
+  no?: string[] | null;
+  glsh?: { r: string | null; t: string | null } | null;
+  fm?: number | null;
+  em?: [number, number] | null;
+  urlq?: string | null;
+  sm?: 0 | 1 | null;
+  mct?: boolean | null;
+  gp?: [number, number] | null;
+  mz?: [number, number, number, number] | null;
+  mainNav?: Record<string, unknown> | null;
+  workerNav?: Record<string, unknown> | null;
+  hev?: {
+    pv: string;
+    ar: string;
+    fv: string;
+    bi: string;
+    fl: string;
+  } | null;
+  gpu?: { v: string; a: string; f: boolean; n: boolean } | null;
+  voices?: [number, number] | null;
+  lc?: [number | null, boolean | null] | null;
+  nl?: 0 | 1 | null;
+  mc?: [number | null, number] | null;
+  kbd?: [string, string] | null;
+  cdp?: { trap: boolean; shadow: boolean } | null;
+  host?: Record<string, unknown> | null;
+  bhn?: number[] | null;
+  bha?: Record<string, number> | null;
   tamper?: Record<string, boolean> | null;
   sg?: Record<
     string,
@@ -257,6 +302,10 @@ export interface BoundData {
   ag: string[];
   ia: [number, number] | null;
   bh: BehaviorTrace | null;
+  ce?: 0 | 1 | 2;
+  lw?: 1;
+  is?: 1;
+  wa?: 0 | 1;
 }
 
 export interface InstrumentationPayload {
@@ -303,6 +352,7 @@ export function verifyInstrumentationResult(
   meta: GeneratedInstrumentation,
   payload: InstrumentationPayload,
   now?: number,
+  headers?: Headers | Record<string, string> | null,
 ): InstrumentationVerdict;
 
 export interface Format2SolutionShaPow {
@@ -386,13 +436,16 @@ export interface ValidateChallengeFailure {
   reason: string;
   instr_error?: boolean;
   blockedBy?: string[];
+  riskFlags?: string[];
+  traits?: string;
+  touch?: boolean;
+  zone?: string;
   error?: string;
   behavior?: BehaviorResult;
 }
 
 export type ValidateChallengeResult =
-  | ValidateChallengeSuccess
-  | ValidateChallengeFailure;
+  ValidateChallengeSuccess | ValidateChallengeFailure;
 
 export function generateChallenge(
   secret: string | Buffer,
@@ -444,6 +497,7 @@ export function hashwxHash(
 
 export interface DetectAutomationOptions {
   fontStackCount?: number;
+  headers?: Headers | Record<string, string> | null;
 }
 
 export function detectAutomation(

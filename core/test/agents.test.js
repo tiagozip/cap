@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { createPrivateKey, sign as signBytes } from "node:crypto";
 import { generateNonce, sign } from "web-bot-auth";
 import { signerFromJWK } from "web-bot-auth/crypto";
 import {
@@ -88,10 +89,7 @@ describe("Web Bot Auth", () => {
     ).toEqual([{ label: "sig1", url: "https://chatgpt.com" }]);
   });
 
-  for (const sa of [
-    '"https://chatgpt.com"',
-    'sig1="https://chatgpt.com";type=directory',
-  ]) {
+  for (const sa of ['"https://chatgpt.com"', 'sig1="https://chatgpt.com"']) {
     test(`verifies a reference-library signature (${sa})`, async () => {
       const req = await signed(URL_, sa);
       const r = await verifyWebBotAuth(req, { fetch: directoryFetch });
@@ -102,6 +100,28 @@ describe("Web Bot Auth", () => {
       });
     });
   }
+
+  test("verifies a Signature-Agent with the older type=directory parameter", async () => {
+    const req = await signed(URL_, 'sig1="https://chatgpt.com"');
+    const agent = '"https://chatgpt.com";type=directory';
+    const params = req.headers.get("Signature-Input").replace(/^sig1=/, "");
+    const signature = signBytes(
+      null,
+      Buffer.from(
+        [
+          '"@authority": cap.example.com',
+          `"signature-agent";key="sig1": ${agent}`,
+          `"@signature-params": ${params}`,
+        ].join("\n"),
+      ),
+      createPrivateKey({ key: KEY, format: "jwk" }),
+    );
+    req.headers.set("Signature-Agent", `sig1=${agent}`);
+    req.headers.set("Signature", `sig1=:${signature.toString("base64")}:`);
+    expect(
+      await verifyWebBotAuth(req, { fetch: directoryFetch }),
+    ).toMatchObject({ verified: true, agent: "chatgpt-agent" });
+  });
 
   test("rejects a tampered signature, a wrong key and an expired one", async () => {
     const req = await signed(URL_, '"https://chatgpt.com"');
@@ -167,9 +187,9 @@ describe("Web Bot Auth", () => {
 
   test("only fetches signing directories over https on the default port", async () => {
     for (const sa of ['"http://chatgpt.com"', '"https://chatgpt.com:8443"']) {
-      const r = await verifyWebBotAuth(await signed(URL_, sa), {
-        fetch: directoryFetch,
-      });
+      const req = await signed(URL_, '"https://chatgpt.com"');
+      req.headers.set("Signature-Agent", sa);
+      const r = await verifyWebBotAuth(req, { fetch: directoryFetch });
       expect(r.verified).toBe(false);
     }
     expect(fetches).toEqual([]);

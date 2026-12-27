@@ -7,6 +7,9 @@ declare global {
     CAP_CSS_NONCE?: string;
     CAP_SCRIPT_NONCE?: string;
     CAP_ISOLATE?: boolean;
+    CAP_LANG?: string;
+    CAP_DISABLE_HAPTICS?: boolean;
+    CAP_DISABLE_WIDGET_REF?: boolean;
     CAP_DONT_SKIP_REDEFINE?: boolean;
     CAP_DEBUG?: boolean;
     CAP_SILENT?: boolean;
@@ -37,8 +40,6 @@ type CapErrorCode =
   | "redeem_failed"
   | "invalid_solution"
   | "invalid_expires"
-  | "wasm_load_failed"
-  | "worker_spawn_failed"
   | "unknown";
 
 interface CapSolveError extends Error {
@@ -49,6 +50,7 @@ interface CapErrorEventDetail {
   isCap: boolean;
   code: CapErrorCode;
   message: string;
+  reference?: string;
 }
 
 interface CapProgressEvent extends CustomEvent {
@@ -74,10 +76,14 @@ interface SolveResult {
 
 interface CapConfig {
   apiEndpoint?: string;
+  action?: string;
   "data-cap-api-endpoint"?: string;
-  "data-cap-worker-count"?: string;
+  "data-cap-action"?: string;
+  "data-cap-worker-count"?: string | number;
   "data-cap-hidden-field-name"?: string;
+  "data-cap-lang"?: string;
   "data-cap-i18n-initial-state"?: string;
+  "data-cap-i18n-group-aria-label"?: string;
   "data-cap-i18n-verifying-label"?: string;
   "data-cap-i18n-solved-label"?: string;
   "data-cap-i18n-error-label"?: string;
@@ -114,7 +120,7 @@ interface CapWidget extends HTMLElement {
   readonly token: string | null;
   readonly tokenValue: string | null;
 
-  solve(): Promise<SolveResult>;
+  solve(options?: { action?: string }): Promise<SolveResult>;
   reset(): void;
   setWorkersCount(workers: number): void;
 
@@ -137,7 +143,7 @@ declare class Cap {
 
   constructor(config?: CapConfig, el?: CapWidget);
 
-  solve(): Promise<SolveResult>;
+  solve(options?: { action?: string }): Promise<SolveResult>;
   reset(): void;
 
   addEventListener(type: "progress", listener: (event: CapProgressEvent) => void): void;
@@ -154,7 +160,7 @@ declare global {
 }
 
 export {
-  Cap,
+  type Cap,
   type CapWidget,
   type CapConfig,
   type CapProgressEvent,

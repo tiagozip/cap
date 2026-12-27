@@ -56,7 +56,10 @@
     "node",
     "rust/src",
     "rust/Cargo.toml",
-    "rust/Cargo.lock"
+    "rust/Cargo.lock",
+    "licenses",
+    "LICENSE",
+    "NOTICE"
   ],
   "scripts": {
     "npm:publish": "bun publish --access public"

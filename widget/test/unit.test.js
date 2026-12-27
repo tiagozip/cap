@@ -50,6 +50,23 @@ describe("widget source structure", () => {
   });
 });
 
+describe("server rendering", () => {
+  for (const file of ["cap.min.js", "cap-floating.min.js"])
+    test(`${file} imports without a DOM`, () => {
+      const target = path.join(__dirname, "..", "src", file);
+      const run = Bun.spawnSync([
+        "node",
+        "-e",
+        `delete globalThis.navigator;
+const before = Object.keys(globalThis).length;
+require(${JSON.stringify(target)});
+import(${JSON.stringify(target)}).then(() => console.log(typeof navigator, Object.keys(globalThis).length - before));`,
+      ]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("undefined 0");
+    });
+});
+
 describe("widget prng matches capjs-core prng", () => {
   function widgetPrng(seed, length) {
     function fnv1a(str) {

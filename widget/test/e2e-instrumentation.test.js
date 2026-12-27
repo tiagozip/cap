@@ -296,6 +296,58 @@ if (!SHOULD_RUN_E2E) {
     }, 30_000);
   });
 
+  describe("main thread", () => {
+    test("the script gives the page its thread back between checks", async () => {
+      const meta = await generateInstrumentation({
+        obfuscationLevel: 5,
+        blockAutomatedBrowsers: true,
+      });
+      const src = inflateRawSync(
+        Buffer.from(meta.instrumentation, "base64"),
+      ).toString();
+      const p = await browser.newPage();
+      await p.goto(baseUrl, { waitUntil: "domcontentloaded" });
+      const cdp = await p.context().newCDPSession(p);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      const out = await p.evaluate(
+        (script) =>
+          new Promise((resolve) => {
+            const iframe = document.createElement("iframe");
+            iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+            const port = new MessageChannel();
+            let turns = 0;
+            let ready = 0;
+            port.port1.onmessage = () => {
+              turns++;
+              port.port2.postMessage(0);
+            };
+            window.addEventListener("message", (e) => {
+              if (e.source !== iframe.contentWindow) return;
+              if (e.data?.type === "cap:ready") {
+                ready = turns;
+                port.port2.postMessage(0);
+              }
+              if (e.data?.type === "cap:instr" || e.data?.type === "cap:error")
+                resolve({ turns: turns - ready, result: e.data.result });
+            });
+            iframe.srcdoc = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><script>${script}\n</scr${"ipt"}></body></html>`;
+            document.body.appendChild(iframe);
+          }),
+        src,
+      );
+      await p.close();
+      expect(out.turns).toBeGreaterThan(8);
+      const { p: probe } = readBound(meta, out.result.d);
+      expect(probe.fontWidths.length).toBe(17);
+      expect(probe.cv[0]).toBe(1);
+      expect(Object.keys(probe.sg).length).toBe(36);
+      expect(probe.sg.fontList.s).toBe(0);
+      expect(Object.keys(probe.sg).filter((k) => "e" in probe.sg[k])).toEqual(
+        [],
+      );
+    }, 30_000);
+  });
+
   describe("realm tampering", () => {
     const run = async (meta, { hook = false, pre = "", userAgent } = {}) => {
       const src = inflateRawSync(
@@ -425,6 +477,7 @@ if (!SHOULD_RUN_E2E) {
           Buffer.from(meta.instrumentation, "base64"),
         ).toString();
         const levelPage = await browser.newPage();
+        await levelPage.exposeFunction("report", () => {});
         await levelPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
         const result = await levelPage.evaluate(
           (script) =>
