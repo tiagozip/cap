@@ -9,7 +9,7 @@ Cap doesn't try to decide whether a visitor is human. It makes every submission 
 ## Request flow
 
 1. When the widget is visible on the page, it asks your server for a challenge. The server replies with a signed challenge and, in most setups, an instrumentation script, which the widget starts in an iframe.
-2. The browser solves the proof of work in Web Workers with WebAssembly, starting on the visitor's first interaction or on the click, depending on the [challenge type](./widget.md#when-it-fetches-and-solves).
+2. The browser solves the proof of work in Web Workers with WebAssembly, starting [shortly after the visitor's first interaction](./widget.md#when-it-fetches-and-solves) or on the click.
 3. The widget posts the solutions and the instrumentation result to the server, which checks both.
 4. If everything passes, the server issues a single-use token, and the widget puts it in a hidden `cap-token` field in your form.
 5. Your backend sends that token to `/siteverify` before it trusts the submission.
