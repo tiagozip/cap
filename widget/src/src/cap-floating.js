@@ -1,4 +1,7 @@
 (() => {
+  const reducedMotion = () =>
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
   const showWidget = (element, capWidget) => {
     const offset =
       parseInt(element.getAttribute("data-cap-floating-offset"), 10) || 8;
@@ -14,7 +17,9 @@
       marginTop: "-4px",
       boxShadow: "rgba(0, 0, 0, 0.05) 0px 6px 24px 0px",
       borderRadius: "14px",
-      transition: "opacity 0.15s, margin-top 0.2s, transform 0.2s",
+      transition: reducedMotion()
+        ? "none"
+        : "opacity 0.15s, margin-top 0.2s, transform 0.2s",
     });
 
     setTimeout(() => {
@@ -52,8 +57,10 @@
     capWidget.solve().catch(() => {});
   };
 
-  const hideWidget = (capWidget) => {
+  const hideWidget = (element, capWidget) => {
     setTimeout(() => {
+      if (document.activeElement === capWidget)
+        element.focus({ preventScroll: true });
       capWidget.style.transform = "scale(0.98)";
       capWidget.style.opacity = "0";
       capWidget.style.marginTop = "-4px";
@@ -105,7 +112,7 @@
             element.click();
           }, 500);
 
-          hideWidget(capWidget);
+          hideWidget(element, capWidget);
         };
 
         capWidget.addEventListener("solve", onSolve);
