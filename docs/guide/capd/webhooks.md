@@ -24,6 +24,80 @@ A project and the server can each have up to 10 webhooks.
 
 A normal webhook shows its signing secret once, so copy it for [signature verification](#verify-signatures).
 
+## Project webhook conditions
+
+| Condition | Sends when |
+| --- | --- |
+| Every event | Any challenge, solve or token check |
+| Every challenge | A browser asks for a puzzle |
+| Every passed solve | A visitor solves the puzzle |
+| Every token check | Your backend calls siteverify |
+| Blocked requests | Rules, lists or detection block a request |
+| Failed solves | A wrong answer, or an expired or reused challenge |
+| Rate-limited requests | A visitor goes over the rate limit |
+| Failed token checks | A token doesn't verify |
+| Solves with risk flags | A solve passes, but a detection signal fired |
+| Risk score over a value | Behavior scoring rates the solve at or above your score |
+| AI agents | A known AI agent or browser solves |
+| New named bots | A bot capd hasn't seen on that key in the past 90 days shows up, at most 10 messages an hour |
+| Specific reasons | A block or failure has one of the reasons you pick |
+| Rule matches | Any rule matches, or only the rules you pick |
+| Failed logins | Your site [reported](./account-events.md#reports) a failed login |
+| Logins asked for a code | Cap answered `challenge` to an account check |
+| Email codes entered | Someone entered a step-up code or opened a step-up link |
+| Login attacks | Credential stuffing, a password spray, or one IP or network trying many accounts |
+| Sensitive account changes | A password, email, phone or two-factor change, a recovery or a linked sign-in |
+| SMS toll fraud | Cap refused SMS codes for an IP or network that texted many accounts or countries |
+| Email or SMS bombing | Cap held a sign-in link or code because too many were asked for |
+| Owner proved with a second factor | A passkey, security key, authenticator app, push or SMS check passed |
+| Blocked, Unblocked, Asked for a code | An entry on the project's lists changes, to [mirror Cap's bans](./feeds-and-syncing.md#mirror-bans) |
+| Every change, with who made it | Settings, rules, blocks, lists or webhooks change, as in History |
+
+### Condition filters
+
+Some conditions take a list of values, up to 100. An empty list matches anything.
+
+| Condition | Filter |
+| --- | --- |
+| Solves with risk flags | Flags |
+| AI agents | Agents |
+| Risk score over a value | A score from 0.05 to 1, by default 0.75 |
+| Specific reasons, Rule matches | Reasons or rules |
+| Failed logins | `bad_password`, `unknown_account`, `locked`, `mfa_failed` or `other` |
+| Sensitive account changes | `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` or `oauth_link`, and optionally only the ones Cap asked to confirm |
+| Owner proved with a second factor | `passkey`, `security_key`, `totp`, `push`, `sms` or `email` |
+
+**From** limits every condition to visitors from, or not from, a list of countries. **Keys** appears when the project has more than one key. By default a webhook covers every key in the project, including keys added later. Account and ban conditions always cover the whole project.
+
+### Account conditions
+
+Account conditions need [account checks](./accounts.md) on the key. Their messages carry the account's hash, its label and the action, like `login:failed:bad_password`. The label is the one your site [synced](./feeds-and-syncing.md#user-sync) or the identifier the visitor typed, masked like `j•••@example.com` for an account that doesn't exist.
+
+**Login attacks**, **SMS toll fraud** and **Email or SMS bombing** send at most one message per webhook every 15 minutes, and never as part of a summary.
+
+## Server webhook conditions
+
+| Condition | Sends when |
+| --- | --- |
+| Dashboard sign-ins | Someone signs in with the admin key or the sign-in proxy |
+| Failed sign-in attempts | Someone tries a wrong admin key |
+| API keys, MCP apps and share links | One is created, revoked or reset |
+| Site key, rule and list changes | Keys, rules, lists or blocks change |
+| List entries | A list changes |
+| Server setting changes | An instance setting changes |
+| Anything MCP apps or API keys change | Any change above made by an MCP app or API key, so you can watch agents without hearing about your own clicks |
+| Every change, with who made it | Any entry in History, across the whole server |
+| New capd versions | A newer release is out |
+| Security advisories | A published advisory affects the capd you run |
+
+The last two conditions need update checks on. **Add webhook** in the **Updates** dialog under **Instance settings > About** opens a server webhook with both ticked.
+
+## Summaries
+
+By default a project webhook sends each matching event on its own. With **How often** set to 1, 5, 15 or 60 minutes, capd sends one `cap.digest` per window, with `from`, `to`, `count` and up to 50 of the events. Chat services show the count with the top reasons and countries. **Send the summary** can skip windows with fewer events than a number from 5 to 500.
+
+Server webhooks, and every webhook on [Cloudflare Workers](./workers.md), send each message on its own.
+
 ## Signed JSON webhooks {#normal-webhooks}
 
 A normal webhook gets a JSON `POST` with these headers:
@@ -36,7 +110,7 @@ A normal webhook gets a JSON `POST` with these headers:
 
 Your endpoint should answer with a `2xx` status within 5 seconds, so return `200` before any slow work. capd doesn't follow redirects, so register the final URL.
 
-You can add up to 10 extra headers, for example an `Authorization` header for a gateway in front of your endpoint, but not the headers capd sets itself. Header values are hidden once saved, and a blank value when you edit keeps the saved one.
+You can add up to 10 extra headers, for example an `Authorization` header for a gateway in front of your endpoint, but not the headers capd sets itself. Header values are hidden once saved, and a blank value when you edit keeps the saved one. If you change the URL's scheme, host or port, capd drops the saved values and you have to enter them again.
 
 ### Signature verification {#verify-signatures}
 
@@ -85,10 +159,12 @@ The body's `type` tells you what it carries:
 | --- | --- |
 | `cap.event` | One event that matched a condition, in `event` |
 | `cap.digest` | A [summary](#summaries) of a time window |
+| `cap.bot_new` | **New named bots**, with `site_key`, `bot`, `checked_days` and the `event` that showed it |
 | `cap.account_attack` | **Login attacks** |
 | `cap.account_sms_fraud` | **SMS toll fraud** |
 | `cap.account_send_held` | **Email or SMS bombing** |
 | `cap.entity` | Changes to the project's lists, to [mirror Cap's bans](./feeds-and-syncing.md#mirror-bans) |
+| `cap.review` | **Review agent finished**, with the counts and up to 10 users in `run` |
 | `cap.config_changed` | **Every change, with who made it** on a project |
 | `cap.instance` | Server sign-ins and changes |
 | `cap.update` | A newer capd release |
@@ -118,79 +194,6 @@ A `cap.event` body looks like this:
 `event.type` is `challenge`, `redeem`, `siteverify` or `account`, and `outcome` is `pass`, `fail`, `block`, `limit` or `challenge`. Some events also carry `rule`, `agent`, `asn_org`, `origin`, `account`, `account_label` or `action`. The IP follows your IP masking setting.
 
 A `cap.instance` body has `at`, `trigger`, a readable `summary` and an `actor` whose `type` is `dashboard`, `api` or `mcp`. Change messages add `siteKey` and `keyName`, and sign-in messages add `ip`, `ua` and `country`.
-
-## Project webhook conditions
-
-| Condition | Sends when |
-| --- | --- |
-| Every event | Any challenge, solve or token check |
-| Every challenge | A browser asks for a puzzle |
-| Every passed solve | A visitor solves the puzzle |
-| Every token check | Your backend calls siteverify |
-| Blocked requests | Rules, lists or detection block a request |
-| Failed solves | A wrong answer, or an expired or reused challenge |
-| Rate-limited requests | A visitor goes over the rate limit |
-| Failed token checks | A token doesn't verify |
-| Solves with risk flags | A solve passes, but a detection signal fired |
-| Risk score over a value | Behavior scoring rates the solve at or above your score |
-| AI agents | A known AI agent or browser solves |
-| Specific reasons | A block or failure has one of the reasons you pick |
-| Rule matches | Any rule matches, or only the rules you pick |
-| Failed logins | Your site [reported](./accounts.md) a failed login |
-| Logins asked for a code | Cap answered `challenge` to an account check |
-| Email codes entered | Someone entered a step-up code or opened a step-up link |
-| Login attacks | Credential stuffing, a password spray, or one IP or network trying many accounts |
-| Sensitive account changes | A password, email, phone or two-factor change, a recovery or a linked sign-in |
-| SMS toll fraud | Cap refused SMS codes for an IP or network that texted many accounts or countries |
-| Email or SMS bombing | Cap held a sign-in link or code because too many were asked for |
-| Owner proved with a second factor | A passkey, security key, authenticator app, push or SMS check passed |
-| Blocked, Unblocked, Asked for a code | An entry on the project's lists changes, to [mirror Cap's bans](./feeds-and-syncing.md#mirror-bans) |
-| Every change, with who made it | Settings, rules, blocks, lists or webhooks change, as in History |
-
-### Condition filters
-
-Some conditions take a list of values, up to 100. An empty list matches anything.
-
-| Condition | Filter |
-| --- | --- |
-| Solves with risk flags | Flags |
-| AI agents | Agents |
-| Risk score over a value | A score from 0.05 to 1, by default 0.75 |
-| Specific reasons, Rule matches | Reasons or rules |
-| Failed logins | `bad_password`, `unknown_account`, `locked`, `mfa_failed` or `other` |
-| Sensitive account changes | `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` or `oauth_link`, and optionally only the ones Cap asked to confirm |
-| Owner proved with a second factor | `passkey`, `security_key`, `totp`, `push`, `sms` or `email` |
-
-**From** limits every condition to visitors from, or not from, a list of countries. **Keys** appears when the project has more than one key. By default a webhook covers every key in the project, including keys added later. Account and ban conditions always cover the whole project.
-
-### Account conditions
-
-Account conditions need [account checks](./accounts.md) on the key. Their messages carry the account's hash, its label and the action, like `login:failed:bad_password`. The label is the name your site [synced](./accounts.md#sync-your-users) or the identifier the visitor typed, masked like `j•••@example.com` for an account that doesn't exist.
-
-**Login attacks**, **SMS toll fraud** and **Email or SMS bombing** send at most one message per webhook every 15 minutes, and never as part of a summary.
-
-## Server webhook conditions
-
-| Condition | Sends when |
-| --- | --- |
-| Dashboard sign-ins | Someone signs in with the admin key or the sign-in proxy |
-| Failed sign-in attempts | Someone tries a wrong admin key |
-| API keys, MCP apps and share links | One is created, revoked or reset |
-| Site key, rule and list changes | Keys, rules, lists or blocks change |
-| Shared list entries | A shared list changes |
-| Server setting changes | An instance setting changes |
-| Anything MCP apps or API keys change | Any change above made by an MCP app or API key, so you can watch agents without hearing about your own clicks |
-| Every change, with who made it | Any entry in History, across the whole server |
-| New capd versions | A newer release is out |
-| Security advisories | A published advisory affects the capd you run |
-
-The last two conditions need update checks on. **Add webhook** in the **Updates** dialog under **Instance settings > About** opens a server webhook with both ticked.
-
-## Summaries
-
-By default a project webhook sends each matching event on its own. With **How often** set to 1, 5, 15 or 60 minutes, capd sends one `cap.digest` per window, with `from`, `to`, `count` and up to 50 of the events. Chat services show the count with the top reasons and countries. **Send the summary** can skip windows with fewer events than a number from 5 to 500.
-
-Server webhooks, and every webhook on [Cloudflare Workers](./workers.md), send each message on its own.
 
 ## Services
 

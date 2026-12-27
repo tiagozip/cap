@@ -20,7 +20,7 @@ Si vous utilisez hCaptcha surtout parce que vous vouliez quitter Google, Cap est
 ## Quand Cap est le meilleur choix
 
 - **Aucun puzzle d'images.** Le taux d'abandon sur les puzzles hCaptcha va de **5 % à 15 %** selon la difficulté. C'est de la conversion bien réelle perdue sur les inscriptions, les paiements et les formulaires de contact. Cap n'affiche jamais de puzzle. (Le mode passif d'hCaptcha Pro réduit ce phénomène, mais c'est une offre payante.)
-- **Poids du bundle.** Le client d'hCaptcha dépasse 600 Ko. Cap fait environ 20 Ko, soit près de 30 fois moins.
+- **Poids du bundle.** Le client d'hCaptcha pèse environ 210 Ko. Cap fait environ 25 Ko, soit environ 8 fois moins.
 - **Aucun quota ni dépassement.** hCaptcha Pro démarre à 99 $/mois pour 100 000 évaluations, puis facture 0,99 $ par tranche de 1 000. Cap est gratuit à toute échelle, tourne sur un VPS à 5 $, sans frais par requête.
 - **Auto-hébergé.** Aucune dépendance à un tiers. Cap ne charge rien depuis `hcaptcha.com`.
 - **Aucun fingerprinting.** hCaptcha s'appuie sur les empreintes de navigateur et les signaux comportementaux, ce qui pénalise les utilisateurs de navigateurs axés sur la vie privée. La preuve de travail de Cap fonctionne de la même façon quel que soit le navigateur.

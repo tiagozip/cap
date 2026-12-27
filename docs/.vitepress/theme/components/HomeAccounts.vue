@@ -9,16 +9,22 @@ const root = ref(null);
 const state = reactive({ step: 0, view: "login", dots: 0, press: false, wrong: false, digits: 0, shake: 0, result: "" });
 const status = computed(() => props.t.accountsEvents[state.step][1]);
 
-let alive = true;
 let onScreen = false;
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async () => {
-  while (alive && !onScreen) await wait(250);
+let resume;
+let timer = 0;
+const wait = async (ms) => {
+  await new Promise((r) => {
+    timer = setTimeout(r, ms);
+  });
+  if (onScreen) return;
+  await new Promise((r) => {
+    resume = r;
+  });
 };
 
 const signIn = async (good) => {
   state.wrong = false;
-  for (let i = 1; i <= 10 && alive; i++) {
+  for (let i = 1; i <= 10; i++) {
     state.dots = i;
     await wait(55);
   }
@@ -35,8 +41,7 @@ const signIn = async (good) => {
 };
 
 const loop = async () => {
-  while (alive) {
-    await until();
+  while (true) {
     Object.assign(state, { step: 0, view: "login", dots: 0, digits: 0, wrong: false, result: "" });
     await wait(600);
     await signIn(false);
@@ -53,7 +58,7 @@ const loop = async () => {
     await signIn(true);
     state.view = "code";
     await wait(800);
-    for (let i = 1; i <= CODE.length && alive; i++) {
+    for (let i = 1; i <= CODE.length; i++) {
       state.digits = i;
       await wait(160);
     }
@@ -71,13 +76,14 @@ onMounted(() => {
   }
   viewObs = new IntersectionObserver(([entry]) => {
     onScreen = entry.isIntersecting;
+    if (onScreen) resume?.();
   });
   viewObs.observe(root.value);
   loop();
 });
 
 onBeforeUnmount(() => {
-  alive = false;
+  clearTimeout(timer);
   viewObs?.disconnect();
 });
 </script>

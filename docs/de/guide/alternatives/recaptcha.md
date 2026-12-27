@@ -21,7 +21,7 @@ Wenn deine Seite nicht ohnehin für Analytics oder Login von Google abhängt, gi
 
 - **Datenschutz.** reCAPTCHA lädt Skripte von `google.com` und schickt Nutzersignale an Google. Cap läuft vollständig auf deiner Infrastruktur und fügt deiner Seite nichts von Dritten hinzu.
 - **Keine Bilderrätsel.** reCAPTCHA v2 wirft Nutzer regelmäßig in Ampel-, Hydranten- und Zebrastreifen-Rätsel. Für KI-Solver werden die immer leichter, für Menschen immer schwerer, besonders mobil oder für Nutzer mit VPN und Privacy-Browsern.
-- **Bundle-Größe.** reCAPTCHAs Client wiegt über 500 KB. Caps Widget liegt bei etwa 20 KB.
+- **Bundle-Größe.** reCAPTCHAs Client wiegt etwa 360 KB. Caps Widget liegt bei etwa 25 KB.
 - **Keine Quoten.** reCAPTCHA Enterprise rechnet pro Assessment ab. Cap hat keine Gebühr pro Request und läuft für die meisten Workloads auf einem 5-$-VPS.
 - **Keine Aussperrung "verdächtiger" Nutzer.** v3 bestraft Nutzer von Tor, VPNs oder datenschutzfreundlichen Browsern still und leise. Bei Cap legst du die Schwierigkeit fest; der Nutzer hat immer einen Weg hindurch.
 - **Open Source.** Apache 2.0. Prüfen, forken, deployen.

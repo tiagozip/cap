@@ -176,6 +176,18 @@ const copyText = async (text) => {
 };
 
 let idCopiedTimer = null;
+const siteReference = ref(null);
+const referenceCopied = ref(false);
+let referenceTimer;
+const copyReference = async () => {
+  await copyText(siteReference.value);
+  referenceCopied.value = true;
+  clearTimeout(referenceTimer);
+  referenceTimer = setTimeout(() => {
+    referenceCopied.value = false;
+  }, 2000);
+};
+
 const copyId = async () => {
   await copyText(report.value.id);
   idCopied.value = true;
@@ -401,6 +413,7 @@ const copyLink = async () => {
 cleanups.push(() => {
   clearTimeout(copiedTimer);
   clearTimeout(idCopiedTimer);
+  clearTimeout(referenceTimer);
 });
 
 const sentJson = computed(() => (sent.value ? JSON.stringify(sent.value, null, 2) : ""));
@@ -693,7 +706,27 @@ const checkAgain = async () => {
   }
 };
 
+const scanExtensions = async () => {
+  if (!(window.chrome || navigator.userAgentData)) return [];
+  const { default: list } = await import("../troubleshootExtensions.json");
+  const found = [];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 20 }, async () => {
+      while (next < list.length) {
+        const [id, name, file] = list[next++];
+        try {
+          await fetch(`chrome-extension://${id}/${file}`, { cache: "no-store" });
+          found.push({ id, name });
+        } catch {}
+      }
+    }),
+  );
+  return found.map((e) => ({ ...e, via: "resource" }));
+};
+
 onMounted(async () => {
+  signalNames().catch(() => {});
   const started = performance.now();
   const widgetContext = readWidgetContext();
   const external = (url) => {
@@ -708,6 +741,8 @@ onMounted(async () => {
     stored = sessionStorage.getItem("cap-troubleshoot-from");
   } catch {}
   fromUrl.value = [widgetContext?.from, stored, document.referrer].find(external) ?? null;
+  const reference = widgetContext?.server?.reference;
+  if (/^[0-9a-f-]{36}$/.test(reference)) siteReference.value = reference;
   try {
     if (fromUrl.value) sessionStorage.setItem("cap-troubleshoot-from", fromUrl.value);
   } catch {}
@@ -728,24 +763,6 @@ onMounted(async () => {
       deviceGuessed.value = true;
     })
     .catch(() => {});
-  const resourceDone = (async () => {
-    if (!(window.chrome || navigator.userAgentData)) return [];
-    const { default: list } = await import("../troubleshootExtensions.json");
-    const found = [];
-    let next = 0;
-    await Promise.all(
-      Array.from({ length: 20 }, async () => {
-        while (next < list.length) {
-          const [id, name, file] = list[next++];
-          try {
-            await fetch(`chrome-extension://${id}/${file}`, { cache: "no-store" });
-            found.push({ id, name });
-          } catch {}
-        }
-      }),
-    );
-    return found.map((e) => ({ ...e, via: "resource" }));
-  })().catch(() => []);
   const domDone = new Promise((resolve) => {
     const found = new Set();
     const unknown = new Set();
@@ -791,11 +808,6 @@ onMounted(async () => {
     domUnknown.value = unknown;
     extensions.value = found;
   });
-  const extensionsDone = Promise.all([resourceDone, domDone]).then(([resource, { found }]) => {
-    const merged = [...found, ...resource].filter((e, i, all) => all.findIndex((other) => other.name === e.name) === i);
-    extensions.value = merged;
-    return merged;
-  });
   const { cat, out, evaluation, r, agent, failedIds } = await verdict();
 
   if (!cat) {
@@ -809,6 +821,13 @@ onMounted(async () => {
     return;
   }
 
+  report.value = { state: "sending", id: null };
+  const failedAt = performance.now();
+  const extensionsDone = Promise.all([scanExtensions().catch(() => []), domDone]).then(([resource, { found }]) => {
+    const merged = [...found, ...resource].filter((e, i, all) => all.findIndex((other) => other.name === e.name) === i);
+    extensions.value = merged;
+    return merged;
+  });
   const payload = {
     reason: out.widgetError?.code ?? r?.reason ?? (agent?.detected ? "behavior_agent" : "unknown"),
     category: cat,
@@ -820,7 +839,7 @@ onMounted(async () => {
     widgetError: out.widgetError ?? null,
     verdict: r && { valid: r.valid, reason: r.reason ?? null, riskFlags: r.riskFlags ?? [], checks: r.checks ?? null },
     agentSummary: agent,
-    telemetry: await collect(),
+    telemetry: await collect().catch((e) => ({ error: `${e?.message ?? e}` })),
     instr: evaluation?.sent ?? null,
     nativesProbe:
       out.widgetError?.code === "instr_natives_tampered"
@@ -844,10 +863,9 @@ onMounted(async () => {
           })
         : null,
     domUnknown: await Promise.race([domDone.then(({ unknown }) => unknown), new Promise((r) => setTimeout(() => r(null), Math.max(0, 4000 - (performance.now() - started))))]),
-    extensions: await Promise.race([extensionsDone, new Promise((r) => setTimeout(() => r(null), Math.max(0, 4000 - (performance.now() - started))))]),
+    extensions: await Promise.race([extensionsDone, new Promise((r) => setTimeout(() => r(null), Math.max(0, 4000 - (performance.now() - failedAt))))]),
   };
   sent.value = payload;
-  report.value = { state: "sending", id: null };
   try {
     const res = await fetch(REPORT_URL, {
       method: "POST",
@@ -944,23 +962,10 @@ onBeforeUnmount(() => {
 
         </div>
 
-        <aside v-if="phase === 'checking'" class="ts-card ts-card-skeleton" aria-hidden="true">
-          <div class="ts-card-body">
-            <span class="ts-sk ts-sk-title"></span>
-            <div v-for="i in 3" :key="i" class="ts-sk-step">
-              <span class="ts-sk ts-sk-num"></span>
-              <span class="ts-sk-lines">
-                <span class="ts-sk ts-sk-line"></span>
-                <span class="ts-sk ts-sk-hint"></span>
-                <span class="ts-sk ts-sk-block"></span>
-              </span>
-            </div>
-          </div>
-        </aside>
-        <aside v-else-if="steps.length" class="ts-card">
+        <aside v-if="steps.length" class="ts-card">
           <div class="ts-card-body">
           <h2 class="ts-card-title">{{ t.whatToDo }}</h2>
-          <ol v-if="steps.length" class="ts-steps" role="list">
+          <ol class="ts-steps" role="list">
                   <li v-for="(step, i) in steps" :key="i" class="ts-step" :style="{ '--d': `${i * 220}ms` }">
                     <span class="ts-num" aria-hidden="true">{{ i + 1 }}</span>
                     <div class="ts-step-main">
@@ -1056,9 +1061,19 @@ onBeforeUnmount(() => {
           </div>
         </aside>
 
-        <div v-if="phase === 'failed'" class="ts-extra">
+        <div v-if="phase === 'failed' || (siteReference && phase !== 'checking')" class="ts-extra">
           <div v-if="why" class="ts-why-slot">
             <p class="ts-why">{{ why }}</p>
+          </div>
+          <div v-if="siteReference" class="ts-site-ref">
+            <p id="ts-site-ref-label">{{ fill(t.siteReference) }}</p>
+            <div class="ts-url" role="group" aria-labelledby="ts-site-ref-label">
+              <code class="ts-url-text">{{ siteReference }}</code>
+              <button type="button" class="ts-primary ts-tonal" @click="copyReference">
+                <span class="ts-swap" aria-hidden="true"><CopyCheck :copied="referenceCopied" :size="18" :stroke-width="2" /></span>
+                <span>{{ referenceCopied ? t.copied : t.copyCode }}</span>
+              </button>
+            </div>
           </div>
           <Transition name="ts-rise">
             <div v-if="phase === 'failed'" class="ts-more">
@@ -1609,6 +1624,25 @@ onBeforeUnmount(() => {
   text-wrap: pretty;
 }
 
+.ts-site-ref {
+  margin-top: 20px;
+  color: var(--soft);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.ts-site-ref p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.ts-site-ref code {
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
 .ts-headline-host {
   color: var(--muted);
 }
@@ -1631,57 +1665,6 @@ onBeforeUnmount(() => {
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
-}
-
-.ts-sk {
-  display: block;
-  border-radius: 8px;
-  background: var(--step-fill);
-}
-
-.ts-sk-title {
-  width: 132px;
-  height: 22px;
-  margin: 3px 0 29px;
-}
-
-.ts-sk-step {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  column-gap: 16px;
-}
-
-.ts-sk-step + .ts-sk-step {
-  margin-top: 34px;
-}
-
-.ts-sk-num {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-}
-
-.ts-sk-lines {
-  display: grid;
-  gap: 10px;
-  padding-top: 6px;
-}
-
-.ts-sk-line {
-  width: 72%;
-  height: 18px;
-}
-
-.ts-sk-hint {
-  width: 44%;
-  height: 14px;
-}
-
-.ts-sk-block {
-  width: 100%;
-  height: 80px;
-  margin-top: 4px;
-  border-radius: 14px;
 }
 
 .ts-ghost[aria-busy="true"] {
@@ -2603,15 +2586,11 @@ onBeforeUnmount(() => {
     animation: ts-spin 900ms linear infinite;
   }
 
-  .ts-sk {
-    animation: ts-pulse 1400ms ease-in-out infinite;
-  }
-
   .ts-ghost[aria-busy="true"] .ts-recheck-icon {
     animation: ts-spin 800ms linear infinite;
   }
 
-  .ts-card:not(.ts-card-skeleton) {
+  .ts-card {
     animation: ts-card-in 260ms ease-out;
   }
 
@@ -2661,12 +2640,6 @@ onBeforeUnmount(() => {
 @keyframes ts-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes ts-pulse {
-  50% {
-    opacity: 0.5;
   }
 }
 

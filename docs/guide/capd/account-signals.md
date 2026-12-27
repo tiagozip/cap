@@ -8,11 +8,13 @@ description: "What capd checks on each account event: the takeover, abuse and bo
 Account protection is experimental and currently in beta.
 :::
 
-capd runs built-in checks on every account event, such as a login or a signup, and reports two kinds of results. Reasons are the checks that fired, and any reason makes the built-in verdict `challenge`. Signals describe the event, such as a new device or a datacenter IP, and together with reasons they add up to three risk scores.
+capd checks every account event, such as a login or a signup, and the answer tells you what it found in two ways. A reason is a check that fired, and any reason makes the built-in verdict `challenge`. A signal describes the event, such as a new device or a datacenter IP. Signals and reasons add up to three risk scores.
+
+To find out why capd asked for a code, look up the `id` from `reasons` in the [reasons](#reasons) below.
 
 ## Risk scores
 
-Every account event gets three scores, each giving the likelihood of one kind of risk:
+Every account event gets three scores, one for each kind of risk:
 
 | Score | What it measures |
 | --- | --- |
@@ -26,7 +28,7 @@ By default, capd asks for a code on a login from an unproven browser at a takeov
 
 ### Weights
 
-Each reason and signal adds a takeover, abuse and bot weight from 0 to 100, combined so a score never passes 100: a new device at 15 and a new country at 20 give 32, not 35. The **Signals** page shows every weight and lets you change it or turn a signal off.
+Each reason and signal adds a takeover, abuse and bot weight from 0 to 100, combined so a score never passes 100: a new device at 15 and a new country at 20 give 32, not 35. The **Checks** section of **Accounts > Protection** lists every signal with its weights. You can change the weights there, turn a signal off, or have it block, allow or ask for a code by itself.
 
 When a passkey, an `amr` with a second factor or your own `factor` proved the login, the takeover score drops to a quarter of its value.
 
@@ -70,7 +72,7 @@ The counts below are the defaults, and you can change each one under [check thre
 
 ### Attack reasons
 
-Attack reasons look at many accounts at once. In these checks, a network means one ASN in one country.
+Attack reasons look at many accounts at once. In these checks, a network means one ASN, the number that identifies an internet provider or hosting company, in one country.
 
 | Reason | When it fires |
 | --- | --- |
@@ -78,7 +80,7 @@ Attack reasons look at many accounts at once. In these checks, a network means o
 | `site_stuffing` | 20 or more failed logins on the site in the last hour, 4 times its average, many for accounts that don't exist |
 | `network_many_accounts` | The network tried 20 or more accounts in the last hour, at least 10 times its usual count |
 | `network_unknown_accounts` | The IP tried 3 or more accounts that don't exist in the last hour, or its range tried 10 or more, and half or more of that IP's or range's logins failed. Needs `reason: unknown_account` on failed reports |
-| `password_spray` | The login's `password_tag` failed on 30 or more accounts in the last hour |
+| `password_spray` | The login's `password_tag` failed on 30 or more accounts in the last hour. Above 60,000 failed logins an hour on the site, the count needed is 1 for every 2,000 of them |
 | `ip_many_accounts` | The IP tried 10 or more accounts in the last hour, with at least 5 failures and half or more failing |
 
 ### Signup reasons
@@ -86,8 +88,8 @@ Attack reasons look at many accounts at once. In these checks, a network means o
 | Reason | When it fires |
 | --- | --- |
 | `email_<class>`, such as `email_disposable` | An [email check](#email-checks) set to ask for a code matched |
-| `email_alias_reuse` | Another address of the [same mailbox](#mailbox-matching) signed up within the alias window |
-| `email_domain_burst` | 20 or more signups from one email domain in the last hour, apart from the big free providers |
+| `email_alias_reuse` | Another address of the [same mailbox](#mailbox-matching) signed up within the time set by **Remember used mailboxes for** |
+| `email_domain_burst` | 20 or more signups from one email domain in the last hour. Doesn't apply to `gmail.com`, `outlook.com`, `hotmail.com`, `yahoo.com` and `icloud.com` |
 | `ip_many_signups` | 3 or more signups from the IP in the last hour |
 | `high_abuse_risk` | A signup reached the abuse threshold |
 
@@ -98,15 +100,15 @@ Attack reasons look at many accounts at once. In these checks, a network means o
 | `account_many_sends` | An untrusted browser asked for a link or code after 5 requests for the account in the last hour or 10 in a day from the same network |
 | `ip_many_sends` | The IP made 100 or more link or code requests in the last hour |
 | `ip_many_send_accounts` | The IP asked for links or codes for 25 or more accounts in the last hour |
-| `sms_toll_fraud` | An `sms_otp` request past the [SMS limits](./account-stepup.md#sms-limits), or to a premium-rate number when **Refuse texts to premium-rate numbers** is on |
+| `sms_toll_fraud` | An `sms_otp` request past the toll fraud [code limits](./account-settings.md#code-limits), or to a premium-rate number when **Refuse texts to premium-rate numbers** is on |
 | `phone_paid_number` | An `sms_otp` request to a premium-rate, shared-cost or personal number |
 | `phone_many_sms` | The phone number already got 5 or more texts in the last hour |
 
-The `account_many_sends` limit counts each network on its own. Requests from a network the account hasn't used also count against the whole account, but only while the account's last request from any network was less than 15 minutes ago, so after 15 quiet minutes a new network can ask again and someone who only knows the email can't block the owner's reset link.
+These limits are built so that someone who only knows an email [can't stop the owner](./account-settings.md#code-limits) from getting a link or code.
 
 ## Signals
 
-Signals use the same names as Castle, a fraud detection service, and show up in the siteverify answer as `signals`. Each [email check](#email-checks) adds its own signal, such as `disposable_email_domain`, and [connectors](./account-rules.md#connectors) can add more, such as `residential_proxy`.
+Signals show up in the siteverify answer as `signals`, under the same names Castle uses. Each [email check](#email-checks) adds its own signal, such as `disposable_email_domain`, and [connectors](./account-rules.md#connectors) can add more, such as `residential_proxy`.
 
 ### Account history
 
@@ -120,7 +122,7 @@ capd only adds to an account's history on successful logins, so failed tries nev
 | `new_os` | An operating system the account never succeeded with |
 | `new_language` | A browser language the account never succeeded with |
 | `new_device_type` | A kind of device, such as phone or desktop, the account never succeeded with |
-| `impossible_travel` | The last successful login was 500 km or more away and getting here takes over 1,000 km/h |
+| `impossible_travel` | The last successful login was 500 km or more away and getting here takes over 1,000 km/h. Doesn't fire for datacenter, VPN, Tor or proxy IPs |
 
 ### Activity
 
@@ -128,13 +130,13 @@ The device signals need your own `device` ID, a `fingerprint` you send, or the w
 
 | Signal | When it fires |
 | --- | --- |
-| `credential_stuffing` | One of the [attack reasons](#attack-reasons) fired |
+| `credential_stuffing` | One of the [attack reasons](#attack-reasons) fired, except `ip_many_accounts`, which turns on `high_activity_ip` |
 | `high_activity_account` | 10 or more attempts or link and code requests on the account in the last hour |
 | `high_activity_ip` | The IP tried 10 or more accounts with most failing, or made 100 or more link and code requests, in the last hour |
 | `high_activity_device` | 20 or more attempts from the device in the last hour |
 | `multiple_accounts_per_device` | 3 or more accounts used this device today or yesterday |
 | `multiple_aliases_per_email` | Two other accounts used an alias of this mailbox in the last 24 hours, or the mailbox check matched |
-| `account_ring` | The account is in a likely ring under [clusters](./accounts.md#clusters) |
+| `account_ring` | The account is in a likely ring under [clusters](./account-dashboard.md#clusters) |
 | `signup_surge` | 20 or more signups on the site in the last 5 minutes, at least 5 times its usual rate |
 | `busy_network_browser` | 10 or more accounts on one IP with the same browser and language in a day, without a pawprint |
 
@@ -176,34 +178,37 @@ A browser update can change one of the traits behind a pawprint, which gives the
 
 ## Email checks
 
-**Email checks** under **Accounts > Settings** gives each class of address one action: **Off**, **Flag** to add its signal to the scores, **Ask for a code**, or **Block**. The actions apply to signups, and also to logins when **Also check logins** is on. In observe mode, capd records Ask for a code and Block but answers `allow`.
+**Email checks** under **Accounts > Protection** gives each class of address one action: **Allow**, **Do nothing**, **Flag** to add its signal to the scores, **Ask for a code**, or **Block**. The actions apply to signups, and also to logins when **Also check logins** is on. In observe mode, capd records Ask for a code and Block but answers `allow`.
 
 | Class | Matches | Default |
 | --- | --- | --- |
-| Temporary | On the [disposable email domains](./account-rules.md#disposable-email-domains) list or your blocked domains, or served by a temp-mail server | Ask for a code |
+| Temporary | One of the [disposable email domains](./account-rules.md#disposable-email-domains), one of your blocked domains, or served by a temp-mail server | Ask for a code |
 | Relay or masked | Hide My Email, DuckDuckGo, Firefox Relay, SimpleLogin, Proton Pass, addy.io, 33mail or Blur | Flag |
-| Plus tag or dots | `jane+shop@example.com`, dots in a Gmail address, or `shop@jane.fastmail.com` | Off |
-| Mailbox already used | Another address of the same mailbox signed up within the alias window | Ask for a code |
+| Plus tag or dots | `jane+shop@example.com`, dots in a Gmail address, or `shop@jane.fastmail.com` | Do nothing |
+| Mailbox already used | Another address of the same mailbox signed up within the time set by **Remember used mailboxes for** | Ask for a code |
 | Looks generated | The part before the `@` looks machine-made | Flag |
 | Invalid | The address breaks email syntax or uses a reserved domain | Flag |
 | No mail server | The domain has no MX, A or AAAA record | Flag |
 | Fraudulent domain | On the project's **Fraudulent email domains** list, where capd adds a domain for 30 days when most of its recent signups were bad | Ask for a code |
 | Role or low quality | A role address such as `noreply`, or a throwaway-looking free-mail address | Flag |
 
-The card also has these fields:
+The section also has these fields:
 
 | Field | Meaning |
 | --- | --- |
-| **Allowed domains** | Skip every email check, with their subdomains. Up to 200 domains |
-| **Blocked domains** | Count as temporary. Up to 200 domains |
-| **Alias window** | 24 hours, 7 days or 30 days |
+| **Always allow these domains** | Skip every email check, with their subdomains. Up to 200 domains |
+| **Treat these domains as temporary** | Count as temporary. Up to 200 domains |
+| **Remember used mailboxes for** | 24 hours, 7 days or 30 days |
 
 The API fields are under [email checks through the API](./account-settings.md#email-checks-through-the-api).
 
 ### Mailbox matching
 
-Two addresses are the same mailbox when they differ only by a plus tag, dots in a Gmail address, or Fastmail subdomain addressing, though Yahoo and AOL plus tags don't count. capd also treats `googlemail.com` as `gmail.com`, and `me.com` and `mac.com` as `icloud.com`.
+Two addresses are the same mailbox when they differ only by a plus tag, dots in a Gmail address, or Fastmail subdomain addressing. Plus tags don't count on `yahoo`, `ymail`, `rocketmail` and `aol` domains. capd also treats these domains as one:
 
+- `googlemail.com` and `gmail.com`
+- `me.com`, `mac.com` and `icloud.com`
+- `protonmail.com`, `protonmail.ch`, `pm.me` and `proton.me`
 
 ## IP types
 

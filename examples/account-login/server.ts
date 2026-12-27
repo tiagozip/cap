@@ -277,7 +277,7 @@ const server = Bun.serve({
       const link = new URL(req.url).searchParams.get("t") ?? "";
       const id = stepupLinks.get(link) ?? "";
       const p = pending.get(id);
-      const res = await cap("stepup/verify", { link });
+      const res = await cap("stepup/verify", { link, id: p?.stepupId });
       if (!p || !res.success)
         return new Response("This link expired", { status: 410 });
       stepupLinks.delete(link);

@@ -28,7 +28,6 @@ Pour mettre à jour, récupérez le dépôt et relancez les mêmes commandes, sa
 - **Les réglages mettent quelques secondes à s'appliquer partout.** Chaque isolate recharge les réglages toutes les 10 s, et met en cache la configuration des clés et les listes 5 s et les origines CORS de siteverify 60 s.
 - **Le rachat est plus lent.** Chaque écriture D1 va vers la région principale de la base, et le rachat en fait plusieurs à la suite, donc les visiteurs éloignés de la région principale attendent plus longtemps.
 - **Les réglages de la base d'IP sont désactivés**, car Cloudflare fournit déjà au Worker le pays et l'ASN de chaque visiteur.
-- **Les niveaux d'obfuscation 4 à 10 sautent leur étape de minification**, car esbuild ne peut pas s'exécuter dans un Worker. Le widget résout de la même façon.
 - **Les webhooks sont retentés après 1 s et 5 s.** La troisième tentative, 30 s plus tard, tombe après le temps que Cloudflare laisse à un Worker une fois sa réponse envoyée, donc elle n'a généralement pas lieu.
 - **Le mode en direct de la page Events cherche de nouveaux événements toutes les 4 s.** L'image Docker les envoie par WebSocket, ce qu'un Worker ne peut pas diffuser à plusieurs connexions sans Durable Object.
 - **Il n'y a pas de documentation de l'API sur `/swagger`.** Celle de l'image Docker décrit la même API.

@@ -28,7 +28,6 @@ npx wrangler secret put ADMIN_KEY
 - **设置需要几秒钟才能在各处生效。** 每个 isolate 每 10 秒重新加载一次设置，密钥配置和列表缓存 5 秒，siteverify 的 CORS 来源缓存 60 秒。
 - **兑换更慢。** 每次 D1 写入都会发往数据库的主区域，而兑换会连续写入多次，所以离主区域较远的访客需要等更久。
 - **IP 数据库设置已关闭**，因为 Cloudflare 已经向 Worker 提供了每位访客的国家和 ASN。
-- **混淆级别 4 到 10 会跳过压缩步骤**，因为 esbuild 无法在 Worker 中运行。验证组件的求解方式不变。
 - **Webhook 会在 1 秒和 5 秒后重试。** 第三次重试在 30 秒后，超出了 Cloudflare 在 Worker 返回响应后留给它的时间，所以通常不会执行。
 - **Events 页面的实时模式每 4 秒检查一次新事件。** Docker 镜像通过 WebSocket 推送新事件，而 Worker 没有 Durable Object 就无法把消息分发给多个连接。
 - **`/swagger` 上没有 API 文档。** Docker 镜像的文档描述的是同一套 API。

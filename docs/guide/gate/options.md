@@ -4,16 +4,16 @@ description: "Reference for every Cap Gate setting: environment variables, route
 
 # Configuration
 
-The gate reads its settings from environment variables. On Cloudflare Workers the same names work as Worker variables, and in JavaScript each one has a matching [option](#javascript-options). Booleans accept `true`, `1`, `yes` or `on`. Durations use Go's format, like `30m`, `24h` or `168h`.
+The gate reads its settings from environment variables. On Cloudflare Workers the same names work as Worker variables, and in JavaScript each one has a matching [option](#javascript-options). Booleans accept `true`, `1`, `yes` or `on`. Durations use Go's format, like `30m`, `24h` or `168h`, and a bare number is seconds. The gate reads its settings and policy once, so restart it after a change.
 
 ## Basics
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `TARGET` | `http://localhost:3923` | The app the gate forwards allowed requests to. A `unix://` path works too. A single space turns on [check-only mode](./web-servers.md) for forward auth and the clients. |
-| `CAP_GATE_SECRET` | random at startup | Signs passes. Use the same value on every replica. |
-| `CAP_GATE_SECRET_FILE` | | Reads the secret from a file instead. |
-| `CAP_POLICY` | built in | Path to a [policy file](./policies.md), or the policy as YAML text. |
+| `CAP_GATE_SECRET` | random at startup | Signs passes. At least 32 characters, or the gate doesn't start. Use the same value on every replica. |
+| `CAP_GATE_SECRET_FILE` | | Reads the secret from a file when `CAP_GATE_SECRET` isn't set. |
+| `CAP_POLICY` | built in | Path to a [policy file](./policies.md), or the policy as YAML text. In Docker, [mount the file](./policies.md#policy-loading) into the container. |
 | `CAP_FEED_URL` | `https://feed.trycap.dev/gate.json` | Where the gate refreshes its list of [signed bots](./policies.md#signed-bots) and search engine IP ranges each hour. `off` keeps the copy that ships with the gate. |
 | `BIND` | `:8923` | Address to listen on. `PORT` works too. A path like `/run/cap-gate.sock` or `unix:/run/cap-gate.sock` listens on a Unix socket. |
 | `SOCKET_MODE` | `0770` | Permissions of that socket. |
@@ -45,7 +45,7 @@ Without `CAP_SITE_ICON`, the card shows `/favicon.ico` from the address the visi
 | --- | --- | --- |
 | `CAP_DIFFICULTY` | `400000` | HashWX hashes per solve. A solve took about a second in a desktop browser in testing. |
 | `CAP_INSTRUMENTATION` | `true` | A light browser check that runs next to the proof of work. `false` keeps only the proof of work. |
-| `CAP_BLOCK_AUTOMATED_BROWSERS` | `false` | Fails solves from Playwright, Puppeteer and Selenium. |
+| `CAP_BLOCK_AUTOMATED_BROWSERS` | `false` | Fails solves from Playwright, Puppeteer and Selenium. It has no effect when `CAP_INSTRUMENTATION` is `false`, unless `CAP_BLOCK_AGENTS` is set. |
 | `CAP_BLOCK_AGENTS` | | `identified` fails AI browser agents detected with high confidence, and `all` fails every detected agent. Setting it turns on the browser check even when `CAP_INSTRUMENTATION` is `false`. |
 | `CAP_ALLOW_VERIFIED_AGENTS` | `false` | Lets agents with a valid Web Bot Auth signature through `CAP_BLOCK_AGENTS`. |
 | `CAP_SHA256_FALLBACK` | `false` | Gives browsers without working WebAssembly a SHA-256 challenge instead of failing them. SHA-256 is cheaper to solve on GPUs. |
@@ -60,7 +60,7 @@ The gate raises the difficulty on its own under heavy load. Once it is tracking 
 | --- | --- | --- |
 | `COOKIE_EXPIRATION_TIME` | `168h` | How long a pass lasts. |
 | `CAP_PASS_RATE` | `600` | Requests a minute one pass can make before the visitor is checked again. `0` turns the limit off. |
-| `CAP_PASS_IPS` | `8` | Addresses one pass can come from in 10 minutes before the next page load is checked again. IPv6 addresses count by /64. `0` turns the limit off. |
+| `CAP_PASS_IPS` | `8` | Addresses one pass can come from in 10 minutes before the visitor is checked again. IPv6 addresses count by /64. `0` turns the limit off. |
 | `CAP_COOKIE_NAME` | `cap-gate` | Name of the cookie. |
 | `COOKIE_DOMAIN` | | Shares the cookie with subdomains, like `example.com`. `auto` uses the registrable domain of each request, like `example.com` for `a.example.com`. |
 | `COOKIE_SECURE` | on for HTTPS | Set to `false` only for plain HTTP testing. |
@@ -74,12 +74,16 @@ Both pass limits count only requests the policy would otherwise challenge. Past 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PUBLIC_URL` | | Where the gate is reachable. With it, forward auth answers with a redirect instead of a 401. |
-| `REDIRECT_DOMAINS` | the request's host | Comma-separated hosts the gate may send visitors back to after they pass. `*.example.com` matches subdomains. |
-| `CAP_TRUSTED_PROXIES` | private ranges | Comma-separated CIDRs whose `X-Real-IP` and `X-Forwarded-*` headers the gate believes. `*` trusts every peer, and `none` ignores forwarded headers and uses the socket address. |
-| `CUSTOM_REAL_IP_HEADER` | | Reads the visitor's address from this header first. |
+| `REDIRECT_DOMAINS` | the request's host | Comma-separated hosts the gate may send visitors back to after they pass. `*.example.com` matches `example.com` and its subdomains. With `PUBLIC_URL` set, a challenged request for a host missing from this list gets a 400. |
+| `CAP_TRUSTED_PROXIES` | private ranges | Comma-separated CIDRs whose `X-Real-IP` and `X-Forwarded-*` headers the gate believes. `*` trusts every peer, and `none` ignores forwarded headers and uses the socket address. Setting it replaces the private ranges, so list your own proxies too. |
+| `CUSTOM_REAL_IP_HEADER` | | Reads the visitor's address from this header instead of `X-Real-IP` and `X-Forwarded-For`, like `CF-Connecting-IP`. It counts only when the request comes from a trusted proxy, and the header has to hold a single address. |
 | `BASE_PREFIX` | | Path prefix for every gate route, for apps served under a subpath. |
 | `CAP_PREFIX` | `/.cap/` | Path of the gate's own routes. |
-| `SERVE_ROBOTS_TXT` | `false` | Serves a `robots.txt` that disallows AI crawlers. |
+| `SERVE_ROBOTS_TXT` | `false` | Serves a `robots.txt` that disallows AI crawlers and allows everyone else. It replaces your app's own file, including its `Disallow` and `Sitemap` lines. |
+
+::: warning
+The gate believes `X-Real-IP` from any trusted address, so whatever connects to it from there has to overwrite that header. If visitors reach the gate directly, set `CAP_TRUSTED_PROXIES=none`. Docker Desktop, rootless Docker and Docker's userland proxy make visitors look like they come from a private address, and a scraper could then claim to be Googlebot by sending one header.
+:::
 
 The private ranges are `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `::1/128`, `fc00::/7` and `fe80::/10`.
 
@@ -125,9 +129,16 @@ The private ranges are `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.
   maze: { enabled, path, denied, inject, trapFor, delay },
   publicUrl, redirectDomains, basePrefix, prefix,
   trustedProxies, realIpHeader, serveRobotsTxt,
-  capd: { endpoint, secret, events },
+  capd: { endpoint, secret, events, timeoutMs },
+  feed: "https://..." | false,
   log: (level, message) => {},
 }
 ```
 
-`policy` also takes YAML text or a policy object in the same shape as the file. `cookie.ttl` is a duration string or milliseconds.
+`policy` also takes YAML text or a policy object in the same shape as the file. `cookie.ttl` is a duration string or a number of milliseconds. `feed: false` is the same as `CAP_FEED_URL=off`, and `trustedProxies` takes a list of CIDRs, `"*"`, or `[]` for none. `capd.timeoutMs` is how long the gate waits for capd to check a token, 10 seconds by default.
+
+In code the gate logs nothing until you pass `log`. Without it you won't see the warnings about a missing secret or a [skipped policy rule](./policies.md#policy-loading):
+
+```js
+log: (level, message) => console.log(level, message)
+```

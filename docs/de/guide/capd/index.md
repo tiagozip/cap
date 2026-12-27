@@ -86,7 +86,7 @@ Compose-Dateien aus der Zeit vor Analytics hatten kein Volume für `/usr/src/app
 Frühere Versionen haben Site-Secrets, API-Keys und Dashboard-Sitzungen mit argon2 gehasht. Cap speichert sie jetzt alle als SHA-256, da jedes davon ein zufälliges Token mit mindestens 240 Bit ist, und lehnt die alten Hashes ab, statt sie zu prüfen. Beim ersten Start nach dem Upgrade passiert Folgendes:
 
 - Alle werden aus dem Dashboard abgemeldet. Melde dich erneut mit `ADMIN_KEY` an.
-- `/siteverify` antwortet mit 403 für Keys, deren Secret von einer früheren Version erzeugt wurde. Ihre **Settings**-Seite weist darauf hin. Setze das Secret unter **Danger zone** zurück und trage das neue in die Umgebung deines Backends ein.
+- `/siteverify` antwortet mit 403 für Keys, deren Secret von einer früheren Version erzeugt wurde. Ihre **Key settings**-Seite weist darauf hin. Setze das Secret unter **Danger zone** zurück und trage das neue in die Umgebung deines Backends ein.
 - API-Keys aus einer früheren Version erhalten 401. **Settings > API keys** kennzeichnet sie. Erstelle neue und lösche die alten.
 
 Cap protokolliert beim Start die IDs der Site-Keys und API-Keys, die das noch brauchen. Setze die Secrets zurück, bevor du die Backends aktualisierst, die `/siteverify` aufrufen, denn Anfragen mit dem alten Secret schlagen ab dem Moment fehl, in dem das neue Image startet.
@@ -103,7 +103,7 @@ Der Live-Modus auf der Events-Seite nutzt einen WebSocket unter `/server/live`. 
 
 Jeder Site-Key hat sein eigenes Secret, eigene Statistiken und Einstellungen für Challenge-Protokoll und Schwierigkeit, [Instrumentation](../instrumentation.md), Rate Limits und Blockierregeln. Neue Keys nutzen [HashWX](../hashwx.md) mit aktivierter Instrumentation.
 
-Du kannst das Secret auf der **Settings**-Seite des Keys unter **Add Cap to your site** erneut anzeigen oder kopieren, neben einem `.env`-Snippet mit beiden Keys. Zurücksetzen kannst du es unter **Danger zone**. Cap speichert es verschlüsselt mit einem aus `ADMIN_KEY` abgeleiteten Schlüssel. Eine Kopie der Valkey-Daten allein gibt es deshalb nicht preis. Wenn du `ADMIN_KEY` änderst, werden gespeicherte Secrets unlesbar. Setze das Secret danach zurück, um ein neues zu erhalten, das du wieder anzeigen kannst.
+Du kannst das Secret auf der **Key settings**-Seite des Keys unter **Add Cap to your site** erneut anzeigen oder kopieren, neben einem `.env`-Snippet mit beiden Keys. Zurücksetzen kannst du es unter **Danger zone**. Cap speichert es verschlüsselt mit einem aus `ADMIN_KEY` abgeleiteten Schlüssel. Eine Kopie der Valkey-Daten allein gibt es deshalb nicht preis. Wenn du `ADMIN_KEY` änderst, werden gespeicherte Secrets unlesbar. Setze das Secret danach zurück, um ein neues zu erhalten, das du wieder anzeigen kannst.
 
 ## Adaptive Schwierigkeit {#adaptive-difficulty}
 

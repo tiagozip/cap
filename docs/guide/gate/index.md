@@ -16,12 +16,13 @@ This command starts the gate in front of an app on port 3000 and sends visitors 
 
 ```bash
 docker run -d -p 8923:8923 \
+  --add-host=host.docker.internal:host-gateway \
   -e TARGET=http://host.docker.internal:3000 \
   -e CAP_GATE_SECRET="$(openssl rand -hex 32)" \
   ghcr.io/tiagozip/cap-gate
 ```
 
-Open `http://localhost:8923` in a browser and you'll see the verification page before your app. `CAP_GATE_SECRET` signs the cookie that lets a visitor back in. Keep the same value across restarts and replicas, because a new secret makes every visitor solve again. You can also [run it standalone](./reverse-proxy.md) with Compose, without Docker, or behind a TLS proxy.
+Open `http://localhost:8923` in a browser and you'll see the verification page before your app. On Linux, the app has to listen on `0.0.0.0` or the Docker bridge address, because a container can't reach a port bound to `127.0.0.1`. You can also [run it standalone](./reverse-proxy.md) with Compose, without Docker, or behind a TLS proxy.
 
 ## Setup
 
@@ -35,9 +36,24 @@ If you're not sure, start with the [standalone setup](./reverse-proxy.md). It wo
 - [WordPress](./other-languages.md#wordpress){icon=brand-wordpress}
 {.platforms}
 
-Whichever setup you pick, set a fixed secret in `CAP_GATE_SECRET`, or in `secret` when you configure the gate in code. Without one, the gate makes a random secret at startup. Every visitor then has to solve again after a restart, and replicas don't accept each other's passes.
+Whichever setup you pick, set a fixed secret in `CAP_GATE_SECRET`, or in `secret` when you configure the gate in code. It signs the cookie that lets a visitor back in. The gate refuses to start with a secret shorter than 32 characters. Without any secret it makes a random one at startup, so every visitor has to solve again after a restart, and replicas don't accept each other's passes. On Cloudflare Workers a missing secret makes every request fail instead.
 
 The gate serves its page, the widget and the widget's API under `/.cap/`. Requests for that path have to reach the gate without being checked, which each guide shows how to do.
+
+## Before you go live {#going-live}
+
+The default policy challenges everything it can't identify, your own tools included. Check these before you send real traffic through the gate:
+
+| Check | Why |
+| --- | --- |
+| APIs, webhooks, payment callbacks, RSS feeds and uptime monitors have an [`ALLOW` rule](./policies.md#custom-policies) | They can't solve the page, so they get a 401 or the page's HTML until you allow them. |
+| The app can't be reached except through the gate | A scraper that finds the app's own port or origin address skips the gate. |
+| The gate sees each visitor's real address | Search engines are recognized by address. If every request seems to come from your [proxy or CDN](./reverse-proxy.md#behind-another-proxy), Googlebot gets the verification page. |
+| A policy of your own ends with a rule that challenges everything | A request that no rule matches [passes without a check](./policies.md#evaluation-order). |
+
+To confirm who gets through on a gate that carries your traffic, set `CAP_LOG_LEVEL=debug` and look for lines like `ALLOW GET / rule=googlebot`.
+
+If the gate locks out something you need, `CAP_POLICY` with a single `ALLOW` rule for `path_regex: .*` lets every request through while you fix it. Restart the gate after any change to its settings or policy.
 
 ## Checked requests
 
@@ -54,7 +70,9 @@ Every request goes through a [policy](./policies.md), an ordered list of rules t
 | `/robots.txt`, favicons, sitemaps and `/.well-known/` | Allowed |
 | Everything else, including `curl`, API clients and webhooks | Challenged |
 
-If other services call your API or send you webhooks, [allow those paths](./policies.md#custom-policies) in your policy. A challenged page load gets the verification page. A challenged `fetch`, form post or other request that isn't a page load gets a 401, because the gate can't show a page in answer to it. Once the visitor has a pass, both kinds of request go through.
+A challenged page load gets the verification page. A challenged `fetch`, form post or other request that isn't a page load gets a 401, because the gate can't show a page in answer to it. Behind nginx, Caddy or Traefik [forward auth](./web-servers.md#forward-auth), those requests are redirected to the page instead. Once the visitor has a pass, both kinds of request go through.
+
+Browsers send some requests without cookies, so they never carry a pass. Cross-origin `OPTIONS` preflights are the common case, and an API that other origins call needs an `ALLOW` rule for them.
 
 AI crawlers are challenged rather than blocked by default. You can [turn them away with a 403](./policies.md#imports) instead, and the optional [maze](./maze.md) gives crawlers that ignore your rules an endless set of worthless pages.
 
@@ -107,17 +125,19 @@ CAP_ENDPOINT=https://cap.example.com/<site-key>/
 CAP_SECRET=<key-secret>
 ```
 
-With these set, the widget talks to capd, and the gate checks each token with capd's `/siteverify` before it sets the cookie.
+With these set, the widget talks to capd, and the gate checks each token with capd's `/siteverify` before it sets the cookie. Visitors' browsers have to reach the endpoint themselves, so don't put capd behind the same gate. While capd is down, visitors who already have a pass still get in and nobody else can.
+
+The site key then decides how the check works, so set the difficulty, browser checks and agent blocking on the key in capd. The gate's own [check settings](./options.md#check) and a policy's `challenge.difficulty` have no effect.
 
 The gate checks in with capd when it starts, then sends its decisions every 5 seconds. The key gets a **Gate** page in the dashboard, and its settings show when the gate last reported. The page charts challenged, denied, maze and allowed requests, and lists the top rules, paths, hosts, countries and networks. Each row opens the matching requests in **Events**, and the API and MCP can query them too. If capd rejects the key or secret, the gate logs a warning at startup.
 
 | Request | What capd keeps |
 | --- | --- |
 | Challenged, denied or sent to the maze | One event with the path, host, rule, IP and user agent |
-| Allowed by a bot rule such as `googlebot` | One event |
-| Allowed by default, or with a valid pass | A count per hour |
+| Allowed by a named rule, such as `googlebot` or your own `api` | One event |
+| Allowed with a valid pass, by the `well-known.yaml` rules, or because no rule matched | A count per hour |
 
-Gate events stay out of the key's **Overview** and don't trigger webhooks. Paths are stored without the query string, and IPs follow capd's IP masking setting. With totals-only storage, capd keeps the counts and skips the events. Set `CAP_GATE_EVENTS=false` to stop sending decisions.
+Gate events stay out of the key's **Overview** and don't trigger webhooks. Paths are stored without the query string, and IPs follow capd's IP masking setting. With totals-only storage, capd keeps the counts and skips the events. A gate that makes more than 1,000 events between two reports sends the rest as counts. Set `CAP_GATE_EVENTS=false` to stop sending decisions.
 
 ## Other details
 
@@ -126,3 +146,4 @@ Gate events stay out of the key's **Overview** and don't trigger webhooks. Paths
 | Storage | The gate keeps no database. Used challenges, pass budgets and rate limits live in memory on each instance. |
 | Third-party requests | The page, the widget and its WebAssembly all come from the gate itself, and the page sends a strict Content-Security-Policy. |
 | Health check | `/.cap/healthz` answers `OK`. |
+| Encoded slashes and dots | A path with `%2F`, `%5C`, `%2E`, `%3B` or a backslash gets a 400, since servers disagree on what it means and it could reach a page the policy protects. nginx forward auth shows this as a 500. npm registries and GitLab use `%2F` in their own URLs, so keep those paths away from the gate. |

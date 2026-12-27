@@ -86,7 +86,7 @@ ANALYTICS=redis
 旧版本使用 argon2 对站点秘密密钥、API 密钥和控制台会话做哈希。Cap 现在把它们全部存为 SHA-256，因为每一项都是 240 位或更长的随机令牌，同时它会拒绝旧的哈希，而不是去验证它们。升级后第一次启动时：
 
 - 所有人都会退出控制台登录。请用 `ADMIN_KEY` 重新登录。
-- 对于秘密密钥由旧版本生成的密钥，`/siteverify` 会返回 403。它们的 **Settings** 页面会给出提示。请在 **Danger zone** 下重置秘密密钥，并把新的秘密密钥放进后端的环境变量。
+- 对于秘密密钥由旧版本生成的密钥，`/siteverify` 会返回 403。它们的 **Key settings** 页面会给出提示。请在 **Danger zone** 下重置秘密密钥，并把新的秘密密钥放进后端的环境变量。
 - 旧版本的 API 密钥会得到 401。**Settings > API keys** 会标出它们。请创建新的并删除旧的。
 
 Cap 会在启动时记录仍需处理的站点密钥和 API 密钥的 id。请在更新调用 `/siteverify` 的后端之前重置秘密密钥，因为从新镜像启动的那一刻起，使用旧秘密密钥的请求就会失败。
@@ -103,7 +103,7 @@ Events 页面的实时模式使用 `/server/live` 上的 WebSocket。大多数�
 
 每个站点密钥都有自己的秘密密钥、统计和设置，包括质询协议与难度、[instrumentation](../instrumentation.md)、速率限制和拦截规则。新密钥默认使用 [HashWX](../hashwx.md)，并开启 instrumentation。
 
-在密钥的 **Settings** 页面中，你可以在 **Add Cap to your site** 下再次显示或复制秘密密钥，旁边的 `.env` 代码片段包含两个密钥。重置功能位于 **Danger zone** 下。Cap 使用从 `ADMIN_KEY` 派生的密钥加密存储秘密密钥，因此仅获取 Valkey 数据的副本无法得到它。更改 `ADMIN_KEY` 会使已存储的秘密密钥无法读取，之后请重置秘密密钥，生成一个可以再次显示的新值。
+在密钥的 **Key settings** 页面中，你可以在 **Add Cap to your site** 下再次显示或复制秘密密钥，旁边的 `.env` 代码片段包含两个密钥。重置功能位于 **Danger zone** 下。Cap 使用从 `ADMIN_KEY` 派生的密钥加密存储秘密密钥，因此仅获取 Valkey 数据的副本无法得到它。更改 `ADMIN_KEY` 会使已存储的秘密密钥无法读取，之后请重置秘密密钥，生成一个可以再次显示的新值。
 
 ## 自适应难度 {#adaptive-difficulty}
 

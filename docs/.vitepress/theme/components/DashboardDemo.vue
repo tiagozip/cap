@@ -199,11 +199,20 @@ const startShader = (el) => {
   const time = gl.getUniformLocation(prog, "t");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scale = Math.min(devicePixelRatio, 1) * 0.5;
+  const radius = 11;
   let raf = 0;
   let visible = false;
   const start = performance.now() - 40_000;
+  let drawn = 0;
+  gl.enable(gl.SCISSOR_TEST);
   const draw = (now) => {
     raf = 0;
+    const moving = visible && !still;
+    if (moving && now - drawn < 30) {
+      raf = requestAnimationFrame(draw);
+      return;
+    }
+    drawn = now;
     const w = Math.max(1, Math.round(el.clientWidth * scale));
     const hgt = Math.max(1, Math.round(el.clientHeight * scale));
     if (el.width !== w || el.height !== hgt) {
@@ -213,8 +222,17 @@ const startShader = (el) => {
     }
     gl.uniform2f(res, w, hgt);
     gl.uniform1f(time, still ? 40 : (now - start) / 1000);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (visible && !still) raf = requestAnimationFrame(draw);
+    const rim = Math.ceil((demo.value.offsetLeft + radius) * scale);
+    for (const box of [
+      [0, 0, w, rim],
+      [0, hgt - rim, w, rim],
+      [0, rim, rim, hgt - rim * 2],
+      [w - rim, rim, rim, hgt - rim * 2],
+    ]) {
+      gl.scissor(...box);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    if (moving) raf = requestAnimationFrame(draw);
   };
   const io = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
@@ -249,6 +267,10 @@ const stay = () => {
   relock = 0;
 };
 
+const load = () => {
+  src.value = `/demo/index.html?theme=${scheme.value}&hold#/keys/c4f1a9e27b/activity`;
+};
+
 let io;
 let seen;
 onMounted(() => {
@@ -265,8 +287,9 @@ onMounted(() => {
   io = new IntersectionObserver(
     ([entry]) => {
       if (!entry.isIntersecting) return;
-      src.value = `/demo/index.html?theme=${scheme.value}&hold#/keys/c4f1a9e27b/activity`;
       io.disconnect();
+      if (document.readyState === "complete") load();
+      else addEventListener("load", load, { once: true });
     },
     { rootMargin: "600px" },
   );
@@ -275,6 +298,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener("pointermove", away);
+  removeEventListener("load", load);
   clearTimeout(relock);
   io?.disconnect();
   seen?.disconnect();

@@ -40,7 +40,7 @@ Plusieurs CAPTCHA commerciaux ouvrent le code de leurs intégrations client tout
 
 ### Cap
 
-Cap est une pile CAPTCHA open source complète sous Apache 2.0 : un widget en composant web d'environ 20 Ko, plus [capd](./capd/index.md), un petit déploiement Docker (un conteneur plus Valkey) exposant une API REST, un tableau de bord avec gestion multi-clés, et un point d'accès `/siteverify` compatible avec la forme de l'API reCAPTCHA.
+Cap est une pile CAPTCHA open source complète sous Apache 2.0 : un widget en composant web d'environ 25 Ko, plus [capd](./capd/index.md), un petit déploiement Docker (un conteneur plus Valkey) exposant une API REST, un tableau de bord avec gestion multi-clés, et un point d'accès `/siteverify` compatible avec la forme de l'API reCAPTCHA.
 
 La protection repose sur deux couches indépendantes : la [preuve de travail HashWX](./hashwx.md), résistante aux GPU, et des [défis d'instrumentation](./instrumentation.md) dynamiques qui vérifient que l'environnement est un véritable navigateur. Vaincre une couche ne vainc pas l'autre.
 
@@ -81,7 +81,7 @@ Anubis est un *mur anti-scrapers* open source fondé sur la preuve de travail : 
 | Portée | Par action (formulaires, API) | Par action | Par action | Site entier |
 | Serveur auto-hébergé et tableau de bord | ✅ | ❌ | ✅ | ❌ |
 | siteverify compatible reCAPTCHA | ✅ | ❌ | ❌ | ❌ |
-| Taille du widget | ~20 Ko | ~34 Ko | plus lourd | sans objet (transparent) |
+| Taille du widget | ~25 Ko | ~34 Ko | plus lourd | sans objet (transparent) |
 | Option de PoW résistante aux GPU | ✅ [HashWX](./hashwx.md) | ❌ | ❌ | ❌ |
 
 ## Comment choisir

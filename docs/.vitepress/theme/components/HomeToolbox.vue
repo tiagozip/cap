@@ -226,18 +226,11 @@ onBeforeUnmount(() => {
 #homev2 .j-k {
   color: #cba6f7;
 }
-#homev2 .j-f,
-#homev2 .j-m {
-  color: var(--accent);
-}
 #homev2 .j-p {
   color: #89dceb;
 }
 #homev2 .j-s {
   color: var(--success);
-}
-#homev2 .j-t {
-  color: #fab387;
 }
 
 @media (max-width: 960px) {

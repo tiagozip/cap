@@ -75,7 +75,7 @@ const tone = computed(() => props.options[index.value]?.tone ?? "neutral");
   corner-shape: squircle;
   background: var(--tint);
   transition:
-    translate 320ms var(--ease),
+    translate 200ms var(--ease),
     background-color 200ms ease;
 }
 

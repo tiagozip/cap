@@ -249,7 +249,9 @@ cap-widget {
 | `connect-src` | 你的 Cap 服务端，以及 `cdn.jsdelivr.net`，除非你[自行托管](#自行托管验证组件) | 获取质询、兑换质询并下载 WASM 文件。 |
 | `style-src` | `'nonce-...'` | 允许验证组件注入的 `<style>` 标签。请设置 `CAP_CSS_NONCE`。 |
 
-[instrumentation](./instrumentation.md) 脚本在 `srcdoc` iframe 中运行，并继承页面的策略。只有在验证组件加载前，将 `window.CAP_SCRIPT_NONCE` 设置为 `script-src` 中的 nonce，组件才会将该 nonce 添加到此脚本，以及旧浏览器中的 pako 回退脚本。如果没有设置，浏览器会拦截脚本，求解会在框架加载后 250 ms 失败。验证组件会显示 "Blocked by this page"，触发错误码为 `instr_csp_blocked` 的 `error` 事件，并在控制台记录一条指向本节的错误。服务端使用相同的错误码记录此次失败。如果你从 jsDelivr 以外的地方加载 pako，请设置 `CAP_PAKO_URL`，并在 `script-src` 中允许该主机。
+<CspFixer />
+
+[instrumentation](./instrumentation.md) 脚本在 `srcdoc` iframe 中运行，并继承页面的策略。只有在验证组件加载前，将 `window.CAP_SCRIPT_NONCE` 设置为 `script-src` 中的 nonce，组件才会将该 nonce 添加到此脚本，以及旧浏览器中的 pako 回退脚本。如果没有设置，浏览器会拦截脚本，求解会在框架加载后 250 ms 失败。验证组件会显示 "Blocked by this website"，触发错误码为 `instr_csp_blocked` 的 `error` 事件，并在控制台记录一条指向本节的错误。服务端使用相同的错误码记录此次失败。如果你从 jsDelivr 以外的地方加载 pako，请设置 `CAP_PAKO_URL`，并在 `script-src` 中允许该主机。
 
 ```html
 <script nonce="r4nd0m">

@@ -20,7 +20,7 @@ Wenn du hCaptcha vor allem nutzt, weil du weg von Google wolltest, ist Cap der e
 ## Wo Cap die bessere Wahl ist
 
 - **Keine Bilderrätsel.** Die Abbruchrate bei hCaptcha-Rätseln liegt je nach Schwierigkeit zwischen **5 % und 15 %**. Das ist echte Conversion, die du bei Anmeldungen, Checkouts und Kontaktformularen verlierst. Cap zeigt nie ein Rätsel. (Der passive Modus von hCaptcha Pro reduziert das, ist aber kostenpflichtig.)
-- **Bundle-Größe.** hCaptchas Client wiegt über 600 KB. Cap liegt bei etwa 20 KB, also rund 30-mal kleiner.
+- **Bundle-Größe.** hCaptchas Client wiegt etwa 210 KB. Cap liegt bei etwa 25 KB, also rund 8-mal kleiner.
 - **Keine Quote, keine Überschreitungskosten.** hCaptcha Pro startet bei 99 $/Monat für 100.000 Auswertungen und berechnet danach 0,99 $ je 1.000. Cap ist in jeder Größenordnung kostenlos, läuft auf einem 5-$-VPS, ohne Gebühr pro Request.
 - **Selbst gehostet.** Keine Abhängigkeit von Dritten. Cap lädt nichts von `hcaptcha.com`.
 - **Kein Fingerprinting.** hCaptcha stützt sich auf Browser-Fingerprints und Verhaltenssignale, was Nutzern von Privacy-Browsern schadet. Caps Proof-of-Work funktioniert unabhängig vom Browser gleich.

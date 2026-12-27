@@ -1,5 +1,5 @@
 ---
-description: "The capd admin API for account protection: insights, users, devices, IPs, signals, profiles and lists, with each route's parameters and response."
+description: "The capd admin API for account protection: insights, users, devices, IPs, reviews, clusters, blocks, signals and lists, with each route's parameters and response."
 ---
 
 # Account API
@@ -8,11 +8,27 @@ description: "The capd admin API for account protection: insights, users, device
 Account protection is experimental and currently in beta.
 :::
 
-The dashboard's **Accounts** pages use these admin routes, and so can your scripts and agents. Send an admin session or an [API key](./options.md#api) as `Authorization: Bot <api key>`.
+These admin routes read and manage the account data behind the dashboard's [**Accounts** pages](./account-dashboard.md). Your login code doesn't need them, because it calls the [endpoints that take the site key's secret](./accounts.md#server-endpoints).
+
+Send an [API key](./options.md#api) as `Authorization: Bot <api key>`, or an admin session. This lists the riskiest users of the last week:
+
+```sh
+curl "https://cap.example.com/server/keys/<site key>/entities/user?preset=risky&sort=risk" \
+  -H "authorization: Bot <api key>"
+```
+
+| To | Routes |
+| --- | --- |
+| Check that a site's login code reaches capd | [Integration check](#integration-check) |
+| Follow attacks and totals | [Insights](#insights) |
+| Find and open users, devices and IPs | [Users, devices and IPs](#users-devices-and-ips), [profiles](#profiles), [email domains](#email-domains), [networks and countries](#networks-countries-browsers-and-operating-systems) and [clusters](#clusters) |
+| Decide on risky users | [Review queue](#review-queue) and [blocks](#blocks) |
+| Look up, untrust, export or erase one account | [Single accounts](#single-accounts) |
+| Tune what counts as risky | [Signals](#signals), [signal weights](#signal-weights), [custom signals and metrics](#custom-signals-and-metrics) and [connectors](#connectors) |
 
 Every route apart from the CSV exports is also an operation on capd's [MCP server](./options.md#mcp-server), which agents run with the `run_operation` tool. Each table names the operation in its last column, and the profile routes also have their own `lookup_profile` tool.
 
-These routes read and manage account data, and they are separate from the routes your own server calls with the site key's secret: [siteverify with `account`](./account-siteverify.md), [`/report`](./account-events.md), [`/trust` and `/stepup`](./account-stepup.md) and [`/accounts/sync`](./accounts.md#sync-your-users). On an analytics backend that doesn't keep account events, the routes that read them answer 501.
+Except for lists and metrics, routes answer 403 when account protection is off for the project, and routes that read account events answer 501 on an analytics backend that doesn't keep them. In the paths below, an account hash is the 16-character `account` value the lists return.
 
 ## Time ranges
 
@@ -22,7 +38,7 @@ When a route compares against the previous period, that period has the same leng
 
 ## Scores in responses
 
-siteverify and `/report` give scores from 0 to 1, while the admin routes give them from 0 to 100 to match the dashboard. A table row has one set of scores, taken from its latest event:
+siteverify and `/report` give scores from 0 to 1, while the admin routes give them from 0 to 100 to match the dashboard. A list row has one set of scores, taken from its latest event:
 
 ```json
 { "ato": 72, "abuse": 10, "bot": 8 }
@@ -62,7 +78,7 @@ Lists in responses come as `{ "id": "l_8f2a", "name": "Blocked devices" }`, and 
 | `methods` | Login methods |
 | `attack` | The logins Cap flagged with `site_under_attack` or `site_stuffing`: `n` in the range, `previous`, `now` for the last 15 minutes, `last` for the latest one and a `series` |
 
-`accounts/overview` takes the same `f` filters and `q` search as the events list and answers with these fields:
+`accounts/overview` takes the same `f` filters and `q` search as the events list and answers with these fields, or with `risk` alone when you send `only=risk`:
 
 | Field | Meaning |
 | --- | --- |
@@ -105,7 +121,7 @@ The integration check says which parts of the account flow capd has seen from th
 | `checks` | One entry per part of the integration, with `id`, `status`, `title` and, when it isn't `ok`, a `fix` |
 | `prompt` | Setup instructions for a coding agent, the same as the **Account integration** card |
 
-`status` is `ok`, `missing`, `warning`, `recommended`, `waiting` or `info`, and the check ids are `siteverify`, `device`, `report`, `report_coverage`, `fail_reasons`, `unknown_accounts`, `context`, `last_active`, `created`, `factors`, `methods`, `sends`, `sensitive`, `profiles`, `network`, `stepup`, `sms`, `trust` and `mode`. The route answers 404 for a site key capd doesn't know.
+`status` is `ok`, `missing`, `warning`, `recommended`, `waiting` or `info`, and the check ids are `siteverify`, `device`, `report`, `report_coverage`, `fail_reasons`, `unknown_accounts`, `context`, `last_active`, `created`, `factors`, `methods`, `sends`, `sensitive`, `profiles`, `panels`, `network`, `stepup`, `sms`, `trust` and `mode`. The route answers 404 for a site key capd doesn't know.
 
 ## Users, devices and IPs
 
@@ -123,7 +139,10 @@ The integration check says which parts of the account flow capd has seen from th
 | `search` | For users, part of a synced label or the start of a hash. For devices and IPs, the start of a pawprint or an IP |
 | `sort` | `last`, `first`, `risk`, `ato`, `abuse`, `bot`, `events`, `users`, `devices` or `ips` |
 | `list` | A list ID to show only its entries, or `none` for entries on no list |
+| `f` | An event filter such as `country:US`, `browser:Chrome` or `action:login:failed`, repeatable. A minus in front, like `-country:US`, leaves out everyone with a matching event |
 | `page`, `limit` | Page from 1, and up to 100 rows, 50 by default |
+
+::: details Example response
 
 ```json
 {
@@ -156,6 +175,8 @@ The integration check says which parts of the account flow capd has seen from th
   "labels": { "3fa2c1d4e5f60718": "jane@example.com" }
 }
 ```
+
+:::
 
 `v` is the account hash for a user, the address for an IP, and for a device its pawprint, the device hash the widget builds. `people` holds up to 3 accounts seen on the row, most frequent first, and `labels` maps the accounts in the page to the labels your site synced. `signals` lists signal names unchanged and built-in reasons with an `account:` prefix.
 
@@ -198,6 +219,77 @@ A device profile has `device` with its browser, operating system, platform and f
 
 An IP profile has `network` with the ASN, organization, country, city and the lists the network is on, and `intel` with its `kinds` from `datacenter`, `tor`, `vpn` and `proxy`, plus `residential`, which is true when none of those apply and the IP has a known network. `accounts` lists the users seen on it with their scores, outcome and whether they trust its network, `sharedByUsers` is true when more than one did, and `signals` counts each signal and reason that fired on it.
 
+## Email domains
+
+| Route | Default range | MCP operation |
+| --- | --- | --- |
+| `GET /server/keys/<site key>/email-domains` | 7d | `list_email_domains` |
+
+The list groups accounts by the domain of their email, or by its ending, such as `.com` or `.co.uk`, with `by=ending`. It takes the same `f` filters as [users](#users-devices-and-ips), `search`, `sort` as `users`, `signups`, `blocked` or `last`, `page`, and `limit` up to 100, 50 by default.
+
+Each row has a `name`, its `users`, successful `signups` and `logins`, the time of its `last` event, and `blocked`, which counts the users Cap blocked at least once in the range. Sorting by `blocked` puts the highest share of blocked users first. A domain's `kind` is `disposable`, `relay`, `free` or `null`.
+
+Accounts without a synced email are left out. `truncated` is true when the range has more than 20,000 accounts, and the rows then cover the 20,000 seen most recently.
+
+## Networks, countries, browsers and operating systems
+
+| Route | Default range | MCP operation |
+| --- | --- | --- |
+| `GET /server/keys/<site key>/user-groups` | 7d | `list_user_groups` |
+
+`by` is `network`, `country`, `browser` or `os`. The route takes the same `f`, `search`, `sort`, `page` and `limit` as [email domains](#email-domains).
+
+Each row has a `value` to filter by, such as `DE` or an ASN, a readable `name`, and the same counts as an email domain. `trend` splits the range into about 24 equal parts and counts the users seen in each.
+
+## Clusters
+
+| Route | Default range | MCP operation |
+| --- | --- | --- |
+| `GET /server/keys/<site key>/clusters` | 7d | `list_account_clusters` |
+| `GET /server/keys/<site key>/clusters/<account hash>` | 7d | `get_account_cluster` |
+
+A cluster is a group of [linked accounts](./account-dashboard.md#clusters). The list takes `sort` as `risk`, `size` or `recent`, `min` for the smallest number of accounts, 2 by default, `limit` up to 200, 50 by default, and `offset`. Each row has a `score` from 0 to 100, and `ring` is true for a likely ring.
+
+The second route answers with the cluster that holds an account: `nodes` with its users, shared devices, IPs and email patterns, `edges` with each link between them, and a `timeline` of signups and logins. It answers 404 when the account isn't in a cluster in that range.
+
+## Review queue
+
+| Route | What it does | MCP operation |
+| --- | --- | --- |
+| `GET /server/keys/<site key>/review` | The users waiting for a decision, 7 days by default, highest score first | `list_review_queue` |
+| `POST /server/keys/<site key>/review/<account hash>` | Decides on one account | `decide_review_account` |
+| `POST /server/keys/<site key>/review/<account hash>/undo` | Puts the account back to how it was before the latest decision | `undo_review_decision` |
+| `GET /server/keys/<site key>/review/quality` | For each signal and rule, how many accounts decided as fraud and as legitimate it fired on, 90 days by default | `get_review_quality` |
+
+The queue takes `page`, `limit` up to 50, and `skip`, a comma-separated list of account hashes to leave out. A decision looks like this:
+
+```json
+{ "decision": "challenge", "note": "Shares a device with a banned user", "expires": 86400 }
+```
+
+`decision` is `block`, `challenge` or `allow`, and puts the account on that list. The optional `note` takes up to 200 characters, and `expires` is in seconds, or `null` for forever.
+
+## Blocks
+
+| Route | What it does | MCP operation |
+| --- | --- | --- |
+| `GET /server/keys/<site key>/blocks` | Blocked and challenged users, devices and IPs, with expiry, note and who added them. `action=allow` lists the accounts marked safe | `list_blocks` |
+| `POST /server/keys/<site key>/blocks` | Blocks, challenges, allows or unblocks up to 10,000 entries at once | `block_entities` |
+
+```json
+{
+  "action": "block",
+  "targets": [
+    { "kind": "user", "value": "3fa2c1d4e5f60718" },
+    { "kind": "cidr", "value": "203.0.113.0/24" }
+  ],
+  "expires": 86400,
+  "dryRun": true
+}
+```
+
+`action` is `block`, `challenge`, `allow` or `unblock`, and `kind` is `user`, `email`, `device`, `ip` or `cidr`. With `dryRun`, capd answers with the count and a sample and changes nothing. To ban from your own backend with the site key's secret instead, use the [sync API](./feeds-and-syncing.md#sync-api).
+
 ## Signals
 
 | Route | Default range | MCP operation |
@@ -205,7 +297,9 @@ An IP profile has `network` with the ASN, organization, country, city and the li
 | `GET /server/keys/<site key>/signals` | 7d | `list_account_signals` |
 | `GET /server/keys/<site key>/signals/<name>` | 7d | `get_account_signal` |
 
-`signals` lists every signal and built-in reason, including ones that never fired:
+`signals` lists every signal and built-in reason, including ones that never fired.
+
+::: details Example response
 
 ```json
 {
@@ -233,9 +327,15 @@ An IP profile has `network` with the ASN, organization, country, city and the li
 }
 ```
 
+:::
+
 `kind` is `signal` for a signal and `account` for a built-in reason, and `adds` names the signal a reason also turns on, such as `credential_stuffing` for `site_stuffing`. The categories are `device`, `network`, `behavior`, `email`, `history` and `custom`, the last for signals you define yourself. `series` has one count per bucket from `range.start`.
 
-`signals/<name>` takes a signal name such as `datacenter_ip` or a reason such as `site_stuffing`, plus the same `cursor`, `limit` and `only` as a profile, and it answers 404 for a name capd doesn't know. With `only=events` the response holds only `id` and `events`. Otherwise it has the `flag`, `id`, `kind`, `category`, `name`, `description`, `weights` and `adds` fields from the list without the list's counts, and adds:
+`signals/<name>` takes a signal name such as `datacenter_ip` or a reason such as `site_stuffing`, plus the same `cursor`, `limit` and `only` as a profile, and it answers 404 for a name capd doesn't know.
+
+::: details Response fields
+
+With `only=events` the response holds only `id` and `events`. Otherwise it has the `flag`, `id`, `kind`, `category`, `name`, `description`, `weights` and `adds` fields from the list without the list's counts, and adds:
 
 - `tunable`, and for a built-in signal whose weights you can change, `defaults` and `override`
 - `range`: `from`, `to` and `bucket`
@@ -249,6 +349,39 @@ An IP profile has `network` with the ASN, organization, country, city and the li
 - `eventTypes`: the events it fired on, such as login or signup, with counts
 - `users`, `devices` and `ips`: where it fired most, with latest scores and lists
 - `events`: the first page of events
+
+:::
+
+## Signal weights
+
+| Route | What it does | MCP operation |
+| --- | --- | --- |
+| `GET /server/keys/<site key>/signal-weights` | The weights you changed, keyed by signal or reason | `list_signal_weights` |
+| `PUT /server/keys/<site key>/signal-weights/<name>` | Changes `takeover`, `abuse` or `bot`, each from 0 to 100, or turns the signal off with `off: true` | `set_signal_weights` |
+| `DELETE /server/keys/<site key>/signal-weights/<name>` | Puts the default weights back | `reset_signal_weights` |
+| `GET /server/keys/<site key>/signals/<name>/backtest` | Counts the accounts that would become risky, or stop being risky, with the `takeover` and `abuse` weights in the query or with `off=true`. Covers 7 days by default and saves nothing | `backtest_signal_weights` |
+
+## Custom signals and metrics
+
+A custom signal is a set of up to 12 rule conditions with takeover and abuse weights of its own. It adds `signal:custom_<id>` to the events it matches and never denies. A metric counts account events, or distinct values of a field, per account, device (`fp`), IP, ASN, country or email domain over `5m`, `1h`, `24h` or `7d`, and rules compare against it with the field `metric:<id>`.
+
+| Route | MCP operation |
+| --- | --- |
+| `GET /server/keys/<site key>/custom-signals` | `list_custom_signals` |
+| `POST /server/keys/<site key>/custom-signals` | `create_custom_signal` |
+| `PUT /server/keys/<site key>/custom-signals/<id>` | `update_custom_signal` |
+| `DELETE /server/keys/<site key>/custom-signals/<id>` | `delete_custom_signal` |
+| `GET /server/keys/<site key>/metrics` | `list_account_metrics` |
+| `GET /server/keys/<site key>/metrics/<id>` | `get_account_metric` |
+| `POST /server/keys/<site key>/metrics` | `create_account_metric` |
+| `PUT /server/keys/<site key>/metrics/<id>` | `update_account_metric` |
+| `DELETE /server/keys/<site key>/metrics/<id>` | `delete_account_metric` |
+
+This metric counts the accounts each IP failed to log in to in the last hour:
+
+```json
+{ "name": "Accounts failed per IP", "count": "distinct", "of": "account", "per": "ip", "event": "login:failed", "window": "1h" }
+```
 
 ## Connectors
 
@@ -287,21 +420,39 @@ The `PUT` body takes `enabled`, `secret`, `options` and `events`. Leave `secret`
 
 The test route runs one lookup of the `ip`, `email` or `device_token` in the body, with the stored key or with a `secret` and `options` from the body that it doesn't save. Device connectors need a real `device_token` from a page load. See [connectors](./account-rules.md#connectors) for what each one adds.
 
-## Lists
-
-Every key on the server shares the same lists, and their entries can be [several kinds](./account-rules.md#lists).
+## Rules
 
 | Route | What it does | MCP operation |
 | --- | --- | --- |
-| `GET /server/lists` | Every list | `list_lists` |
-| `POST /server/lists` | Creates a list from `name`, an optional `description` and optional `items` | `create_list` |
+| `GET /server/keys/<site key>/rules` | The key's rules in the order capd checks them | `get_rules` |
+| `PUT /server/keys/<site key>/rules` | Replaces the rules with the ones in `rules` | `set_rules` |
+| `GET /server/keys/<site key>/rules/revisions` | Every change to the rules, newest first | `list_rule_revisions` |
+| `GET /server/keys/<site key>/rules/revisions/<n>` | The rules in one revision, compared with the live ones | `get_rule_revision` |
+| `POST /server/keys/<site key>/rules/revisions/<n>/restore` | Puts the rules from a revision back | `restore_rule_revision` |
+
+Each rule you read has a `scope`. `key` means the rule belongs to this key, and `project` means it is an account rule that [every key in the project shares](./account-rules.md#rules-shared-by-a-project). capd ignores `scope` when you send a rule back.
+
+`PUT` deletes the rules you leave out, with one exception. If `rules` has no account rule at all, capd keeps the project's account rules and returns how many it kept in `keptAccountRules`. To delete them all, send `"clearAccountRules": true` as well.
+
+You can also send `base`, the rules as you read them before editing. capd then keeps other people's changes to the kind of rules you didn't edit, the key's own or the account ones. If someone changed the same kind of rules as you since you read them, capd saves nothing and answers 409.
+
+The three revision routes work on the key's own rules. Add `?scope=project` for the account rules, which have their own history.
+
+## Lists
+
+A list belongs to one project, and its entries can be [several kinds](./account-rules.md#lists). Rules answer 400 when they use another project's list. The [disposable email domains](./account-rules.md#disposable-email-domains) come back as a list too, `l_disposable`, which every project shares, so its `project` is `null`. An API key limited to some site keys can only read and change a project's lists when it covers every key in that project.
+
+| Route | What it does | MCP operation |
+| --- | --- | --- |
+| `GET /server/lists` | Every list with its `project`. Add `?project=<project id or site key>` for the lists one project can use | `list_lists` |
+| `POST /server/lists` | Creates a list from `name`, `project` as a project ID or a site key, an optional `description`, optional `items` and an optional `kind`, which is what the list mostly holds: `user`, `device`, `ip`, `asn`, `country`, `ua`, `email_domain`, `origin`, `lang` or `mixed`. You can leave `project` out when the server has one project. It answers 409 when the project already has a list with that name | `create_list` |
 | `GET /server/lists/<id>` | A list and its entries | `get_list` |
 | `PUT /server/lists/<id>` | Renames a list or changes its description | `update_list` |
-| `DELETE /server/lists/<id>` | Deletes a list. It answers 409 while a rule still uses it | `delete_list` |
+| `DELETE /server/lists/<id>` | Deletes a list and the rules that only check it. It answers 409 while a rule with other conditions or a custom signal still uses it | `delete_list` |
 | `POST /server/lists/<id>/items` | Adds up to 10,000 entries | `add_list_items` |
 | `PATCH /server/lists/<id>/items` | Changes the note or expiry of up to 1,000 entries | `update_list_items` |
 | `DELETE /server/lists/<id>/items` | Removes up to 10,000 entries | `remove_list_items` |
-| `GET /server/lists/<id>/hits` | How many events across all keys matched each IP, ASN, network, country and device entry, over `24h`, `7d` or `30d` | `get_list_hits` |
+| `GET /server/lists/<id>/hits` | How many events across the project's keys matched each IP, ASN, network, country, device, website and language entry, over `24h`, `7d` or `30d`. `entries` counts only the ones it names, one `kind:value` per line | `get_list_hits` |
 | `GET /server/keys/<site key>/lists` | The lists this key can use, with what each one holds and the rules on this key that use it | `list_key_lists` |
 | `GET /server/keys/<site key>/lists/<id>` | A page of one list's entries for this key, newest first | `get_key_list` |
 | `POST /server/lists/disposable` | Creates or refreshes the disposable email domains list | `refresh_disposable_domains` |

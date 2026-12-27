@@ -1,6 +1,7 @@
-import { generateInstrumentation } from "../../../core/src/instrumentation.js";
-
 const build = async (opts) => {
+  const { generateInstrumentation } = await import(
+    new URL("../../../core/src/instrumentation.js", import.meta.url).href
+  );
   const { instrumentation, ...meta } = await generateInstrumentation({
     blockAutomatedBrowsers: true,
     blockAutomatedInteractions: true,

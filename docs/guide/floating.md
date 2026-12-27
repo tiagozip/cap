@@ -32,6 +32,10 @@ The script also picks up buttons that you add to the page later. If the selector
 
 The script holds back the visitor's first click, so the form doesn't submit yet and the button's other click handlers don't run. After the solve, it sets `data-cap-token` on the button to the token and `data-cap-progress` to `done`, then clicks the button again and lets that click through. The token is also in the widget's hidden `cap-token` field, so a form submits it like any other.
 
+A token only works once, so clicking the button again resets the widget and solves for a new one.
+
+If the solve fails, the widget stays open and shows the reason, and the button's click stays held back. The visitor can retry by clicking the widget or the button.
+
 ## Attributes
 
 These go on the button:
@@ -39,9 +43,9 @@ These go on the button:
 | Attribute | Default | What it does |
 | --- | --- | --- |
 | `data-cap-floating` | None | Selector of the widget to show. Required. |
-| `data-cap-floating-position` | `top` | Shows the widget at the `top` or `bottom` of the button. |
-| `data-cap-floating-offset` | `8` | Gap between the button and the widget, in pixels. |
+| `data-cap-floating-position` | `top` | Shows the widget above (`top`) or below (`bottom`) the button. The widget never leaves the window, so it covers the button when there's no room on that side. |
+| `data-cap-floating-offset` | `8` | Gap between the button and the widget, in whole pixels. `0` counts as `8`. |
 
 ## Behavior scoring
 
-The widget starts solving as soon as it appears, so the visitor never clicks it. On keys that [score behavior](./instrumentation.md#behavior-scoring) and [require a click or key press](./instrumentation.md#require-a-click-or-key-press), floating solves fail with `behavior_no_interaction`, the same as [invisible](./invisible.md#keys-with-behavior-scoring) ones.
+The widget starts solving as soon as it appears, so the visitor never clicks it. On keys that [score behavior](./instrumentation.md#behavior-scoring) and [require a click or key press](./instrumentation.md#require-a-click-or-key-press), floating solves fail the same way [invisible](./invisible.md#keys-with-behavior-scoring) ones do.

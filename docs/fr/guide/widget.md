@@ -249,7 +249,9 @@ Le widget fonctionne sous une Content Security Policy stricte. Il a besoin des s
 | `connect-src` | votre serveur Cap, et `cdn.jsdelivr.net` sauf en cas d'[auto-hébergement](#self-hosting-the-widget) | Récupère les défis, les échange et télécharge les fichiers WASM. |
 | `style-src` | `'nonce-...'` | Autorise la balise `<style>` injectée par le widget. Définissez `CAP_CSS_NONCE`. |
 
-Le script d'[instrumentation](./instrumentation.md) s'exécute dans une iframe `srcdoc`, qui hérite de la politique de la page. Le widget ajoute un nonce à ce script, ainsi qu'au script de repli pako dans les anciens navigateurs, uniquement si vous définissez `window.CAP_SCRIPT_NONCE` sur le nonce de votre `script-src` avant le chargement du widget. Sans cela, le navigateur bloque le script, et la résolution échoue 250 ms après le chargement de l'iframe. Le widget affiche "Blocked by this page", émet un événement `error` avec le code `instr_csp_blocked` et journalise dans la console une erreur qui renvoie ici. Le serveur enregistre l'échec sous le même code. Si vous chargez pako ailleurs que sur jsDelivr, définissez `CAP_PAKO_URL` et autorisez cet hôte dans `script-src`.
+<CspFixer />
+
+Le script d'[instrumentation](./instrumentation.md) s'exécute dans une iframe `srcdoc`, qui hérite de la politique de la page. Le widget ajoute un nonce à ce script, ainsi qu'au script de repli pako dans les anciens navigateurs, uniquement si vous définissez `window.CAP_SCRIPT_NONCE` sur le nonce de votre `script-src` avant le chargement du widget. Sans cela, le navigateur bloque le script, et la résolution échoue 250 ms après le chargement de l'iframe. Le widget affiche "Blocked by this website", émet un événement `error` avec le code `instr_csp_blocked` et journalise dans la console une erreur qui renvoie ici. Le serveur enregistre l'échec sous le même code. Si vous chargez pako ailleurs que sur jsDelivr, définissez `CAP_PAKO_URL` et autorisez cet hôte dans `script-src`.
 
 ```html
 <script nonce="r4nd0m">

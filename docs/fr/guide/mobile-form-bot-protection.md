@@ -3,7 +3,7 @@ title: "Un CAPTCHA pour formulaires mobiles, sans les puzzles"
 description: "Comment arrêter les bots sur les formulaires mobiles sans puzzles d'images : ce qu'exige un CAPTCHA adapté au mobile et comment la preuve de travail en un tap de Cap s'y prête. Essayez la démo."
 faq:
   - q: Quel est le meilleur CAPTCHA pour les formulaires mobiles ?
-    a: "Un CAPTCHA qui ne peut jamais afficher de puzzle et ne se trompe jamais de classification. Le modèle de Cap, case à cocher plus preuve de travail, est déterministe, pèse environ 20 Ko et est pensé pour le tactile."
+    a: "Un CAPTCHA qui ne peut jamais afficher de puzzle et ne se trompe jamais de classification. Le modèle de Cap, case à cocher plus preuve de travail, est déterministe, pèse environ 25 Ko et est pensé pour le tactile."
   - q: Comment arrêter le spam sur les formulaires mobiles ?
     a: "Imposez un coût au lieu de poser des questions. La preuve de travail rend chaque envoi coûteux en calcul pour les bots à grande échelle, tout en restant un simple tap pour les humains."
   - q: Un CAPTCHA invisible est-il meilleur sur mobile ?
@@ -26,7 +26,7 @@ C'est sur mobile que les CAPTCHA font le plus de dégâts à la conversion :
 - **Le clavier et le remplissage automatique sont interrompus.** Un défi qui apparaît au milieu du formulaire referme le clavier, casse le remplissage automatique et fait perdre sa place à l'utilisateur.
 - **Des signaux plus faibles pour les systèmes « invisibles ».** Les systèmes fondés sur les empreintes ou le comportement s'appuient sur les mouvements de souris et une identité réseau stable. Sur mobile, il n'y a pas de souris, mais beaucoup de NAT opérateur (des milliers d'utilisateurs derrière une même IP) et une prévention du pistage agressive dans Safari. Moins de signal, c'est plus d'erreurs, et les erreurs deviennent des puzzles ou des blocages.
 - **Les webviews.** Une part énorme du trafic mobile vient de navigateurs intégrés aux applications (Instagram, TikTok, Gmail), qui paraissent « suspects » aux systèmes fondés sur les empreintes.
-- **Bande passante et batterie.** Un script de CAPTCHA de plus de 500 Ko sur un téléphone de milieu de gamme en réseau cellulaire, c'est un vrai coût avant même que l'utilisateur ait tapé quoi que ce soit.
+- **Bande passante et batterie.** Un script de CAPTCHA de environ 360 Ko sur un téléphone de milieu de gamme en réseau cellulaire, c'est un vrai coût avant même que l'utilisateur ait tapé quoi que ce soit.
 
 ## Ce qu'exige une protection anti-bot adaptée au mobile
 
@@ -39,7 +39,7 @@ C'est sur mobile que les CAPTCHA font le plus de dégâts à la conversion :
 ## Comment Cap se comporte sur les formulaires mobiles
 
 - **Un tap, puis la progression.** L'utilisateur tape sur une case ; un pourcentage se remplit pendant que la preuve de travail s'exécute dans le navigateur. Pas d'images, pas de saisie, pas de clavier qui se referme. En mode [flottant](./floating.md) ou [invisible](./invisible.md), rien n'est visible avant l'envoi.
-- **Widget d'environ 20 Ko.** Un simple composant web, sans dépendance à un framework, peu coûteux en cellulaire. Voir le [benchmark](./benchmark.md).
+- **Widget d'environ 25 Ko.** Un simple composant web, sans dépendance à un framework, peu coûteux en cellulaire. Voir le [benchmark](./benchmark.md).
 - **Aucune pénalité liée aux empreintes.** Peu importe à Cap que le visiteur soit derrière un NAT opérateur, dans une webview Instagram ou sur Safari iOS avec la prévention du pistage. La preuve de travail est le même calcul pour tout le monde.
 - **La difficulté vous appartient.** Réglez-la par clé de site dans [capd](./capd/options.md) : plus légère pour le trafic de paiement grand public sur des Android de milieu de gamme, plus lourde pour des points d'inscription exposés aux abus.
 - **L'instrumentation s'applique toujours.** Les [défis d'instrumentation](./instrumentation.md) vérifient un véritable environnement navigateur et attrapent l'automatisation headless que la seule preuve de travail laisserait passer, sans profiler l'humain.
@@ -48,7 +48,7 @@ Une contrepartie honnête : la preuve de travail consomme du temps CPU, et les t
 
 ## Comment se comporte le reste du champ sur mobile
 
-- **reCAPTCHA v2 / hCaptcha :** les grilles d'images sont la pire expérience mobile possible, et les deux y reviennent en repli. Le client de reCAPTCHA pèse en plus plus de 500 Ko. [Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha :** les grilles d'images sont la pire expérience mobile possible, et les deux y reviennent en repli. Le client de reCAPTCHA pèse en plus environ 360 Ko. [Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3 :** invisible, mais fondé sur un score, et les signaux mobiles faibles (NAT, webviews) tirent les scores vers le bas, sans recours.
 - **Turnstile :** invisible et léger, mais piloté par les empreintes ; les fonctions de confidentialité de Safari mobile et des webviews sont des sources d'erreurs connues, et vous ne pouvez pas contredire son verdict. [Cap vs Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha :** preuve de travail comme Cap, donc mécaniquement adapté au mobile, mais hébergé, facturé au quota et limité à la preuve de travail. [Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)
@@ -65,7 +65,7 @@ Une contrepartie honnête : la preuve de travail consomme du temps CPU, et les t
 
 ### Quel est le meilleur CAPTCHA pour les formulaires mobiles ?
 
-Un CAPTCHA qui ne peut jamais afficher de puzzle et ne se trompe jamais de classification. Le modèle de Cap, case à cocher plus preuve de travail, est déterministe, pèse environ 20 Ko et est pensé pour le tactile.
+Un CAPTCHA qui ne peut jamais afficher de puzzle et ne se trompe jamais de classification. Le modèle de Cap, case à cocher plus preuve de travail, est déterministe, pèse environ 25 Ko et est pensé pour le tactile.
 
 ### Comment arrêter le spam sur les formulaires mobiles ?
 

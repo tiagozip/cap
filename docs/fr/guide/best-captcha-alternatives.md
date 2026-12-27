@@ -49,7 +49,7 @@ La matrice complète à 12 critères (taux d'erreur, RGPD, personnalisation, pri
 Cap est un CAPTCHA open source (Apache 2.0) et auto-hébergé, qui rend l'automatisation coûteuse au lieu de deviner qui est humain. L'utilisateur coche une case ; un défi de preuve de travail s'exécute silencieusement dans son navigateur pendant que des [défis d'instrumentation](./instrumentation.md) vérifient qu'il s'agit bien d'un véritable navigateur.
 
 - **Idéal pour :** les équipes qui veulent un contrôle total, une vraie confidentialité, et aucune facture quel que soit le volume de trafic.
-- **Points forts :** deux couches de vérification indépendantes (PoW et instrumentation), widget d'environ 20 Ko, difficulté que vous réglez par clé de site et que des règles augmentent pour le trafic suspect, API `/siteverify` compatible reCAPTCHA, tableau de bord avec gestion multi-clés, fonctionne dans Brave, Librewolf et le Navigateur Tor.
+- **Points forts :** deux couches de vérification indépendantes (PoW et instrumentation), widget d'environ 25 Ko, difficulté que vous réglez par clé de site et que des règles augmentent pour le trafic suspect, API `/siteverify` compatible reCAPTCHA, tableau de bord avec gestion multi-clés, fonctionne dans Brave, Librewolf et le Navigateur Tor.
 - **Contreparties :** c'est vous qui l'hébergez (un conteneur Docker plus Valkey ; un VPS à 5 $ suffit à la plupart des sites). Si vous refusez de faire tourner le moindre service backend, une option gérée conviendra mieux.
 - **Vie privée :** pas de cookies, pas de fingerprinting, aucun appel tiers. Les données ne quittent jamais vos serveurs. Voir [Conformité](./compliance.md).
 
@@ -112,7 +112,7 @@ Le titulaire du marché, signé Google, en versions v2 (« Je ne suis pas un rob
 
 - **Idéal pour :** les stacks déjà profondément installés dans l'écosystème Google.
 - **Points forts :** omniprésent, familier, gratuit pour des volumes modérés.
-- **Contreparties :** envoie des données utilisateur à Google, client de plus de 500 Ko, les puzzles de la v2 deviennent de plus en plus faciles pour l'IA et difficiles pour les humains, la v3 pénalise silencieusement les utilisateurs de VPN et de navigateurs axés sur la vie privée, et l'offre Enterprise est facturée à l'évaluation.
+- **Contreparties :** envoie des données utilisateur à Google, client de environ 360 Ko, les puzzles de la v2 deviennent de plus en plus faciles pour l'IA et difficiles pour les humains, la v3 pénalise silencieusement les utilisateurs de VPN et de navigateurs axés sur la vie privée, et l'offre Enterprise est facturée à l'évaluation.
 
 [Comparatif complet : Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Guide de migration →](./alternatives/migrate-from-recaptcha.md)
 

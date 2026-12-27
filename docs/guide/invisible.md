@@ -17,7 +17,7 @@ const cap = new Cap({ apiEndpoint: "https://cap.example.com/<site-key>/" });
 const { token } = await cap.solve();
 ```
 
-With the CDN script, `Cap` is a global and needs no import. Send the token along with your request, and have your server [verify it](./index.md#_3-verify-the-token) the same way it would a form submission.
+With the CDN script, `Cap` is a global and needs no import. In an app that renders on the server, [load the package after the page mounts](./widget.md#server-rendering) and create the instance there. Send the token along with your request, and have your server [verify it](./index.md#_3-verify-the-token) the same way it would a form submission.
 
 An invisible widget does all of its work when you call `solve()`, so the call takes as long as the whole solve. If you know the visitor will need a token soon, call `solve()` early and keep the promise. Calling it again during a solve returns the same result, and calling it while the instance holds a token resolves to that token.
 
@@ -35,7 +35,7 @@ try {
 
 ## Behavior scoring {#keys-with-behavior-scoring}
 
-Invisible solves have no click on a widget, so [behavior scoring](./instrumentation.md#behavior-scoring) gives them the verdict `no_interaction`. On a key that blocks on behavior and [requires a click or key press](./instrumentation.md#require-a-click-or-key-press), they fail with `behavior_no_interaction`.
+Invisible solves have no click on a widget, so [behavior scoring](./instrumentation.md#behavior-scoring) gives them the verdict `no_interaction`. On a key that blocks on behavior and [requires a click or key press](./instrumentation.md#require-a-click-or-key-press), `solve()` rejects with `invalid_solution`, and capd records the event as `behavior_no_interaction`.
 
 ## API
 
@@ -58,7 +58,7 @@ const cap = new Cap({
 });
 ```
 
-Without `element`, Cap creates a hidden `<cap-widget>`, adds it to the page and turns its haptics off. Pass an existing `<cap-widget>` as `element` to drive that one instead.
+Without `element`, Cap creates a hidden `<cap-widget>`, adds it to the page and turns its haptics off. The hidden widget stays on the page until you call `cap.widget.remove()`, so create one instance and reuse it. Pass an existing `<cap-widget>` as `element` to drive that one instead.
 
 ### Methods and properties
 
@@ -66,7 +66,7 @@ Without `element`, Cap creates a hidden `<cap-widget>`, adds it to the page and 
 | --- | --- |
 | `cap.solve(options?)` | Fetches and solves a challenge. Resolves to `{ success, token }`. `options.action` overrides the [action](./index.md#actions) for this call only, so one instance can serve several forms. A held token is only reused for the same action. |
 | `cap.token` | The token from the last solve, or `null`. |
-| `cap.reset()` | Clears the token. |
+| `cap.reset()` | Clears the token and cancels a solve that's still running. The canceled `solve()` promise rejects. |
 | `cap.widget` | The `<cap-widget>` element behind the instance. |
 | `cap.addEventListener(type, listener)` | Listens for the widget's [events](./widget.md#events). |
 

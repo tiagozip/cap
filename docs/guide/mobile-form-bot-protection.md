@@ -39,20 +39,19 @@ Several things that are minor on a desktop get worse on a phone:
 ## Cap on mobile forms
 
 - **One tap, then progress.** The visitor taps a checkbox, and a progress percentage fills while the proof of work runs in the browser. There are no images and no typing, and the keyboard stays open. In [floating](./floating.md) or [invisible](./invisible.md) mode nothing is visible until the form is submitted.
-- **A small widget.** The widget is one web component with no framework dependency, and its script is about 20 KB gzipped. The [benchmark](./benchmark.md) measures solving on your own device.
+- **A small widget.** The widget is one web component with no framework dependency, and its script is about 25 KB gzipped. The [benchmark](./benchmark.md) measures solving on your own device.
 - **No privacy penalty.** Cap doesn't treat carrier NAT, an Instagram in-app browser or Safari's tracking prevention as suspicious. The proof of work is the same computation for everyone.
 - **A difficulty you set.** You set it per site key in [capd](./capd/options.md), for example lower on checkout and higher on signup.
 - **Instrumentation.** [Instrumentation challenges](./instrumentation.md) check for a real browser and catch headless automation that the proof of work alone wouldn't, without profiling the visitor.
 
-Proof of work costs CPU time, and low-end phones solve it more slowly than desktops. At the default difficulty, a solve takes [about a second on a desktop and 1 to 2 seconds on recent phones](./hashwx.md#cost). You can lower the difficulty for slower devices, the widget shows progress while it works, and the visitor solves once per form rather than once per page.
+Proof of work costs CPU time, and low-end phones solve it more slowly than desktops. At the default difficulty, a solve takes [about half a second on a desktop and 1 to 2 seconds on recent phones](./hashwx.md#cost). You can lower the difficulty for slower devices, the widget shows progress while it works, and the visitor solves once per form rather than once per page.
 
 ## Mobile comparison
 
-- **reCAPTCHA v2 and hCaptcha** fall back to image grids, which are hardest to use on a phone. More detail is in [Cap vs reCAPTCHA](./alternatives/recaptcha.md) and [Cap vs hCaptcha](./alternatives/hcaptcha.md).
-- **reCAPTCHA v3** is invisible but score-based, and the weaker signals on phones, such as shared carrier IP addresses and in-app browsers, can lower scores without you seeing why.
-- **Turnstile** is invisible and light, but it relies on fingerprinting, so privacy features in mobile Safari and in-app browsers can cause errors, and you can't override its verdict. More detail is in [Cap vs Turnstile](./alternatives/turnstile.md).
-- **FriendlyCaptcha** uses proof of work like Cap, so it behaves similarly on phones, but it is hosted, priced by request quota and has no second check. More detail is in [Cap vs FriendlyCaptcha](./alternatives/friendlycaptcha.md).
-- **SilentShield** analyzes mouse, keyboard and scroll patterns, and on touch devices those signals are fewer and different. It is also a closed, quota-priced service. More detail is in [Cap vs SilentShield](./alternatives/silentshield.md).
+- **[reCAPTCHA v2](./alternatives/recaptcha.md) and [hCaptcha](./alternatives/hcaptcha.md)** fall back to image grids, which are hardest to use on a phone. Both have SDKs for native apps, which Cap doesn't.
+- **reCAPTCHA v3 and [Turnstile](./alternatives/turnstile.md)** are invisible for most visitors, but shared carrier IP addresses, in-app browsers and privacy features in mobile Safari weaken the signals they judge by, and you can't override a wrong guess.
+- **[FriendlyCaptcha](./alternatives/friendlycaptcha.md) and [ALTCHA](./alternatives/altcha.md)** use proof of work like Cap, so they behave similarly on phones.
+- **[SilentShield](./alternatives/silentshield.md)** scores touch gestures, typing and scrolling, and a phone gives it fewer signals than a mouse and keyboard.
 
 ## Implementation notes
 
@@ -88,4 +87,4 @@ The ones without visual puzzles: Cap, Turnstile, FriendlyCaptcha, ALTCHA and Sil
 - [CAPTCHA and conversion rate](./captcha-conversion-rate.md)
 - [Best CAPTCHA alternatives in 2026](./best-captcha-alternatives.md)
 - [Live demo](./demo.md)
-- [Effectiveness](./effectiveness.md)
+- [How Cap works](./workings.md)

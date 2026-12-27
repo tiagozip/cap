@@ -35,7 +35,30 @@ const addEsc = () => {
   bar.append(esc);
 };
 
+const EXCERPT_LINE = 19;
+
+const snapExcerpt = ({ target }) => {
+  if (!target.classList?.contains("excerpt")) return;
+  const top = Math.floor(target.scrollTop / EXCERPT_LINE) * EXCERPT_LINE;
+  if (target.scrollTop !== top) target.scrollTop = top;
+};
+
+let warmed = false;
+
+const warmSearch = async ({ target }) => {
+  if (warmed || !target.closest?.(".DocSearch-Button")) return;
+  warmed = true;
+  import("vitepress/dist/client/theme-default/components/VPLocalSearchBox.vue").catch(() => {});
+  try {
+    const { default: indexes } = await import("@localSearchIndex");
+    await (indexes[location.pathname.split("/")[1]] ?? indexes.root)?.();
+  } catch {}
+};
+
 export const morphSearch = () => {
+  for (const name of ["pointerover", "focusin", "touchstart"])
+    document.addEventListener(name, warmSearch, { passive: true });
+  document.addEventListener("scroll", snapExcerpt, true);
   new MutationObserver(addEsc).observe(document.body, { childList: true });
   if (!document.startViewTransition) return;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -66,7 +89,7 @@ export const morphSearch = () => {
             borderRadius: open ? [corner, "24px"] : ["24px", corner],
           },
           {
-            duration: 280,
+            duration: 200,
             easing: "cubic-bezier(0.2, 0.9, 0.3, 1)",
             fill: "both",
             pseudoElement: "::view-transition-group(search)",

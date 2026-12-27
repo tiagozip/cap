@@ -11,8 +11,8 @@
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {
-    "capjs-core": "^0.1.0",
-    "elysia": "^1.4.29",
-    "lightningcss": "^1.31.1"
+    "capjs-core": "^0.1.27",
+    "elysia": "^1.4.34",
+    "lightningcss": "^1.33.0"
   }
 }

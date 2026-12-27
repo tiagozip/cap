@@ -3,7 +3,7 @@ title: "移动端表单的 CAPTCHA：告别谜题"
 description: "如何在不使用图片谜题的情况下拦截移动端表单的机器人：移动端友好的 CAPTCHA 需要什么，以及 Cap 一次点按的工作量证明如何胜任。欢迎试用在线演示。"
 faq:
   - q: 移动端表单用什么 CAPTCHA 最好？
-    a: "永远不会显示谜题、也永远不会误判的那种。Cap 的复选框加工作量证明模型是确定性的、约 20 KB，并且为触屏优先设计。"
+    a: "永远不会显示谜题、也永远不会误判的那种。Cap 的复选框加工作量证明模型是确定性的、约 25 KB，并且为触屏优先设计。"
   - q: 如何阻止移动端表单的垃圾信息？
     a: "施加成本，而不是提问。工作量证明让每次提交对大规模运作的机器人来说计算成本高昂，而对人类来说只是轻点一下。"
   - q: 隐形 CAPTCHA 在移动端更好吗？
@@ -26,7 +26,7 @@ faq:
 - **键盘和自动填充被打断。** 表单中途弹出的挑战会让键盘收起、打断自动填充流程、让用户丢失填写进度。
 - **"隐形"系统的信号更弱。** 指纹和行为系统依赖鼠标移动和稳定的网络身份。移动端没有鼠标，有大量运营商级 NAT（成千上万的用户共用一个 IP），Safari 还有激进的跟踪保护。信号越少，猜错越多，而猜错就意味着谜题或拦截。
 - **WebView。** 相当大比例的移动流量来自应用内浏览器（Instagram、TikTok、Gmail），在基于指纹的系统看来它们都很"可疑"。
-- **带宽和电量。** 在中端手机上用蜂窝网络加载一个 500 KB 以上的 CAPTCHA 脚本，是在用户还没输入任何内容之前就产生的实打实的开销。
+- **带宽和电量。** 在中端手机上用蜂窝网络加载一个 约 360 KB 的 CAPTCHA 脚本，是在用户还没输入任何内容之前就产生的实打实的开销。
 
 ## 移动端友好的机器人防护需要什么
 
@@ -39,7 +39,7 @@ faq:
 ## Cap 在移动端表单上如何工作
 
 - **点按一次，然后看进度。** 用户点按复选框；工作量证明在浏览器中运行，进度百分比随之增长。没有图片，没有输入，键盘不会被收起。在[浮动模式](./floating.md)或[隐形模式](./invisible.md)下，提交之前什么都看不到。
-- **约 20 KB 的验证组件。** 一个 Web Component，无框架依赖，蜂窝网络下加载成本低。见[基准测试](./benchmark.md)。
+- **约 25 KB 的验证组件。** 一个 Web Component，无框架依赖，蜂窝网络下加载成本低。见[基准测试](./benchmark.md)。
 - **没有指纹惩罚。** Cap 不在乎访客是否位于运营商 NAT 之后、是否在 Instagram 的 WebView 里、是否用着开启跟踪保护的 iOS Safari。工作量证明对每个人都是同一份计算。
 - **难度由你调节。** 在 [capd](./capd/options.md) 中按站点密钥设置：面向中端安卓设备的消费者结账流量调轻一些，容易被滥用的注册端点调重一些。
 - **Instrumentation 依然生效。** [Instrumentation 质询](./instrumentation.md)验证运行环境是真实浏览器，捕获仅靠 PoW 抓不住的无头自动化，同时不对人类做任何画像。
@@ -48,7 +48,7 @@ faq:
 
 ## 各方案在移动端的表现
 
-- **reCAPTCHA v2 / hCaptcha：** 图片网格是移动端最糟糕的体验，而两者都会回退到它。reCAPTCHA 的客户端还重达 500 KB 以上。[Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha：** 图片网格是移动端最糟糕的体验，而两者都会回退到它。reCAPTCHA 的客户端还重达约 360 KB。[Cap vs reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3：** 隐形，但基于评分，而移动端薄弱的信号（NAT、WebView）会拉低分数且无处申诉。
 - **Turnstile：** 隐形且轻量，但由指纹驱动；移动版 Safari 和 WebView 中的隐私功能是众所周知的报错来源，而且你无法推翻它的裁决。[Cap vs Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha：** 和 Cap 一样是 PoW，机制上在移动端没有问题，但它是托管服务、按配额计费，且只有 PoW。[Cap vs FriendlyCaptcha →](./alternatives/friendlycaptcha.md)
@@ -65,7 +65,7 @@ faq:
 
 ### 移动端表单用什么 CAPTCHA 最好？
 
-永远不会显示谜题、也永远不会误判的那种。Cap 的复选框加工作量证明模型是确定性的、约 20 KB，并且为触屏优先设计。
+永远不会显示谜题、也永远不会误判的那种。Cap 的复选框加工作量证明模型是确定性的、约 25 KB，并且为触屏优先设计。
 
 ### 如何阻止移动端表单的垃圾信息？
 
