@@ -63,7 +63,7 @@ Cap est le meilleur choix pour les équipes qui veulent un CAPTCHA open source e
 
 - Les deux évitent totalement les puzzles d'images : pas de feux, pas de passages piétons, pas de texte déformé.
 - Les deux sont conçus avec le RGPD en tête et ne posent aucun cookie de pistage.
-- Les deux livrent un client léger (SilentShield annonce moins de 10 Ko, le widget de Cap fait environ 20 Ko).
+- Les deux livrent un client léger (SilentShield annonce moins de 10 Ko, le widget de Cap fait environ 25 Ko).
 - Les deux visent une expérience quasi invisible pour les utilisateurs légitimes.
 
 ## Vie privée et contrôle des données

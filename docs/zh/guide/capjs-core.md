@@ -94,7 +94,7 @@ return await generateChallenge(SECRET, {
 | 选项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `hashwxDifficulty` | `1_000_000` | 每次求解预期计算的哈希总数，涵盖所有子质询。 |
-| `hashwxChallengeCount` | `4` | 将难度拆分成的子质询数量。数量越多，求解时间的随机性越小。见[客户端开销](./hashwx.md#成本)。 |
+| `hashwxChallengeCount` | `4` | 将难度拆分成的子质询数量。数量越多，求解时间的随机性越小。见[客户端开销](./hashwx.md#cost)。 |
 | `hashwxNoncesPerHash` | `65_536` | 每个生成的哈希函数覆盖的 nonce 数量。 |
 
 HashWX 不需要密钥或配置。第一次验证会编译一个小型 WebAssembly 模块，你可以在启动时调用 `await hashwxReady()` 提前完成编译。
@@ -114,9 +114,14 @@ setHashwxModule(hashwxModule);
 
 ::: code-group
 
-```js [Redis]
+```js [ioredis]
 const consumeNonce = async (sig, ttlMs) =>
-  (await redis.set(`cap:${sig}`, "1", "NX", "PX", ttlMs)) === "OK";
+  (await redis.set(`cap:${sig}`, "1", "PX", ttlMs, "NX")) === "OK";
+```
+
+```js [node-redis]
+const consumeNonce = async (sig, ttlMs) =>
+  (await redis.set(`cap:${sig}`, "1", { NX: true, PX: ttlMs })) === "OK";
 ```
 
 ```js [Workers KV]

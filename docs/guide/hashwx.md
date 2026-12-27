@@ -1,21 +1,25 @@
 ---
 outline: [2, 3]
-description: "How HashWX, Cap's default proof of work, generates a hash function per block of nonces, what it costs on servers, browsers and phones, and its limits."
+description: "How HashWX, the computation behind Cap's default challenge, keeps graphics cards from getting ahead, and what it costs on servers, browsers and phones."
 ---
 
 # HashWX
 
-[HashWX](https://github.com/tevador/hashwx), designed by tevador, is Cap's default proof of work. On HashWX, a GPU is about 2 times faster than a CPU, against about 150 times on SHA-256. An attacker with graphics cards pays close to the same per solve as a visitor with a laptop.
+HashWX is the computation a visitor's browser does to pass a Cap challenge. With SHA-256, a common choice for this, a GPU is about 150 times faster than a CPU. On [HashWX](https://github.com/tevador/hashwx), designed by tevador, it's only about 2 times faster, so an attacker with graphics cards pays close to the same per solve as a visitor with a laptop.
+
+A solve takes about 0.5 seconds in desktop Chrome and 1 to 2.5 seconds at the median on the [phones tested](#phones).
 
 ## Algorithm
 
+A challenge is a random value and a difficulty `d`. The browser tries one number after another, called nonces, until the hash of one of them is low enough, which takes `d` tries on average. The server then checks the winning number with a single hash. This is known as proof of work.
+
 SHA-256 is one fixed function, which a GPU runs on thousands of lanes at once. HashWX generates a new hash function for every 65,536 nonces by default. Each one is a short program of integer operations and branches, which a CPU runs well and a GPU runs poorly.
 
-A challenge is a random value and a difficulty `d`. A solver tries `d` nonces on average, and the server checks a solution by running the function once per sub-challenge.
+<HashwxBlocks />
 
 ## Comparison with SHA-256
 
-For bot protection, the number to watch is how many challenges an attacker clears per hour. These are hash rates on a desktop CPU and a consumer GPU:
+These are hash rates on a desktop CPU and a consumer GPU, in millions of hashes per second (MH/s). An attacker's rate decides how many challenges they clear per hour:
 
 | Algorithm | CPU, Ryzen 3700X, 16 threads | GPU, RTX 5060 Ti | GPU advantage |
 | --------- | ---------------------------: | ---------------: | ------------: |
@@ -28,7 +32,7 @@ SHA-256 is still available, and it is the only option in [browsers without WebAs
 
 ### On your server
 
-These are server times per challenge on one Apple M3 core, the median of 200 mints and 40 verifications:
+Minting is creating a challenge. These are server times per challenge on one Apple M3 core, the median of 200 mints and 40 verifications:
 
 | Protocol                               |  Mint | Verify |  Total |
 | -------------------------------------- | ----: | -----: | -----: |
@@ -36,7 +40,7 @@ These are server times per challenge on one Apple M3 core, the median of 200 min
 | HashWX, 4 sub-challenges (default)     | 20 µs | 129 µs | 149 µs |
 | SHA-256, 50 challenges at difficulty 4 |  4 µs |  83 µs |  87 µs |
 
-Difficulty doesn't change these numbers, because verifying is one hash per sub-challenge.
+Difficulty doesn't change these numbers, because the server verifies each sub-challenge with one hash. Cap splits a challenge into [4 sub-challenges](#on-the-visitor-s-device) by default.
 
 ### On the visitor's device
 
@@ -47,10 +51,10 @@ This table compares the two, measured through the widget in Chrome on an 8-core 
 |               | 1 challenge, d = 1,330,000 | 4 sub-challenges, d = 1,000,000 |
 | ------------- | -------------------------: | ------------------------------: |
 | Median        |                     536 ms |                          490 ms |
-| p90           |                    1447 ms |                          778 ms |
+| 9 in 10 finish within |                    1447 ms |                          778 ms |
 | Slowest of 72 |                    2378 ms |                         1490 ms |
 
-The right column is the default. Against a capd key, which adds network round trips and instrumentation, the median was 578 ms and the p90 was 0.9 seconds.
+The right column is the default. Against a capd key, which adds network round trips and instrumentation, the median was 578 ms, and 9 in 10 solves finished within 0.9 seconds.
 
 ### Desktop browsers
 
@@ -89,11 +93,11 @@ HashWX needs WebAssembly, and on iPhones it needs iOS 15 or newer.
 
 Solve time scales linearly with difficulty. The default is 1,000,000, and 500,000 roughly halves the solving part of the times above. If most of your traffic comes from phones, start lower than the default.
 
-In capd, set the difficulty per key on the **Protection** page, between 50,000 and 5,000,000. In the core library, pass `hashwxDifficulty` to `generateChallenge`, as shown in the [core library reference](./capjs-core.md#format-2-hashwx).
+In capd, set the difficulty per key on the **Protection** page, between 50,000 and 22,500,000. The highest setting takes about 15 seconds on a laptop and 40 seconds on a phone. In the core library, pass `hashwxDifficulty` to `generateChallenge`, as shown in the [core library reference](./capjs-core.md#format-2-hashwx).
 
 ## Browsers without WebAssembly
 
-Safari in Lockdown Mode has no WebAssembly, and a page whose Content Security Policy leaves out `'wasm-unsafe-eval'` can't compile it. Those browsers can't solve HashWX. You can let them in two ways:
+Safari in Lockdown Mode has no WebAssembly, Tor Browser turns it off at its Safer and Safest levels, and a page whose Content Security Policy leaves out `'wasm-unsafe-eval'` can't compile it. Those browsers can't solve HashWX. You can let them in two ways:
 
 | Option | Effect |
 | --- | --- |
@@ -108,4 +112,8 @@ An FPGA or ASIC built for HashWX would beat a CPU, but designing one costs milli
 
 A botnet spreads the work across many machines. Botnets built from cameras and routers solve HashWX slowly.
 
-A server can solve HashWX as well as a browser can. Pair it with [instrumentation](./instrumentation.md) so that each solve also needs a real browser.
+A server can solve HashWX as well as a browser can. Pair it with the [browser check](./instrumentation.md) so that each solve also needs a real browser.
+
+<script setup>
+import HashwxBlocks from "../.vitepress/diagrams/HashwxBlocks.vue";
+</script>

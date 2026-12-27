@@ -12,7 +12,7 @@ sidebar: false
 
 Cap is bot protection you can read, audit, and self-host:
 
-- A **~20 KB widget** that renders a single checkbox instead of image puzzles.
+- A **~25 KB widget** that renders a single checkbox instead of image puzzles.
 - **capd**, a server that ships as one Docker container with a dashboard and multi-site-key support.
 - **A server library**, `capjs-core`, for running challenges inside your own backend, plus [community ports](./guide/community.md) to other languages. Any language can verify a token with one POST to `/siteverify`, and [Cap Gate](./guide/gate/other-languages.md) has clients for Go, Rust, Python, PHP, Ruby, Java, .NET and WordPress.
 - A **siteverify API compatible with reCAPTCHA and hCaptcha**, so migrating is mostly a URL swap.
@@ -37,7 +37,7 @@ All three are free and self-hosted. Cap is the one with a server, a dashboard an
 | Server and dashboard | Yes, capd | No, libraries for your backend | Yes, needs Postgres or MariaDB |
 | Checks | Adaptive proof of work (GPU-resistant) and instrumentation | Proof of work | Proof of work |
 | Adaptive difficulty | Free | **Paid** (Cloud and Sentinel) | Yes |
-| Cookies and tracking | None | None | No tracking |
+| Cookies and tracking | None | None | None |
 
 Read the full comparisons for [ALTCHA](./guide/alternatives/altcha.md) and [mCaptcha](./guide/alternatives/mcaptcha.md).
 

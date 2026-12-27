@@ -21,7 +21,7 @@ Si votre site ne dépend pas déjà de Google pour l'analytique ou la connexion,
 
 - **Vie privée.** reCAPTCHA charge des scripts depuis `google.com` et transmet des signaux utilisateur à Google. Cap tourne entièrement sur votre infrastructure et n'ajoute aucun élément tiers à votre page.
 - **Aucun puzzle visuel.** reCAPTCHA v2 plonge régulièrement les utilisateurs dans des puzzles de feux, de bornes à incendie et de passages piétons. Ils deviennent de plus en plus faciles pour les solveurs IA et de plus en plus difficiles pour les humains, surtout sur mobile ou pour les utilisateurs de VPN et de navigateurs axés sur la vie privée.
-- **Poids du bundle.** Le client de reCAPTCHA pèse plus de 500 Ko. Le widget de Cap fait environ 20 Ko.
+- **Poids du bundle.** Le client de reCAPTCHA pèse environ 360 Ko. Le widget de Cap fait environ 25 Ko.
 - **Aucun quota.** reCAPTCHA Enterprise est facturé à l'évaluation. Cap n'a pas de frais par requête : il tourne sur un VPS à 5 $ pour la plupart des charges.
 - **Aucun blocage des utilisateurs « suspects ».** La v3 pénalise silencieusement les utilisateurs de Tor, de VPN ou de navigateurs respectueux de la vie privée. Avec Cap, c'est vous qui fixez la difficulté ; l'utilisateur a toujours un chemin possible.
 - **Open source.** Apache 2.0. Auditez, forkez, déployez.

@@ -86,7 +86,7 @@ Les fichiers compose antérieurs aux statistiques n'avaient pas de volume pour `
 Les versions antérieures hachaient les secrets de site, les clés d'API et les sessions du tableau de bord avec argon2. Cap les stocke désormais tous en SHA-256, puisque chacun est un jeton aléatoire d'au moins 240 bits, et il rejette les anciens hachages au lieu de les vérifier. Au premier démarrage après la mise à jour :
 
 - Tout le monde est déconnecté du tableau de bord. Reconnectez-vous avec `ADMIN_KEY`.
-- `/siteverify` renvoie 403 pour les clés dont le secret a été créé par une version antérieure. Leur page **Settings** l'indique. Réinitialisez le secret sous **Danger zone** et placez le nouveau dans l'environnement de votre backend.
+- `/siteverify` renvoie 403 pour les clés dont le secret a été créé par une version antérieure. Leur page **Key settings** l'indique. Réinitialisez le secret sous **Danger zone** et placez le nouveau dans l'environnement de votre backend.
 - Les clés d'API d'une version antérieure reçoivent 401. **Settings > API keys** les signale. Créez-en de nouvelles et supprimez les anciennes.
 
 Cap consigne au démarrage les identifiants des clés de site et des clés d'API qui doivent encore être traitées. Réinitialisez les secrets avant de mettre à jour les backends qui appellent `/siteverify`, car les requêtes avec l'ancien secret échouent dès le démarrage de la nouvelle image.
@@ -103,7 +103,7 @@ Le mode en direct de la page Events utilise un WebSocket sur `/server/live`. La 
 
 Chaque clé de site a son propre secret, ses statistiques et ses réglages : le protocole et la difficulté des défis, l'[instrumentation](../instrumentation.md), les limites de débit et les règles de blocage. Les nouvelles clés utilisent [HashWX](../hashwx.md) avec l'instrumentation activée.
 
-Vous pouvez à nouveau afficher ou copier le secret sous **Add Cap to your site**, sur la page **Settings** de la clé, à côté d'un extrait `.env` contenant les deux clés. La réinitialisation se trouve sous **Danger zone**. Cap le stocke chiffré avec une clé dérivée de `ADMIN_KEY`, donc une copie des seules données Valkey ne le révèle pas. Changer `ADMIN_KEY` rend les secrets stockés illisibles, réinitialisez donc le secret ensuite pour en obtenir un nouveau que vous pourrez afficher.
+Vous pouvez à nouveau afficher ou copier le secret sous **Add Cap to your site**, sur la page **Key settings** de la clé, à côté d'un extrait `.env` contenant les deux clés. La réinitialisation se trouve sous **Danger zone**. Cap le stocke chiffré avec une clé dérivée de `ADMIN_KEY`, donc une copie des seules données Valkey ne le révèle pas. Changer `ADMIN_KEY` rend les secrets stockés illisibles, réinitialisez donc le secret ensuite pour en obtenir un nouveau que vous pourrez afficher.
 
 ## Difficulté adaptative {#adaptive-difficulty}
 

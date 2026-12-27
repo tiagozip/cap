@@ -3,7 +3,7 @@ title: "CAPTCHA für mobile Formulare, ohne Rätsel"
 description: "Wie du Bots auf mobilen Formularen ohne Bilderrätsel stoppst: was ein mobiltaugliches CAPTCHA braucht und wie Caps Ein-Tipp-Proof-of-Work dazu passt. Live-Demo ausprobieren."
 faq:
   - q: Welches CAPTCHA eignet sich am besten für mobile Formulare?
-    a: "Eines, das nie ein Rätsel zeigen kann und nie fehlklassifiziert. Caps Modell aus Checkbox plus Proof-of-Work ist deterministisch, etwa 20 KB groß und auf Touch ausgelegt."
+    a: "Eines, das nie ein Rätsel zeigen kann und nie fehlklassifiziert. Caps Modell aus Checkbox plus Proof-of-Work ist deterministisch, etwa 25 KB groß und auf Touch ausgelegt."
   - q: Wie stoppe ich Spam auf mobilen Formularen?
     a: "Erlege Kosten auf, statt Fragen zu stellen. Proof-of-Work macht jede Übermittlung für Bots im großen Maßstab rechenintensiv und bleibt für Menschen ein einziger Tipp."
   - q: Sind unsichtbare CAPTCHAs auf Mobilgeräten besser?
@@ -26,7 +26,7 @@ Auf Mobilgeräten richten CAPTCHAs den größten Conversion-Schaden an:
 - **Tastatur und Autofill werden unterbrochen.** Eine Challenge, die mitten im Formular auftaucht, blendet die Tastatur aus, bricht Autofill-Abläufe und lässt den Nutzer die Position verlieren.
 - **Schwächere Signale für "unsichtbare" Systeme.** Fingerprint- und Verhaltenssysteme stützen sich auf Mausbewegung und stabile Netzwerkidentität. Mobil gibt es keine Maus, dafür massives Carrier-Grade NAT (Tausende Nutzer hinter einer IP) und aggressive Tracking-Abwehr in Safari. Weniger Signal bedeutet mehr Fehlgriffe, und Fehlgriffe werden zu Rätseln oder Blockaden.
 - **Webviews.** Ein riesiger Teil des mobilen Traffics kommt aus In-App-Browsern (Instagram, TikTok, Gmail), die für fingerprint-basierte Systeme "verdächtig" aussehen.
-- **Bandbreite und Akku.** Ein CAPTCHA-Skript über 500 KB auf einem Mittelklasse-Handy im Mobilfunknetz ist ein echter Preis, bevor der Nutzer überhaupt etwas getippt hat.
+- **Bandbreite und Akku.** Ein CAPTCHA-Skript etwa 360 KB auf einem Mittelklasse-Handy im Mobilfunknetz ist ein echter Preis, bevor der Nutzer überhaupt etwas getippt hat.
 
 ## Was mobiltauglicher Bot-Schutz braucht
 
@@ -39,7 +39,7 @@ Auf Mobilgeräten richten CAPTCHAs den größten Conversion-Schaden an:
 ## Wie Cap auf mobilen Formularen funktioniert
 
 - **Ein Tipp, dann Fortschritt.** Der Nutzer tippt eine Checkbox an; ein Fortschrittswert füllt sich, während der Proof-of-Work im Browser läuft. Keine Bilder, kein Tippen, kein Ausblenden der Tastatur. Im [Floating-](./floating.md) oder [unsichtbaren](./invisible.md) Modus ist bis zum Absenden gar nichts sichtbar.
-- **Widget mit etwa 20 KB.** Eine einzelne Web Component, keine Framework-Abhängigkeit, günstig im Mobilfunknetz. Siehe den [Benchmark](./benchmark.md).
+- **Widget mit etwa 25 KB.** Eine einzelne Web Component, keine Framework-Abhängigkeit, günstig im Mobilfunknetz. Siehe den [Benchmark](./benchmark.md).
 - **Keine Fingerprint-Strafe.** Cap ist es egal, ob der Besucher hinter Carrier-NAT sitzt, in einem Instagram-Webview steckt oder iOS Safari mit Tracking-Abwehr nutzt. Der Proof-of-Work ist für alle dieselbe Berechnung.
 - **Die Schwierigkeit gehört dir.** Stelle sie pro Site-Key in [capd](./capd/options.md) ein: leichter für Consumer-Checkout-Traffic auf Mittelklasse-Androids, schwerer für missbrauchsanfällige Anmelde-Endpunkte.
 - **Instrumentation greift weiterhin.** [Instrumentation-Challenges](./instrumentation.md) prüfen eine echte Browserumgebung und fangen Headless-Automatisierung ab, die PoW allein durchlassen würde, ohne den Menschen zu profilieren.
@@ -48,7 +48,7 @@ Ein ehrlicher Kompromiss: Proof-of-Work kostet CPU-Zeit, und schwache Handys lö
 
 ## Wie das Feld auf Mobilgeräten abschneidet
 
-- **reCAPTCHA v2 / hCaptcha:** Bildraster sind das mobile Worst-Case-Erlebnis, und beide fallen darauf zurück. reCAPTCHAs Client wiegt zudem über 500 KB. [Cap vs. reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs. hCaptcha →](./alternatives/hcaptcha.md)
+- **reCAPTCHA v2 / hCaptcha:** Bildraster sind das mobile Worst-Case-Erlebnis, und beide fallen darauf zurück. reCAPTCHAs Client wiegt zudem etwa 360 KB. [Cap vs. reCAPTCHA →](./alternatives/recaptcha.md) / [Cap vs. hCaptcha →](./alternatives/hcaptcha.md)
 - **reCAPTCHA v3:** unsichtbar, aber score-basiert, und die schwachen mobilen Signale (NAT, Webviews) drücken die Scores, ohne Einspruchsmöglichkeit.
 - **Turnstile:** unsichtbar und leicht, aber fingerprint-getrieben; Privatsphäre-Funktionen in mobilem Safari und Webviews sind bekannte Fehlerquellen, und du kannst das Urteil nicht übersteuern. [Cap vs. Turnstile →](./alternatives/turnstile.md)
 - **FriendlyCaptcha:** PoW wie Cap, mechanisch also mobil in Ordnung, aber gehostet, nach Quote bepreist und nur PoW. [Cap vs. FriendlyCaptcha →](./alternatives/friendlycaptcha.md)
@@ -65,7 +65,7 @@ Ein ehrlicher Kompromiss: Proof-of-Work kostet CPU-Zeit, und schwache Handys lö
 
 ### Welches CAPTCHA eignet sich am besten für mobile Formulare?
 
-Eines, das nie ein Rätsel zeigen kann und nie fehlklassifiziert. Caps Modell aus Checkbox plus Proof-of-Work ist deterministisch, etwa 20 KB groß und auf Touch ausgelegt.
+Eines, das nie ein Rätsel zeigen kann und nie fehlklassifiziert. Caps Modell aus Checkbox plus Proof-of-Work ist deterministisch, etwa 25 KB groß und auf Touch ausgelegt.
 
 ### Wie stoppe ich Spam auf mobilen Formularen?
 

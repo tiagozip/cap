@@ -40,7 +40,7 @@ Mehrere kommerzielle CAPTCHAs stellen ihre Client-Integrationen quelloffen und b
 
 ### Cap
 
-Cap ist ein vollständiger Open-Source-CAPTCHA-Stack unter Apache 2.0: ein Widget als Web Component mit etwa 20 KB plus [capd](./capd/index.md), ein kleines Docker-Deployment (ein Container plus Valkey) mit REST-API, einem Dashboard zur Verwaltung mehrerer Site-Keys und einem `/siteverify`-Endpunkt, der zur API-Form von reCAPTCHA kompatibel ist.
+Cap ist ein vollständiger Open-Source-CAPTCHA-Stack unter Apache 2.0: ein Widget als Web Component mit etwa 25 KB plus [capd](./capd/index.md), ein kleines Docker-Deployment (ein Container plus Valkey) mit REST-API, einem Dashboard zur Verwaltung mehrerer Site-Keys und einem `/siteverify`-Endpunkt, der zur API-Form von reCAPTCHA kompatibel ist.
 
 Der Schutz kommt aus zwei unabhängigen Ebenen: GPU-resistentem [HashWX-Proof-of-Work](./hashwx.md) und dynamischen [Instrumentation-Challenges](./instrumentation.md), die prüfen, dass die Umgebung ein echter Browser ist. Eine Ebene zu überwinden überwindet die andere nicht.
 
@@ -81,7 +81,7 @@ Anubis ist eine quelloffene Proof-of-Work-*Scraper-Mauer*: Sie riegelt eine ganz
 | Geltungsbereich | Pro Aktion (Formulare, APIs) | Pro Aktion | Pro Aktion | Ganze Website |
 | Selbst gehosteter Server plus Dashboard | ✅ | ❌ | ✅ | ❌ |
 | reCAPTCHA-kompatibles siteverify | ✅ | ❌ | ❌ | ❌ |
-| Widget-Größe | ~20 KB | ~34 KB | größer | entfällt (transparent) |
+| Widget-Größe | ~25 KB | ~34 KB | größer | entfällt (transparent) |
 | GPU-resistente PoW-Option | ✅ [HashWX](./hashwx.md) | ❌ | ❌ | ❌ |
 
 ## Wie du wählst

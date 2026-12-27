@@ -1,6 +1,8 @@
 import { createApp, h, ref } from "vue";
 import CopyCheck from "./components/CopyCheck.vue";
 import { shine } from "./copyShine.js";
+import { placeRowLinks } from "./rowLinks.js";
+import { choose, restoreGroups } from "./tabMemory.js";
 
 const place = (tabs) => {
   const label = tabs.querySelector("input:checked + label");
@@ -15,13 +17,17 @@ const place = (tabs) => {
   indicator.style.transform = `translateX(${label.offsetLeft + 8}px)`;
 };
 
+let icons = 0;
+
 const morphCopy = (button) => {
   button.dataset.morph = "";
   const copied = ref(false);
   const host = document.createElement("span");
   host.className = "copy-morph";
   button.append(host);
-  createApp({ render: () => h(CopyCheck, { copied: copied.value, size: 16, strokeWidth: 1.6 }) }).mount(host);
+  const icon = createApp({ render: () => h(CopyCheck, { copied: copied.value, size: 16, strokeWidth: 1.6 }) });
+  icon.config.idPrefix = `copy-${icons++}`;
+  icon.mount(host);
   new MutationObserver(() => {
     const now = button.classList.contains("copied");
     if (now && !copied.value) shine(button.parentElement);
@@ -53,10 +59,12 @@ const markOutput = (block) => {
 const copied = new WeakMap();
 
 export const placeAll = () => {
+  restoreGroups();
   for (const tabs of document.querySelectorAll(".vp-code-group .tabs")) place(tabs);
   for (const block of document.querySelectorAll(".vp-doc div[class*='language-']:not([data-prompt])")) markOutput(block);
   for (const button of document.querySelectorAll(".vp-doc [class*='language-'] > button.copy:not([data-morph])"))
     morphCopy(button);
+  placeRowLinks();
 };
 
 export const watchCodeGroups = () => {
@@ -88,6 +96,8 @@ export const watchCodeGroups = () => {
       const tabs = event.target.closest?.(".vp-code-group .tabs");
       if (!tabs) return;
       tabs.parentElement.classList.add("touched");
+      const label = tabs.querySelector("input:checked + label")?.textContent;
+      if (label) choose(label, tabs).then(placeAll);
       requestAnimationFrame(() => {
         place(tabs);
         tabs.querySelector("input:checked + label")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -104,7 +114,11 @@ export const watchCodeGroups = () => {
       placeAll();
     });
   };
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  const placed = "[class*='language-'], tr[id], code[id]";
+  new MutationObserver((records) => {
+    const added = records.flatMap(({ addedNodes }) => [...addedNodes]);
+    if (added.some((node) => node.nodeType === 1 && (node.matches(placed) || node.querySelector(placed)))) schedule();
+  }).observe(document.body, { childList: true, subtree: true });
   window.addEventListener("resize", schedule);
   document.fonts?.ready.then(schedule);
   schedule();

@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, useId } from "vue";
+import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
+import { choose, chosen, preferred } from "../tabMemory.js";
 
 const props = defineProps({ labels: { type: String, required: true } });
 const tabs = computed(() =>
@@ -23,21 +24,33 @@ const place = () => {
 const select = async (index) => {
   touched.value = true;
   active.value = index;
-  await nextTick();
+  await choose(tabs.value[index].name, bar.value);
   place();
   bar.value.children[index].scrollIntoView({ block: "nearest", inline: "nearest" });
 };
 
 const move = (event, index) => {
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-  if (!step) return;
-  const next = (index + step + tabs.value.length) % tabs.value.length;
+  const last = tabs.value.length - 1;
+  const next = { ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1, Home: 0, End: last }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
   select(next);
   bar.value.children[next].focus();
 };
 
+const restore = async () => {
+  const index = preferred(tabs.value.map(({ name }) => name));
+  if (index < 0 || index === active.value) return;
+  active.value = index;
+  await nextTick();
+  place();
+};
+
+watch(chosen, restore);
+
 onMounted(() => {
   place();
+  restore();
   document.fonts?.ready.then(place);
 });
 </script>
@@ -69,6 +82,7 @@ onMounted(() => {
       :key="tab.slot"
       :id="`${id}-panel-${i}`"
       class="doc-tabs-panel"
+      :data-label="tab.name"
       role="tabpanel"
       :aria-labelledby="`${id}-tab-${i}`"
     >
@@ -79,8 +93,9 @@ onMounted(() => {
 
 <style scoped>
 .doc-tabs {
-  margin: 16px 0;
-  border-radius: 10px;
+  margin: 22px 0;
+  border-radius: 14px;
+  corner-shape: squircle;
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 
@@ -139,21 +154,45 @@ onMounted(() => {
 
 .touched .doc-tabs-indicator {
   transition:
-    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .doc-tabs-panel {
-  padding: 4px 20px;
+  --bleed: 19px;
+  display: flow-root;
+  padding: 0 20px 1px;
 }
 
 .doc-tabs-panel :deep(> :first-child) {
-  margin-top: 16px;
+  margin-top: 18px;
 }
 
-.doc-tabs-panel :deep(div[class*="language-"]),
 .doc-tabs-panel :deep(.vp-code-group) {
   margin-inline: 0;
+}
+
+.doc-tabs-panel :deep(> div[class*="language-"]) {
+  margin-inline: calc(var(--bleed) * -1);
+  border-radius: 0;
+  box-shadow:
+    inset 0 1px var(--edge),
+    inset 0 -1px var(--edge);
+}
+
+.doc-tabs-panel :deep(> div[class*="language-"]:first-child) {
+  margin-top: 0;
+  box-shadow: inset 0 -1px var(--edge);
+}
+
+.doc-tabs-panel :deep(> div[class*="language-"]:last-child) {
+  margin-bottom: 0;
+  border-radius: 0 0 13px 13px;
+  box-shadow: inset 0 1px var(--edge);
+}
+
+.doc-tabs-panel :deep(> div[class*="language-"]:only-child) {
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -170,7 +209,12 @@ onMounted(() => {
   }
 
   .doc-tabs-panel {
+    --bleed: 24px;
     padding-inline: 24px;
+  }
+
+  .doc-tabs-panel :deep(> div[class*="language-"]:last-child) {
+    border-radius: 0;
   }
 }
 </style>

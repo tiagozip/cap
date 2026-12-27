@@ -102,6 +102,11 @@ const track = (name, props) => {
   } catch {}
 };
 
+const trackCta = ({ target }) => {
+  const el = target.closest("[data-cta]");
+  if (el) track("cta_click", { cta: el.dataset.cta, location: el.dataset.ctaLocation });
+};
+
 const agents = [
   {
     name: "Claude Code",
@@ -193,18 +198,6 @@ onMounted(() => {
     return prevFetch ? prevFetch(url, options) : window.fetch(url, options);
   };
 
-  cleanups.push(
-    ...[...document.querySelectorAll("#homev2 [data-cta]")].map((el) => {
-      const handler = () =>
-        track("cta_click", {
-          cta: el.getAttribute("data-cta"),
-          location: el.getAttribute("data-cta-location") || "unknown",
-        });
-      el.addEventListener("click", handler);
-      return () => el.removeEventListener("click", handler);
-    }),
-  );
-
   const feats = document.querySelectorAll("#homev2 .feat");
   if (feats.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const io = new IntersectionObserver(
@@ -243,7 +236,7 @@ onMounted(() => {
     const write = (v) => els.forEach((el) => (el.textContent = v));
     try {
       const cached = sessionStorage.getItem("cap-gh-stars");
-      if (cached) write(cached);
+      if (cached) return write(cached);
       const res = await fetch("https://api.github.com/repos/tiagozip/cap", {
         headers: { Accept: "application/vnd.github+json" },
       });
@@ -270,7 +263,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div id="homev2">
+  <div id="homev2" @click="trackCta">
     <Transition name="widget-banner">
       <aside v-if="fromWidget" class="widget-banner" role="region" :aria-label="t.bannerRegionLabel">
         <div class="wrap widget-banner-wrap">
@@ -473,7 +466,6 @@ onBeforeUnmount(() => {
           <div class="frame start">
             <div class="start-copy">
               <h2>{{ t.startTitle }}</h2>
-              <p>{{ t.startBody }}</p>
               <div class="actions">
                 <a class="btn btn-primary" :href="`${lp}/guide/`" data-cta="docs" data-cta-location="cta_block">{{ t.startCta }}</a>
                 <a class="btn btn-ghost" href="https://github.com/tiagozip/cap" data-cta="github" data-cta-location="cta_block">{{ t.startGithub }}</a>
@@ -1330,75 +1322,6 @@ html.home-v2-active main.main {
   font-size: 1.0625rem;
   color: var(--text-secondary);
 }
-#homev2 .odo {
-  display: inline-flex;
-  font-family: var(--font-code);
-  letter-spacing: -0.02em;
-}
-#homev2 .odo-strip {
-  display: flex;
-  flex-direction: column;
-  transform: translateY(calc(var(--d) * -10%));
-  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-#homev2 .odo-strip span {
-  height: 1lh;
-}
-#homev2 .seg {
-  position: relative;
-  display: grid;
-  flex: none;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  padding: 2px;
-  border-radius: 8px;
-  background: #cdd6f40f;
-}
-#homev2 .seg-pill {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: calc((100% - 4px) / var(--n));
-  border-radius: 6px;
-  background: #ffffff14;
-  box-shadow:
-    inset 0 0 0 1px #ffffff0d,
-    0 1px 2px #00000059;
-  translate: calc(var(--i) * 100%) 0;
-  transition: translate 260ms var(--ease-out);
-}
-#homev2 .seg-opt {
-  position: relative;
-  height: 26px;
-  padding-inline: 10px;
-  border-radius: 6px;
-  font-size: 0.8125rem;
-  color: var(--text-faint);
-  white-space: nowrap;
-  transition: scale 160ms var(--ease-out);
-}
-#homev2 .seg-opt[aria-checked="true"],
-#homev2 .seg-opt[aria-selected="true"] {
-  color: var(--text);
-}
-#homev2 .seg-opt:active {
-  scale: 0.96;
-}
-#homev2 .seg-opt:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-@media (hover: hover) {
-  #homev2 .seg-opt:not([aria-checked="true"]):not([aria-selected="true"]):hover {
-    color: var(--text-secondary);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #homev2 .odo-strip,
-  #homev2 .seg-pill {
-    transition: none;
-  }
-}
 #homev2 .shot {
   margin-top: 56px;
 }
@@ -1734,11 +1657,6 @@ html.home-v2-active main.main {
   letter-spacing: -0.03em;
   text-wrap: balance;
 }
-#homev2 .start-copy p {
-  max-width: 26em;
-  color: var(--text-secondary);
-  text-wrap: pretty;
-}
 #homev2 .start-copy .actions {
   margin-top: 14px;
 }
@@ -1779,63 +1697,6 @@ html.home-v2-active main.main {
   margin-top: 2px;
   font-size: 0.875rem;
   color: var(--text-faint);
-}
-#homev2 .code-win {
-  min-width: 0;
-  border-radius: 14px;
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--edge);
-}
-#homev2 .code-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 44px;
-  padding-inline: 22px 8px;
-  box-shadow: inset 0 -1px var(--edge);
-  font-size: 0.8125rem;
-  color: var(--text-faint);
-}
-#homev2 .code-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding-inline: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  cursor: pointer;
-  transition: scale 200ms ease-out;
-}
-#homev2 .code-copy:active {
-  scale: 0.97;
-}
-@media (hover: hover) {
-  #homev2 .code-copy:hover {
-    background: var(--edge);
-    color: var(--text);
-  }
-}
-#homev2 .code {
-  max-width: 100%;
-  overflow-x: auto;
-  padding: 18px 20px 20px;
-  font: 0.8125rem/1.75 var(--font-code);
-  color: var(--text);
-  white-space: pre;
-}
-#homev2 .c-tag {
-  color: var(--accent);
-}
-#homev2 .c-attr {
-  color: var(--caution);
-}
-#homev2 .c-str {
-  color: var(--success);
 }
 #homev2 .foot-inner {
   display: grid;
@@ -1971,7 +1832,6 @@ html.home-v2-active main.main {
   }
 }
 @media (max-width: 760px) {
-  #homev2 .nav-extra,
   #homev2 .gh-stars-label {
     display: none;
   }

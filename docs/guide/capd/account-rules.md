@@ -1,5 +1,5 @@
 ---
-description: "Write rules on account fields, keep shared lists of accounts, domains and networks, and add connectors that check events with third-party fraud services."
+description: "Write rules on account fields, keep lists of accounts, domains and networks, and add connectors that check events with third-party fraud services."
 ---
 
 # Rules
@@ -8,11 +8,11 @@ description: "Write rules on account fields, keep shared lists of accounts, doma
 Account protection is experimental and currently in beta.
 :::
 
-A rule tells capd what to do with account events that match conditions you set. Apart from email checks set to Block, capd's built-in checks never deny, so rules are how you block, allow or ask for a code on your own terms. Rules can read shared lists, and connectors add what other fraud services know about an IP, an email or a device.
+A rule blocks, allows, flags or asks for a code on account events that match conditions you set. capd's built-in checks never deny a login on their own, so anything you want refused outright needs a rule or an email check set to Block. Rules can also read [lists](#lists) and what third-party fraud services say through [connectors](#connectors).
 
 ## Account rule fields
 
-You write rules on a key's **Protection** page, where the **About the account** group in the rule editor has fields for failures in the last day, whether the network is new, and these:
+You write account rules under **Accounts > Protection**, where the **About the account** group in the rule editor has fields for failures in the last day, whether the network is new, and these:
 
 - the takeover and abuse scores, and the account signals
 - event properties, and the [connector values](#connector-values-in-rules)
@@ -25,23 +25,76 @@ Account rules run during siteverify and report, so they can block, allow, flag o
 
 The rule that decided the verdict comes back in the account answer as `policy`, and `rules` lists every rule that matched. Your rules give [real verdicts in observe mode](./accounts.md#what-acts-in-observe-mode).
 
+## Rule order {#rule-order}
+
+capd runs a key's rules by action, whatever order you added them in. The rule on the key's own blocklist runs before everything else while its action is Block, then the other rules run in this order:
+
+| Action | When several rules match |
+| --- | --- |
+| Allow | The first match decides, and capd skips the rules after it |
+| Block | The first match decides, and capd skips the rules after it |
+| Ask for a code | One match is enough to ask |
+| Harder puzzle | The highest factor counts |
+| Flag | Every flag is added |
+
+Once an Allow rule matches, your Flag, Ask for a code and Harder puzzle rules no longer apply to that visitor. An Allow rule that needs the result of the solve, such as one on a pawprint, comes too late to stop a harder puzzle. Entries on the key's blocklist stay blocked even when an Allow rule matches them, as long as the blocklist's action is Block.
+
+### Exceptions
+
+An exception leaves some visitors out of a rule, for example an office network that everyone can use except headless browsers. The rule doesn't match when any of its exceptions does, and capd moves on to the next rule. Each exception has up to 12 conditions of its own, all of which have to match unless you set it to any.
+
+In the API, exceptions are the rule's `unless` array:
+
+```json
+{
+  "name": "Allow the office network",
+  "action": "allow",
+  "match": "all",
+  "conditions": [
+    { "field": "ip", "op": "in", "value": ["203.0.113.0/24"] }
+  ],
+  "unless": [
+    {
+      "match": "all",
+      "conditions": [
+        { "field": "browser", "op": "eq", "value": "HeadlessChrome" }
+      ]
+    }
+  ]
+}
+```
+
+Only account rules can have exceptions on account fields. An exception that needs the result of the solve, such as the interaction score, applies when the visitor redeems the solve but not when capd issues the challenge.
+
+::: tip Upgrading
+Older versions ran rules from top to bottom. If running them by action would allow or block different visitors, capd adds exceptions to those rules, so everyone it allowed or blocked before gets the same answer. It does the same for rules you send through the API.
+:::
+
+### Rules shared by a project
+
+A rule that checks an account field belongs to the project, so every key in the project runs it, and you'll find it under **Your rules** in **Accounts > Protection**. Every other rule belongs to the key you made it on and is on that key's **Protection** page.
+
+**History** on a key's **Protection** page lists every change to both kinds and marks the ones to account rules, and **History** in **Accounts > Protection** lists only the account ones. Restoring a change to the key's own rules leaves the account rules alone, and restoring a change to the account rules puts them back for every key in the project. You can do the same [through the API](./account-api.md#rules).
+
 ## Rule templates
 
-Pick **Start from a template** in a key's rules to open a ready rule in the rule editor, where you can change its numbers or conditions before you add it. The account templates are:
+Click **New rule** under **Accounts > Protection**, or on a key's **Protection** page for rules that don't check an account, and pick one under **Presets** to open it in the rule editor, where you can change its numbers, conditions or action before you add it. The account presets are:
 
-| Template | What it does |
-| --- | --- |
-| Ask for a code on throwaway signups | Asks for a code on signups from a disposable email domain |
-| Always allow VIP accounts | Allows accounts on a **VIP accounts** list, before your other rules |
-| Ask for a code from a new country after failures | Asks when a login comes from a new country after 3 failed logins in the last day |
-| Ask for a code on a new browser after failures | Asks when a login comes from a new browser on an account with 5 failed logins in the last hour |
-| Ask for a code when one IP tries many accounts | Asks when one IP has tried 10 or more accounts in the last hour |
+| Rule | What it matches | Action |
+| --- | --- | --- |
+| Disposable email signups | Signups from a disposable email domain | Ask for a code |
+| VIP accounts | Accounts on a **VIP accounts** list | Allow |
+| New country after failed logins | A login from a new country after 3 failed logins in the last day | Ask for a code |
+| New browser after failed logins | A login from a new browser on an account with 5 failed logins in the last hour | Ask for a code |
+| One IP trying many accounts | A login from an IP that has tried 10 or more accounts in the last hour | Ask for a code |
 
-None of the templates block, because a block on a per-account counter lets anyone who knows a username lock that person out.
+Avoid **Block** on the rules that count failed logins, because it lets anyone who knows a username lock that person out.
 
 ## Lists
 
-A list is a named set of accounts, devices, networks or email domains that every key on the server shares. A list does nothing until a rule checks it with the **Account, email domain or network list** field, and it can hold these kinds of entries:
+A list is a named set of entries, such as accounts, networks or countries, that belongs to one project, so only rules and custom signals in that project can use it. You find lists under **Lists** in the sidebar. A list does nothing until a rule checks it, so each list has an action you can pick when you create it or change later, and capd keeps the rule for you. The project's keys share the entries, and a list of users or email domains has one action for the whole project. For any other list, each key picks its own. The project's blocklist works the same way, so you can turn it into a list that only flags.
+
+When you create a list you choose what goes on it, or **Anything** to mix kinds. A list holds up to 100,000 entries of these kinds:
 
 | Kind | Matches |
 | --- | --- |
@@ -52,24 +105,26 @@ A list is a named set of accounts, devices, networks or email domains that every
 | `country` | A two-letter country code |
 | `ua` | Any user agent that contains the text |
 | `email_domain` | The domain after the `@` and every subdomain under it, so `example.com` also matches `mail.example.com` |
+| `origin` | The website the widget runs on and every subdomain under it, without a port |
+| `lang` | The first language the browser asks for. `pt` also matches `pt-BR` |
 
-When you paste entries as text, write an account as `account:3fa2c1d4e5f60718`, since capd reads a bare 16-character hash as a device, and write an email domain as a bare domain, `@example.com` or `domain:example.com`. If your site synced a label for an account, the list shows it next to the hash.
+When you paste entries as text, write an account as `account:3fa2c1d4e5f60718`, since capd reads a bare 16-character hash as a device, and write an email domain as a bare domain, `@example.com` or `domain:example.com`. Websites start with `site:` and languages with `lang:`. On a list made for one kind you don't need the prefix. If your site synced a label for an account, the list shows it next to the hash.
 
 Each entry can carry a note saying why it's there and an expiry, and you can manage lists from a script with the [list routes](./account-api.md#lists).
 
+When a project's only key moves to another project, its lists move with it. When one of several keys moves, the project keeps its lists, and the key takes a copy of each one its own rules check. Deleting a project deletes its lists.
+
+capd 4.1.5 and earlier shared every list across the server. The first start after you update gives each list to the project that uses it, and makes a copy for each project when several do.
+
 ## Disposable email domains
 
-capd keeps about 10,000 throwaway email providers from the [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) project as the **Disposable email domains** list, and updates it every week. To update it right away, click **Refresh** next to it under **Instance settings**, in **Shared lists**, or call `POST /server/lists/disposable`.
+capd knows about 10,000 throwaway email providers from the [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) project and downloads them again every week. An address from one of them counts as **Temporary** in the [email checks](./account-signals.md#email-checks) and adds the `disposable_email_domain` signal, which a rule can check. You can add your own domains under **Treat as temporary** in the same place. To update the domains right away, call `POST /server/lists/disposable`.
 
-::: warning
-A refresh replaces the whole list, so any edits you made to it go away. Keep your own domains on a separate list, or under **Blocked domains** in the [email checks](./account-signals.md#email-checks).
-:::
-
-The list can't keep up with temp-mail services that rotate domains, so capd also counts a domain as temporary when its mail server belongs to a known temp-mail service or already handles 3 or more listed domains, though shared mail hosts such as Google, Microsoft, Cloudflare and Mailgun never count.
+The downloaded domains can't keep up with temp-mail services that rotate them, so capd also counts a domain as temporary when its mail server belongs to a known temp-mail service or already handles 3 or more listed domains, though shared mail hosts such as Google, Microsoft, Cloudflare and Mailgun never count.
 
 ## Connectors
 
-A connector sends account events to a third-party fraud service and turns its answer into signals and values your rules can use. You add connectors per project under **Accounts > Settings**, in **Connectors**, or through the [connector routes](./account-api.md#connectors), and each one needs its own API key, which capd stores encrypted with `ADMIN_KEY` and never shows again.
+A connector sends account events to a third-party fraud service and turns its answer into signals and values your rules can use. You add connectors per project in the **Connectors** section of **Accounts > Protection**, or through the [connector routes](./account-api.md#connectors), and each one needs its own API key, which capd stores encrypted with `ADMIN_KEY` and never shows again.
 
 ### Available connectors
 
@@ -148,7 +203,7 @@ Any answer other than a 2xx with JSON counts as a failed lookup and adds nothing
 
 ### Connector signals
 
-These signals only come from connectors. They raise the scores like capd's own signals, and you can change their weights or turn them off on the **Signals** page.
+These signals only come from connectors. They raise the scores like capd's own signals, and you can change their weights or turn them off under **Checks** in **Accounts > Protection**.
 
 | Signal | When it fires | Takeover | Abuse |
 | --- | --- | --- | --- |

@@ -3,7 +3,7 @@ title: Best CAPTCHA Alternatives for 2026
 description: "CAPTCHA alternatives for 2026 compared: Cap, Turnstile, ALTCHA, FriendlyCaptcha, SilentShield, hCaptcha and reCAPTCHA on privacy, UX and cost."
 faq:
   - q: What is the best CAPTCHA alternative?
-    a: "It depends on what you need. Cap suits self-hosted, open-source protection with no fees, Turnstile suits sites already on Cloudflare, FriendlyCaptcha suits teams that want a managed EU proof-of-work vendor, and ALTCHA suits developers who want a small library."
+    a: "It depends on what you need. Cap suits self-hosted, open-source protection with no fees, Turnstile suits sites already on Cloudflare, FriendlyCaptcha suits teams that want a managed EU proof-of-work vendor, and ALTCHA suits developers who want a library inside their own backend."
   - q: What is the best open-source CAPTCHA alternative?
     a: "Cap and ALTCHA are the two most complete. Cap includes a server, a dashboard and instrumentation challenges, and ALTCHA's open-source version is a widget you connect to your own backend."
   - q: What is the best self-hosted CAPTCHA?
@@ -13,19 +13,26 @@ faq:
   - q: Which CAPTCHA alternative has the best user experience?
     a: "One without visual puzzles. Cap shows a checkbox with a progress percentage, Turnstile and SilentShield are invisible when their models trust the visitor, and hCaptcha and reCAPTCHA v2 can still show image challenges."
   - q: What is the best invisible CAPTCHA?
-    a: "Turnstile and SilentShield are invisible by default, but they rely on fingerprinting or behavioral scoring, and you can't override their decisions. Cap's floating and invisible modes hide the widget until the form is submitted and still use proof of work."
+    a: "Turnstile and SilentShield are invisible for most visitors, but they rely on fingerprinting or behavioral scoring by a model you can't inspect. Cap's floating and invisible modes hide the widget until the form is submitted and still use proof of work."
   - q: Is Cap a good alternative to reCAPTCHA?
     a: "Yes. Cap's siteverify endpoint takes the same fields as reCAPTCHA's, so code that only reads success needs a new URL and secret, and you can run both during the switch. Cap is open source, self-hosted and never shows image puzzles."
 ---
 
 # Best CAPTCHA Alternatives for 2026
 
-The right CAPTCHA alternative depends on what you need. **Cap**, an open-source, self-hosted proof-of-work CAPTCHA, suits teams that want privacy and no per-request fees. **Cloudflare Turnstile** suits sites already on Cloudflare that don't want to host anything. **FriendlyCaptcha** suits teams that want a paid, managed, EU-hosted proof-of-work service. **ALTCHA** suits developers who want a small open-source proof-of-work library and nothing else.
+Cap is the best fit if you want an open-source CAPTCHA on your own server with no fees, Cloudflare Turnstile if you want a free one with nothing to host, FriendlyCaptcha if you want a paid EU vendor, and ALTCHA if you want a library inside your own backend.
 
-Cap replaces visual puzzles with proof of work and [instrumentation challenges](./instrumentation.md), and its server runs in one Docker container next to Valkey.
+## Choosing an alternative
+
+- **You want to own it.** Cap is an open-source, self-hosted proof-of-work CAPTCHA with a dashboard and no fees at any volume.
+- **You don't want to host anything, for free.** Cloudflare Turnstile has unlimited challenges, and Cloudflare decides who passes.
+- **You want a vendor with a contract in the EU.** FriendlyCaptcha is a managed proof-of-work service, and ALTCHA sells a hosted version of its own.
+- **You want a library inside your backend.** ALTCHA has official ones for eight languages, and Cap has [capjs-core](./capjs-core.md) for JavaScript.
+- **You run WordPress, Shopware, TYPO3 or Joomla and want a plugin.** SilentShield has first-party ones, and Cap has [community plugins](./community.md#integrations) for WordPress without a quota.
+- **You need fraud analysts and risk scores.** hCaptcha Enterprise and reCAPTCHA have them.
 
 ::: tip Bias
-Cap's maintainers wrote this comparison. The criteria are listed so you can weigh them yourself, and each entry says where a competitor fits better.
+Cap's maintainers wrote this comparison. Each entry says where a competitor fits better.
 :::
 
 ## Comparison
@@ -33,14 +40,14 @@ Cap's maintainers wrote this comparison. The criteria are listed so you can weig
 | Product | Suits | Open source | Self-hosted | Privacy-first | Free at scale | UX | Bot resistance |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | **Cap** | Full control, privacy, no fees | ✅ Apache 2.0 | ✅ | ✅ | ✅ | Checkbox, no puzzles | Proof of work and instrumentation |
-| Cloudflare Turnstile | Sites on Cloudflare | ❌ | ❌ | 🟨 Fingerprinting | ✅ | Invisible, can fail on privacy browsers | Network signals |
-| ALTCHA | Small open-source library | ✅ MIT for the widget | ✅ | ✅ | ✅ | Checkbox, no puzzles | Proof of work only in the open-source version |
-| FriendlyCaptcha | Managed EU proof-of-work service | 🟨 Clients only | ❌ | ✅ | ❌ Quotas | Invisible or checkbox | Proof of work only |
+| Cloudflare Turnstile | Nothing to host, free | ❌ | ❌ | 🟨 Fingerprinting | ✅ | Invisible, can fail on privacy browsers | Network signals, browser checks and proof of work |
+| ALTCHA | Library in your backend | ✅ MIT | ✅ | ✅ | ✅ | Checkbox, no puzzles | Proof of work, with detection in the paid versions |
+| FriendlyCaptcha | Managed EU proof-of-work service | 🟨 Clients only | 🟨 Enterprise option | ✅ | ❌ Quotas | Invisible or checkbox | Proof of work and risk signals |
+| SilentShield | WordPress, managed and invisible | ❌ | ❌ | 🟨 Behavioral | ❌ 1,000 requests a month free | Invisible | Behavior scoring, proof of work for suspicious visitors |
 | hCaptcha | Enterprises that accept puzzles | ❌ | ❌ | 🟨 | 🟨 | Image puzzles | Strong, with image puzzles |
 | reCAPTCHA | Sites built on Google | ❌ | ❌ | ❌ | 🟨 | Puzzles or a risk score | Mixed |
-| SilentShield | WordPress, managed and invisible | ❌ | ❌ | 🟨 Behavioral | ❌ 500 requests a month free | Invisible | Behavioral model |
 
-The [feature comparison](./alternatives.md) has all 12 criteria, including error rates, GDPR, customization and RSW support.
+The [feature comparison](./alternatives.md) has more criteria and products, and the [price of each one](./alternatives.md#prices-and-limits).
 
 ## Ranked alternatives
 
@@ -49,17 +56,17 @@ The [feature comparison](./alternatives.md) has all 12 criteria, including error
 Cap is an open-source CAPTCHA licensed under Apache 2.0 that you host yourself. Instead of guessing who is human, it makes automation cost CPU time. Visitors click one checkbox, a proof of work runs in their browser, and [instrumentation challenges](./instrumentation.md) check that the browser is real.
 
 - **Suits:** teams that want full control, privacy and no bill at any traffic volume.
-- **Strengths:** two separate checks, a widget script of about 20 KB gzipped, a difficulty you set per site key and raise with rules for suspicious traffic, a `/siteverify` endpoint that takes the same fields as reCAPTCHA's, and a dashboard for several site keys. It doesn't rely on fingerprinting, so it works in privacy browsers like Brave and Librewolf.
-- **Tradeoffs:** you host it, as one Docker container next to Valkey. capd idles at about 30 MB of memory and fits on a $5 VPS. There is no hosted version.
-- **Privacy:** the widget sets no cookies, and the browser checks it runs send their results only to your capd. The details are under [compliance](./compliance.md).
+- **Strengths:** two separate checks, a widget script of about 25 KB gzipped, a difficulty you set per site key and raise with rules for suspicious traffic, a `/siteverify` endpoint that takes the same fields as reCAPTCHA's, and a dashboard for several site keys. It doesn't rely on fingerprinting, so it works in privacy browsers like Brave and LibreWolf.
+- **Tradeoffs:** you host it, as one Docker container next to Valkey. capd, its server, idles at about 30 MB of memory and fits on a $5 VPS. There is no hosted version.
+- **Privacy:** the widget sets no cookies, and the browser checks it runs send their results only to your capd. [What capd stores](./compliance.md#stored-data) is up to you.
 
-The [quickstart](./index.md) sets it up.
+You can set it up with the [quickstart](./index.md) or [migrate from another CAPTCHA](./alternatives/migrate-from-recaptcha.md).
 
 ### 2. Cloudflare Turnstile
 
-Turnstile is Cloudflare's free CAPTCHA replacement. It runs invisible challenges based on Cloudflare's network signals and browser fingerprinting.
+Turnstile is Cloudflare's free CAPTCHA replacement. It runs small background challenges and combines them with network and browser signals.
 
-- **Suits:** sites whose traffic already goes through Cloudflare and that don't want to host anything.
+- **Suits:** sites that don't want to host anything, whether or not they use Cloudflare for the rest.
 - **Strengths:** free, fully managed, invisible for most visitors and easy to add.
 - **Tradeoffs:** closed source and not self-hostable. When Cloudflare flags a visitor as suspicious, you can't override it, and [Brave's issue tracker](https://github.com/brave/brave-browser/issues/45608) has reports of Turnstile failing in Brave.
 - **Privacy:** better than reCAPTCHA, but the client talks to `challenges.cloudflare.com` wherever the widget loads, and it relies on fingerprinting.
@@ -70,9 +77,9 @@ More detail is in [Cap vs Turnstile](./alternatives/turnstile.md).
 
 ALTCHA is the open-source project closest to Cap. It uses proof of work and doesn't depend on a third party.
 
-- **Suits:** developers who want a small proof-of-work widget with no separate service.
-- **Strengths:** open source with an MIT-licensed widget, self-hostable, GDPR-friendly and well documented.
-- **Tradeoffs:** the open-source version uses proof of work only, and the machine-learning second layer needs the paid Sentinel product. Version 3.8.0's widget is about 37 KB gzipped. There's no standalone server or dashboard.
+- **Suits:** developers who want to verify solutions in their own backend with no separate service.
+- **Strengths:** MIT license, self-hostable, GDPR-friendly, well documented, and libraries for more languages than Cap has.
+- **Tradeoffs:** the dashboard, adaptive difficulty and automated detection need ALTCHA Cloud or Sentinel, which are paid. The widget is about 39 KB gzipped.
 
 More detail is in [Cap vs ALTCHA](./alternatives/altcha.md).
 
@@ -81,18 +88,18 @@ More detail is in [Cap vs ALTCHA](./alternatives/altcha.md).
 FriendlyCaptcha was one of the first proof-of-work CAPTCHAs, and it is now a hosted commercial service focused on EU privacy compliance.
 
 - **Suits:** teams that want a vendor with a contract, an SLA and EU hosting, and whose traffic fits a paid tier.
-- **Strengths:** a proof-of-work model, GDPR-friendly design, an accessible widget and no puzzles.
-- **Tradeoffs:** the server is proprietary and can't be self-hosted. Pricing starts at €9 a month for 1,000 requests a month and rises with volume.
+- **Strengths:** proof of work that gets harder with risk, GDPR-friendly design, an accessible widget and no puzzles.
+- **Tradeoffs:** the server is proprietary. Commercial plans start at €9 a month for 1,000 requests, and the SLA, EU-only data centers and adaptive difficulty start at €200 a month.
 
 More detail is in [Cap vs FriendlyCaptcha](./alternatives/friendlycaptcha.md).
 
 ### 5. SilentShield
 
-SilentShield is a hosted, invisible bot-protection service from the German company Forge12, used mostly through its WordPress plugin. According to Forge12, a machine-learning model scores interaction patterns such as mouse movement, keyboard input, scrolling and timing.
+SilentShield is a hosted, invisible bot-protection service from the German company Forge12, used mostly through its WordPress plugin. It scores mouse movement, keyboard input, scrolling and timing.
 
-- **Suits:** WordPress sites that want invisible protection with nothing to set up and accept a request quota.
-- **Strengths:** invisible for most visitors, EU servers, first-party plugins for CF7, WPForms, Elementor and WooCommerce, and a client that Forge12 states is under 10 KB.
-- **Tradeoffs:** closed source and not self-hostable. The free tier allows 500 requests a month, and paid tiers start at €9 a month for 5,000. Bots that imitate human input attack the classifier directly, and unlike proof of work, behavioral scoring doesn't make each attempt cost the attacker CPU time.
+- **Suits:** WordPress, Shopware, TYPO3 and Joomla sites that want invisible protection with nothing to host and accept a request quota.
+- **Strengths:** invisible for most visitors, servers in Germany, no visitor cookies and first-party plugins.
+- **Tradeoffs:** closed source and not self-hostable. The free plan allows 1,000 requests a month, and submissions over the quota normally pass unchecked. Bots that imitate human input attack the scoring directly, and only visitors it finds suspicious get a proof of work.
 
 More detail is in [Cap vs SilentShield](./alternatives/silentshield.md).
 
@@ -102,7 +109,7 @@ hCaptcha is reCAPTCHA's main commercial rival, built on image-labeling puzzles.
 
 - **Suits:** large companies that need strong protection and accept image puzzles.
 - **Strengths:** strong bot resistance, enterprise features and compliance options.
-- **Tradeoffs:** visitors see image puzzles, more often on the free tier. In a [2023 study by Searles et al.](https://www.usenix.org/system/files/usenixsecurity23-searles.pdf), people took 18 to 32 seconds on hCaptcha challenges. Drop-off on hCaptcha challenges can reach 5 to 15 percent, depending on difficulty.
+- **Tradeoffs:** most visitors on the free plan see a puzzle, and avoiding that needs Pro, from $99 a month. Drop-off on hCaptcha challenges can reach 5 to 15 percent, depending on difficulty.
 
 More detail is in [Cap vs hCaptcha](./alternatives/hcaptcha.md).
 
@@ -112,30 +119,22 @@ reCAPTCHA is Google's long-standing CAPTCHA, in v2 with the "I'm not a robot" ch
 
 - **Suits:** sites built on Google's products.
 - **Strengths:** familiar to visitors and free up to 10,000 assessments a month.
-- **Tradeoffs:** it sends visitor data to Google. Its main script was about 360 KB gzipped in December 2026. Automated solvers handle v2's image puzzles about as fast as people do, v3 can give low scores to visitors on VPNs and privacy browsers, and Google [bills by assessment](https://docs.cloud.google.com/recaptcha/docs/billing-information) above the free tier.
+- **Tradeoffs:** it sends visitor data to Google. Automated solvers handle v2's image puzzles about as fast as people do, v3 can give low scores to visitors on VPNs and privacy browsers, and Google bills by assessment above the free tier.
 
 More detail is in [Cap vs reCAPTCHA](./alternatives/recaptcha.md), and the steps to switch are in [Migrating from reCAPTCHA](./alternatives/migrate-from-recaptcha.md).
 
 ### Other alternatives
 
-- **Anubis** is a proof-of-work check that sits in front of whole sites at the proxy rather than a form CAPTCHA. More detail is in [Cap vs Anubis](./alternatives/anubis.md).
-- **mCAPTCHA** is an open-source proof-of-work CAPTCHA with an AGPL-3.0 core and its own standalone server. It is still before version 1.0, releases are infrequent, its widget bundle is larger than Cap's or ALTCHA's, and the AGPL license makes commercial embedding harder. More detail is in [open-source CAPTCHA options](./open-source-captcha.md).
+- **Anubis** is a check that sits in front of whole sites at the proxy rather than a form CAPTCHA. More detail is in [Cap vs Anubis](./alternatives/anubis.md).
+- **mCAPTCHA** is an open-source proof-of-work CAPTCHA with an AGPL-3.0 core and its own server. It is still before version 1.0, its last commit was in October 2025, and the AGPL license makes commercial embedding harder. More detail is in [Cap vs mCaptcha](./alternatives/mcaptcha.md).
 
-MTCaptcha, GeeTest and Arkose Labs are in the [full comparison](./alternatives.md).
-
-## Choosing an alternative
-
-1. If you don't want to host anything, Turnstile is free and Cloudflare decides who passes, and FriendlyCaptcha is a paid EU proof-of-work service.
-2. If you want open source and control, use Cap, either as a self-hosted server with a dashboard or as the [capjs-core server library](./capjs-core.md). ALTCHA is another library-only option.
-3. If conversion matters most, avoid anything that can show image puzzles. Image puzzles have a [measurable cost to conversion](./captcha-conversion-rate.md).
-4. If most of your traffic is mobile, read about [bot protection for mobile forms](./mobile-form-bot-protection.md).
-5. If you run a low-traffic WordPress site, SilentShield's plugin is convenient, and Cap also works there through community integrations without a quota.
+MTCaptcha, GeeTest and Arkose Labs are in the [full comparison](./alternatives.md#mtcaptcha).
 
 ## FAQ
 
 ### What is the best CAPTCHA alternative?
 
-It depends on what you need. Cap suits self-hosted, open-source protection with no fees, Turnstile suits sites already on Cloudflare, FriendlyCaptcha suits teams that want a managed EU proof-of-work vendor, and ALTCHA suits developers who want a small library.
+It depends on what you need. Cap suits self-hosted, open-source protection with no fees, Turnstile suits sites already on Cloudflare, FriendlyCaptcha suits teams that want a managed EU proof-of-work vendor, and ALTCHA suits developers who want a library inside their own backend.
 
 ### What is the best open-source CAPTCHA alternative?
 
@@ -155,7 +154,7 @@ One without visual puzzles. Cap shows a checkbox with a progress percentage, Tur
 
 ### What is the best invisible CAPTCHA?
 
-Turnstile and SilentShield are invisible by default, but they rely on fingerprinting or behavioral scoring, and you can't override their decisions. Cap's [floating](./floating.md) and [invisible](./invisible.md) modes hide the widget until the form is submitted and still use proof of work.
+Turnstile and SilentShield are invisible for most visitors, but they rely on fingerprinting or behavioral scoring by a model you can't inspect. Cap's [floating](./floating.md) and [invisible](./invisible.md) modes hide the widget until the form is submitted and still use proof of work.
 
 ### Is Cap a good alternative to reCAPTCHA?
 
@@ -165,5 +164,5 @@ Yes. Cap's `/siteverify` endpoint takes the same fields as reCAPTCHA's, so code 
 
 - [Feature comparison](./alternatives.md)
 - [CAPTCHA and conversion rate](./captcha-conversion-rate.md)
-- [Open-source CAPTCHA options](./open-source-captcha.md)
+- [Bot protection for mobile forms](./mobile-form-bot-protection.md)
 - [Live demo](./demo.md)

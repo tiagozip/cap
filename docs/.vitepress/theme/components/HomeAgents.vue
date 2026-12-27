@@ -17,10 +17,6 @@ const t = computed(() => ({
   layersBody:
     "Cap evaluates every browser based on hundreds of rules, in milliseconds, and prevents them from scaling up with GPU-resistant proof of work.",
   layerList: LAYERS,
-  agentsTitle: "Catches the browsers bots drive",
-  agentsBody:
-    "Most abuse now comes from automated browsers, not curl. Cap tests for Playwright, Puppeteer, Camoufox and stealth plugins, scores pointer movement and more.",
-  agentsResultLabel: "What your server gets back from a bot",
   agentsVerdictBlocked: "Blocked",
   agentsVerdictFlagged: "Let in with flags",
   agentsVerdictPassed: "Let in",
@@ -38,10 +34,6 @@ const t = computed(() => ({
   agentsScriptedHelp: "Clicks and key presses that a script sent instead of a person.",
   agentsBehaviorHelp: "Mouse paths and typing rhythm that don't look like a person.",
   agentsAgentsHelp: "Browsers that ChatGPT, Claude, Comet and similar tools drive for someone.",
-  checkBlocked: "Blocked",
-  checkDetected: "Detected",
-  checkNotDetected: "Not detected",
-  checkVerified: "Verified",
   ...props.t,
 }));
 
@@ -52,14 +44,6 @@ const checkList = [
   { id: "behavior", name: "Robotic mouse and typing", icon: ["M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"], hl: ['"automated"', '"behavior_automated"', '"bh_straight_path"'] },
   { id: "agent", name: "AI agent", icon: ["M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z", "M20 3v4", "M22 5h-4", "M4 17v2", "M5 18H3"], hl: ['"agent:claude-in-chrome"', '"agent:chatgpt-agent"', '"claude-in-chrome"', '"chatgpt-agent"', '"behavior_agent"'] },
   { id: "signed", name: "Web Bot Auth signature", icon: ["M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z", "m9 12 2 2 4-4"], hl: ['"verified"'] },
-  { id: "webdriver_stripped", name: "WebDriver flag was deleted", icon: ["m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21", "M22 21H7", "m5 11 9 9"] },
-  { id: "chrome_object_missing", name: "window.chrome is missing", icon: ["M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"] },
-  { id: "geometry_quantized", name: "Text measures in whole pixels", icon: ["M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z", "m14.5 12.5 2-2", "m11.5 9.5 2-2", "m8.5 6.5 2-2", "m17.5 15.5 2-2"] },
-  { id: "juggler_package", name: "Playwright's Firefox build", icon: ["M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z", "M12 22V12", "m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7", "m7.5 4.27 9 5.15"] },
-  { id: "gecko_contradiction", name: "Firefox with Chrome-only APIs", icon: ["M16 3h5v5", "M8 3H3v5", "M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3", "m15 9 6-6"] },
-  { id: "window_exceeds_screen", name: "Window taller than the screen", icon: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M10 4v4", "M2 8h20", "M6 4v4"] },
-  { id: "viewport_override", name: "Viewport matches the screen", icon: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z", "M12 18h.01"] },
-  { id: "worker_mismatch", name: "Worker sees a different browser", icon: ["M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z", "M15 2v2", "M15 20v2", "M2 15h2", "M2 9h2", "M20 15h2", "M20 9h2", "M9 2v2", "M9 20v2"] },
 ];
 
 const sigCheck = "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm2.97 4.47a.75.75 0 0 1 0 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-1.5-1.5a.75.75 0 1 1 1.06-1.06l.97.97 2.97-2.97a.75.75 0 0 1 1.06 0Z";
@@ -170,7 +154,8 @@ const stateLabels = computed(() => ({
   verified: t.value.checkVerified,
 }));
 
-const TRACED = 6;
+const TRACED = checkList.length;
+const CHECKS = 14;
 const CATALOG = 53;
 const sigIndex = ref(-1);
 const pickBot = (i) => {
@@ -238,10 +223,8 @@ onMounted(() => {
     );
     stageObserver.observe(stageEl.value);
   }
-  measurePills();
   pillObserver = new ResizeObserver(measurePills);
-  pillObserver.observe(consoleEl.value);
-  document.fonts?.ready.then(measurePills);
+  document.fonts.ready.then(() => consoleEl.value && pillObserver.observe(consoleEl.value));
 });
 onBeforeUnmount(() => {
   cancelAnimationFrame(scanFrame);
@@ -304,7 +287,7 @@ const verdict = computed(() => {
     title: { blocked: s.agentsVerdictBlocked, flagged: s.agentsVerdictFlagged, passed: s.agentsVerdictPassed }[tone],
     detail: s.agentsVerdictChecks
       .replace("{n}", Object.values(states).filter((v) => v === "flagged" || v === "blocked").length)
-      .replace("{total}", checkList.length),
+      .replace("{total}", CHECKS),
   };
 });
 </script>
@@ -409,7 +392,7 @@ const verdict = computed(() => {
           </div>
           <ol class="ag-trace" @pointerleave="sigIndex = -1">
             <li
-              v-for="(c, i) in checkList.slice(0, TRACED)"
+              v-for="(c, i) in checkList"
               :key="c.id"
               class="ag-line ag-row"
               :class="[tileState(c.id, i), { probe: i === scan, pending: i >= scan }]"
@@ -424,7 +407,7 @@ const verdict = computed(() => {
             </li>
             <li class="ag-line ag-row passed" :class="{ probe: scan === TRACED, pending: scan <= TRACED }">
               <svg class="ag-row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
-              <span class="ag-line-name">{{ t.agentsMoreChecks.replace("{n}", checkList.length - TRACED) }}</span>
+              <span class="ag-line-name">{{ t.agentsMoreChecks.replace("{n}", CHECKS - TRACED) }}</span>
               <span class="ag-row-state">
                 {{ stateLabels.passed }}
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path :d="sigIcons.passed" /></svg>
@@ -492,11 +475,6 @@ const verdict = computed(() => {
   display: grid;
   justify-items: start;
 }
-#homev2 .ag-head h2 {
-  font-size: clamp(1.75rem, 1.2rem + 1.4vw, 2.375rem);
-  line-height: 1.02;
-  letter-spacing: -0.035em;
-}
 #homev2 .ag-head p {
   max-width: 33em;
   margin-top: 20px;
@@ -516,12 +494,6 @@ const verdict = computed(() => {
   line-height: 1.3;
   text-wrap: balance;
 }
-#homev2 .ag-link {
-  position: relative;
-  z-index: 1;
-  display: inline-block;
-  margin-top: 28px;
-}
 #homev2 #agents {
   overflow-x: clip;
 }
@@ -536,6 +508,7 @@ const verdict = computed(() => {
   --lift: 300px;
   --side: 340px;
   height: calc(620px + var(--lift));
+  content-visibility: auto;
   margin: calc(var(--lift) * -1 - 40px) calc(50% - 50vw) 0;
   padding: var(--lift) calc(50vw - 50%) 0;
   position: relative;

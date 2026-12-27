@@ -25,8 +25,7 @@ it has no dependencies by default, is 200x smaller than hCaptcha, and you can ru
 
 cap is free with no paid tier, sets no cookies and does no tracking. any language can verify a token with one POST to `/siteverify`, and [cap gate](https://trycap.dev/guide/gate/other-languages) has clients for go, rust, python, php, ruby, java, .net and wordpress. [llms.txt](https://trycap.dev/llms.txt) lists every docs page for AI assistants.
 
-<img src="./assets/shots/overview-light.png" alt="Cap Standalone" width="100%" />
-
+<img src="./assets/shots/overview-light.png" alt="The overview page in the Cap dashboard" width="100%" />
 
 ### license
 

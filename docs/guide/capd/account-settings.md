@@ -1,68 +1,64 @@
 ---
-description: "Every account check setting in capd with its default and range, the API fields behind them, how long capd keeps account data, and how to export or erase an account."
+description: "Every account check setting in capd with its default, range and API field, how long capd keeps account data, and how to export or erase an account."
 ---
 
-# Settings
+# Account protection settings
 
 ::: warning Beta feature
 Account protection is experimental and currently in beta.
 :::
 
-Account checks are the per-account rules capd runs on logins, signups and other account events. You turn them on for a project under **Project settings**, and every threshold and limit they use is under **Accounts > Settings** in the dashboard, and you can look up, export or erase the account data capd keeps.
+You turn on **Account protection** for a project in **Project settings**. After that, every setting here is under **Accounts > Protection** in the sidebar, or in the `account` object of [the settings API](#settings-api) under the name in the **API field** column. The settings apply to every key in the project, whichever key you open them from.
 
 ## Account settings
 
-**Account protection** is under **Features** in **Project settings**. Once it's on, the other switches are under **Accounts > Settings**:
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| **Account protection** | Off | Turns the experimental account checks on for the project. |
-| **Act on account checks** | Off | Switches from observe mode to real verdicts and harder puzzles. |
-| **Sensitivity** | Balanced | Sets every [check threshold](#check-thresholds) at once. **Relaxed** doubles the counts and adds 10 to the score thresholds, and **Strict** halves the counts and takes 10 off them. |
-| **Longest puzzle** | 4x | Caps how much harder the puzzle gets for a visitor from an attacking network, from 1x to 10x. |
-| **Slow down attacks on the whole site** | On | Makes every puzzle harder during a [site-wide attack](./account-signals.md#site-wide-attacks). |
-| **Ask for proof on these changes** | All six | Which sensitive changes get the `sensitive_unproven` check. |
-| **Let a trusted network prove a sensitive change** | Off | Lets a trusted network stand in for a trusted browser. |
-| **Trust browsers after a magic link or code** | Off | Lets a magic link or email code login prove the owner. |
-| **Ask for a code when account checks time out** | Off | Answers `challenge` instead of `allow` when the checks are slow. |
+| Setting | API field | Default | What it does |
+| --- | --- | --- | --- |
+| **Protection mode** | `enabled`, and `mode` as `observe` or `enforce` | Off, then Only record once you turn it on | **Only record** is observe mode, where capd answers `allow` for logins and signups unless one of your own rules decides otherwise. **Act** answers with real verdicts and makes puzzles harder. |
+| **Sensitivity to attacks** | None, it sets the threshold fields | Medium | Sets every [check threshold](#check-thresholds) at once. **Low** doubles the counts, adds 10 to the score thresholds and halves the bot points. **High** halves the counts, takes 10 off the score thresholds and raises the bot points by half. |
+| **Longest puzzle** | `maxFactor` | 4x | Caps how much harder the puzzle gets for a visitor from an attacking network, from 1x to 10x. |
+| **Slow down attacks on the whole site** | `sitePressure` | On | Makes every puzzle harder during a [site-wide attack](./account-signals.md#site-wide-attacks). |
+| **Ask for proof on these changes** | `sensitiveEvents`, a list of events | All six | Which [sensitive changes](#sensitive-changes) need a proven browser. |
+| **Let a trusted network prove a sensitive change** | `networkProof` | Off | Lets a trusted network stand in for a trusted browser. |
+| **Trust browsers after a magic link or code** | `mailProof` | Off | Lets a magic link or email code login prove the owner. |
+| **Ask every login for a code when Valkey is slow** | `challengeWhenSlow` | Off | Answers `challenge` instead of `allow` when the checks are slow. |
 
 ### Sensitive changes
 
-Under **Ask for proof on these changes** you pick which of the six sensitive events, `password_change`, `email_change`, `phone_change`, `mfa_change`, `recovery` and `oauth_link`, get the `sensitive_unproven` check. For an event you untick, capd answers `allow` for an unproven browser, and your own rules still see it.
+For a [sensitive change](./account-events.md#sensitive-changes) you untick, capd answers `allow` for an unproven browser, and your own rules still see it.
 
-By default, only a trusted browser proves a sensitive change. Turning on **Let a trusted network prove a sensitive change** lets a trusted network prove it even from a new browser, which is weaker because a residential proxy on the same ISP and country can match the network.
+By default, only a trusted browser proves a change. A trusted network is weaker proof, because a residential proxy on the same ISP and country can match it.
 
 ### Email proof
 
-When **Trust browsers after a magic link or code** is on, a `succeeded` report for a `magic_link` or `email_otp` login proves the owner the same way a passkey does, and capd answers `"trusted": true`, which also means anyone who gets into a user's mailbox can prove the account.
+With **Trust browsers after a magic link or code** on, a `succeeded` report for a `magic_link` or `email_otp` login proves the owner the same way a passkey does. Anyone who gets into a user's mailbox can then prove the account.
 
 ### Slow checks {#when-account-checks-are-slow}
 
-When the account checks take longer than 1.5 seconds, siteverify answers with `error: "assessment_timeout"`. The verdict is `allow`, or `challenge` for a sensitive change, so slow checks can't hold up your logins.
-
-Turn on **Ask for a code when account checks time out** to answer `challenge` for every event instead, so an attacker who slows the checks down gains nothing, at the cost of asking every login for a code while the checks are slow.
+When the account checks take longer than 1.5 seconds or fail, siteverify answers `allow`, or `challenge` for a sensitive change, so slow checks can't hold up your logins. An attacker who slows the checks down could use that. With **Ask every login for a code when Valkey is slow** on, capd answers `challenge` for every event instead, which asks every login for a code while the checks are slow.
 
 ## Code limits
 
-Toll fraud, also called SMS pumping, is an attack that makes your site send texts to numbers that earn the attacker a share of each charge. The limits for sign-in links, texts and toll fraud are under **Code limits** in **Accounts > Settings**. Open **Sending limits** to change them:
+These limit sign-in links, texts and toll fraud, an attack that makes your site text numbers that earn the attacker a share of each charge. They're under **Code limits** in **Accounts > Protection**. Open **Sending limits** to change the numbers.
 
-| Setting | Default | Range |
-| --- | --- | --- |
-| **Hold sign-in links and codes for one account** | 5 an hour or 10 a day from one network | 2 to 100 an hour, 3 to 1,000 a day |
-| **Hold sign-in links and codes from one IP** | 100 an hour, or for 25 accounts | 2 to 10,000 requests, 2 to 1,000 accounts |
-| **Most SMS codes an hour** | 5 per account and 30 per IP | 1 to 5 per account, 1 to 1,000 per IP |
-| **Hold texts to one phone number after** | 5 codes an hour | 1 to 100 |
-| **Refuse texts from an IP that reaches** | 10 accounts or 3 unusual country codes an hour | 2 to 100 accounts, 2 to 20 country codes |
-| **Refuse texts from a network that reaches** | 50 accounts or 10 unusual country codes an hour | 5 to 5,000 accounts, 2 to 50 country codes |
-| **Refuse texts to a number range after** | 10 numbers in it an hour | 2 to 1,000 |
-| **Refuse texts to premium-rate numbers** | Off | |
+| Setting | API field | Default | Range |
+| --- | --- | --- | --- |
+| **Hold sign-in links and codes for one account** | `sendsPerHour`<br>`sendsPerDay` | 5 an hour or<br>10 a day from one network | 2 to 100<br>3 to 1,000 |
+| **Hold sign-in links and codes from one IP** | `ipSendsPerHour`<br>`ipSendAccounts` | 100 an hour, or<br>for 25 accounts an hour | 2 to 10,000<br>2 to 1,000 |
+| **Most SMS codes an hour** | `smsPerHour`<br>`smsPerIpHour` | 5 per account<br>30 per IP | 1 to 5<br>1 to 1,000 |
+| **Hold texts to one phone number after** | `smsPerPhoneHour` | 5 codes an hour | 1 to 100 |
+| **Refuse texts from an IP that reaches** | `tollIpAccounts`<br>`tollIpCountries` | 10 accounts or<br>3 unusual country codes an hour | 2 to 100<br>2 to 20 |
+| **Refuse texts from a network that reaches** | `tollAsnAccounts`<br>`tollAsnCountries` | 50 accounts or<br>10 unusual country codes an hour | 5 to 5,000<br>2 to 50 |
+| **Refuse texts to a number range after** | `phoneBlockNumbers` | 10 numbers in it an hour. A range is every digit but the last 4 | 2 to 1,000 |
+| **Refuse texts to premium-rate numbers** | `refusePaidNumbers` | Off | |
 
 These limits never stop the owner from getting in:
 
 - A trusted browser still gets its sign-in link when the account limit is reached.
-- The account limit counts each network on its own. It applies to the account as a whole only for a network the account hasn't used, within 15 minutes of the last request, after 4 times the hourly limit or 5 times the daily limit.
+- The account limit counts each network on its own. Requests from all networks together only hold back a network the account hasn't used, once they reach 4 times the hourly limit or 5 times the daily one, and only within 15 minutes of the last request.
+- The SMS limit per account counts untrusted networks separately from the owner's, and the limit per phone number only applies to untrusted networks.
 - A refused text leaves email and the account's other factors working.
-- Past every limit, capd still issues a code every 15 minutes for each network, as described in [how many codes capd makes](./account-stepup.md#how-many-codes-capd-makes).
+- Past every limit, capd still [makes a code](./account-stepup.md#how-many-codes-capd-makes) every 15 minutes for each network.
 
 ### Premium-rate numbers
 
@@ -70,11 +66,11 @@ Premium-rate, shared-cost and personal numbers, such as `+1 900` or the UK's `07
 
 ### Unusual country codes
 
-The toll fraud limits count unusual country calling codes, which are codes that make up less than 1% of the accounts that confirmed a text in the last 30 days, or fewer than 10 of them. Texts to usual country codes don't count toward a network's limits, so a busy mobile carrier in your main country never trips them. A new project has no history, so every country code counts as unusual until people confirm codes.
+A country calling code is unusual when it makes up less than 1% of the accounts that confirmed a text in the last 30 days, or fewer than 10 of them. A network's account limit only counts texts to unusual codes, so a busy mobile carrier in your main country never trips it. A new project has no history, so every country code counts as unusual until people confirm codes.
 
 ## Check thresholds
 
-The counts behind the built-in [reasons and signals](./account-signals.md), the scores that ask for a code, and the bot points are under **Fine-tune thresholds** in **Accounts > Settings**. Changing one makes the sensitivity **Custom**. Each row has a **Reset** button, and capd refuses a value outside the row's range.
+The counts behind the built-in [reasons and signals](./account-signals.md), the scores that ask for a code, and the bot points are under **Thresholds** in the **Sensitivity** section. Changing one makes the sensitivity **Custom**, each row has a **Reset** button, and capd refuses a value outside the row's range.
 
 ### Login checks
 
@@ -130,34 +126,25 @@ The dashboard, the review queue and backtests call a user or device risky when i
 
 ## Settings API
 
-All of these settings go in the `account` object of `PUT /server/keys/<site key>/config`, and sending a field's default resets it.
+Send the fields to change in the `account` object of `PUT /server/keys/<site key>/config`, with an [API key](./options.md#api). Fields you leave out keep their value, and sending a field's default resets it. This makes the project enforce its checks and sets one threshold:
 
-| Setting | API field |
-| --- | --- |
-| **Account protection** | `enabled`, `false` by default |
-| **Act on account checks** | `mode`, which is `observe` or `enforce` |
-| **Longest puzzle** | `maxFactor` |
-| **Slow down attacks on the whole site** | `sitePressure` |
-| **Ask for proof on these changes** | `sensitiveEvents`, a list of event names |
-| **Let a trusted network prove a sensitive change** | `networkProof` |
-| **Trust browsers after a magic link or code** | `mailProof` |
-| **Ask for a code when account checks time out** | `challengeWhenSlow` |
-| **Refuse texts to premium-rate numbers** | `refusePaidNumbers` |
-| Link and code limits | `sendsPerHour`, `sendsPerDay`, `ipSendsPerHour`, `ipSendAccounts` |
-| SMS limits | `smsPerHour`, `smsPerIpHour`, `smsPerPhoneHour`, `tollIpAccounts`, `tollIpCountries`, `tollAsnAccounts`, `tollAsnCountries`, `phoneBlockNumbers` |
-| Check thresholds | The API fields in the tables above |
-| **Sensitivity** | None. The dashboard sets the check threshold fields. |
+```sh
+curl -X PUT "https://cap.example.com/server/keys/<site key>/config" \
+  -H "authorization: Bot <api key>" \
+  -H "content-type: application/json" \
+  -d '{ "account": { "mode": "enforce", "accountFailures": 15 } }'
+```
 
-A signal's weights go through `PUT /server/keys/<site key>/signal-weights/<signal>`, with `takeover`, `abuse` and `bot` from 0 to 100, or `off: true`. `DELETE` on the same path resets them.
+A signal's weights have their [own routes](./account-api.md#signals).
 
 ### Email check fields {#email-checks-through-the-api}
 
-The [email checks](./account-signals.md#email-checks) are `account.email` on `PUT /server/keys/<site key>/config`, or on `PATCH /server/projects/<project id>` for a project. Fields you leave out keep their current value.
+The [email checks](./account-signals.md#email-checks) are `account.email` on the same route, or on `PATCH /server/projects/<project id>` for a project. Fields you leave out keep their current value.
 
 | Field | Values |
 | --- | --- |
 | `disposable`, `relay`, `subaddress`, `alias`, `generated`, `invalid`, `unreachable`, `fraudulent`, `lowQuality` | `off`, `flag`, `challenge` or `block` |
-| `allowDomains`, `blockDomains` | Lists of domains |
+| `allowDomains`, `blockDomains` | Lists of up to 200 domains |
 | `onLogin` | `true` to apply the actions on logins too |
 | `aliasWindow` | `24h`, `7d` or `30d` |
 
@@ -167,7 +154,9 @@ The [email checks](./account-signals.md#email-checks) are `account.email` on `PU
 | --- | --- |
 | An account record, created on the first successful login, trust, or profile data from your site | 180 days after its last activity |
 | A summary of where and how the account signed in, for the dormancy checks | 2 years |
-| Counters for an identifier that never logged in | Up to 26 hours |
+| Failure and attempt counters for an identifier that never logged in | Up to 26 hours |
+| The masked label of an identifier that never logged in | 2 days |
+| The hashed mailbox of a signup, used to spot a [mailbox already used](./account-signals.md#email-checks) | 31 days |
 
 ::: warning Size Valkey so it never evicts
 Give Valkey enough memory that it never evicts keys in normal traffic, and alert on `evicted_keys`, because an evicted replay guard lets a solved puzzle be used twice. Set Valkey's `maxmemory-policy` to `volatile-ttl` so that under memory pressure it drops the short counters before trusted browsers.
@@ -175,7 +164,7 @@ Give Valkey enough memory that it never evicts keys in normal traffic, and alert
 
 ## Data requests
 
-You can erase an account from the drawer that opens when you click a user in the dashboard. For an access or deletion request, your server can export or erase an account with the site key's secret and an `account` that has an `identifier`, an `id` or a `user`, the same as siteverify:
+To erase an account by hand, open the user's profile in the dashboard. For an access or deletion request, your server can export or erase an account with the site key's secret and an `account` that has an `identifier`, an `id` or a `user`, the same as siteverify:
 
 | Route | What it does |
 | --- | --- |

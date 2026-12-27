@@ -7,7 +7,7 @@ description: "Install the Cap widget, use it in a form or a framework, and confi
 
 The widget is a `<cap-widget>` custom element that you place in your page. It fetches a challenge from your Cap server, solves it in Web Workers with WebAssembly, and hands you a token that your backend checks with `/siteverify`.
 
-Because it's a standard web component, the same element works in plain HTML and in every framework. To solve without showing anything, use [invisible mode](./invisible.md). To show the widget only when someone presses a button, use [floating mode](./floating.md).
+Because it's a standard web component, the same element works in plain HTML and in every framework. To solve without showing anything, use [invisible mode](./invisible.md). To show the widget only when someone presses a button, use [floating mode](./floating.md). If it fails for you or your visitors, [find the cause from what the widget shows](./error-codes.md#what-the-visitor-sees).
 
 ## Install
 
@@ -50,7 +50,28 @@ The `required` attribute stops the form from submitting before the widget is sol
 
 ### Token in JavaScript {#get-the-token-in-javascript}
 
-If you send the form with `fetch`, or the widget isn't in a form at all, listen for the `solve` event instead:
+If you send the form with `fetch`, the token is already in the form data. A token can only be verified once, so reset the widget when your server turns the form down for another reason, such as a wrong password:
+
+```html
+<form id="signup">
+  <input name="email" type="email" required>
+  <cap-widget required data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+  <button type="submit">Sign up</button>
+</form>
+
+<script>
+  const form = document.querySelector("#signup");
+  const widget = form.querySelector("cap-widget");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const res = await fetch("/signup", { method: "POST", body: new FormData(form) });
+    if (!res.ok) widget.reset();
+  });
+</script>
+```
+
+If the widget isn't in a form, listen for the `solve` event:
 
 ```js
 const widget = document.querySelector("cap-widget");
@@ -60,13 +81,14 @@ widget.addEventListener("solve", (e) => {
 });
 ```
 
-You can also drive the widget yourself with these members:
+### Methods and properties {#methods}
 
 | Member | What it does |
 | --- | --- |
-| `solve()` | Starts a solve, the same as a click, and returns a promise for `{ success, token }`. If the widget already holds a token, it resolves to that token. |
-| `reset()` | Clears the token and the hidden input, and fires `reset`. |
-| `token` | The current token until it expires, or `null`. |
+| `solve(options?)` | Starts a solve, the same as a click, and returns a promise for `{ success, token }`. If the widget already holds a token, it resolves to that token. `options.action` replaces [`data-cap-action`](#attributes) for this call only, and a token held for another action is solved again. |
+| `reset()` | Clears the token and the hidden input, cancels a solve that's still running, and fires `reset`. The canceled `solve()` promise rejects with the code `solve_failed`, and no `error` event fires. |
+| `token` | The current token until it expires, or `null`. `tokenValue` returns the same value. |
+| `setWorkersCount(n)` | Changes the number of solver workers, with the same limits as `data-cap-worker-count`. |
 
 ### Frameworks
 
@@ -88,7 +110,7 @@ export default function Form() {
 }
 ```
 
-This works in React 19 and Preact. React 18 and earlier don't attach events to custom elements, so use a ref and call `addEventListener` in an effect.
+This works in Preact and in React 19 apps that render only in the browser. For Next.js, other server rendering or React 18, use the [ref version](#server-rendering). In TypeScript, [declare the element](#typescript) first.
 
 </template>
 <template #vue>
@@ -140,16 +162,55 @@ This is Svelte 5 syntax. On Svelte 4, use `on:solve={handler}`.
 </template>
 </Tabs>
 
-## Solve timing {#when-it-fetches-and-solves}
+### Server rendering {#server-rendering}
 
-The widget starts working before the visitor clicks it, so for most visitors the click finishes at once.
+The widget only runs in the browser, and importing `cap-widget` on the server does nothing. Load it after the page has mounted. In React, an earlier import causes a hydration mismatch, because the widget adds its hidden input before React takes over the page. React doesn't attach `onsolve` to server-rendered elements either, so listen through a ref:
 
-| Proof of work | Fetches the challenge | Starts solving |
-| --- | --- | --- |
-| SHA-256 | When the widget becomes visible | On the first mouse move, touch or key press anywhere on the page |
-| [HashWX](./hashwx.md) | When the widget becomes visible | 2.5 seconds after the first mouse move, touch or key press anywhere on the page, or on the click if that comes first. Before the click it uses one worker at reduced speed. |
+```jsx
+"use client";
 
-A widget hidden with `display: none` or `visibility: hidden` does nothing until you call `solve()`. If the key checks interactions or scores behavior, the widget waits for the click before it redeems.
+import { useEffect, useRef } from "react";
+
+export default function Captcha({ onToken }) {
+  const widget = useRef(null);
+
+  useEffect(() => {
+    import("cap-widget");
+    const { current } = widget;
+    const onSolve = (e) => onToken(e.detail.token);
+    current.addEventListener("solve", onSolve);
+    return () => current.removeEventListener("solve", onSolve);
+  }, [onToken]);
+
+  return <cap-widget ref={widget} data-cap-api-endpoint="https://cap.example.com/<site-key>/" />;
+}
+```
+
+In Nuxt, call `import("cap-widget")` inside `onMounted`, and set `isCustomElement` from the Vue tab under `vue.compilerOptions` in `nuxt.config`. In SvelteKit, call the import inside `onMount`. Both keep the event syntax from the tabs above.
+
+### TypeScript {#typescript}
+
+The package has types for the element and its events, so `document.querySelector("cap-widget")` is typed. React's JSX doesn't know the tag until you declare it. Save this as `cap-widget.d.ts` in your project:
+
+```ts
+import type { DetailedHTMLProps, HTMLAttributes } from "react";
+import type { CapErrorEvent, CapProgressEvent, CapResetEvent, CapSolveEvent, CapWidget } from "cap-widget";
+
+declare module "react" {
+  namespace JSX {
+    interface IntrinsicElements {
+      "cap-widget": DetailedHTMLProps<HTMLAttributes<CapWidget>, CapWidget> & {
+        [attribute: `data-cap-${string}`]: string | undefined;
+        required?: boolean;
+        onsolve?: (event: CapSolveEvent) => void;
+        onprogress?: (event: CapProgressEvent) => void;
+        onerror?: (event: CapErrorEvent) => void;
+        onreset?: (event: CapResetEvent) => void;
+      };
+    }
+  }
+}
+```
 
 ## Events
 
@@ -159,24 +220,21 @@ Each event is a `CustomEvent` that bubbles and crosses the shadow DOM boundary.
 | --- | --- | --- |
 | `solve` | The challenge is solved and redeemed | `{ token }` |
 | `progress` | Solving progresses | `{ progress }`, from 0 to 100 |
-| `error` | Something fails | `{ isCap, code, message }`. See [error codes](./error-codes.md). |
+| `error` | Something fails | `{ isCap, code, message, reference? }`, with one of the [error codes](./error-codes.md) |
 | `reset` | The widget resets, including when its token expires | `{}` |
 
 A token from capd is valid for 2 hours. When it expires, the widget empties the hidden input and fires `reset`.
 
-## States
+In plain HTML, you can put the name of a global function in the `onsolve`, `onprogress`, `onerror` or `onreset` attribute instead of calling `addEventListener`:
 
-| State | What the visitor sees |
-| --- | --- |
-| Ready | An empty checkbox and **Verify you're human**. |
-| Verifying | The checkbox turns into a ring that fills as solving progresses, next to **Verifying...**. After 5 seconds the label changes to **Still working on it…**. |
-| Verified | The ring closes into a green check, next to **You're a human**. |
-| Failed | A red cross and the reason, such as **Something went wrong. Retry** or **No connection. Retry**. Clicking the widget starts a new attempt. |
-| Expired | **Expired. Verify again**, once the token runs out. |
-| Blocked | The reason, such as **Couldn't verify this browser**, with a **Get help** link to the [troubleshooting page](#attributes). |
-| Submitted without verifying | When `required` blocks a submit, the widget scrolls into view, takes focus and gets a blue outline, and **Please verify you're human** appears above it. Both last 4 seconds or until verification starts. |
-
-When the visitor's system asks for reduced motion, the widget switches between states without any animation.
+```html
+<script>
+  function onVerified(e) {
+    console.log(e.detail.token);
+  }
+</script>
+<cap-widget onsolve="onVerified" data-cap-api-endpoint="https://cap.example.com/<site-key>/"></cap-widget>
+```
 
 ## Attributes
 
@@ -188,12 +246,49 @@ When the visitor's system asks for reduced motion, the widget switches between s
 | `data-cap-action` | None | Names the form, such as `login` or `signup`. capd signs it into the token, so `/siteverify` can [reject a token solved on another form](./index.md#actions). Letters, digits, `_`, `.`, `/` and `-`, up to 64 characters. |
 | `data-cap-lang` | The browser's language | Forces a [language](#languages), such as `de`. |
 | `data-cap-i18n-<key>` | | Replaces one [label](#labels). |
-| `data-cap-troubleshooting-url` | Cap's troubleshooting page | Where the **Get help** link points when a solve is blocked or rejected. |
+| `data-cap-troubleshooting-url` | Cap's troubleshooting page | Where the **Get help** link points when a solve is blocked or rejected. Your own page can show the visitor `reference` from the `error` event when the server rejected them. Failures with an `instr_` code have no `reference`. |
 | `data-cap-disable-haptics` | Off | Turns off vibration on phones. |
 | `data-cap-theme` | Your page's `color-scheme` | Pins the [theme](#styling) to `light` or `dark`. |
 | `required` | Off | Blocks form submission until the widget is solved. |
 
 The default **Get help** link passes Cap's troubleshooting page a diagnostic report in the URL fragment, with the widget version, page address, browser, attributes and failure reason. A custom URL gets no report.
+
+## Styling
+
+The widget draws itself in a shadow root, so the page's own CSS doesn't reach it. It's light unless your page opts into dark with the CSS `color-scheme` property or a `color-scheme` meta tag. With `color-scheme: light dark`, it follows the visitor's system setting. With `color-scheme: dark`, it's always dark. If your site has its own theme switch, pin the widget to match with `data-cap-theme="light"` or `data-cap-theme="dark"`.
+
+To restyle it, set CSS variables on `cap-widget`. A variable set this way applies to both themes, so put dark colors under a selector that matches only your dark theme:
+
+```css
+cap-widget {
+  --cap-border-radius: 8px;
+  --cap-spinner-color: #4f46e5;
+}
+
+.dark cap-widget {
+  --cap-spinner-color: #a5b4fc;
+}
+```
+
+| Variable | Default, light / dark | What it styles |
+| --- | --- | --- |
+| `--cap-background`, `--cap-color` | `#fdfdfd`, `#212121` / `#1c1c1f`, `#ececef` | Background and text |
+| `--cap-border-color`, `--cap-border-radius` | `#dddddd8f` / `#34343a`, radius `14px` | Widget border |
+| `--cap-widget-width`, `--cap-widget-height` | `260px`, `58px` | Widget size |
+| `--cap-widget-padding`, `--cap-gap` | `14px`, `15px` | Space inside the widget, and between the checkbox and the label |
+| `--cap-font` | The system font | Text |
+| `--cap-font-size`, `--cap-font-weight` | `15px`, `500` | Label text. A label too long for one line wraps onto a second. |
+| `--cap-checkbox-size`, `--cap-checkbox-margin` | `25px`, `2px` | Checkbox size and the space above and below it |
+| `--cap-checkbox-border`, `--cap-checkbox-border-radius` | `1.5px solid`, in the text color mixed 45% into the background, radius `7px` | Checkbox border |
+| `--cap-checkbox-background` | `transparent` | Checkbox background |
+| `--cap-spinner-color`, `--cap-spinner-background-color` | The text color, `#ececef` / `#2f2f35` | Progress ring and the track behind it |
+| `--cap-spinner-thickness` | `3` | Stroke width of the progress ring, without a unit |
+| `--cap-checkmark`, `--cap-error-cross` | Built-in animated marks | Images shown after a solve and after a failure without a **Get help** link, as CSS `url()` values |
+| `--cap-focus-ring` | `#0066cc` / `#5aa2ff` | Keyboard focus outline |
+| `--cap-troubleshoot-color` | `#0b5cad` / `#7db3ff` | **Get help** link, and the outline when `required` blocks a submit |
+| `--cap-invalid-border-color`, `--cap-invalid-ring-color` | The link color, and the link color at 22% | Border and ring when `required` blocks a submit |
+
+For anything the variables don't cover, select one of the four shadow parts with `::part()`: `trigger`, `checkbox`, `label` and `troubleshoot`.
 
 ## Languages
 
@@ -222,14 +317,14 @@ To change a label, set its `data-cap-i18n-<key>` attribute. The attribute replac
 | `slow-label` | Still working on it… | While solving, after 5 seconds |
 | `solved-label` | You're a human | After a solve |
 | `failed-label` | Something went wrong | After a failed solve. `error-label` also sets it. |
-| `offline-label` | No connection | After a solve fails because the visitor is offline |
+| `offline-label` | No connection | After a request can't reach its server, because the visitor is offline or the browser blocked it |
 | `timeout-label` | Took too long | After the instrumentation check times out |
 | `retry-label` | Retry | After a failed solve, next to the reason |
 | `expired-label` | Expired | After the token expires |
 | `verify-again-label` | Verify again | After the token expires, next to **Expired** |
 | `blocked-label` | Couldn't verify this browser | When the server rejects the solve and gives a reason |
 | `instr-error-label` | Couldn't start verification | When the instrumentation check fails to run |
-| `unavailable-label` | Verification unavailable | When the endpoint is missing or refuses the challenge request |
+| `unavailable-label` | Verification unavailable | When the endpoint is missing or refuses the challenge request, or the widget can't solve that type of challenge |
 | `csp-error-label` | Blocked by this website | When the page's [policy](#content-security-policy) blocks the instrumentation frame |
 | `required-label` | Please verify you're human | The browser's message and the tip above the checkbox when `required` blocks a submit |
 | `troubleshooting-label` | Get help | The link under a blocked solve |
@@ -240,43 +335,6 @@ To change a label, set its `data-cap-i18n-<key>` attribute. The attribute replac
 | `verified-aria-label` | We have verified you're a human, you may now continue | Announced to screen readers, after a solve |
 | `error-aria-label` | The visible reason | Announced to screen readers, after a failed solve |
 | `expired-aria-label` | Verification expired, click to verify again | Announced to screen readers, after the token expires |
-
-## Styling
-
-The widget draws itself in a shadow root, so the page's own CSS doesn't reach it. It's light unless your page opts into dark with the CSS `color-scheme` property or a `color-scheme` meta tag. With `color-scheme: light dark`, it follows the visitor's system setting. With `color-scheme: dark`, it's always dark. If your site has its own theme switch, pin the widget to match with `data-cap-theme="light"` or `data-cap-theme="dark"`.
-
-To restyle it, set CSS variables on `cap-widget`. A variable set this way applies to both themes, so put dark colors under a selector that matches only your dark theme:
-
-```css
-cap-widget {
-  --cap-border-radius: 8px;
-  --cap-spinner-color: #4f46e5;
-}
-
-.dark cap-widget {
-  --cap-spinner-color: #a5b4fc;
-}
-```
-
-| Variable | Default, light / dark | What it styles |
-| --- | --- | --- |
-| `--cap-background`, `--cap-color` | `#fdfdfd`, `#212121` / `#1c1c1f`, `#ececef` | Background and text |
-| `--cap-border-color`, `--cap-border-radius` | `#dddddd8f` / `#34343a`, radius `14px` | Widget border |
-| `--cap-widget-width`, `--cap-widget-height` | `260px`, `58px` | Widget size |
-| `--cap-widget-padding`, `--cap-gap` | `14px`, `15px` | Space inside the widget, and between the checkbox and the label |
-| `--cap-font` | The system font | Text |
-| `--cap-font-size`, `--cap-font-weight` | `15px`, `500` | Label text. A label too long for one line wraps onto a second. |
-| `--cap-checkbox-size`, `--cap-checkbox-margin` | `25px`, `2px` | Checkbox size and the space above and below it |
-| `--cap-checkbox-border`, `--cap-checkbox-border-radius` | `1.5px solid`, in the text color mixed 40% into the background, radius `7px` | Checkbox border |
-| `--cap-checkbox-background` | `transparent` | Checkbox background |
-| `--cap-spinner-color`, `--cap-spinner-background-color` | The text color, `#ececef` / `#2f2f35` | Progress ring and the track behind it |
-| `--cap-spinner-thickness` | `3` | Stroke width of the progress ring, without a unit |
-| `--cap-checkmark`, `--cap-error-cross` | Built-in animated marks | Images shown after a solve and after a failure, as CSS `url()` values |
-| `--cap-focus-ring` | `#0066cc` / `#5aa2ff` | Keyboard focus outline |
-| `--cap-troubleshoot-color` | `#0b5cad` / `#7db3ff` | **Get help** link, and the outline when `required` blocks a submit |
-| `--cap-invalid-border-color`, `--cap-invalid-ring-color` | The link color, and the link color at 22% | Border and ring when `required` blocks a submit |
-
-For anything the variables don't cover, select one of the four shadow parts with `::part()`: `trigger`, `checkbox`, `label` and `troubleshoot`.
 
 ## Page-wide options {#options}
 
@@ -294,6 +352,7 @@ These options apply to every widget on the page. Set them on `window` in a scrip
 | `CAP_CUSTOM_HASHWX_URL` | URL of `hashwx.wasm`, the HashWX solver. |
 | `CAP_PAKO_URL` | URL of `pako_inflate.min.js`, which the widget loads only in browsers without `DecompressionStream`. |
 | `CAP_DISABLE_WIDGET_REF` | Leaves your page's address out of the link behind the widget's Cap credit. |
+| `CAP_DONT_SKIP_REDEFINE` | Defines `cap-widget` even if another script already did. Without it, a second copy of the widget keeps the first definition and logs a warning. Browsers refuse to define an element twice, so this only helps with a custom element registry that allows it. |
 | `CAP_DEBUG` | Logs each step of fetching and solving to the console. |
 | `CAP_SILENT` | Turns off all of the widget's console output. |
 
@@ -303,11 +362,13 @@ The widget works under a strict Content Security Policy without `'unsafe-eval'` 
 
 | Directive | Source | Why |
 | --- | --- | --- |
-| `script-src` | `'nonce-...'` or the widget's host | Widget script and instrumentation frame |
+| `script-src` | `'nonce-...'`, or the widget's host if you don't use instrumentation | Widget script and instrumentation frame |
 | `script-src` | `'wasm-unsafe-eval'` | WebAssembly solver |
 | `worker-src` | `blob:` | Solver workers |
 | `connect-src` | Your Cap server, and `cdn.jsdelivr.net` unless you [self-host](#self-hosting-the-widget) | Challenges and WASM downloads |
 | `style-src` | `'nonce-...'` | The widget's `<style>` tag |
+
+<CspFixer />
 
 ### Nonce setup {#give-the-widget-your-nonce}
 
@@ -324,12 +385,12 @@ The [instrumentation](./instrumentation.md) frame inherits your page's policy an
 The matching header looks like this:
 
 ```
-Content-Security-Policy: script-src 'nonce-r4nd0m' 'wasm-unsafe-eval'; worker-src blob:; style-src 'nonce-r4nd0m'; connect-src 'self' https://cdn.jsdelivr.net
+Content-Security-Policy: script-src 'nonce-r4nd0m' 'wasm-unsafe-eval'; worker-src blob:; style-src 'nonce-r4nd0m'; connect-src 'self' https://cap.example.com https://cdn.jsdelivr.net
 ```
 
-Generate a new nonce for every response. If you serve the widget from capd's `/assets`, allow your Cap server in `script-src` and `connect-src` and drop jsDelivr. If you load pako from a host other than jsDelivr, set `CAP_PAKO_URL` and allow that host in `script-src`.
+Generate a new nonce for every response. If you serve the widget from capd's `/assets`, set the URLs from [self-hosting](#self-hosting-the-widget), allow your Cap server in `script-src` and `connect-src`, and drop jsDelivr.
 
-Without the nonce, the solve fails with "Blocked by this page" and the error code `instr_csp_blocked`. Without `'unsafe-eval'`, the solve still works and gets the `csp_eval_blocked` risk flag, which never counts in the visitor's favor.
+Without `'wasm-unsafe-eval'`, HashWX can't run and SHA-256 falls back to a slower JavaScript solver. Without the nonce, the solve fails with "Blocked by this website" and the error code `instr_csp_blocked`. Without `'unsafe-eval'`, the solve still works and gets the `csp_eval_blocked` risk flag, which never counts in the visitor's favor.
 
 ### Frame isolation {#pages-with-an-html-injection-bug}
 
@@ -349,19 +410,45 @@ Set it from a script next to your nonce, not as an attribute, since injected HTM
 
 ## Self-hosting the widget
 
-By default the widget script and its two WASM solver files come from jsDelivr. To serve them from your own domain:
+By default the widget script, its two WASM solver files and pako, which only browsers without `DecompressionStream` load, come from jsDelivr. To serve them from your own domain:
 
 1. Serve the script yourself. Either import `cap-widget` through your bundler, or turn on capd's [widget files](./capd/options.md#asset-server) and load `/assets/widget.js` from your Cap server.
-2. Point the solver at your copies of the WASM files before the widget solves anything. capd serves them at `/assets/cap_wasm_bg.wasm` and `/assets/hashwx.wasm`.
+2. Point the widget at your copies of the other files before it solves anything. capd serves them at `/assets/cap_wasm_bg.wasm`, `/assets/hashwx.wasm` and `/assets/pako_inflate.min.js`.
 
 ```html
 <script>
   window.CAP_CUSTOM_WASM_URL = "https://cap.example.com/assets/cap_wasm_bg.wasm";
   window.CAP_CUSTOM_HASHWX_URL = "https://cap.example.com/assets/hashwx.wasm";
+  window.CAP_PAKO_URL = "https://cap.example.com/assets/pako_inflate.min.js";
 </script>
 <script src="https://cap.example.com/assets/widget.js"></script>
 ```
 
-With a bundler, set the two globals before `import "cap-widget"` runs.
+With a bundler, set the three globals before `import "cap-widget"` runs.
 
-Browsers without `DecompressionStream` still load pako from jsDelivr. To remove that request too, host `pako_inflate.min.js` from [pako 2.1.0](https://www.npmjs.com/package/pako) yourself and set `CAP_PAKO_URL`.
+If you don't use capd's widget files, host `pako_inflate.min.js` from [pako 2.1.0](https://www.npmjs.com/package/pako) yourself and allow its host in `script-src`.
+
+## States
+
+| State | What the visitor sees |
+| --- | --- |
+| Ready | An empty checkbox and **Verify you're human**. |
+| Verifying | The checkbox turns into a ring that fills as solving progresses, next to **Verifying...**. After 5 seconds the label changes to **Still working on it…**. |
+| Verified | The ring closes into a green check, next to **You're a human**. |
+| Failed | A red cross and the reason, such as **Something went wrong. Retry** or **No connection. Retry**. Clicking the widget starts a new attempt. |
+| Expired | **Expired. Verify again**, once the token runs out. |
+| Blocked | The reason, such as **Couldn't verify this browser**, with a **Get help** link to the [troubleshooting page](#attributes). |
+| Submitted without verifying | When `required` blocks a submit, the widget gets a blue outline. If it's the first unfinished field, it also scrolls into view, takes focus and shows **Please verify you're human** above it. Both last 4 seconds or until verification starts. A script that calls `checkValidity()` never moves focus. |
+
+When the visitor's system asks for reduced motion, the widget switches between states without any animation.
+
+## Solve timing {#when-it-fetches-and-solves}
+
+The widget starts working before the visitor clicks it, so for most visitors the click finishes at once.
+
+| Proof of work | Fetches the challenge | Starts solving |
+| --- | --- | --- |
+| SHA-256 | When the page loads | 2.5 seconds after the first mouse move, touch or key press anywhere on the page, or on the click if that comes first |
+| [HashWX](./hashwx.md) | When the page loads | 2.5 seconds after the first mouse move, touch or key press anywhere on the page, or on the click if that comes first. Before the click it uses one worker at reduced speed. |
+
+A widget that is hidden when the page loads fetches its challenge on the first mouse move, touch or key press after you show it. While it's hidden with `display: none`, `visibility: hidden` or `opacity: 0`, it does nothing until you call `solve()`. If the key checks interactions or scores behavior, the widget waits for the click before it redeems.

@@ -8,7 +8,7 @@ The server is `server.ts`, a `Bun.serve` with plain routes and in-memory users. 
 
 You need a capd with Valkey or Redis, such as `docker compose up` in `capd/`, which listens on port 3000.
 
-1. In the capd dashboard, create a site key. In its settings, turn on **Account checks**. Turn on **Act on account checks** too if you want to see step-up screens, since observe mode always answers `allow`.
+1. In the capd dashboard, create a site key and turn on **Account protection** in **Project settings**. To see step-up screens, turn on **Act on account checks** on its **Accounts** tab too, since observe mode always answers `allow`.
 2. Install and start the example:
 
 ```sh
@@ -29,8 +29,8 @@ The server prints two accounts on startup, `alice@example.com` and `bob@example.
 - **Magic link:** ask for a link 5 times in an hour for the same address. From then on Cap holds the request, and the page tells you to use the link you already have.
 - **Password change:** sign in and change the password from a browser that hasn't passed a code yet. Cap asks for proof with `sensitive_unproven`, and the change waits until you pass a step-up.
 
-Check the key's **Accounts** page and its **Integration** panel afterwards to see what capd recorded.
+Open the project's **Accounts** pages afterwards to see what capd recorded. The **Account integration** card on **Insights** shows which parts of the integration capd has seen.
 
 ## Widget version
 
-The example installs the widget from `widget/src` in this repository, because the browser ID the widget sends with each token isn't in a published `cap-widget` release yet. Once it is, replace the `cap-widget` entry in `package.json` with that version.
+The example installs the widget from `widget/src` in this repository. To run it anywhere else, replace the `cap-widget` entry in `package.json` with a published version.

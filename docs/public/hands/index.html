@@ -25,7 +25,7 @@
     mirror();
     const stage = document.querySelector('.stage');
     const done = () => stage.matches('[data-live], [data-error]');
-    const tell = () => parent.postMessage('hands-ready', location.origin);
+    const tell = () => parent.postMessage(stage.matches('[data-live]') ? 'hands-ready' : 'hands-failed', location.origin);
     if (done()) return tell();
     new MutationObserver((_, seen) => {
       if (!done()) return;

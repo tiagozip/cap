@@ -1,5 +1,5 @@
 ---
-description: "Copy-paste recipes for capd account checks: password logins in React, Next.js and Express, passkeys, OAuth, magic links, SMS with Twilio, TOTP, sensitive changes, recovery and a user sync cron."
+description: "Copy-paste recipes for capd account checks: password logins in React and Next.js, passkeys, OAuth, magic links, SMS with Twilio, TOTP, sensitive changes, recovery and a user sync cron."
 ---
 
 # Account recipes
@@ -8,27 +8,25 @@ description: "Copy-paste recipes for capd account checks: password logins in Rea
 Account protection is experimental and currently in beta.
 :::
 
-These recipes show the Cap calls for common login flows, with as little framework code around them as possible. Each field is described in [siteverify account fields](./account-siteverify.md), and a complete app you can run is in [`examples/account-login`](https://github.com/tiagozip/cap/tree/main/examples/account-login) in the repository.
+Each recipe is the server code for one login flow, and assumes you followed the [account setup](./accounts.md) once. That page has the Express password login these build on, and a complete app you can run is in [`examples/account-login`](https://github.com/tiagozip/cap/tree/main/examples/account-login) in the repository.
 
 | Flow | `event` | `method` | Also send |
 | --- | --- | --- | --- |
-| [Password login](#password-login) | `login` | `password` | `reason` on failed reports |
+| [Password login in React and Next.js](#password-login) | `login` | `password` | `reason` on failed reports |
 | [Passkeys](#passkeys) | `login` | `passkey` | |
 | [OAuth and OIDC](#oauth-and-oidc) | `login` | `oauth` or `sso` | `provider`, and `amr` on the report |
-| [Magic links](#magic-links) | `magic_link_request` | `magic_link` | |
+| [Magic links](#magic-links) | `magic_link_request`, then `login` | `magic_link` | |
 | [SMS codes](#sms-codes-with-twilio) | `otp_request` | `sms_otp` | `phone` |
 | [TOTP](#totp) | `login` | `password` | `factor: "totp"` on `/trust` |
 | [Sensitive changes](#sensitive-changes) | `email_change` and the other changes | | `device` |
 | [Recovery](#recovery) | `recovery` | | |
 | [User sync](#sync-users-on-a-schedule) | | | `accounts` on `/accounts/sync` |
 
-Every server recipe uses a small `cap()` helper that posts to capd with your secret, and `profileOf()`, which adds the existing user's fields to `account`. `db`, `sendEmail`, `createSession` and the other lowercase helpers stand for your own code.
-
-::: details The `cap()` and `profileOf()` helpers
+Every server recipe uses these two helpers. `cap()` posts to capd with your secret, and `profileOf()` adds the existing user's fields to `account`. `db`, `sendEmail`, `createSession` and the other lowercase helpers stand for your own code, and `/login/code` is the page that asks for the code, checked by the route from [step-up codes](./accounts.md#step-up-codes).
 
 ```js
 const cap = (path, body) =>
-  fetch(`${process.env.CAP_ENDPOINT}/${process.env.CAP_SITE_KEY}/${path}`, {
+  fetch(`https://cap.example.com/${process.env.CAP_SITE_KEY}/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ secret: process.env.CAP_SECRET, ...body }),
@@ -43,11 +41,11 @@ const profileOf = (user) =>
   };
 ```
 
-:::
+Add `remoteip` with the visitor's IP to every siteverify call, next to `response`. The samples leave it out because each framework and proxy exposes the IP differently.
 
 ## Password login
 
-The form gets a token from [`solve()`](./accounts.md#add-the-widget). The server checks the token, then the password, then reports the result, and acts on the verdict only after the password check.
+The form gets a token from `solve()`, and the route is the [Express login](./accounts.md#check-the-token-with-the-account) written for Next.js, with SMS codes added.
 
 ::: code-group
 
@@ -118,40 +116,13 @@ export async function POST(request) {
 }
 ```
 
-```js [Express]
-app.post("/login", async (req, res) => {
-  const { email, password, token } = req.body;
-  const user = await db.users.findByEmail(email);
-  const sv = await cap("siteverify", {
-    response: token,
-    account: { identifier: email, event: "login", method: "password", ...profileOf(user) },
-  });
-  if (!sv.success) return res.status(400).json({ error: "Captcha failed" });
-
-  const ok = user && (await checkPassword(user, password));
-  const report = await cap("report", {
-    response: token,
-    status: ok ? "succeeded" : "failed",
-    ...(!ok && { reason: user ? "bad_password" : "unknown_account" }),
-  });
-  const account = report.account ?? sv.account;
-  if (!ok || account?.verdict === "deny") return res.status(401).json({ error: "Wrong email or password" });
-  if (account?.verdict === "challenge") return startStepup(req, res, account);
-  await createSession(req, user);
-  res.json({ ok: true });
-});
-```
-
 :::
 
-- A failed report answers without `account`, so the handler falls back to siteverify's verdict.
-- When `account.stepupError` is set instead of `stepup`, capd refused to make another code, so tell the person to use the one they already have.
-- `startStepup` in the Express version sends `account.stepup` the same way as the Next.js handler.
-- React 19 and later pass `ref` and events to the custom element.
+When `account.stepupError` is set instead of `stepup`, capd refused to make another code, so tell the person to use the one they already have. In React, passing `ref` and events to the custom element needs version 19 or later.
 
 ### Step-up verification
 
-A step-up is the extra code capd asks for when it answers `challenge`. This route checks the code the person typed, and for factors you run yourself, such as [TOTP](#totp), you check the code yourself and call `/trust` instead.
+This Next.js route checks the code the person typed. For factors you run yourself, such as [TOTP](#totp), check the code yourself and call `/trust` instead.
 
 ```js
 export async function POST(request) {
@@ -201,6 +172,7 @@ app.post("/passkey/verify", async (req, res) => {
     account: { identifier: email, event: "login", method: "passkey", ...profileOf(user) },
   });
   if (!sv.success) return res.status(400).json({ error: "Captcha failed" });
+  if (sv.account?.verdict === "deny") return res.status(403).json({ error: "You can't sign in right now" });
 
   const passkey = user && (await db.passkeys.find(user.id, assertion.id));
   const { verified } = passkey
@@ -244,6 +216,7 @@ app.get("/auth/callback", async (req, res) => {
     response: token,
     account: { identifier: claims.email, event: "login", method: "oauth", provider: "google", ...profileOf(user) },
   });
+  if (!sv.success) return res.status(400).json({ error: "Captcha failed" });
   const report = await cap("report", {
     response: token,
     status: user ? "succeeded" : "failed",
@@ -251,8 +224,15 @@ app.get("/auth/callback", async (req, res) => {
     ...(claims.amr && { amr: claims.amr }),
   });
   const account = report.account ?? sv.account;
-  if (account?.verdict === "challenge") return startStepup(req, res, account);
-  if (user) await createSession(req, user);
+  if (account?.verdict === "deny") return res.status(403).json({ error: "You can't sign in right now" });
+  if (!user) return res.redirect("/signup");
+  if (account?.verdict === "challenge") {
+    const { stepup } = account;
+    if (stepup) await sendEmail(user.email, `Your code is ${stepup.code}`);
+    req.session.pending = { userId: user.id, stepupId: stepup?.id };
+    return res.redirect("/login/code");
+  }
+  await createSession(req, user);
   res.redirect("/");
 });
 ```
@@ -271,6 +251,7 @@ export const { handlers, auth } = NextAuth({
         response: token,
         account: { identifier: profile.email, event: "login", method: "oauth", provider: account.provider, ...profileOf(user) },
       });
+      if (!sv.success) return false;
       const amr = account.id_token ? decodeJwt(account.id_token).amr : undefined;
       const report = await cap("report", { response: token, status: "succeeded", ...(amr && { amr }) });
       const risk = report.account ?? sv.account;
@@ -305,9 +286,19 @@ app.post("/magic", async (req, res) => {
     account: { identifier: email, event: "magic_link_request", method: "magic_link", ...profileOf(user) },
   });
   if (!sv.success) return res.status(400).json({ error: "Captcha failed" });
+  if (sv.account?.verdict === "deny") return res.status(403).json({ error: "We can't send a link right now" });
   if (sv.account?.verdict === "challenge") return res.json({ held: true, methods: sv.account.methods });
   if (user) await sendEmail(user.email, `Sign in: https://shop.example/magic?t=${await db.magicLinks.create(user.id)}`);
   res.json({ sent: true });
+});
+```
+
+When someone opens the link, there's no widget token, so report the login with `account` instead of `response`:
+
+```js
+await cap("report", {
+  status: "succeeded",
+  account: { event: "login", method: "magic_link", id: user.id },
 });
 ```
 
@@ -328,6 +319,7 @@ app.post("/sms/send", async (req, res) => {
     account: { identifier: phone, event: "otp_request", method: "sms_otp", phone, ...profileOf(user) },
   });
   if (!sv.success) return res.status(400).json({ error: "Captcha failed" });
+  if (sv.account?.verdict === "deny") return res.status(403).json({ error: "We can't send a code right now" });
   if (sv.account?.verdict === "challenge") return res.status(429).json({ error: "Use the code we already sent, or sign in with email" });
   if (!user) return res.json({ sent: true });
 
@@ -353,6 +345,7 @@ import * as OTPAuth from "otpauth";
 
 app.post("/stepup/totp", async (req, res) => {
   const pending = await db.pending.find(req.body.id);
+  if (!pending) return res.status(404).json({ error: "Start again" });
   const user = await db.users.find(pending.userId);
   const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(user.totpSecret) });
   if (totp.validate({ token: req.body.code, window: 1 }) === null) {
@@ -360,6 +353,7 @@ app.post("/stepup/totp", async (req, res) => {
     return res.status(401).json({ error: "Wrong code" });
   }
   await cap("trust", { response: pending.token, factor: "totp" });
+  await db.pending.delete(req.body.id);
   await createSession(req, user);
   res.json({ ok: true });
 });
@@ -393,7 +387,7 @@ app.post("/settings/email", requireSession, async (req, res) => {
 
 - For `email_change`, send the code to the old address.
 - `password_change`, `phone_change`, `mfa_change` and `oauth_link` work the same way.
-- After the change, [sync that user](#sync-users-on-a-schedule) so capd knows the new email or factors.
+- After the change, [sync that user](./accounts.md#sync-your-users) so capd knows the new email or factors.
 
 ## Recovery
 
@@ -415,17 +409,13 @@ app.post("/recover", async (req, res) => {
 });
 ```
 
-Let the person reset their password or second factor once `/stepup/verify` accepts the code, with `account` passed too, or when `proven` was `true`. Check `proven`, not `verdict`, because capd answers `allow` without proof in these cases:
-
-- account checks are off
-- `recovery` isn't ticked in **Ask for proof on these changes**
-- **Let a trusted network prove a sensitive change** is on and the request comes from a trusted network
+Let the person reset their password or second factor once `/stepup/verify` accepts the code, with `account` passed too, or when `proven` was `true`. Check `proven`, not `verdict`, because capd [also answers `allow` without proof](./account-events.md#sensitive-changes).
 
 A forgotten password form works like a login with `event: "password_reset"`.
 
 ## Scheduled user sync {#sync-users-on-a-schedule}
 
-A user sync copies your user table into capd so its checks know each account's emails, factors and activity. Run this script once as a backfill and then nightly from cron. Each run sends the users that changed since the last run in batches of 1,000 and erases deleted users from capd.
+Run this script once to send the [users](./feeds-and-syncing.md#user-sync) you already have, and then nightly from cron. Each run sends the users that changed since the last run in batches of 1,000 and erases deleted users from capd.
 
 ::: code-group
 
@@ -461,6 +451,7 @@ while (true) {
           },
     ),
   });
+  if (res.synced == null) throw new Error(res.error ?? "The sync failed");
   console.log(`synced ${res.synced}, deleted ${res.deleted}`, res.failed ?? "");
   after = rows.at(-1).id;
 }
@@ -474,4 +465,4 @@ await Bun.write("last-sync.txt", started);
 
 :::
 
-Call the same `accounts/sync` with one user when they sign up, change their email, username or phone, or add or remove a factor.
+Between runs, [sync one user](./accounts.md#sync-your-users) when their details change.

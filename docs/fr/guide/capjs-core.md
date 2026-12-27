@@ -114,9 +114,14 @@ setHashwxModule(hashwxModule);
 
 ::: code-group
 
-```js [Redis]
+```js [ioredis]
 const consumeNonce = async (sig, ttlMs) =>
-  (await redis.set(`cap:${sig}`, "1", "NX", "PX", ttlMs)) === "OK";
+  (await redis.set(`cap:${sig}`, "1", "PX", ttlMs, "NX")) === "OK";
+```
+
+```js [node-redis]
+const consumeNonce = async (sig, ttlMs) =>
+  (await redis.set(`cap:${sig}`, "1", { NX: true, PX: ttlMs })) === "OK";
 ```
 
 ```js [Workers KV]

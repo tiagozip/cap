@@ -114,6 +114,12 @@ const clear = () => {
   timers = [];
 };
 
+const rewind = () => {
+  still.value = true;
+  pos.value = START;
+  requestAnimationFrame(() => requestAnimationFrame(() => (still.value = false)));
+};
+
 const play = (wait = 300) => {
   clear();
   phase.value = "idle";
@@ -123,14 +129,7 @@ const play = (wait = 300) => {
     setTimeout(() => {
       pos.value += 1;
       play(760);
-      if (pos.value !== START + SITES.length) return;
-      timers.push(
-        setTimeout(() => {
-          still.value = true;
-          pos.value = START;
-          requestAnimationFrame(() => requestAnimationFrame(() => (still.value = false)));
-        }, 720),
-      );
+      if (pos.value === START + SITES.length) timers.push(setTimeout(rewind, 720));
     }, wait + 3500),
   );
 };
@@ -142,7 +141,14 @@ onMounted(() => {
     phase.value = "done";
     return;
   }
-  observer = new IntersectionObserver(([entry]) => (entry.isIntersecting ? play() : clear()), { threshold: 0.4 });
+  observer = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting) return clear();
+      if (pos.value === START + SITES.length) rewind();
+      play();
+    },
+    { threshold: 0.4 },
+  );
   observer.observe(root.value);
 });
 
@@ -160,7 +166,7 @@ onBeforeUnmount(() => {
           <div class="gt-ring">
             <div class="gt-card">
               <div class="gt-brand">
-                <img class="gt-logo" :src="item.logo" alt="" />
+                <img class="gt-logo" :src="item.logo" alt="" loading="lazy" />
                 <span class="gt-name"><b>{{ item.name }}</b><span>{{ item.domain }}</span></span>
               </div>
               <div class="gt-widget">

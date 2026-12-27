@@ -11,7 +11,7 @@ faq:
   - q: Wie vermeidet Cap es, Nutzer zu nerven?
     a: "Keine Bildauswahl, keine verzerrten Texte, keine Audio-Challenges. Eine Checkbox, ein Fortschrittsbalken, ein paar Sekunden. Und weil es selbst gehostet ist, bläht kein Drittanbieter-Skript deine Seite auf."
   - q: Welches CAPTCHA eignet sich am besten für Anmeldeformulare?
-    a: "Ein deterministisches, rätselfreies. Cap wurde dafür gebaut: Proof-of-Work plus Instrumentation, ein Widget mit etwa 20 KB, Schwierigkeit unter deiner Kontrolle und eine reCAPTCHA-kompatible API, sodass du ohne Backend-Umbau migrieren kannst."
+    a: "Ein deterministisches, rätselfreies. Cap wurde dafür gebaut: Proof-of-Work plus Instrumentation, ein Widget mit etwa 25 KB, Schwierigkeit unter deiner Kontrolle und eine reCAPTCHA-kompatible API, sodass du ohne Backend-Umbau migrieren kannst."
 ---
 
 # CAPTCHA und Conversion-Rate: Wie Rätsel Anmeldungen kosten
@@ -65,7 +65,7 @@ Für conversion-sensible Abläufe heißt das:
 - Keine Risiko-Scores, also keine stillen Strafen für VPNs oder Privacy-Browser.
 - Du steuerst die Schwierigkeit pro Site-Key: bei der Anmeldung hochdrehen, im Checkout federleicht halten.
 - [Floating-](./floating.md) und [unsichtbarer](./invisible.md) Modus machen es bis zum Absenden vollständig unsichtbar.
-- Das Widget liegt bei etwa 20 KB, es bremst also nicht die Seite aus, die es schützen soll. Siehe den [Benchmark](./benchmark.md).
+- Das Widget liegt bei etwa 25 KB, es bremst also nicht die Seite aus, die es schützen soll. Siehe den [Benchmark](./benchmark.md).
 
 Weil Caps Proof-of-Work deterministisch ist, wird nie ein Mensch von einem Risiko-Score falsch eingestuft: Jeder Browser, der die Challenge ausführen kann, kommt durch. Abbrüche beschränken sich auf Nutzer, die die wenigen Sekunden des Lösens nicht abwarten wollen, und die Fortschrittsanzeige des Widgets hält diese Wartezeit lesbar.
 
@@ -108,7 +108,7 @@ Keine Bildauswahl, keine verzerrten Texte, keine Audio-Challenges. Eine Checkbox
 
 ### Welches CAPTCHA eignet sich am besten für Anmeldeformulare?
 
-Ein deterministisches, rätselfreies. Cap wurde dafür gebaut: Proof-of-Work plus Instrumentation, Widget mit etwa 20 KB, Schwierigkeit unter deiner Kontrolle und eine reCAPTCHA-kompatible API, sodass du ohne Backend-Umbau migrieren kannst.
+Ein deterministisches, rätselfreies. Cap wurde dafür gebaut: Proof-of-Work plus Instrumentation, Widget mit etwa 25 KB, Schwierigkeit unter deiner Kontrolle und eine reCAPTCHA-kompatible API, sodass du ohne Backend-Umbau migrieren kannst.
 
 ## Siehe auch
 

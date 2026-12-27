@@ -591,7 +591,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: rotate 280ms var(--ease);
+  transition: rotate 200ms var(--ease);
 }
 
 .pb-group[data-open] .pb-chev {
@@ -646,7 +646,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 .pb-panel {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 320ms var(--ease);
+  transition: grid-template-rows 200ms var(--ease);
 }
 
 .pb-group[data-open] .pb-panel {
@@ -664,9 +664,9 @@ onBeforeUnmount(() => clearTimeout(timer));
   transition:
     opacity 180ms ease,
     filter 180ms ease,
-    translate 320ms var(--ease),
-    padding 320ms var(--ease),
-    visibility 0ms 320ms;
+    translate 200ms var(--ease),
+    padding 200ms var(--ease),
+    visibility 0ms 200ms;
 }
 
 .pb-group[data-open] .pb-panel-inner {
@@ -676,10 +676,10 @@ onBeforeUnmount(() => clearTimeout(timer));
   translate: 0;
   visibility: visible;
   transition:
-    opacity 240ms ease 60ms,
-    filter 240ms ease 60ms,
-    translate 320ms var(--ease),
-    padding 320ms var(--ease),
+    opacity 200ms ease 60ms,
+    filter 200ms ease 60ms,
+    translate 200ms var(--ease),
+    padding 200ms var(--ease),
     visibility 0ms;
 }
 
@@ -740,7 +740,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 .pb-box path {
   stroke-dasharray: 20;
   stroke-dashoffset: 20;
-  transition: stroke-dashoffset 240ms var(--ease);
+  transition: stroke-dashoffset 200ms var(--ease);
 }
 
 .pb-check input:checked + .pb-box {
@@ -940,7 +940,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 300ms var(--ease),
+    grid-template-rows 200ms var(--ease),
     opacity 200ms ease;
 }
 
@@ -1077,10 +1077,10 @@ onBeforeUnmount(() => clearTimeout(timer));
 .pb-item-move,
 .pb-item-enter-active {
   transition:
-    opacity 240ms var(--ease),
-    translate 320ms var(--ease),
-    transform 320ms var(--ease),
-    filter 240ms var(--ease);
+    opacity 200ms var(--ease),
+    translate 200ms var(--ease),
+    transform 200ms var(--ease),
+    filter 200ms var(--ease);
 }
 
 .pb-item-leave-active {
@@ -1214,14 +1214,14 @@ onBeforeUnmount(() => clearTimeout(timer));
 .pb-line-enter-active {
   animation: pb-fresh 1.4s ease-out;
   transition:
-    height 280ms var(--ease),
-    opacity 280ms var(--ease),
-    translate 280ms var(--ease);
+    height 200ms var(--ease),
+    opacity 200ms var(--ease),
+    translate 200ms var(--ease);
 }
 
 .pb-line-leave-active {
   transition:
-    height 220ms var(--ease),
+    height 200ms var(--ease),
     opacity 120ms ease-in;
 }
 
@@ -1275,11 +1275,11 @@ onBeforeUnmount(() => clearTimeout(timer));
     flex-basis: 100%;
   }
 
-  .pb-row > :deep(.seg) {
+  .pb-row > :is(:deep(.seg), .pb-btn, .pb-disclose + .pb-code-pick) {
     margin-left: 28px;
   }
 
-  .pb-panel-inner,
+  .pb-panel-inner:not(.pb-settings),
   .pb-rule-list {
     padding-left: 16px;
   }

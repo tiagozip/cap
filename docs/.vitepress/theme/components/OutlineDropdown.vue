@@ -2,6 +2,7 @@
 import { onKeyStroke } from "@vueuse/core";
 import { getScrollOffset, onContentUpdated, useData } from "vitepress";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { usePageMarkdown } from "../pageMarkdown.js";
 import CopyCheck from "./CopyCheck.vue";
 
 const props = defineProps({
@@ -9,35 +10,13 @@ const props = defineProps({
   navHeight: { type: Number, default: 0 },
 });
 
-const { theme, page, localeIndex } = useData();
+const { theme } = useData();
+const { url: mdUrl, status: copied, label: copyLabel, copy: copyMarkdown } = usePageMarkdown();
 const open = ref(false);
 const active = ref(null);
 const progress = ref(0);
 const root = ref(null);
 const scrolled = ref(false);
-const copied = ref("");
-
-const mdUrl = computed(() => {
-  if (localeIndex.value !== "root") return null;
-  const path = page.value.relativePath;
-  if (import.meta.env.DEV) return `/${path}`;
-  return `/${path.replace(/\/index\.md$/, ".md")}`;
-});
-
-let copyTimer = 0;
-const copyMarkdown = async () => {
-  clearTimeout(copyTimer);
-  try {
-    const res = await fetch(mdUrl.value);
-    if (!res.ok) throw new Error(res.status);
-    const text = (await res.text()).replace(/^---\n[\s\S]*?\n---\n+/, "");
-    await navigator.clipboard.writeText(text);
-    copied.value = "ok";
-  } catch {
-    copied.value = "fail";
-  }
-  copyTimer = setTimeout(() => (copied.value = ""), 1600);
-};
 
 const flat = computed(() => {
   const out = [];
@@ -63,6 +42,7 @@ const RING = 2 * Math.PI * 6;
 let frame = 0;
 const measure = () => {
   frame = 0;
+  if (!root.value?.getClientRects().length) return;
   scrolled.value = window.scrollY > 160;
   const max = document.documentElement.scrollHeight - window.innerHeight;
   progress.value = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
@@ -100,6 +80,7 @@ watch(open, (value) => {
 watch(flat, schedule);
 
 onKeyStroke("Escape", () => {
+  if (open.value && root.value?.contains(document.activeElement)) root.value.querySelector(".toc-trigger").focus();
   open.value = false;
 });
 
@@ -116,7 +97,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
-  clearTimeout(copyTimer);
   window.removeEventListener("scroll", schedule);
   window.removeEventListener("resize", schedule);
   document.removeEventListener("pointerdown", onOutside);
@@ -124,7 +104,7 @@ onBeforeUnmount(() => {
 
 const scrollToTop = () => {
   open.value = false;
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 };
 </script>
 
@@ -181,7 +161,7 @@ const scrollToTop = () => {
       :tabindex="scrolled && !copied ? -1 : undefined"
       @click="copyMarkdown"
     >
-      <span role="status">{{ copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy markdown" }}</span>
+      <span role="status">{{ copyLabel }}</span>
       <CopyCheck :copied="copied === 'ok'" :size="15" :stroke-width="1.6" />
     </button>
   </div>
@@ -334,8 +314,8 @@ const scrollToTop = () => {
 }
 
 .toc-link.is-active {
-  color: var(--accent);
-  background: #89b4fa14;
+  font-weight: 500;
+  color: #fff;
 }
 
 @media (hover: hover) {
@@ -375,7 +355,7 @@ const scrollToTop = () => {
   }
 
   .toc-trigger {
-    margin-left: -10px;
+    margin-left: -12px;
   }
 
   .toc {

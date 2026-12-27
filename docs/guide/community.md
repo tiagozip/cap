@@ -42,10 +42,10 @@ Cap's own server also [runs on Workers](./capd/workers.md).
 
 | Platform | Library | What it protects |
 | --- | --- | --- |
-| WordPress | [oliweb-proof-of-work-for-cap](https://github.com/oli217/oliweb-proof-of-work-for-cap) | Comments, login, registration and WooCommerce checkout |
+| WordPress | [oliweb-proof-of-work-for-cap](https://github.com/oliweb-ch/oliweb-proof-of-work-for-cap) | Comments, login, registration and WooCommerce checkout |
 | WordPress | [cap-captcha-wordpress](https://github.com/forge28labs/cap-captcha-wordpress) | Login and comments |
-| Laravel | [laravel-cap](https://github.com/oli217/laravel-cap) | Forms, with Blade directives, middleware and validation rules |
-| Statamic | [statamic-cap](https://github.com/oli217/statamic-cap) | Forms |
+| Laravel | [laravel-cap](https://github.com/oliweb-ch/laravel-cap) | Forms, with Blade directives, middleware and validation rules |
+| Statamic | [statamic-cap](https://github.com/oliweb-ch/statamic-cap) | Forms |
 | Symfony | [cap-bundle](https://github.com/silarhi/cap-bundle) | Forms, with a form type, a validator and Turbo support. See its [docs](https://cap-bundle.silarhi.dev). |
 | Keycloak | [schwebke/cap-captcha-keycloak](https://github.com/schwebke/cap-captcha-keycloak) | The registration flow |
 | Node.js | [cap-client](https://codeberg.org/sanin/cap-client) | Your routes, with a client and Express middleware for verifying tokens |

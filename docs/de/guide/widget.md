@@ -249,7 +249,9 @@ Das Widget funktioniert unter einer strikten Content Security Policy. Es braucht
 | `connect-src` | dein Cap-Server und `cdn.jsdelivr.net`, sofern du nicht [selbst hostest](#self-hosting-the-widget) | Fordert Challenges an, löst sie ein und lädt die WASM-Dateien herunter. |
 | `style-src` | `'nonce-...'` | Erlaubt den eingefügten `<style>`-Tag des Widgets. Setze `CAP_CSS_NONCE`. |
 
-Das [Instrumentation](./instrumentation.md)-Skript läuft in einem `srcdoc`-Iframe, das die Richtlinie der Seite erbt. Das Widget ergänzt dieses Skript und das pako-Fallback-Skript in älteren Browsern nur dann um eine Nonce, wenn du `window.CAP_SCRIPT_NONCE` vor dem Laden des Widgets auf die Nonce aus deinem `script-src` setzt. Ohne sie blockiert der Browser das Skript, und die Lösung schlägt 250 ms nach dem Laden des Frames fehl. Das Widget zeigt "Blocked by this page", löst ein `error`-Event mit dem Code `instr_csp_blocked` aus und loggt einen Konsolenfehler, der hierher verweist. Der Server erfasst den Fehler unter demselben Code. Wenn du pako von einem anderen Host als jsDelivr lädst, setze `CAP_PAKO_URL` und erlaube diesen Host in `script-src`.
+<CspFixer />
+
+Das [Instrumentation](./instrumentation.md)-Skript läuft in einem `srcdoc`-Iframe, das die Richtlinie der Seite erbt. Das Widget ergänzt dieses Skript und das pako-Fallback-Skript in älteren Browsern nur dann um eine Nonce, wenn du `window.CAP_SCRIPT_NONCE` vor dem Laden des Widgets auf die Nonce aus deinem `script-src` setzt. Ohne sie blockiert der Browser das Skript, und die Lösung schlägt 250 ms nach dem Laden des Frames fehl. Das Widget zeigt "Blocked by this website", löst ein `error`-Event mit dem Code `instr_csp_blocked` aus und loggt einen Konsolenfehler, der hierher verweist. Der Server erfasst den Fehler unter demselben Code. Wenn du pako von einem anderen Host als jsDelivr lädst, setze `CAP_PAKO_URL` und erlaube diesen Host in `script-src`.
 
 ```html
 <script nonce="r4nd0m">

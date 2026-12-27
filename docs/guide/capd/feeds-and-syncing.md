@@ -1,16 +1,86 @@
 ---
-description: "Keep a project's block, challenge and allow lists in step with your site through the sync API, a mirror webhook or a signed feed that Cap fetches."
+description: "Sync your users to Cap, and keep a project's block, challenge and allow lists in step with your site through the sync API, a mirror webhook or a signed feed."
 ---
 
 # Syncing
 
 ::: warning Beta feature
-User, email and device entries and the sync API belong to account protection, an experimental beta that is off for each project until you turn on **Account protection** in its settings.
+User sync, the sync API and list entries for users, emails and devices belong to account protection, an experimental beta that is off for each project until you turn on **Account protection** in its settings.
 :::
 
-Syncing shares what your site knows about its users, such as a chargeback, a banned account or a verified business, with Cap, and tells your site about the bans you make in Cap.
+Your site and Cap each know things the other doesn't, such as which email belongs to which user, a chargeback, or a ban you made in the dashboard. There are four ways to share them:
 
-Each project has three lists:
+| To | Use | Direction |
+| --- | --- | --- |
+| Tell Cap who your users are | [User sync](#user-sync) | Your server sends users to Cap |
+| Ban or clear someone the moment your site decides to | [Sync API](#sync-api) | Your server sends bans and clears to Cap |
+| Copy bans made in Cap to your database | [Mirror webhook](#mirror-bans) | Cap sends its list changes to your site |
+| Give Cap a ban list your site already keeps | [Feed](#feeds) | Cap fetches the list on a schedule |
+
+## User sync
+
+`POST /<site key>/accounts/sync` takes your users in batches of up to 1,000, with the same secret as siteverify. When to call it is part of [setting up accounts](./accounts.md#sync-your-users), and a script for [syncing on a schedule](./account-recipes.md#sync-users-on-a-schedule) handles a whole user table.
+
+```js
+await fetch("https://cap.example.com/<site key>/accounts/sync", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    secret: process.env.CAP_SECRET,
+    accounts: [
+      {
+        id: "8812",
+        emails: ["jane@example.com"],
+        usernames: ["jane"],
+        phones: ["+351 912 345 678"],
+        label: "jane@example.com",
+        name: "Jane Doe",
+        avatar: "https://cdn.example.com/avatars/8812.png",
+        lastActive: "2026-11-20T10:00:00Z",
+        createdAt: "2024-03-01",
+        factors: ["passkey", "email"],
+        emailVerified: true,
+      },
+      { id: "4410", deleted: true },
+    ],
+  }),
+});
+```
+
+| Field | Meaning | Limit |
+| --- | --- | --- |
+| `id` | Your user ID, the only required field. capd matches it exactly, so `Bob` and `bob` are two users | |
+| `emails`, `usernames`, `phones` | The user's [aliases](#aliases) | 16 of each |
+| `label` | What the dashboard shows for the user, usually the email. Without it, capd uses the first email, username or phone | Cut to 120 characters |
+| `name` | The display name, shown above the label. `null` clears it | 120 characters |
+| `avatar` | An https URL to the user's picture. The dashboard loads it straight from your URL, so it has to work without a login. `null` clears it | 512 characters |
+| `lastActive`, `createdAt` | Unix time or an ISO date. A nightly sync is enough for `lastActive` | |
+| `factors` | The [factors](./account-siteverify.md#who-the-account-is) the user has enrolled | 8 |
+| `traits` | Short facts to show on the user's page, such as `{ "plan": "pro" }`, with text, number or `true`/`false` values. Use a [panel](./account-panels.md) for posts, orders and other lists | 32, 200 characters each and 2,000 in total |
+| `emailVerified` | `true` when you confirmed that the email is theirs | |
+| `deleted` | `true` erases the user from capd | |
+
+capd hashes the `id`, emails, usernames and phones, and stores only `label`, `name` and `avatar` in readable form. For an account that doesn't exist, it keeps a masked label such as `j•••@example.com`, since what people type is sometimes a password in the wrong field.
+
+The answer counts what worked and lists what didn't, by position in your `accounts` array. `success` is `true` only when nothing failed:
+
+```json
+{ "success": false, "synced": 999, "deleted": 0, "failed": [{ "index": 3, "error": "invalid_avatar" }] }
+```
+
+The errors are `missing_id`, `unknown_factor`, `invalid_avatar` and `invalid_name`.
+
+### Aliases
+
+An alias is an email, username or phone that points at a synced account, and a login with any of a user's aliases counts against that one account.
+
+- When a sync sends any of `emails`, `usernames` or `phones`, every alias missing from it stops pointing at the account, so always send all three together. A sync without any of the three keeps the aliases.
+- An email that already points at another account only moves to this one when the sync says `emailVerified: true`, so someone who signs up with another person's email can't take over that person's history.
+- Write phones with `+` and the country code. Spaces, dashes, brackets and a national `0` after the country code don't matter.
+
+## Block, challenge and allow lists
+
+The sync API, mirror webhooks and feeds all work on the project's three lists, and you set them up in **Project settings**, under **Feeds and syncing**.
 
 | List | What Cap does with an entry |
 | --- | --- |
@@ -18,15 +88,7 @@ Each project has three lists:
 | Challenge list | Makes siteverify ask your site for a step-up code |
 | Allow list | Lets it skip the other account rules, through the "Allow accounts marked safe" rule |
 
-An entry is a user, an email, a device, an IP or an IP range, and it sits on one list at a time, so blocking an account you had marked safe moves it to the block list.
-
-All three ways to keep the lists in step live in the project's **Settings**, under **Feeds and syncing**:
-
-| Method | Direction |
-| --- | --- |
-| [Sync API](#sync-api) | Your backend pushes bans and clears to Cap |
-| [Mirror webhook](#mirror-bans) | Cap sends its own list changes to your site |
-| [Feed](#feeds) | Cap fetches a list your site publishes, on a schedule |
+An entry is a user, an email, a device, an IP or an IP range, and it sits on one list at a time, so blocking an account you had marked safe moves it to the block list. The lists act in observe mode too.
 
 ## Sync API
 
@@ -74,7 +136,7 @@ Each event names an action and at least one of `user`, `ip` or `device`:
 | `action` | `block`, `challenge`, `allow`, `unblock` or `unallow` |
 | `user` | `{ id, email }`. `id` matches the account you pass to siteverify. Without `id`, `email` matches the identifier you pass to siteverify |
 | `ip` | An IP, or a range up to `/8`, or `/16` on IPv6 |
-| `device` | A pawprint from the dashboard or from siteverify |
+| `device` | A [pawprint](./account-signals.md#device-pawprints), capd's hash of a browser's traits, from the dashboard or from siteverify |
 | `expires` | Seconds until the entry expires, up to 315,360,000. Leave it out or send `null` to keep it until you remove it |
 | `reason` | A note shown next to the entry in the dashboard, up to 200 characters |
 
@@ -99,8 +161,7 @@ Sync only changes and removes entries that sync added, so a leaked secret can't 
 | Status | Meaning |
 | --- | --- |
 | `400` | The body has no `secret` |
-| `403` | The secret is wrong |
-| `403` | Account protection is off for the project. The error is `Account protection is off for this project` |
+| `403` | The secret is wrong, or the error is `Account protection is off for this project` |
 | `404` | The site key doesn't exist |
 | `429` | You went over a rate limit |
 
@@ -149,7 +210,7 @@ A feed is an https URL on your site that lists users, emails, devices or IPs, wh
 
 ### Feed setup
 
-1. In the project's **Settings**, go to **Feeds and syncing** and click **Add feed**.
+1. In **Project settings**, go to **Feeds and syncing** and click **Add feed**.
 2. Enter a **Name**, the **URL** and the settings below.
 3. Click **Add feed**. Cap shows the feed's signing secret once, so copy it for the [signature check](#check-the-signature).
 
@@ -264,4 +325,4 @@ Every entry records who added it. Mirror webhooks send it as `by`, and the dashb
 
 ## Admin API
 
-The admin API manages feeds under `/server/keys/:siteKey/feeds` accepts 60 requests a minute and documents every route at `/swagger` on your server. Responses never include a header value, or the secret after creation, so to keep a saved header when you edit a feed, send its name with an empty value. Edits, deletes and runs answer `409` while the feed is running.
+The admin API manages feeds under `/server/keys/:siteKey/feeds`. It accepts 60 requests a minute and documents every route at `/swagger` on your server. Responses never include a header value, or the secret after creation, so to keep a saved header when you edit a feed, send its name with an empty value. If the edit changes the URL's scheme, host or port, send the header values again, because Cap drops the saved ones. Edits, deletes and runs answer `409` while the feed is running.

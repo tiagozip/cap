@@ -36,6 +36,7 @@ onMounted(() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let frame = 0;
   let shown = 1;
+  let drawn = -1;
   let visible = false;
 
   const parts = PLATES.map(({ id }) => ({
@@ -69,6 +70,8 @@ onMounted(() => {
     const goal = reduced.matches ? 1 : Math.min(1, Math.max(0, (from - box.top) / (from - to)));
     shown += (goal - shown) * 0.22;
     if (Math.abs(goal - shown) < 0.002) shown = goal;
+    if (shown === drawn) return;
+    drawn = shown;
     root.value.style.setProperty("--spread", shown.toFixed(4));
     trace();
     if (shown !== goal) schedule();

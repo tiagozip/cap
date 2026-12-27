@@ -63,7 +63,7 @@ Cap ist die bessere Wahl für Teams, die ein quelloffenes, selbst gehostetes CAP
 
 - Beide verzichten komplett auf Bilderrätsel: keine Ampeln, keine Zebrastreifen, kein verzerrter Text.
 - Beide sind mit Blick auf die DSGVO gebaut und setzen keine Tracking-Cookies.
-- Beide liefern einen kleinen Client (SilentShield gibt unter 10 KB an, Caps Widget liegt bei etwa 20 KB).
+- Beide liefern einen kleinen Client (SilentShield gibt unter 10 KB an, Caps Widget liegt bei etwa 25 KB).
 - Beide zielen auf ein nahezu unsichtbares Erlebnis für legitime Nutzer.
 
 ## Datenschutz und Datenkontrolle

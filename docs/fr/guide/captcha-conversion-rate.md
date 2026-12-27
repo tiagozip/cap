@@ -11,7 +11,7 @@ faq:
   - q: Comment Cap évite-t-il d'agacer les utilisateurs ?
     a: "Pas de sélection d'images, pas de texte déformé, pas de défis audio. Une case à cocher, une barre de progression, quelques secondes. Et comme il est auto-hébergé, aucun script tiers n'alourdit votre page."
   - q: Quel est le meilleur CAPTCHA pour les formulaires d'inscription ?
-    a: "Un CAPTCHA déterministe et sans puzzles. Cap a été conçu pour cela : preuve de travail et instrumentation, widget d'environ 20 Ko, difficulté que vous contrôlez, et API compatible reCAPTCHA pour migrer sans réécrire votre backend."
+    a: "Un CAPTCHA déterministe et sans puzzles. Cap a été conçu pour cela : preuve de travail et instrumentation, widget d'environ 25 Ko, difficulté que vous contrôlez, et API compatible reCAPTCHA pour migrer sans réécrire votre backend."
 ---
 
 # CAPTCHA et taux de conversion : comment les puzzles coûtent des inscriptions
@@ -65,7 +65,7 @@ Pour les parcours sensibles à la conversion, cela signifie :
 - Aucun score de risque, donc aucune pénalité silencieuse pour les VPN ou les navigateurs axés sur la vie privée.
 - Vous contrôlez la difficulté par clé de site : montez-la à l'inscription, gardez-la très légère au paiement.
 - Les modes [flottant](./floating.md) et [invisible](./invisible.md) le rendent totalement invisible jusqu'à l'envoi.
-- Le widget fait environ 20 Ko : il ne ralentit pas la page qu'il est censé protéger. Voir le [benchmark](./benchmark.md).
+- Le widget fait environ 25 Ko : il ne ralentit pas la page qu'il est censé protéger. Voir le [benchmark](./benchmark.md).
 
 Parce que la preuve de travail de Cap est déterministe, aucun humain n'est jamais mal classé par un score de risque : tout navigateur capable d'exécuter le défi passe. L'abandon se limite aux utilisateurs qui refusent d'attendre les quelques secondes que prend la résolution, et l'indicateur de progression du widget rend cette attente lisible.
 
@@ -108,7 +108,7 @@ Pas de sélection d'images, pas de texte déformé, pas de défis audio. Une cas
 
 ### Quel est le meilleur CAPTCHA pour les formulaires d'inscription ?
 
-Un CAPTCHA déterministe et sans puzzles. Cap a été conçu pour cela : preuve de travail et instrumentation, widget d'environ 20 Ko, difficulté que vous contrôlez, et API compatible reCAPTCHA pour migrer sans réécrire votre backend.
+Un CAPTCHA déterministe et sans puzzles. Cap a été conçu pour cela : preuve de travail et instrumentation, widget d'environ 25 Ko, difficulté que vous contrôlez, et API compatible reCAPTCHA pour migrer sans réécrire votre backend.
 
 ## Voir aussi
 

@@ -28,7 +28,6 @@ Zum Aktualisieren holst du das Repository neu und führst dieselben Befehle noch
 - **Einstellungen brauchen einige Sekunden, bis sie überall gelten.** Jedes Isolate lädt die Einstellungen alle 10 s neu und cacht die Key-Konfiguration und Listen 5 s und die CORS-Origins für siteverify 60 s.
 - **Redeem ist langsamer.** Jeder D1-Schreibvorgang geht an die Primärregion der Datenbank, und Redeem schreibt mehrmals hintereinander. Besucher, die weit von der Primärregion entfernt sind, warten deshalb länger.
 - **Die Einstellungen der IP-Datenbank sind ausgeschaltet**, weil Cloudflare dem Worker bereits Land und ASN jedes Besuchers liefert.
-- **Obfuskierungsstufen 4 bis 10 überspringen ihren Minify-Schritt**, weil esbuild nicht in einem Worker laufen kann. Das Widget löst trotzdem auf dieselbe Weise.
 - **Webhooks werden nach 1 s und nach 5 s wiederholt.** Der dritte Versuch nach 30 s liegt nach der Zeit, die Cloudflare einem Worker nach seiner Antwort lässt, und findet deshalb meistens nicht statt.
 - **Der Live-Modus auf der Events-Seite fragt alle 4 s nach neuen Events.** Das Docker-Image schickt sie über einen WebSocket, und ein Worker kann ohne Durable Object nicht an mehrere Verbindungen verteilen.
 - **Unter `/swagger` gibt es keine API-Doku.** Die Doku des Docker-Images beschreibt dieselbe API.

@@ -24,25 +24,27 @@ const parts = computed(() => {
   return chars;
 });
 
-const move = (strip, d) => {
-  const row = strip.firstElementChild?.offsetHeight;
-  if (!row) return;
-  const at = (-new DOMMatrix(getComputedStyle(strip).transform).m42 / row) % 10;
-  strip.style.transition = "none";
-  strip.style.transform = `translateY(${-at * row}px)`;
-  strip.offsetHeight;
-  strip.style.transition = "";
-  const to = d + 0.001 >= at ? d : d + 10;
-  strip.style.transform = `translateY(calc(${-to} * 1lh))`;
-};
+const shown = [];
 
 const sync = () => {
-  const strips = root.value?.querySelectorAll(".odo-strip");
-  if (!strips) return;
-  const digits = new Map(parts.value.filter((p) => "d" in p).map((p) => [p.place, p.d]));
-  for (const strip of strips) {
-    const d = digits.get(+strip.dataset.place);
-    if (d !== undefined) move(strip, d);
+  const moves = [];
+  for (const strip of root.value?.querySelectorAll(".odo-strip") ?? []) {
+    const { place, d } = parts.value.find((p) => p.place === +strip.dataset.place);
+    const row = strip.offsetHeight / 20;
+    if (!row || shown[place] === d) continue;
+    shown[place] = d;
+    const at = (-new DOMMatrix(getComputedStyle(strip).transform).m42 / row) % 10;
+    moves.push([strip, at * row, d + 0.001 >= at ? d : d + 10]);
+  }
+  if (!moves.length) return;
+  for (const [{ style }, y] of moves) {
+    style.transition = "none";
+    style.transform = `translateY(${-y}px)`;
+  }
+  root.value.offsetHeight;
+  for (const [{ style }, , to] of moves) {
+    style.transition = "";
+    style.transform = `translateY(calc(${-to} * 1lh))`;
   }
 };
 
@@ -63,6 +65,11 @@ const tick = () => {
   timer = setTimeout(tick, 650 + Math.random() * 1900);
 };
 
+const run = () => {
+  clearTimeout(timer);
+  if (visible && last) timer = setTimeout(tick, 900);
+};
+
 onMounted(async () => {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -73,6 +80,7 @@ onMounted(async () => {
 
   io = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
+    run();
     if (!visible || rolled.value) return;
     const wait = Math.max(0, 1100 - performance.now());
     setTimeout(() => {
@@ -102,7 +110,7 @@ onMounted(async () => {
 
   if (!rate || reduced) return;
   last = performance.now();
-  timer = setTimeout(tick, 900);
+  run();
 });
 
 onBeforeUnmount(() => {
@@ -117,9 +125,7 @@ onBeforeUnmount(() => {
     <span class="odo-face" aria-hidden="true"
       ><template v-for="(p, i) in parts" :key="'d' in p ? `d${p.place}` : `s${i}`"
         ><span v-if="'d' in p" class="odo-col"
-          ><span class="odo-strip" :data-place="p.place" :style="{ '--o': p.d, '--p': p.place }"
-            ><span v-for="n in 20" :key="n" :data-d="(n - 1) % 10"></span></span
-          ></span
+          ><span class="odo-strip" :data-place="p.place" :style="{ '--o': p.d, '--p': p.place }"></span></span
         ><span v-else class="odo-sep" :data-s="p.s"></span></template
       ></span
     >
@@ -129,7 +135,9 @@ onBeforeUnmount(() => {
 <style>
 #homev2 .odo {
   position: relative;
-  display: inline-block;
+  display: inline-flex;
+  font-family: var(--font-code);
+  letter-spacing: -0.02em;
   white-space: nowrap;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -152,8 +160,9 @@ onBeforeUnmount(() => {
 #homev2 .odo-sep::before {
   content: attr(data-s);
 }
-#homev2 .odo-strip > span::before {
-  content: attr(data-d);
+#homev2 .odo-strip::before {
+  content: "0\a 1\a 2\a 3\a 4\a 5\a 6\a 7\a 8\a 9\a 0\a 1\a 2\a 3\a 4\a 5\a 6\a 7\a 8\a 9";
+  white-space: pre;
 }
 #homev2 .odo-col {
   display: inline-block;
@@ -162,10 +171,8 @@ onBeforeUnmount(() => {
   mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
 }
 #homev2 .odo-strip {
-  display: flex;
-  flex-direction: column;
-  transform: translateY(calc(var(--o) * -1lh));
-  transition: transform 700ms cubic-bezier(0.23, 1, 0.32, 1);
+  display: block;
+  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 #homev2 .odo:not(.is-settled) .odo-strip {
   transition: transform 1600ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--p) * 45ms);
@@ -174,8 +181,9 @@ onBeforeUnmount(() => {
   transform: none;
   transition: none !important;
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (scripting: none) {
   #homev2 .odo-strip {
+    transform: translateY(calc(var(--o) * -1lh));
     transition: none !important;
   }
 }

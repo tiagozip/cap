@@ -1,9 +1,10 @@
 import { execSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import llmstxt from "vitepress-plugin-llms";
-import { withMermaid } from "vitepress-plugin-mermaid";
+import { articleMarkdown } from "./theme/articleMarkdown.js";
+import { searchOptions, splitSections } from "./theme/search.js";
 
 const stringsUrl = new URL("./theme/components/homeV2.strings.js", import.meta.url).href;
 const { homeV2Strings } = await import(stringsUrl);
@@ -389,6 +390,78 @@ const UI = {
   },
 };
 
+const PAGE_ACTIONS = {
+  root: {
+    copy: "Copy as Markdown",
+    copied: "Copied",
+    failed: "Copy failed",
+    pager: "Previous and next page",
+    project: "Project links",
+    changelog: "Changelog",
+    yes: "Yes",
+    partly: "Partly",
+    no: "No",
+  },
+  zh: {
+    copy: "复制为 Markdown",
+    copied: "已复制",
+    failed: "复制失败",
+    pager: "上一页和下一页",
+    project: "项目链接",
+    changelog: "更新日志",
+    yes: "是",
+    partly: "部分",
+    no: "否",
+  },
+  de: {
+    copy: "Als Markdown kopieren",
+    copied: "Kopiert",
+    failed: "Kopieren fehlgeschlagen",
+    pager: "Vorherige und nächste Seite",
+    project: "Projektlinks",
+    changelog: "Änderungsprotokoll",
+    yes: "Ja",
+    partly: "Teilweise",
+    no: "Nein",
+  },
+  fr: {
+    copy: "Copier en Markdown",
+    copied: "Copié",
+    failed: "Échec de la copie",
+    pager: "Page précédente et suivante",
+    project: "Liens du projet",
+    changelog: "Journal des modifications",
+    yes: "Oui",
+    partly: "En partie",
+    no: "Non",
+  },
+  th: {
+    copy: "คัดลอกเป็น Markdown",
+    copied: "คัดลอกแล้ว",
+    failed: "คัดลอกไม่สำเร็จ",
+    pager: "หน้าก่อนหน้าและหน้าถัดไป",
+    project: "ลิงก์โปรเจกต์",
+    changelog: "บันทึกการเปลี่ยนแปลง",
+    yes: "ใช่",
+    partly: "บางส่วน",
+    no: "ไม่",
+  },
+};
+
+const NO_MARKDOWN = [
+  "guide/effectiveness.md",
+  "guide/solver.md",
+  "guide/server.md",
+  "guide/demo.md",
+  "guide/benchmark.md",
+];
+
+const markdownPath = (relativePath) => {
+  const page = stripLocale(relativePath);
+  if (page === "index.md" || page.startsWith("guide/troubleshooting/") || NO_MARKDOWN.includes(page)) return null;
+  return `/${relativePath.replace(/\/index\.md$/, ".md")}`;
+};
+
 const GITHUB_URL = "https://github.com/tiagozip/cap";
 
 const ABOUT_TITLE = {
@@ -468,14 +541,16 @@ const mainSidebar = (loc) => {
       collapsed: true,
       items: [
         { text: t.overview, link: `${p}/guide/capd/accounts.md` },
+        { text: "Recipes", link: `${p}/guide/capd/account-recipes.md` },
+        { text: "Step-up", link: `${p}/guide/capd/account-stepup.md` },
+        { text: "Syncing", link: `${p}/guide/capd/feeds-and-syncing.md` },
+        { text: "Dashboard", link: `${p}/guide/capd/account-dashboard.md` },
+        { text: "Panels", link: `${p}/guide/capd/account-panels.md` },
         { text: "Siteverify fields", link: `${p}/guide/capd/account-siteverify.md` },
         { text: "Reports", link: `${p}/guide/capd/account-events.md` },
-        { text: "Step-up", link: `${p}/guide/capd/account-stepup.md` },
         { text: "Signals", link: `${p}/guide/capd/account-signals.md` },
         { text: "Rules", link: `${p}/guide/capd/account-rules.md` },
-        { text: "Syncing", link: `${p}/guide/capd/feeds-and-syncing.md` },
-        { text: "Settings", link: `${p}/guide/capd/account-settings.md` },
-        { text: "Recipes", link: `${p}/guide/capd/account-recipes.md` },
+        { text: "Account protection settings", link: `${p}/guide/capd/account-settings.md` },
         { text: "API", link: `${p}/guide/capd/account-api.md` },
       ],
     },
@@ -500,6 +575,7 @@ const mainSidebar = (loc) => {
         { text: "Maze", link: `${p}/guide/gate/maze.md` },
       ],
     },
+    { text: t.errorCodes, link: `${p}/guide/error-codes.md` },
     {
       text: t.howItWorks,
       collapsed: true,
@@ -507,37 +583,49 @@ const mainSidebar = (loc) => {
         { text: t.overview, link: `${p}/guide/workings.md` },
         { text: t.hashwx, link: `${p}/guide/hashwx.md` },
         { text: t.instrumentation, link: `${p}/guide/instrumentation.md` },
-        { text: t.errorCodes, link: `${p}/guide/error-codes.md` },
       ],
     },
     {
       text: t.more,
       collapsed: true,
       items: [
-        { text: t.featureComparison, link: `${p}/guide/alternatives.md` },
-        { text: t.benchmark, link: `${p}/guide/benchmark.md` },
-        { text: t.compliance, link: `${p}/guide/compliance.md` },
-        { text: t.demo, link: `${p}/guide/demo.md` },
         { text: t.community, link: `${p}/guide/community.md` },
+        { text: t.migrateRecaptcha, link: `${p}/guide/alternatives/migrate-from-recaptcha.md` },
+        { text: t.featureComparison, link: `${p}/guide/alternatives.md` },
+        { text: t.compliance, link: `${p}/guide/compliance.md` },
+        { text: t.benchmark, link: `${p}/guide/benchmark.md` },
+        { text: t.demo, link: `${p}/guide/demo.md` },
       ],
     },
   ];
+  return items;
+};
+
+const PAGE_GROUPS = new Map(
+  ["root", ...LOCALES].flatMap((loc) =>
+    mainSidebar(loc).flatMap(({ text, items = [] }) =>
+      items
+        .slice(1)
+        .flatMap((item) => [item, ...(item.items ?? [])])
+        .filter(({ link }) => link && !link.includes("/alternatives/"))
+        .map(({ link }) => [link.slice(1), text]),
+    ),
+  ),
+);
+
+const sidebarFor = (loc) => {
+  const p = LOCALE_INFO[loc].prefix;
   const localize = (item) => ({
     ...item,
     ...(p &&
       item.link?.startsWith(`${p}/`) &&
-      !existsSync(join(DOCS_ROOT, item.link)) && { link: item.link.slice(p.length) }),
+      !existsSync(join(DOCS_ROOT, item.link.replace(/\.html$/, ".md"))) && { link: item.link.slice(p.length) }),
     ...(item.items && { items: item.items.map(localize) }),
   });
-  return items.map(localize);
-};
-
-const sidebarFor = (loc) => {
-  const p = LOCALE_INFO[loc].prefix;
-  const compare = compareSidebar(loc);
-  const icons = ["rocket", "square-rounded-check", "server", "user-shield", "shield-lock", "bulb", "dots"];
+  const compare = compareSidebar(loc).map(localize);
+  const icons = ["rocket", "square-rounded-check", "server", "user-shield", "shield-lock", "alert-circle", "bulb", "dots"];
   const main = mainSidebar(loc).map((item, i) => ({
-    ...item,
+    ...localize(item),
     text: `${readFileSync(new URL(`../node_modules/@tabler/icons/icons/outline/${icons[i]}.svg`, import.meta.url), "utf8")
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<svg[^>]*>/, '<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">')
@@ -701,6 +789,16 @@ const navFor = (loc) => {
   ];
 };
 
+const PAGE_COMPONENTS = {
+  LiveBenchmark: "Benchmark",
+  Compliance: "Compliance",
+  CspFixer: "CspFixer",
+  PolicyBuilder: "PolicyBuilder",
+  InstrumentationFlow: "InstrumentationFlow",
+  LiveDemo: "Demo",
+  TroubleshootCheck: "TroubleshootCheck",
+};
+
 const localeConfig = (loc) => {
   const t = UI[loc];
   const p = LOCALE_INFO[loc].prefix;
@@ -718,6 +816,7 @@ const localeConfig = (loc) => {
       outline: { label: t.outline },
       docFooter: { prev: t.prev, next: t.next },
       lastUpdated: { text: t.lastUpdated },
+      pageActions: PAGE_ACTIONS[loc],
       returnToTopLabel: t.returnToTop,
       sidebarMenuLabel: t.sidebarMenu,
       darkModeSwitchLabel: t.darkMode,
@@ -731,13 +830,25 @@ const localeConfig = (loc) => {
 };
 
 // https://vitepress.dev/reference/site-config
-export default withMermaid({
+const isTranslated = (loc, rel) => existsSync(join(DOCS_ROOT, loc, rel));
+
+const nearestTranslations = (rel) =>
+  Object.fromEntries(
+    LOCALES.filter((loc) => !isTranslated(loc, rel)).map((loc) => {
+      const parts = rel.split("/").slice(0, -1);
+      while (parts.length && !isTranslated(loc, `${parts.join("/")}/index.md`)) parts.pop();
+      return [loc, `/${[loc, ...parts].join("/")}/`];
+    }),
+  );
+
+export default {
   lang: "en-US",
   title: "Cap | Open-source, self-hosted CAPTCHA alternative to reCAPTCHA",
   titleTemplate: ':title | Cap CAPTCHA',
   description:
     "Cap is a lightweight, modern open-source CAPTCHA alternative using proof-of-work, time-lock and instrumentation challenges",
   lastUpdated: true,
+  metaChunk: true,
   appearance: "force-dark",
   locales: {
     root: { label: "English", lang: "en-US" },
@@ -761,11 +872,7 @@ export default withMermaid({
         customLLMsTxtTemplate: readFileSync(new URL("./llms.md", import.meta.url), "utf8"),
         ignoreFiles: [
           ...LOCALES.map((l) => `${l}/**`),
-          "guide/effectiveness.md",
-          "guide/solver.md",
-          "guide/server.md",
-          "guide/demo.md",
-          "guide/benchmark.md",
+          ...NO_MARKDOWN,
           "guide/troubleshooting/**",
           "internal/**",
           "tabs-test.md",
@@ -785,14 +892,16 @@ export default withMermaid({
               "guide/capd/webhooks",
               "guide/capd/migrate-v3-v4",
               "guide/capd/accounts",
+              "guide/capd/account-recipes",
+              "guide/capd/account-stepup",
+              "guide/capd/feeds-and-syncing",
+              "guide/capd/account-dashboard",
+              "guide/capd/account-panels",
               "guide/capd/account-siteverify",
               "guide/capd/account-events",
-              "guide/capd/account-stepup",
               "guide/capd/account-signals",
               "guide/capd/account-rules",
-              "guide/capd/feeds-and-syncing",
               "guide/capd/account-settings",
-              "guide/capd/account-recipes",
               "guide/capd/account-api",
               "guide/gate/index",
               "guide/gate/reverse-proxy",
@@ -828,14 +937,43 @@ export default withMermaid({
     resolve: {
       alias: [
         {
+          find: /^vitepress\/theme$/,
+          replacement: fileURLToPath(
+            new URL("../node_modules/vitepress/dist/client/theme-default/without-fonts.js", import.meta.url),
+          ),
+        },
+        {
+          find: "@docsearch/css",
+          replacement: fileURLToPath(new URL("../node_modules/@docsearch/css/dist/button.css", import.meta.url)),
+        },
+        {
           find: /^.*\/VPLocalNavOutlineDropdown\.vue$/,
           replacement: fileURLToPath(new URL("./theme/components/OutlineDropdown.vue", import.meta.url)),
+        },
+        {
+          find: /^.*\/VPSidebarItem\.vue$/,
+          replacement: fileURLToPath(new URL("./theme/components/SidebarItem.vue", import.meta.url)),
+        },
+        {
+          find: /^.*\/VPDocFooter\.vue$/,
+          replacement: fileURLToPath(new URL("./theme/components/DocFooter.vue", import.meta.url)),
+        },
+        {
+          find: /^.*\/composables\/langs$/,
+          replacement: fileURLToPath(new URL("./theme/langs.js", import.meta.url)),
         },
       ],
     },
   },
   srcExclude: ["public/**", "internal/**", "tabs-test.md"],
-  buildEnd({ outDir }) {
+  buildEnd({ outDir, pages }) {
+    for (const page of pages) {
+      const path = localeOf(page) !== "root" && markdownPath(page);
+      if (!path) continue;
+      const file = join(outDir, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, readFileSync(join(DOCS_DIR, page), "utf8"));
+    }
     const walk = (dir) =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(join(dir, e.name)) : /\.(md|txt)$/.test(e.name) ? [join(dir, e.name)] : [],
@@ -847,6 +985,8 @@ export default withMermaid({
     }
   },
   transformPageData(pageData) {
+    pageData.markdown = markdownPath(pageData.relativePath);
+    pageData.elsewhere = nearestTranslations(stripLocale(pageData.relativePath));
     if (!pageData.description || !pageData.description.trim()) {
       const t = pageData.title || pageData.frontmatter.title || "Cap";
       pageData.description = `${t} | Cap, the open-source self-hosted CAPTCHA. Apache 2.0, no Google, no telemetry.`;
@@ -866,11 +1006,14 @@ export default withMermaid({
     const canonical = `https://trycap.dev/${pageData.relativePath}`
       .replace(/index\.md$/, "")
       .replace(/\.md$/, ".html");
+    const baseRel = stripLocale(pageData.relativePath);
     const markdownHref = canonical.endsWith("/")
       ? "https://trycap.dev/llms.txt"
       : canonical.replace(/\.html$/, ".md");
     const head = [
-      ["link", { rel: "alternate", type: "text/markdown", href: markdownHref }],
+      ...(pageData.markdown || baseRel === "index.md"
+        ? [["link", { rel: "alternate", type: "text/markdown", href: markdownHref }]]
+        : []),
       ["link", { rel: "alternate", type: "text/plain", title: "llms.txt", href: "https://trycap.dev/llms.txt" }],
       ["meta", { property: "og:title", content: title }],
       ["meta", { property: "og:description", content: description }],
@@ -880,10 +1023,9 @@ export default withMermaid({
     ];
     const toUrl = (rel) =>
       `https://trycap.dev/${rel}`.replace(/index\.md$/, "").replace(/\.md$/, ".html");
-    const baseRel = stripLocale(pageData.relativePath);
     head.push(
       ["link", { rel: "alternate", hreflang: "en", href: toUrl(baseRel) }],
-      ...LOCALES.map((loc) => [
+      ...LOCALES.filter((loc) => isTranslated(loc, baseRel)).map((loc) => [
         "link",
         { rel: "alternate", hreflang: LOCALE_INFO[loc].hreflang, href: toUrl(`${loc}/${baseRel}`) },
       ]),
@@ -970,12 +1112,10 @@ export default withMermaid({
   },
   head: [
     ["link", { rel: "icon", href: "/logo.png" }],
+    ["link", { rel: "preload", href: "/assets/fonts/inter-variable.woff2", as: "font", type: "font/woff2", crossorigin: "" }],
+    ["link", { rel: "preload", href: "/assets/fonts/recife-text-light.woff2", as: "font", type: "font/woff2", crossorigin: "" }],
     ["link", { rel: "preconnect", href: "https://cdn.jsdelivr.net" }],
-    ["link", { rel: "preconnect", href: "https://a.tiago.zip" }],
     ["link", { rel: "preconnect", href: "https://fullres-script-proxy.tiag.workers.dev" }],
-    ["link", { rel: "dns-prefetch", href: "https://cdn.jsdelivr.net" }],
-    ["link", { rel: "dns-prefetch", href: "https://a.tiago.zip" }],
-    ["link", { rel: "dns-prefetch", href: "https://fullres-script-proxy.tiag.workers.dev" }],
     [
       "meta",
       {
@@ -1095,6 +1235,10 @@ export default withMermaid({
       options: {
         detailedView: true,
         locales: SEARCH_LOCALES,
+        miniSearch: {
+          ...searchOptions,
+          _splitIntoSections: (file, html) => splitSections(html, PAGE_GROUPS.get(relative(DOCS_ROOT, file))),
+        },
         _render(src, env, md) {
           const html = md.render(src, Object.assign(env, { search: true }));
           if (env.frontmatter?.search === false) return "";
@@ -1109,8 +1253,12 @@ export default withMermaid({
     siteTitle: "Cap",
 
     editLink: {
-      pattern: "https://github.com/tiagozip/cap/edit/main/docs/:path",
+      pattern: `${GITHUB_URL}/edit/main/docs/:path`,
+      text: UI.root.editLink,
     },
+    pageActions: PAGE_ACTIONS.root,
+    docFooter: { prev: UI.root.prev, next: UI.root.next },
+    lastUpdated: { text: UI.root.lastUpdated },
 
     nav: navFor("root"),
 
@@ -1135,12 +1283,6 @@ export default withMermaid({
         md.renderer.rules[`container_${kind}_open`] = (...args) =>
           open(...args).replace(`<p class="custom-block-title">${kind.toUpperCase()}</p>`, "");
       }
-      const groups = new Map();
-      for (const loc of ["root", ...LOCALES])
-        for (const group of mainSidebar(loc))
-          for (const item of (group.items ?? []).slice(1).flatMap((i) => [i, ...(i.items ?? [])]))
-            if (item.link && (loc === "root" || item.link.startsWith(`${LOCALE_INFO[loc].prefix}/`)))
-              groups.set(item.link.replace(/^\//, "").replace(/\.md$/, ""), group.text);
       const icons = new Map();
       const iconSvg = (name) => {
         if (!icons.has(name))
@@ -1165,7 +1307,8 @@ export default withMermaid({
         if (env.search) return html;
         if (icon) return `${html}${iconSvg(icon)}`;
         if (token.tag !== "h1") return html;
-        const group = groups.get(env.relativePath?.replace(/\.md$/, ""));
+        const group = PAGE_GROUPS.get(env.relativePath);
+        if (group && tokens[i + 1].content.toLowerCase().startsWith(group.toLowerCase())) return html;
         return group ? `${html}<span class="h1-crumb">${md.utils.escapeHtml(group)}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></span>` : html;
       };
       const takeClass = (token, name) => {
@@ -1219,6 +1362,20 @@ export default withMermaid({
       md.core.ruler.before("normalize", "widget_version", (state) => {
         state.src = state.src.replaceAll("cap-widget@<version>", `cap-widget@${WIDGET_VERSION}`);
       });
+      articleMarkdown(md, { labelsFor: (path) => PAGE_ACTIONS[localeOf(path)] });
+      const render = md.render;
+      md.render = (src, env = {}) => {
+        const html = render(src, env);
+        const imports = Object.entries(PAGE_COMPONENTS)
+          .filter(([tag]) => new RegExp(`<${tag}\\b`).test(html))
+          .map(([tag, file]) => `import ${tag} from "/.vitepress/theme/components/${file}.vue";`)
+          .join("\n");
+        if (!imports || !env.sfcBlocks) return html;
+        const { scriptSetup, scripts } = env.sfcBlocks;
+        if (scriptSetup) scriptSetup.content = scriptSetup.content.replace(">", `>\n${imports}`);
+        else scripts.push({ content: `<script setup>\n${imports}\n</script>` });
+        return html;
+      };
     },
     image: {
       lazyLoading: true,
@@ -1241,4 +1398,4 @@ export default withMermaid({
       );
     },
   },
-});
+};

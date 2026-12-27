@@ -25,6 +25,7 @@ const visible = computed(() => (size.w < 420 ? bots.slice(0, 3) : bots));
 let alive = true;
 let onScreen = false;
 let userBusy = false;
+let resume;
 let resizeObs;
 let viewObs;
 let restoreFetch;
@@ -42,6 +43,8 @@ const wait = (ms) =>
 const until = async (fn) => {
   while (alive && !fn()) await wait(200);
 };
+
+const free = () => onScreen && !userBusy;
 
 const target = () => {
   const b = box.value;
@@ -141,8 +144,11 @@ const botRun = async (n) => {
 const loop = async () => {
   let n = 0;
   while (alive) {
-    await until(() => onScreen && !userBusy);
-    if (!alive) return;
+    if (!free()) {
+      await new Promise((r) => {
+        resume = r;
+      });
+    }
     const count = visible.value.length;
     if (n > 0 && n % count === 0 && !you.live) await humanRun();
     else await botRun(n % count);
@@ -173,6 +179,7 @@ const claim = async () => {
   await wait(2600);
   youWidget.value?.reset?.();
   userBusy = false;
+  if (free()) resume?.();
 };
 
 const fakeServer = () => {
@@ -215,6 +222,7 @@ onMounted(() => {
   }
   viewObs = new IntersectionObserver(([entry]) => {
     onScreen = entry.isIntersecting;
+    if (free()) resume?.();
   });
   viewObs.observe(stage.value);
   loop();

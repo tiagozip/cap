@@ -25,13 +25,19 @@ The maze lives at a path made from your `CAP_GATE_SECRET`, like `/eccxoiq/`, or 
 
 When `SERVE_ROBOTS_TXT` is on, the gate's `robots.txt` also disallows the maze path. Only a crawler that ignores both `nofollow` and `robots.txt` reaches the maze through the injected link.
 
-`CAP_MAZE_INJECT` only works in the standalone setup, where the gate sees your pages. With forward auth, middleware or the Worker, add the link to your own layout instead. In JavaScript, `gate.maze.link` holds the HTML for it.
+`CAP_MAZE_INJECT` only works in the standalone setup, where the gate sees your pages. The gate asks your app for uncompressed HTML and sends each page once it has all of it, so pages your app streams arrive in one piece. With middleware or the Worker, set `CAP_MAZE_PATH` and add the link to your own layout instead:
+
+```html
+<a href="/archive/index" rel="nofollow" hidden>archive</a>
+```
+
+Forward auth in nginx, Caddy and Traefik only asks the gate whether to allow or deny a request, so a denied client gets a 403 even when `CAP_MAZE_DENIED` is on, and trapped clients aren't sent to maze pages.
 
 ## Maze pages
 
-A client that opens a maze page is trapped for 24 hours. The gate identifies it by its user agent together with its address, grouping IPv6 addresses by /64. While it's trapped, every page it asks for anywhere on the site is a maze page, and its form posts and other non-page requests get a 403.
+A client that opens a maze page is trapped for 24 hours. The gate identifies it by its user agent together with its address, grouping IPv6 addresses by /64. While it's trapped, every `GET` it makes anywhere on the site returns a maze page, paths your policy allows included, and its form posts get a 403. A monitor or script of your own that follows the hidden link is trapped too, so give it an [`ALLOW` rule](./policies.md#custom-policies) for its address.
 
-The gate never traps a browser, so a maze link hidden in an image or iframe on another site can't lock real visitors out. It also never traps a visitor who has passed the verification page. A client that your policy allows by a named rule, like a verified Googlebot or Discordbot, isn't trapped either and gets a 404 from the maze.
+The gate tells browsers apart by the `Sec-Fetch-Mode` header and never traps a client that sends it, so a maze link hidden in an image or iframe on another site can't lock real visitors out. Browsers leave the header out on plain `http://` sites, so serve the site over HTTPS before you turn the maze on. The gate also never holds a visitor who has passed the verification page. A client that your policy allows by a named rule, like a verified Googlebot or Discordbot, isn't trapped either and gets a 404 from the maze.
 
 Every maze page carries `noindex, nofollow` in a meta tag and in the `X-Robots-Tag` header, which keeps them out of search results.
 

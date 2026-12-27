@@ -2,7 +2,6 @@ export const troubleshootStrings = {
   en: {
     back: "Go back",
     backTo: "Back to {host}",
-    goBackTo: "Go back to {host}",
     theSite: "the website you came from",
     heads: {
       checking: "Checking your browser.",
@@ -96,6 +95,8 @@ export const troubleshootStrings = {
     reportManual: "Tell us on GitHub instead",
     technical: "Technical details",
     reportId: "Reference ID: {id}",
+    siteReference: "Contacting {host}? Include this code so they can find your attempt.",
+    copyCode: "Copy code",
     copyId: "Copy reference ID",
     extensionsFound: "Extensions found",
     domUnknown: "Unrecognized page changes",
@@ -107,7 +108,6 @@ export const troubleshootStrings = {
   zh: {
     back: "返回",
     backTo: "返回 {host}",
-    goBackTo: "返回 {host}",
     theSite: "你刚才访问的网站",
     heads: {
       checking: "正在检查你的浏览器。",
@@ -201,6 +201,8 @@ export const troubleshootStrings = {
     reportManual: "改为在 GitHub 上告诉我们",
     technical: "技术细节",
     reportId: "参考编号：{id}",
+    siteReference: "联系 {host} 时附上这个代码，对方就能找到你的这次验证。",
+    copyCode: "复制代码",
     copyId: "复制参考编号",
     extensionsFound: "发现的扩展",
     domUnknown: "无法识别的页面改动",
@@ -212,7 +214,6 @@ export const troubleshootStrings = {
   de: {
     back: "Zurück",
     backTo: "Zurück zu {host}",
-    goBackTo: "Zurück zu {host}",
     theSite: "die vorherige Website",
     heads: {
       checking: "Dein Browser wird geprüft.",
@@ -306,6 +307,8 @@ export const troubleshootStrings = {
     reportManual: "Stattdessen auf GitHub melden",
     technical: "Technische Details",
     reportId: "Referenz-ID: {id}",
+    siteReference: "Wenn du {host} kontaktierst, schick diesen Code mit. Damit lässt sich dein Versuch finden.",
+    copyCode: "Code kopieren",
     copyId: "Referenz-ID kopieren",
     extensionsFound: "Gefundene Erweiterungen",
     domUnknown: "Unbekannte Änderungen an der Seite",
@@ -317,7 +320,6 @@ export const troubleshootStrings = {
   fr: {
     back: "Retour",
     backTo: "Retour sur {host}",
-    goBackTo: "Revenir sur {host}",
     theSite: "le site précédent",
     heads: {
       checking: "Vérification de votre navigateur.",
@@ -415,6 +417,8 @@ export const troubleshootStrings = {
     reportManual: "Nous le dire sur GitHub",
     technical: "Détails techniques",
     reportId: "Référence : {id}",
+    siteReference: "Si vous contactez {host}, joignez ce code pour que votre tentative puisse être retrouvée.",
+    copyCode: "Copier le code",
     copyId: "Copier la référence",
     extensionsFound: "Extensions détectées",
     domUnknown: "Modifications de la page non reconnues",
@@ -426,7 +430,6 @@ export const troubleshootStrings = {
   th: {
     back: "ย้อนกลับ",
     backTo: "กลับไปที่ {host}",
-    goBackTo: "กลับไปที่ {host}",
     theSite: "เว็บไซต์ที่คุณมาจาก",
     heads: {
       checking: "กำลังตรวจเบราว์เซอร์ของคุณ",
@@ -520,6 +523,8 @@ export const troubleshootStrings = {
     reportManual: "แจ้งเราบน GitHub แทน",
     technical: "รายละเอียดทางเทคนิค",
     reportId: "รหัสอ้างอิง: {id}",
+    siteReference: "หากติดต่อ {host} ให้แนบรหัสนี้ไปด้วย เพื่อให้ค้นหาการยืนยันของคุณเจอ",
+    copyCode: "คัดลอกรหัส",
     copyId: "คัดลอกรหัสอ้างอิง",
     extensionsFound: "ส่วนขยายที่พบ",
     domUnknown: "การเปลี่ยนแปลงหน้าเว็บที่ไม่รู้จัก",

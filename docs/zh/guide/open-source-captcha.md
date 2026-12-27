@@ -40,7 +40,7 @@ faq:
 
 ### Cap
 
-Cap 是一套 Apache 2.0 许可下的完整开源 CAPTCHA 方案：约 20 KB 的 Web Component 验证组件，加上 [capd](./capd/index.md)，一个小巧的 Docker 部署（一个容器加 Valkey），提供 REST API、支持多站点密钥管理的仪表盘，以及与 reCAPTCHA API 形式兼容的 `/siteverify` 端点。
+Cap 是一套 Apache 2.0 许可下的完整开源 CAPTCHA 方案：约 25 KB 的 Web Component 验证组件，加上 [capd](./capd/index.md)，一个小巧的 Docker 部署（一个容器加 Valkey），提供 REST API、支持多站点密钥管理的仪表盘，以及与 reCAPTCHA API 形式兼容的 `/siteverify` 端点。
 
 防护来自两个相互独立的层：抗 GPU 的 [HashWX 工作量证明](./hashwx.md)，以及验证运行环境是真实浏览器的动态 [instrumentation 质询](./instrumentation.md)。攻破其中一层并不等于攻破另一层。
 
@@ -81,7 +81,7 @@ Anubis 是一个开源的工作量证明*反爬虫墙*：它在反向代理层�
 | 作用范围 | 按操作（表单、API） | 按操作 | 按操作 | 整站门禁 |
 | 自托管服务端 + 仪表盘 | ✅ | ❌ | ✅ | ❌ |
 | 兼容 reCAPTCHA 的 siteverify | ✅ | ❌ | ❌ | ❌ |
-| 验证组件体积 | 约 20 KB | 约 34 KB | 更大 | 不适用（透明） |
+| 验证组件体积 | 约 25 KB | 约 34 KB | 更大 | 不适用（透明） |
 | 抗 GPU 的 PoW 选项 | ✅ [HashWX](./hashwx.md) | ❌ | ❌ | ❌ |
 
 ## 如何选择

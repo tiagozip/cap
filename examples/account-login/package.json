@@ -10,14 +10,14 @@
   },
   "dependencies": {
     "cap-widget": "file:../../widget/src",
-    "otpauth": "^9.4.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "otpauth": "^9.6.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/bun": "^1.2.0",
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "typescript": "^5.8.0"
+    "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
   }
 }

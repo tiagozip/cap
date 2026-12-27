@@ -16,16 +16,26 @@ Your web server sends requests for `/.cap/` straight to the gate, because the ve
 | 401 | The visitor needs the verification page. | Redirects to `/.cap/?redir=<the URL they asked for>`. The gate sends them back there after they pass. |
 | 403 | The policy blocks the request. | Answers with a 403. |
 | 307 | Same as 401, sent when `PUBLIC_URL` is set. | Passes the redirect on. |
+| 400 | The path is [ambiguous](./index.md#other-details), or `REDIRECT_DOMAINS` doesn't list the host. | nginx answers with a 500, the others pass the 400 on. |
 
 Each answer also carries `X-Cap-Gate-Action`, which is `ALLOW`, `DENY` or `CHALLENGE`, and `X-Cap-Gate-Rule` with the name of the policy rule that matched, like `everyone`. You can log them or pass them on to your app.
+
+With a redirect, a challenged `fetch`, webhook or API call gets the verification page's HTML instead of a 401. [Allow those paths](./policies.md#custom-policies) before you turn the check on.
+
+If the gate is down, your web server refuses every request instead of skipping the check. nginx answers with a 500.
 
 ## Check-only mode
 
 Start the gate with `TARGET` set to a single space. This tells it not to forward traffic anywhere and only answer checks:
 
 ```bash
-docker run -d -p 8923:8923 -e TARGET=" " -e CAP_GATE_SECRET=... ghcr.io/tiagozip/cap-gate
+docker run -d --name gate -p 127.0.0.1:8923:8923 \
+  -e TARGET=" " \
+  -e CAP_GATE_SECRET=<your secret> \
+  ghcr.io/tiagozip/cap-gate
 ```
+
+Generate the secret with `openssl rand -hex 32`. The configs below call the gate `gate:8923` and the app `app`, which works when your web server is a container on the same Docker network. If it runs on the host, use `127.0.0.1:8923` and your app's own address.
 
 Every server config below sends the same headers with the check:
 
@@ -33,7 +43,11 @@ Every server config below sends the same headers with the check:
 | --- | --- |
 | `X-Forwarded-Uri` or `X-Original-URI` | The original path and query, so the policy can tell `/robots.txt` from `/checkout` |
 | `X-Real-IP` | The visitor's address |
+| `X-Forwarded-Host` | The requested host. Set it even when it equals `Host`, or a visitor can send their own. |
 | `X-Forwarded-Proto` | `http` or `https` |
+| `X-Forwarded-Method` | The original method, for policies that use `method`. With Envoy and ingress-nginx, `method` is always `GET`. |
+
+If a CDN sits in front of your web server, `X-Real-IP` would hold the CDN's address and search engines would get challenged. [Set the CDN's header](./reverse-proxy.md#cdn) on the gate.
 
 ## Server configuration
 
@@ -46,6 +60,8 @@ nginx uses `auth_request` for the check and an `error_page` to turn a 401 into a
 
 ```nginx
 server {
+  listen 80;
+  server_name example.com;
   absolute_redirect off;
 
   location /.cap/ {
@@ -130,7 +146,7 @@ services:
       traefik.http.routers.app.middlewares: cap@docker
 ```
 
-If one gate serves several hosts, like `a.example.com` and `b.example.com`, also set `COOKIE_DOMAIN=example.com` so a pass works on all of them.
+A challenged visitor on a host that `REDIRECT_DOMAINS` leaves out gets a 400, so list every host the middleware protects. If one gate serves several hosts, like `a.example.com` and `b.example.com`, also set `COOKIE_DOMAIN=example.com` so a pass works on all of them.
 
 </template>
 <template #envoy>
@@ -158,6 +174,7 @@ http_filters:
               - exact: x-forwarded-for
               - exact: x-forwarded-proto
               - prefix: sec-
+              - prefix: signature
         authorization_response:
           allowed_client_headers:
             patterns:
@@ -183,6 +200,8 @@ routes:
   - match: { prefix: / }
     route: { cluster: app }
 ```
+
+The visitor's address comes from `x-forwarded-for`, so set `use_remote_address: true` on the connection manager to have Envoy write it. A policy that reads other headers needs them in `allowed_headers`.
 
 The full file with the clusters and listener is `gate/test/proxies/envoy.yaml` in the repository. Istio uses the same filter, so these settings also work in an `EnvoyFilter` or as an Istio external authorizer.
 
@@ -223,6 +242,8 @@ location /.cap/ {
   proxy_set_header Host $host;
   proxy_set_header X-Real-IP $remote_addr;
   proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-Host $host;
+  proxy_set_header X-Forwarded-Method $request_method;
   proxy_set_header X-Forwarded-Uri $request_uri;
 }
 
@@ -248,6 +269,7 @@ frontend web
   http-request set-header X-Forwarded-Proto https if { ssl_fc }
   http-request set-header X-Forwarded-Proto http if !{ ssl_fc }
   http-request set-header X-Real-IP %[src]
+  http-request del-header X-Forwarded-Host
   default_backend gate
 
 backend gate
@@ -256,3 +278,15 @@ backend gate
 
 </template>
 </Tabs>
+
+## Check that it works
+
+Request a page and look at where the answer sends you:
+
+```bash
+curl -sI https://example.com/ | grep -i "^HTTP\|^location\|^x-cap-gate-action"
+```
+
+With nginx, Caddy, Traefik and ingress-nginx it's a redirect to `/.cap/`. With Envoy, HAProxy and Apache there's no redirect, and the answer has an `x-cap-gate-action: CHALLENGE` header instead. Your app's page means the check isn't running for that path.
+
+Then open the site in a browser to watch it solve and continue to the page you asked for, and go through the [checks before you go live](./index.md#going-live).

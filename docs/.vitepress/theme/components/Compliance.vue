@@ -1,6 +1,7 @@
 <script setup>
 const groups = [
   {
+    id: "privacy",
     title: "Privacy & data protection",
     items: [
       {
@@ -8,7 +9,7 @@ const groups = [
         region: "European Union",
         flag: "eu",
         name: "General Data Protection Regulation",
-        note: "No cookies or tracking for end users and no third-party calls. You stay the sole controller.",
+        note: "No cookies or tracking for end users, and no third-party calls once you host the widget files. You stay the sole controller.",
       },
       {
         code: "CCPA / CPRA",
@@ -29,7 +30,7 @@ const groups = [
         region: "Canada",
         flag: "ca",
         name: "Personal Information Protection and Electronic Documents Act",
-        note: "No personal information is collected, disclosed, or sold to third parties.",
+        note: "Nothing is disclosed or sold to third parties, and you choose what capd keeps.",
       },
       {
         code: "LGPD",
@@ -43,7 +44,7 @@ const groups = [
         region: "India",
         flag: "in",
         name: "Digital Personal Data Protection Act",
-        note: "No personal data is stored or shared, and nothing leaves your servers.",
+        note: "What capd stores stays on your servers, and you can shorten or drop IP addresses.",
       },
       {
         code: "PIPL",
@@ -62,6 +63,7 @@ const groups = [
     ],
   },
   {
+    id: "accessibility",
     title: "Accessibility",
     items: [
       {
@@ -96,9 +98,7 @@ const groups = [
 <template>
   <div class="cap-compliance">
     <section v-for="group in groups" :key="group.title" class="cc-group">
-      <header class="cc-group-head">
-        <h3>{{ group.title }}</h3>
-      </header>
+      <h2 :id="group.id">{{ group.title }}</h2>
 
       <ul class="cc-grid">
         <li v-for="item in group.items" :key="item.code" class="cc-card">
@@ -153,7 +153,7 @@ const groups = [
               <span class="cc-code">{{ item.code }}</span>
               <span class="cc-region">{{ item.region }}</span>
             </div>
-            <span class="cc-check" title="Compliant" aria-label="Compliant">
+            <span class="cc-check" role="img" title="Compliant" aria-label="Compliant">
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                 <path
                   fill="none"
@@ -167,7 +167,7 @@ const groups = [
             </span>
           </div>
           <p class="cc-name">{{ item.name }}</p>
-          <p class="cc-note">{{ item.note }}</p>
+          <p v-if="item.note" class="cc-note">{{ item.note }}</p>
         </li>
       </ul>
     </section>
@@ -178,28 +178,7 @@ const groups = [
 
 <style scoped>
 .cap-compliance {
-  margin: 28px 0 8px;
-}
-
-.cc-group + .cc-group {
-  margin-top: 48px;
-}
-
-.cc-group-head h3 {
-  margin: 0 0 6px;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  border: 0;
-  padding: 0;
-}
-
-.cc-group-head p {
-  margin: 0 0 20px;
-  max-width: 760px;
-  color: var(--vp-c-text-2);
-  font-size: 14.5px;
-  line-height: 1.6;
+  margin: 0 0 8px;
 }
 
 .cc-grid {
@@ -207,17 +186,17 @@ const groups = [
   padding: 0;
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 40px;
 }
 
 .cc-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding: 18px;
-  border-radius: 12px;
-  background: var(--vp-c-bg-soft);
+  padding: 20px 0 22px;
+  border-top: 1px solid var(--edge);
+}
+
+.cc-card:nth-child(-n + 2) {
+  border-top-color: var(--edge-strong);
 }
 
 .cc-card-top {
@@ -227,16 +206,12 @@ const groups = [
 }
 
 .cc-flag {
-  flex-shrink: 0;
-  display: inline-flex;
+  flex: none;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
-  overflow: hidden;
 }
 
-.cc-flag img,
-.cc-flag svg {
+.cc-flag :is(img, svg) {
   display: block;
   width: 28px;
   height: 28px;
@@ -245,63 +220,75 @@ const groups = [
 
 .cc-card-id {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
   flex: 1;
-  line-height: 1.3;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
 }
 
 .cc-code {
-  font-weight: 600;
-  font-size: 15px;
-  line-height: 1.25;
-  color: var(--vp-c-text-1);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
 .cc-region {
-  font-size: 12px;
-  color: var(--vp-c-text-3);
-  margin-top: 1px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--text-faint);
 }
 
 .cc-check {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  color: #1cb47e;
-  background: rgba(28, 180, 126, 0.14);
+  color: var(--vp-c-success-1);
+  background: #a6e3a11f;
+}
+
+.cc-check svg {
+  width: 13px;
+  height: 13px;
 }
 
 .cc-name {
-  margin: 14px 0 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--vp-c-text-2);
-  line-height: 1.3;
+  margin: 14px 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--text);
+  text-wrap: pretty;
 }
 
 .cc-note {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--vp-c-text-2);
+  margin: 4px 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--prose);
+  text-wrap: pretty;
 }
 
 .cc-disclaimer {
-  margin-top: 3em;
   display: block;
-  color: var(--vp-c-text-3);
-  border-top: 1px solid var(--vp-c-bg-elv);
-  padding-top: 1.5em;
+  max-width: var(--measure);
+  margin-top: 48px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--text-faint);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .cc-grid {
     grid-template-columns: 1fr;
+  }
+
+  .cc-card:nth-child(2) {
+    border-top-color: var(--edge);
   }
 }
 </style>

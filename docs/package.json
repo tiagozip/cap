@@ -7,16 +7,16 @@
     "demo-dashboard": "test -f public/demo/index.html || (cd ../capd && bun install --frozen-lockfile && cd ../demo-dashboard && bun install --frozen-lockfile && bun run build)"
   },
   "dependencies": {
-    "@cap.js/widget": "^0.1.56",
+    "@cap.js/widget": "^0.1.70",
     "vitepress": "^1.6.4",
-    "vitepress-plugin-llms": "^1.13.3",
-    "vitepress-plugin-mermaid": "^2.0.17"
+    "vitepress-plugin-llms": "^1.15.0"
   },
   "devDependencies": {
-    "@tabler/icons": "^3.57.0",
-    "vue": "^3.5.39"
+    "@tabler/icons": "^3.62.0",
+    "vue": "^3.5.48"
   },
   "overrides": {
-    "dompurify": "3.4.18"
+    "vite": "^7.3.8",
+    "@vitejs/plugin-vue": "^6.1.2"
   }
 }

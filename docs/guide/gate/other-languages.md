@@ -13,10 +13,21 @@ There are clients for Go, Rust, Python, PHP, Ruby, Java and .NET, plus a WordPre
 Start the gate on the same host or private network as your app, with `TARGET` set to a single space so it only answers the client's checks:
 
 ```bash
-docker run -d -p 127.0.0.1:8923:8923 -e TARGET=" " -e CAP_GATE_SECRET=... ghcr.io/tiagozip/cap-gate
+docker run -d -p 127.0.0.1:8923:8923 \
+  -e TARGET=" " \
+  -e CAP_GATE_SECRET=<your secret> \
+  ghcr.io/tiagozip/cap-gate
 ```
 
+Generate the secret with `openssl rand -hex 32`. The gate doesn't start with one shorter than 32 characters.
+
 The gate believes the visitor address the client sends only when the client connects from a loopback or private address, which is why the gate has to be close to the app. The clients look for the gate at `http://127.0.0.1:8923` unless you set `CAP_GATE_URL`.
+
+::: warning
+While the gate is unreachable, the clients let every request through without a check. Turn off **fail open** in the [client settings](#client-settings) if you'd rather answer with a 503.
+:::
+
+If your app runs behind nginx, a load balancer or another proxy, list its address in the client's [trusted proxies](#client-settings). Until you do, every visitor looks like the proxy, and search engines get the verification page because the gate can't verify their address.
 
 ## Client setup
 
@@ -75,7 +86,8 @@ app.wsgi_app = CapGateWSGI(app.wsgi_app, skip=["/healthz"])
 
 | Framework | Setup |
 | --- | --- |
-| FastAPI, Starlette, Litestar and other ASGI apps | `app.add_middleware(CapGateASGI)` |
+| FastAPI and Starlette | `app.add_middleware(CapGateASGI)` |
+| Litestar and other ASGI apps | `app = CapGateASGI(app)` |
 | Django | Add `"cap_gate.django.CapGateMiddleware"` to the top of `MIDDLEWARE`. Django reads `CAP_GATE_URL`, `CAP_GATE_SKIP` and the other settings from `settings.py`. |
 
 </template>
@@ -118,7 +130,7 @@ use Cap::Gate::Middleware, skip: ["/up"]
 </template>
 <template #java>
 
-The client needs Java 17 or newer. Maven can't install from a folder inside a Git repository, so clone `https://github.com/tiagozip/cap` next to your app, run `./mvnw install -DskipTests` in `cap/gate/clients/java`, and add the dependency `dev.trycap:cap-gate:0.1.0` to your build.
+The client needs Java 17 or newer. Maven can't install from a folder inside a Git repository, so clone `https://github.com/tiagozip/cap` next to your app, run `./mvnw install -DskipTests` in `cap/gate/clients/java`, and add the dependency `dev.trycap:cap-gate:0.1.1` to your build.
 
 In Spring Boot 3, the filter registers itself once `cap.gate.url` is set in `application.properties`:
 
@@ -160,7 +172,7 @@ Start your app and request a page the way a browser would. Replace the port with
 curl -sI -A "Mozilla/5.0" -H "Accept: text/html" http://localhost:3000/
 ```
 
-The response has an `x-cap-gate-action: CHALLENGE` header, which means the client got the gate's verification page instead of your app's response. Open the app in a browser to watch it solve. If the header is missing, check that the gate is running and that `CAP_GATE_URL` points at it.
+The response has an `x-cap-gate-action: CHALLENGE` header, which means the client got the gate's verification page instead of your app's response. Open the app in a browser to watch it solve. If the header is missing, check that the gate is running and that `CAP_GATE_URL` points at it. The client logs a warning when it can't reach the gate. Webhooks, API clients and monitors get challenged too, so go through the [checks before you go live](./index.md#going-live).
 
 ## WordPress {icon=brand-wordpress}
 
@@ -181,8 +193,9 @@ Every client takes the same settings as options in its own naming style, like `F
 | Gate URL | `CAP_GATE_URL`, or `http://127.0.0.1:8923` | Where the gate listens. |
 | Prefix | `CAP_GATE_PREFIX`, or `/.cap/` | Requests under this path go straight to the gate. |
 | Timeout | 3 seconds | How long the client waits for each check. |
-| Fail open | On | When the gate can't be reached, requests go through and the client logs a warning. Turned off, the client answers 503. Go calls this `FailClosed: true`. |
-| Skip | None | Path prefixes the client never checks, like health checks. |
+| Fail open | On | When the gate can't be reached, requests go through and the client logs a warning. Turned off, the client answers 503. A check that times out always gets a 503. In Go, turn it off with `FailClosed: true`. |
+| Skip | None | Path prefixes the client never checks, like health checks. They match by how the path starts, so `/up` also skips `/upload`. |
+| Trusted proxies | None | Addresses or CIDRs of your own reverse proxies, like `10.0.0.0/8`. For requests from them, the client reads the visitor's address from the last `X-Forwarded-For` entry that isn't one of them. |
 
 ## Clients for other languages
 
