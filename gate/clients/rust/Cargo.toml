@@ -10,7 +10,7 @@ bytes = "1"
 http = "1"
 http-body = "1"
 http-body-util = "0.1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 tower-layer = "0.3"
 tower-service = "0.3"
 tracing = "0.1"
@@ -22,5 +22,5 @@ axum = ["dep:axum"]
 [dev-dependencies]
 axum = "0.8"
 cap-gate = { path = ".", features = ["axum"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "time"] }

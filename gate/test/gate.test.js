@@ -362,6 +362,54 @@ describe("solving", () => {
       .reduce((a, c) => a + c.payload.d, 0);
     expect(total).toBeGreaterThanOrEqual(7000);
   });
+
+  test("the page after a redirect uses the difficulty of the page asked for", async () => {
+    const gate = await testGate({
+      difficulty: 1000,
+      policy: {
+        bots: [
+          {
+            name: "checkout",
+            path_regex: "^/checkout",
+            action: "CHALLENGE",
+            challenge: { difficulty: 5 },
+          },
+          { name: "rest", path_regex: ".*", action: "CHALLENGE" },
+        ],
+      },
+    });
+    const work = async (path) => {
+      const html = await (
+        await gate.handle(
+          req(`/.cap/?redir=${encodeURIComponent(`https://site.test${path}`)}`),
+        )
+      ).text();
+      return [...html.matchAll(/"d":(\d+)/g)].reduce((a, m) => a + +m[1], 0);
+    };
+    const easy = await work("/");
+    expect(easy).toBeGreaterThan(0);
+    expect(await work("/checkout")).toBeGreaterThan(easy * 6);
+  });
+
+  test("opening the verification page doesn't use up a rate limit", async () => {
+    const gate = await testGate({
+      policy: {
+        bots: [
+          {
+            name: "calm",
+            path_regex: ".*",
+            action: "ALLOW",
+            rate_limit: { requests: 2, per: "1m" },
+          },
+          { name: "rest", path_regex: ".*", action: "CHALLENGE" },
+        ],
+      },
+    });
+    for (let i = 0; i < 5; i++) await gate.handle(req("/.cap/?redir=%2F"));
+    expect(await gate.handle(req("/"))).toBeNull();
+    expect(await gate.handle(req("/"))).toBeNull();
+    expect((await gate.handle(req("/"))).status).toBe(200);
+  });
 });
 
 describe("cookie options", () => {
@@ -662,6 +710,39 @@ describe("custom look", () => {
 });
 
 describe("inline check", () => {
+  test("rules see the visitor's own method", async () => {
+    const gate = await testGate({
+      policy: {
+        bots: [
+          {
+            name: "preflight",
+            expression: 'method == "OPTIONS"',
+            action: "ALLOW",
+          },
+          { name: "rest", path_regex: ".*", action: "CHALLENGE" },
+        ],
+      },
+    });
+    const check = (method) =>
+      gate.handle(
+        req("/.cap/check", {
+          headers: {
+            "x-cap-inline": "1",
+            "x-forwarded-method": method,
+            "x-forwarded-uri": "/api",
+          },
+        }),
+        { ip: "127.0.0.1" },
+      );
+    const preflight = await check("OPTIONS");
+    expect(preflight.status).toBe(200);
+    expect(preflight.headers.get("x-cap-gate-action")).toBe("ALLOW");
+    const post = await check("POST");
+    expect(post.status).toBe(401);
+    expect(post.headers.get("x-cap-gate-status")).toBe(null);
+    expect((await check("TRACE")).status).toBe(401);
+  });
+
   test("works without a forwarded URI", async () => {
     const gate = await testGate();
     const res = await gate.handle(
@@ -809,22 +890,30 @@ describe("capd mode", () => {
     mode = "error";
     expect((await redeem()).status).toBe(503);
     expect(
-      logs.filter((l) => l.startsWith("warn capd didn't check")),
+      logs.filter((l) =>
+        l.startsWith(
+          `warn capd at http://localhost:${capd.port}/abc123/ didn't check`,
+        ),
+      ),
     ).toHaveLength(1);
     capd.stop(true);
   });
 });
 
 describe("capd events", () => {
-  const capdGate = async (status = 200) => {
+  const capdGate = async (
+    status = 200,
+    { endpoint = "https://capd.test/key1", error } = {},
+  ) => {
     const sent = [];
     const logs = [];
     const gate = await testGate({
       log: (level, message) => logs.push(`${level} ${message}`),
       capd: {
-        endpoint: "https://capd.test/key1",
+        endpoint,
         secret: "s3cret",
         fetch: async (url, init) => {
+          if (error) throw new Error(error(url));
           sent.push({ url, body: JSON.parse(init.body) });
           return new Response("{}", { status });
         },
@@ -846,6 +935,44 @@ describe("capd events", () => {
     expect(logs.some((l) => l.includes("didn't accept the site key"))).toBe(
       true,
     );
+  });
+
+  test("errors name the configured address", async () => {
+    for (const [status, error, reason] of [
+      [200, () => "getaddrinfo EAI_AGAIN cap", "getaddrinfo EAI_AGAIN cap"],
+      [502, undefined, "capd answered 502"],
+      [403, undefined, "capd didn't accept the site key and secret"],
+    ]) {
+      const { logs } = await capdGate(status, { error });
+      expect(logs.filter((l) => l.startsWith("warn"))).toEqual([
+        expect.stringContaining(
+          `couldn't send gate events to capd at https://capd.test/key1/: ${reason}`,
+        ),
+      ]);
+    }
+  });
+
+  test("logs never show credentials from the address", async () => {
+    for (const [endpoint, shown] of [
+      ["https://user:hunter2@capd.test/key1", "https://capd.test/key1/"],
+      ["https://user:hunter2/#?@capd.test/key1", "https://capd.test/key1/"],
+      ["user:hunter2@capd.test/key1", "capd.test/key1/"],
+      ["https://capd.test/key1?token=hunter2", "https://capd.test/key1"],
+    ]) {
+      const ok = await capdGate(200, { endpoint });
+      expect(ok.logs).toContain(`info connected to capd at ${shown}`);
+      const failed = await capdGate(200, {
+        endpoint,
+        error: (url) => `Failed to parse URL from ${url}`,
+      });
+      expect(failed.logs).toContain(
+        `warn couldn't send gate events to capd at ${shown}: Failed to parse URL from ${shown}gate/events`,
+      );
+      for (const line of [...ok.logs, ...failed.logs]) {
+        expect(line).not.toContain("hunter2");
+        expect(line).not.toContain("s3cret");
+      }
+    }
   });
 
   test("sends challenges as events and counts passes", async () => {
@@ -968,4 +1095,23 @@ describe("request hardening", () => {
     const res = await gate.handle(page("/", { cookie: bent }));
     expect(res.headers.get("x-cap-gate-action")).toBe("CHALLENGE");
   });
+});
+
+test("a proxy check with an invalid method is refused", async () => {
+  const gate = await testGate({ trustProxy: true });
+  const ask = async (method) =>
+    (
+      await gate.handle(
+        req("/.cap/check", {
+          headers: {
+            "x-cap-inline": "1",
+            "x-forwarded-method": method,
+            "x-forwarded-uri": "/",
+          },
+        }),
+        { ip: "127.0.0.1" },
+      )
+    ).status;
+  expect(await ask("BAD METHOD")).toBe(400);
+  expect(await ask("PROPFIND")).not.toBe(400);
 });

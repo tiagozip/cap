@@ -1,6 +1,6 @@
 {
   "name": "@cap.js/gate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Put Cap in front of any website: a short verification page for visitors, as a reverse proxy, forward auth or middleware.",
   "license": "Apache-2.0",
   "type": "module",
@@ -17,7 +17,10 @@
   "files": [
     "src",
     "policies",
-    "rules"
+    "rules",
+    "licenses",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20"
@@ -32,18 +35,19 @@
   },
   "dependencies": {
     "@cap.js/wasm": "^0.0.8",
-    "@cap.js/widget": "^0.1.66",
-    "capjs-core": "^0.1.24",
+    "@cap.js/widget": "^0.1.70",
+    "capjs-core": "^0.1.27",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "elysia": "^1.4.32",
+    "elysia": "^1.4.34",
     "express": "^5.3.0",
-    "fastify": "^5.12.8",
-    "h3": "1",
-    "hono": "^4.13.23",
-    "koa": "^3.3.0",
-    "playwright": "^1.50.0"
+    "fastify": "^5.12.10",
+    "h3": "^2.1.2",
+    "h3-v1": "npm:h3@^1.15.11",
+    "hono": "^5.0.5",
+    "koa": "^3.3.1",
+    "playwright": "^1.66.1"
   },
   "repository": {
     "type": "git",

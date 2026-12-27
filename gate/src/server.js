@@ -36,7 +36,7 @@ const parseTarget = (target) => {
   };
 };
 
-const parseBind = (bind) => {
+export const parseBind = (bind) => {
   const i = bind.lastIndexOf(":");
   return {
     host: i > 0 ? bind.slice(0, i).replace(/^\[|\]$/g, "") : undefined,

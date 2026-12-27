@@ -1,13 +1,13 @@
 services:
   db:
-    image: mariadb:11
+    image: mariadb:12.3
     environment:
       MARIADB_DATABASE: wordpress
       MARIADB_USER: wordpress
       MARIADB_PASSWORD: wordpress
       MARIADB_RANDOM_ROOT_PASSWORD: "1"
   wordpress:
-    image: wordpress:php8.3-apache
+    image: wordpress:php8.5-apache
     depends_on: [db]
     ports: ["18990:80"]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -21,7 +21,7 @@ services:
       - wp:/var/www/html
       - ./cap-gate:/var/www/html/wp-content/plugins/cap-gate:ro
   cli:
-    image: wordpress:cli-php8.3
+    image: wordpress:cli-php8.5
     depends_on: [wordpress]
     user: "33:33"
     environment:

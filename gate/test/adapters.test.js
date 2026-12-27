@@ -4,7 +4,9 @@ import { connect } from "node:net";
 import { Elysia } from "elysia";
 import express from "express";
 import Fastify from "fastify";
-import { createApp, eventHandler, toNodeListener } from "h3";
+import { defineEventHandler, H3 } from "h3";
+import { toNodeHandler } from "h3/node";
+import { createApp, eventHandler, toNodeListener } from "h3-v1";
 import { Hono } from "hono";
 import Koa from "koa";
 import {
@@ -194,6 +196,15 @@ describe("adapters", () => {
   });
 
   test("h3", async () => {
+    const app = new H3();
+    app.use(defineEventHandler(h3(options)));
+    app.use(defineEventHandler((e) => `app:${e.url.pathname}`));
+    const server = http.createServer(toNodeHandler(app));
+    await flow(await listen(server));
+    server.close();
+  });
+
+  test("h3 1.x", async () => {
     const app = createApp();
     app.use(eventHandler(h3(options)));
     app.use(eventHandler((e) => `app:${e.path}`));

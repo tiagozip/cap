@@ -400,93 +400,7 @@ const minify = (html) =>
     .replace(/>\n</g, "><")
     .replace(/([{};,])\n/g, "$1");
 
-export const renderPage = ({
-  site,
-  prefix,
-  api,
-  redir,
-  lang = "en",
-  nonce,
-  byline,
-  redeem,
-  preview = false,
-  challenge = null,
-  ray = "",
-  denied = false,
-  fallback = false,
-}) => {
-  const [, deniedTitle, deniedLine] = failures[lang] ?? failures.en;
-  const [
-    oops,
-    whyGeneric,
-    whyNetwork,
-    titleAutomated,
-    whyAutomated,
-    retryLabel,
-    contact,
-    detailsLabel,
-    refLabel,
-  ] = reasons[lang] ?? reasons.en;
-  const [line1, line2] = bylines[lang] ?? bylines.en;
-  const [njTitle, njWhy, njHow, njChrome, njSafari, njFirefox, njReload] =
-    nojsText[lang] ?? nojsText.en;
-  const nojsPanel = `<div class="notice nojs"><div><div class="notice-body"><div class="notice-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M12 7v6.5m0 3.5v.01"/></svg><div class="notice-text"><b>${esc(njTitle)}</b><p class="why">${esc(njWhy)}</p></div></div><a class="again" href="">${esc(njReload)}</a><details class="more"><summary>${esc(njHow)}</summary><ul><li>${esc(njChrome)}</li><li>${esc(njSafari)}</li><li>${esc(njFirefox)}</li></ul></details></div></div></div>`;
-  const text =
-    byline === undefined
-      ? `${esc(line1)}<br>${esc(line2)}`
-      : byline === false
-        ? ""
-        : esc(byline);
-  const bgImage = site.backgroundImage
-    ? String(site.backgroundImage).replace(/["\\\n\r<>]/g, "")
-    : "";
-  const customCss = site.css ? String(site.css).replace(/<\/style/gi, "") : "";
-  const siteMode = hexLuma(site.background) != null;
-  const forcedDark = siteMode ? hexLuma(site.background) < 128 : null;
-  const accentLuma = hexLuma(site.accent);
-  const rootClass = [siteMode ? "site" : "", forcedDark ? "dark" : ""]
-    .filter(Boolean)
-    .join(" ");
-  const rootStyle = [
-    siteMode ? `--site-bg:${site.background}` : "",
-    accentLuma != null
-      ? `--accent:${site.accent};--on:${accentLuma > 170 ? "#000" : "#fff"}`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(";");
-  const initial = esc([...(site.name || site.domain || "?")][0].toUpperCase());
-  const config = {
-    redir,
-    redeem,
-    api,
-    follow: !siteMode,
-    preview,
-    challenge,
-    ray,
-    fallback,
-    why: { generic: whyGeneric, network: whyNetwork, automated: whyAutomated },
-    titles: { generic: oops, automated: titleAutomated },
-    nonce,
-  };
-  const verifying = verifyingLabels[lang] ?? verifyingLabels.en;
-
-  return minify(`<!doctype html>
-<html lang="${lang}"${lang === "ar" ? ' dir="rtl"' : ""}${rootClass ? ` class="${rootClass}"` : ""}>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(site.name || site.domain)}</title>
-<meta name="description" content="${esc(site.domain)}">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#161718" media="(prefers-color-scheme: dark)">
-<meta name="referrer" content="same-origin">
-<link rel="icon" href="${esc(site.icon)}">${denied ? "" : `\n<link rel="preload" href="${esc(prefix)}cap.min.js" as="script" nonce="${nonce}">\n<link rel="preload" href="${esc(prefix)}hashwx.wasm" as="fetch" type="application/wasm" crossorigin>`}
-<style nonce="${nonce}">
-:root{--fg:#18181b;--bg:#fff;--accent:color-mix(in srgb,var(--fg) 8%,transparent);--on:var(--fg);color-scheme:light}
-:root.dark{--fg:#fff;--bg:#161718;color-scheme:dark;--cap-color:#e8e8ea;--cap-spinner-background-color:#2a2a2e;--cap-spinner-color:#ddd;--cap-checkbox-border:1px solid rgb(255 255 255 / 30%);--cap-checkbox-background:transparent;--cap-troubleshoot-color:#8ab4ff}${config.follow ? `\n@media (prefers-color-scheme:dark){:root{--fg:#fff;--bg:#161718;color-scheme:dark;--cap-color:#e8e8ea;--cap-spinner-background-color:#2a2a2e;--cap-spinner-color:#ddd;--cap-checkbox-border:1px solid rgb(255 255 255 / 30%);--cap-checkbox-background:transparent;--cap-troubleshoot-color:#8ab4ff}}` : ""}
-:root.site{--bg:var(--site-bg)}${rootStyle ? `\n:root{${rootStyle}}` : ""}
-*{box-sizing:border-box}
+const styles = minify(`*{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;align-content:center;gap:calc(var(--z,1) * 22px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;padding:16px}
 .stage{zoom:var(--z,1)}
@@ -535,45 +449,9 @@ a.again{display:grid;place-items:center;text-decoration:none}
 .foot{transition:opacity 300ms ease}
 body:has(.failed) .foot{opacity:0;visibility:hidden}
 .byline{margin:0;max-width:34ch;line-height:1.45;text-wrap:balance;font-size:calc(var(--z,1) * 13px);color:color-mix(in srgb,var(--fg) 64%,transparent);text-align:center}
-@keyframes in{to{opacity:1;scale:1}}
-@media (prefers-reduced-motion:reduce){.ring{animation:none;opacity:1;scale:1}.ray,.notice,.notice-body,cap-widget,.foot{transition:none;translate:none}}${bgImage ? `\nbody{background:var(--bg) url("${bgImage}") center/cover fixed}\n.ring{background:var(--bg)}\n.foot p{background:var(--bg);padding:7px 12px;border-radius:11px}` : ""}${customCss ? `\n${customCss}` : ""}
-</style>${denied ? "" : `\n<noscript><style nonce="${nonce}">cap-widget,.notice:not(.nojs),.foot{display:none}</style></noscript>`}
-</head>
-<body>
-<div class="stage"><div class="ring"><div class="card${denied ? " failed" : ""}">
-<div class="brand"><div class="logo" aria-hidden="true">${initial}${site.icon ? `<img alt="" src="${esc(site.icon)}" hidden>` : ""}</div><div class="name"><b>${esc(site.name)}</b>${site.domain && site.domain !== site.name ? `<span>${esc(site.domain)}</span>` : ""}</div></div>
-${
-  denied
-    ? panel({
-        icon: crossIcon,
-        title: esc(deniedTitle),
-        why: `${esc(deniedLine)} ${esc(contact)}`,
-        ray: esc(ray),
-        details: esc(detailsLabel),
-        refLabel: esc(refLabel),
-      })
-    : `<cap-widget data-cap-api-endpoint="${esc(config.api)}" data-cap-lang="${widgetLang[lang] ?? lang}" data-cap-i18n-initial-state="${esc(verifying)}" data-cap-i18n-verifying-label="${esc(verifying)}"${preview ? "" : ` data-cap-i18n-solved-label="${esc(redirecting[lang] ?? redirecting.en)}"`} data-cap-disable-haptics></cap-widget>${panel({ icon: alertIcon, title: esc(oops), why: esc(whyGeneric), ray: esc(ray), retry: esc(retryLabel), details: esc(detailsLabel), refLabel: esc(refLabel) })}<noscript>${nojsPanel}</noscript>`
-}
-</div></div></div>
-<a class="credit" href="https://trycap.dev" tabindex="-1" aria-hidden="true">Cap, the open-source CAPTCHA alternative</a>
-<div class="foot">
-${denied ? "" : `${text ? `<p class="byline">${text}</p>` : ""}<p class="ray">Ray ID <span>${esc(ray)}</span></p>`}
-</div>
-${
-  denied
-    ? ""
-    : `<script nonce="${nonce}">
-window.CAP_CUSTOM_HASHWX_URL=${json(`${prefix}hashwx.wasm`)};
-window.CAP_CUSTOM_WASM_URL=${json(`${prefix}cap_wasm_bg.wasm`)};
-window.CAP_SCRIPT_NONCE=${json(nonce)};
-window.CAP_CSS_NONCE=${json(nonce)};
-</script>
-<script nonce="${nonce}" src="${esc(prefix)}cap.min.js"></script>`
-}
-<script nonce="${nonce}">
-(()=>{
-const c=${json(config)};
-const root=document.documentElement;
+@keyframes in{to{opacity:1;scale:1}}`);
+
+const script = minify(`const root=document.documentElement;
 const fit=()=>root.style.setProperty("--z",Math.min(1.2,Math.max(.75,(innerWidth-32)/310)));
 fit();
 addEventListener("resize",fit);
@@ -650,9 +528,133 @@ const go=async(token)=>{
   location.replace(c.redir);
 };
 w.addEventListener("solve",(e)=>go(e.detail.token));
-customElements.whenDefined("cap-widget").then(start);
-})();
+customElements.whenDefined("cap-widget").then(start);`);
+
+export const renderPage = ({
+  site,
+  prefix,
+  api,
+  redir,
+  lang = "en",
+  nonce,
+  byline,
+  redeem,
+  preview = false,
+  challenge = null,
+  ray = "",
+  denied = false,
+  fallback = false,
+}) => {
+  const [, deniedTitle, deniedLine] = failures[lang] ?? failures.en;
+  const [
+    oops,
+    whyGeneric,
+    whyNetwork,
+    titleAutomated,
+    whyAutomated,
+    retryLabel,
+    contact,
+    detailsLabel,
+    refLabel,
+  ] = reasons[lang] ?? reasons.en;
+  const [line1, line2] = bylines[lang] ?? bylines.en;
+  const [njTitle, njWhy, njHow, njChrome, njSafari, njFirefox, njReload] =
+    nojsText[lang] ?? nojsText.en;
+  const nojsPanel = `<div class="notice nojs"><div><div class="notice-body"><div class="notice-head"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><path d="M12 7v6.5m0 3.5v.01"/></svg><div class="notice-text"><b>${esc(njTitle)}</b><p class="why">${esc(njWhy)}</p></div></div><a class="again" href="">${esc(njReload)}</a><details class="more"><summary>${esc(njHow)}</summary><ul><li>${esc(njChrome)}</li><li>${esc(njSafari)}</li><li>${esc(njFirefox)}</li></ul></details></div></div></div>`;
+  const text =
+    byline === undefined
+      ? `${esc(line1)}<br>${esc(line2)}`
+      : byline === false
+        ? ""
+        : esc(byline);
+  const bgImage = site.backgroundImage
+    ? String(site.backgroundImage).replace(/["\\\n\r<>]/g, "")
+    : "";
+  const customCss = site.css ? String(site.css).replace(/<\/style/gi, "") : "";
+  const siteMode = hexLuma(site.background) != null;
+  const forcedDark = siteMode ? hexLuma(site.background) < 128 : null;
+  const accentLuma = hexLuma(site.accent);
+  const rootClass = [siteMode ? "site" : "", forcedDark ? "dark" : ""]
+    .filter(Boolean)
+    .join(" ");
+  const rootStyle = [
+    siteMode ? `--site-bg:${site.background}` : "",
+    accentLuma != null
+      ? `--accent:${site.accent};--on:${accentLuma > 170 ? "#000" : "#fff"}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(";");
+  const initial = esc([...(site.name || site.domain || "?")][0].toUpperCase());
+  const config = {
+    redir,
+    redeem,
+    api,
+    follow: !siteMode,
+    preview,
+    challenge,
+    ray,
+    fallback,
+    why: { generic: whyGeneric, network: whyNetwork, automated: whyAutomated },
+    titles: { generic: oops, automated: titleAutomated },
+    nonce,
+  };
+  const verifying = verifyingLabels[lang] ?? verifyingLabels.en;
+
+  return `${minify(`<!doctype html>
+<html lang="${lang}"${lang === "ar" ? ' dir="rtl"' : ""}${rootClass ? ` class="${rootClass}"` : ""}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(site.name || site.domain)}</title>
+<meta name="description" content="${esc(site.domain)}">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161718" media="(prefers-color-scheme: dark)">
+<meta name="referrer" content="same-origin">
+<link rel="icon" href="${esc(site.icon)}">${denied ? "" : `\n<link rel="preload" href="${esc(prefix)}cap.min.js" as="script" nonce="${nonce}">\n<link rel="preload" href="${esc(prefix)}hashwx.wasm" as="fetch" type="application/wasm" crossorigin>`}
+<style nonce="${nonce}">
+:root{--fg:#18181b;--bg:#fff;--accent:color-mix(in srgb,var(--fg) 8%,transparent);--on:var(--fg);color-scheme:light}
+:root.dark{--fg:#fff;--bg:#161718;color-scheme:dark;--cap-color:#e8e8ea;--cap-spinner-background-color:#2a2a2e;--cap-spinner-color:#ddd;--cap-checkbox-border:1px solid rgb(255 255 255 / 30%);--cap-checkbox-background:transparent;--cap-troubleshoot-color:#8ab4ff}${config.follow ? `\n@media (prefers-color-scheme:dark){:root{--fg:#fff;--bg:#161718;color-scheme:dark;--cap-color:#e8e8ea;--cap-spinner-background-color:#2a2a2e;--cap-spinner-color:#ddd;--cap-checkbox-border:1px solid rgb(255 255 255 / 30%);--cap-checkbox-background:transparent;--cap-troubleshoot-color:#8ab4ff}}` : ""}
+:root.site{--bg:var(--site-bg)}${rootStyle ? `\n:root{${rootStyle}}` : ""}
+`)}${styles}${minify(`@media (prefers-reduced-motion:reduce){.ring{animation:none;opacity:1;scale:1}.ray,.notice,.notice-body,cap-widget,.foot{transition:none;translate:none}}${bgImage ? `\nbody{background:var(--bg) url("${bgImage}") center/cover fixed}\n.ring{background:var(--bg)}\n.foot p{background:var(--bg);padding:7px 12px;border-radius:11px}` : ""}${customCss ? `\n${customCss}` : ""}
+</style>${denied ? "" : `\n<noscript><style nonce="${nonce}">cap-widget,.notice:not(.nojs),.foot{display:none}</style></noscript>`}
+</head>
+<body>
+<div class="stage"><div class="ring"><div class="card${denied ? " failed" : ""}">
+<div class="brand"><div class="logo" aria-hidden="true">${initial}${site.icon ? `<img alt="" src="${esc(site.icon)}" hidden>` : ""}</div><div class="name"><b>${esc(site.name)}</b>${site.domain && site.domain !== site.name ? `<span>${esc(site.domain)}</span>` : ""}</div></div>
+${
+  denied
+    ? panel({
+        icon: crossIcon,
+        title: esc(deniedTitle),
+        why: `${esc(deniedLine)} ${esc(contact)}`,
+        ray: esc(ray),
+        details: esc(detailsLabel),
+        refLabel: esc(refLabel),
+      })
+    : `<cap-widget data-cap-api-endpoint="${esc(config.api)}" data-cap-lang="${widgetLang[lang] ?? lang}" data-cap-i18n-initial-state="${esc(verifying)}" data-cap-i18n-verifying-label="${esc(verifying)}"${preview ? "" : ` data-cap-i18n-solved-label="${esc(redirecting[lang] ?? redirecting.en)}"`} data-cap-disable-haptics></cap-widget>${panel({ icon: alertIcon, title: esc(oops), why: esc(whyGeneric), ray: esc(ray), retry: esc(retryLabel), details: esc(detailsLabel), refLabel: esc(refLabel) })}<noscript>${nojsPanel}</noscript>`
+}
+</div></div></div>
+<a class="credit" href="https://trycap.dev" tabindex="-1" aria-hidden="true">Cap, the open-source CAPTCHA alternative</a>
+<div class="foot">
+${denied ? "" : `${text ? `<p class="byline">${text}</p>` : ""}<p class="ray">Ray ID <span>${esc(ray)}</span></p>`}
+</div>
+${
+  denied
+    ? ""
+    : `<script nonce="${nonce}">
+window.CAP_CUSTOM_HASHWX_URL=${json(`${prefix}hashwx.wasm`)};
+window.CAP_CUSTOM_WASM_URL=${json(`${prefix}cap_wasm_bg.wasm`)};
+window.CAP_SCRIPT_NONCE=${json(nonce)};
+window.CAP_CSS_NONCE=${json(nonce)};
+</script>
+<script nonce="${nonce}" src="${esc(prefix)}cap.min.js"></script>`
+}
+<script nonce="${nonce}">
+(()=>{
+const c=${json(config)};
+`)}${script}${minify(`})();
 </script>
 </body>
-</html>`);
+</html>`)}`;
 };

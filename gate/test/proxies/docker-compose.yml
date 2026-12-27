@@ -1,8 +1,10 @@
 name: cap-gate-proxies
 x-gate: &gate
   build: ../..
+  volumes: ["./policy.yaml:/policy.yaml:ro"]
   environment: &gate-env
-    CAP_GATE_SECRET: proxy-test-secret-0123456789
+    CAP_GATE_SECRET: proxy-test-secret-0123456789abcdef0123456789
+    CAP_POLICY: /policy.yaml
     CAP_BLOCK_AUTOMATED_BROWSERS: "false"
     COOKIE_SECURE: "false"
 services:
@@ -68,7 +70,7 @@ services:
       gate-envoy: { condition: service_healthy }
       gate-traefik: { condition: service_healthy }
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.8
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
@@ -95,7 +97,7 @@ services:
       gate-envoy: { condition: service_healthy }
       gate-traefik: { condition: service_healthy }
   envoy:
-    image: envoyproxy/envoy:v1.32-latest
+    image: envoyproxy/envoy:v1.40-latest
     volumes: ["./envoy.yaml:/etc/envoy/envoy.yaml:ro"]
     ports: ["18087:80"]
     depends_on:
@@ -104,7 +106,7 @@ services:
       gate-envoy: { condition: service_healthy }
       gate-traefik: { condition: service_healthy }
   haproxy:
-    image: haproxy:3.0-alpine
+    image: haproxy:3.4-alpine
     volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
     ports: ["18088:80"]
     depends_on:

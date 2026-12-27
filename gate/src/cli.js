@@ -1,6 +1,7 @@
 #!/usr/bin/env node
+import http from "node:http";
 import { configFromEnv } from "./config.js";
-import { startServer } from "./server.js";
+import { parseBind, startServer } from "./server.js";
 
 const levels = { debug: 0, info: 1, warn: 2, error: 3 };
 
@@ -19,11 +20,24 @@ Set TARGET to your app and point traffic at BIND. Every option is an environment
 const config = configFromEnv();
 
 if (args.includes("--healthcheck")) {
-  const { port } = { port: Number(config.bind.split(":").at(-1)) };
   const prefix = `${(config.gate.basePrefix ?? "").replace(/\/+$/, "")}${config.gate.prefix ?? "/.cap/"}`;
-  const ok = await fetch(`http://127.0.0.1:${port}${prefix}healthz`)
-    .then((r) => r.ok)
-    .catch(() => false);
+  const { host, port } = parseBind(config.bind);
+  const local = !host || host === "0.0.0.0" || host === "::";
+  const ok = await new Promise((resolve) => {
+    http
+      .get(
+        {
+          path: `${prefix}healthz`,
+          timeout: 2500,
+          ...(config.bindNetwork === "unix"
+            ? { socketPath: config.bind }
+            : { host: local ? "127.0.0.1" : host, port }),
+        },
+        (res) => resolve(res.statusCode === 200),
+      )
+      .on("timeout", () => resolve(false))
+      .on("error", () => resolve(false));
+  });
   process.exit(ok ? 0 : 1);
 }
 

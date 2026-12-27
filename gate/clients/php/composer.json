@@ -10,16 +10,16 @@
         "psr/http-factory": "^1.0"
     },
     "require-dev": {
-        "illuminate/config": "^10.0 || ^11.0",
-        "illuminate/container": "^10.0 || ^11.0",
-        "illuminate/http": "^10.0 || ^11.0",
-        "illuminate/support": "^10.0 || ^11.0",
+        "illuminate/config": "^10.0 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/container": "^10.0 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/http": "^10.0 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/support": "^10.0 || ^11.0 || ^12.0 || ^13.0",
         "nyholm/psr7": "^1.8",
-        "phpunit/phpunit": "^10.5",
+        "phpunit/phpunit": "^10.5 || ^11.5 || ^12.5 || ^13.5",
         "slim/slim": "^4.14",
-        "symfony/event-dispatcher": "^6.4 || ^7.0",
-        "symfony/http-foundation": "^6.4 || ^7.0",
-        "symfony/http-kernel": "^6.4 || ^7.0",
+        "symfony/event-dispatcher": "^6.4 || ^7.0 || ^8.0",
+        "symfony/http-foundation": "^6.4 || ^7.0 || ^8.0",
+        "symfony/http-kernel": "^6.4 || ^7.0 || ^8.0",
         "vlucas/phpdotenv": "^5.8"
     },
     "suggest": {

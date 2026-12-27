@@ -25,7 +25,7 @@ public sealed class GateFixture : IAsyncLifetime
 
     public static string BrowserAgent => Browser;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../.."));
         var start = new ProcessStartInfo("bun", Path.Combine(root, "src/cli.js")) { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -73,7 +73,7 @@ public sealed class GateFixture : IAsyncLifetime
         return app;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var app in _apps) await app.DisposeAsync();
         if (_gate is { HasExited: false })
@@ -185,9 +185,9 @@ public sealed class HeaderTests : IAsyncLifetime
     private readonly System.Collections.Concurrent.ConcurrentQueue<IHeaderDictionary> _seen = new();
     private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var app in _apps) await app.DisposeAsync();
         _http.Dispose();

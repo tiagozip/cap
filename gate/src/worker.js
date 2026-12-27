@@ -34,6 +34,7 @@ export const capGateWorker = (options = {}, handler) => {
       })();
       const ip = request.headers.get("cf-connecting-ip") ?? undefined;
       const g = await gate;
+      if (ctx?.waitUntil) g.refresh((p) => ctx.waitUntil(p));
       const response = await g.handle(request, { ip });
       if (g.report?.due()) ctx?.waitUntil?.(g.report.flush());
       if (response) return response;

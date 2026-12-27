@@ -40,7 +40,7 @@ Any other Rack app works the same way with `use Cap::Gate::Middleware` in `confi
 | `skip` | | `[]` | Path prefixes that are never checked, such as health checks. `/up` also skips `/upload`. |
 | `pool_size` | | `8` | Most keep-alive connections held open to the gate. |
 | `logger` | | `Logger.new($stderr)` | |
-| `trusted_proxies` | | `[]` | CIDRs or IPs of your own reverse proxies. When `REMOTE_ADDR` is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't. |
+| `trusted_proxies` | | `[]` | CIDRs or IPs of your own reverse proxies. When `REMOTE_ADDR` is in this list, the client IP is the rightmost `X-Forwarded-For` entry that isn't, and `X-Forwarded-Proto` sets the scheme. |
 
 ## Running the gate
 
@@ -51,7 +51,7 @@ The client IP is `REMOTE_ADDR` unless `trusted_proxies` is set. Rack's own `requ
 ## Testing
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app -e CAP_TEST_GATE=http://host.docker.internal:18941 -e CAP_TEST_DOWN=http://host.docker.internal:18942 ruby:3.3 sh -c 'bundle install && bundle exec rake test'
+docker run --rm -v "$PWD":/app -w /app -e CAP_TEST_GATE=http://host.docker.internal:18941 -e CAP_TEST_DOWN=http://host.docker.internal:18942 ruby:4.0 sh -c 'bundle install && bundle exec rake test'
 ```
 
 The tests expect a gate bound on `0.0.0.0:18941` with `CAP_TRUSTED_PROXIES=*`.
