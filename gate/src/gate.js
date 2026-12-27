@@ -13,7 +13,7 @@ import {
   parseCidr,
   remember,
 } from "./policy.js";
-import { createReporter } from "./report.js";
+import { createReporter, publicAddress } from "./report.js";
 import { createSigner } from "./token.js";
 
 const PRIVATE = [
@@ -340,6 +340,7 @@ export const createGate = async (options = {}) => {
     return hops.at(-1) || socketIp || "";
   };
 
+  const METHOD = /^[\w!#$%&'*+.^`|~-]+$/;
   const AMBIGUOUS_PATH =
     /%(?:2f|5c|2e|3b)|\\|\/\.{1,2};|\/\/(?:.*\/)?\.\.(?:\/|$)/i;
   const HOST =
@@ -718,8 +719,9 @@ export const createGate = async (options = {}) => {
     if (r.failed || r.status >= 500) {
       if (Date.now() - warnedAt > 60_000) {
         warnedAt = Date.now();
+        const address = publicAddress(capd.endpoint);
         warn(
-          `capd didn't check a visitor's token: ${r.failed ?? `it answered ${r.status}`}`,
+          `capd at ${address} didn't check a visitor's token: ${r.failed?.replaceAll(capd.endpoint, address) ?? `it answered ${r.status}`}`,
         );
       }
       return Response.json({ success: false }, { status: 503 });
@@ -738,7 +740,7 @@ export const createGate = async (options = {}) => {
     );
   };
 
-  const landing = async (request, fwd) => {
+  const landing = async (request, fwd, ip) => {
     const url = new URL(request.url);
     const raw = url.search.match(/[?&]redir=(.*)$/)?.[1];
     const redir = safeRedirect(
@@ -751,12 +753,25 @@ export const createGate = async (options = {}) => {
         status: 302,
         headers: { location: redir, "cache-control": "no-store" },
       });
-    return challengePage(request, fwd, redir, policy.statusCodes.CHALLENGE);
+    const target = new URL(redir, `${fwd.proto}://${fwd.host}`);
+    const { difficulty: level } = await policy.evaluate(
+      describeRequest({
+        url: target.href,
+        method: "GET",
+        headers: request.headers,
+        ip,
+        host: target.host,
+        peek: true,
+      }),
+    );
+    return challengePage(request, fwd, redir, policy.statusCodes.CHALLENGE, {
+      level,
+    });
   };
 
   const check = async (request, { ip: socketIp } = {}) => {
     const fwd = forwarded(request, socketIp, { authRequest: true });
-    if (AMBIGUOUS_PATH.test(fwd.uri.split("?")[0]))
+    if (AMBIGUOUS_PATH.test(fwd.uri.split("?")[0]) || !METHOD.test(fwd.method))
       return text("Bad request", 400);
     const ip = clientIp(request, socketIp);
     if (request.headers.get("x-cap-inline") === "1") {
@@ -764,7 +779,9 @@ export const createGate = async (options = {}) => {
       headers.delete("x-cap-inline");
       const uri = fwd.uri.startsWith(`${prefix}check`) ? "/" : fwd.uri;
       const inner = new Request(`${fwd.proto}://${fwd.host}${uri}`, {
-        method: fwd.method === "HEAD" ? "HEAD" : "GET",
+        method: ["CONNECT", "TRACE", "TRACK"].includes(fwd.method.toUpperCase())
+          ? "GET"
+          : fwd.method,
         headers,
       });
       const answer = await handle(inner, { ip: socketIp });
@@ -775,6 +792,10 @@ export const createGate = async (options = {}) => {
       return new Response(answer.body, { status: 401, headers: out });
     }
     const verdict = await decide(request, fwd, ip);
+    log(
+      "debug",
+      `${verdict.action} ${fwd.method} ${fwd.uri} rule=${verdict.rule}`,
+    );
     reportVerdict(request, fwd, ip, verdict);
     const headers = {
       "x-cap-gate-action": verdict.action,
@@ -830,7 +851,7 @@ export const createGate = async (options = {}) => {
     }
     if (path.startsWith(prefix)) {
       const rest = path.slice(prefix.length);
-      if (rest === "") return landing(request, fwd);
+      if (rest === "") return landing(request, fwd, ip);
       if (rest.startsWith("api/")) return api(rest.slice(4), request, fwd, ip);
       if (rest === "pass") return pass(request, fwd);
       if (rest === "healthz") return text("OK", 200);
@@ -934,6 +955,11 @@ export const createGate = async (options = {}) => {
     prefix,
     policy,
     maze: mazeBase && { base: mazeBase, link: mazeLink(mazeBase) },
+    refresh: (waitUntil) => {
+      const loading = feed.refresh();
+      if (loading) waitUntil(loading);
+      policy.refresh?.(waitUntil);
+    },
     report: reporter && { flush: reporter.flush, due: reporter.due },
   };
 };

@@ -130,11 +130,17 @@ const parseRangeList = (text) => {
     .map(parseCidr);
 };
 
-const rangesFrom = (url, { fetch: fetchFn = fetch, warn, cache }) => {
-  const rangeCache = cache;
-  const entry = rangeCache.get(url) ?? { ranges: [], at: 0, pending: null };
-  rangeCache.set(url, entry);
-  if (!entry.pending && Date.now() - entry.at > 864e5) {
+const rangesFrom = (url, { fetch: fetchFn = fetch, warn, cache }, started) => {
+  const entry = cache.get(url) ?? {
+    ranges: [],
+    at: 0,
+    tried: 0,
+    pending: null,
+  };
+  cache.set(url, entry);
+  const now = Date.now();
+  if (now - entry.at > 864e5 && (!entry.pending || now - entry.tried > 15e3)) {
+    entry.tried = now;
     entry.pending = fetchFn(url, { signal: AbortSignal.timeout(10_000) })
       .then((r) => {
         if (!r.ok) throw new Error(`status ${r.status}`);
@@ -151,8 +157,22 @@ const rangesFrom = (url, { fetch: fetchFn = fetch, warn, cache }) => {
       .finally(() => {
         entry.pending = null;
       });
+    started?.(entry.pending);
   }
   return entry.at ? entry.ranges : entry.pending.then(() => entry.ranges);
+};
+
+const whenReady = (value, next) =>
+  value instanceof Promise ? value.then(next) : next(value);
+
+const passes = (checks, r, from = 0) => {
+  for (let i = from; i < checks.length; i++) {
+    const ok = checks[i](r);
+    if (ok instanceof Promise)
+      return ok.then((v) => Boolean(v) && passes(checks, r, i + 1));
+    if (!ok) return false;
+  }
+  return true;
 };
 
 const compileRule = (rule, options = {}) => {
@@ -167,11 +187,10 @@ const compileRule = (rule, options = {}) => {
         `rule "${rule.name}" uses ${key}, which Cap Gate doesn't support`,
       );
   const lenient = action === "ALLOW" || Number(rule.weight?.adjust ?? 0) < 0;
-  const onEveryPath = (match) => async (r) => {
-    const matched = await match(r);
-    if (!r.plain || Boolean(matched) !== lenient) return matched;
-    return match(r.plain);
-  };
+  const onEveryPath = (match) => (r) =>
+    whenReady(match(r), (matched) =>
+      !r.plain || Boolean(matched) !== lenient ? matched : match(r.plain),
+    );
   const checks = [];
   if (rule.user_agent_regex != null) {
     const re = goRegex(rule.user_agent_regex);
@@ -222,8 +241,8 @@ const compileRule = (rule, options = {}) => {
     const categories = rule.signed_agents && [rule.signed_agents].flat();
     const direct = new Set(own);
     const fetchKeys = feed.directoryFetch(direct, options.fetch);
+    checks.push((r) => r.raw.has("signature-agent"));
     checks.push(async (r) => {
-      if (!r.raw.has("signature-agent")) return false;
       const trusted = categories ? [...own, ...feed.origins(categories)] : own;
       const result = await verifyWebBotAuth(
         {
@@ -280,6 +299,11 @@ const compileRule = (rule, options = {}) => {
     const all = { start: 0, n: 0 };
     checks.push((r) => {
       const now = Date.now();
+      if (r.peek) {
+        const entry = counts.get(ipKey(r.ip) || r.userAgent);
+        const within = (c, max) => !c || now - c.start >= window || c.n <= max;
+        return (!(total > 0) || within(all, total)) && within(entry, limit);
+      }
       if (total > 0) {
         if (now - all.start >= window) {
           all.start = now;
@@ -301,10 +325,7 @@ const compileRule = (rule, options = {}) => {
     action,
     weight: Number(rule.weight?.adjust ?? 0),
     difficulty: rule.challenge?.difficulty,
-    test: async (r) => {
-      for (const check of checks) if (!(await check(r))) return false;
-      return true;
-    },
+    test: (r) => passes(checks, r),
   };
 };
 
@@ -337,7 +358,14 @@ const plainPath = (path) =>
     .replace(/;[^/]*/g, "")
     .replace(/\/{2,}/g, "/");
 
-export const describeRequest = ({ url, method, headers, ip, host }) => {
+export const describeRequest = ({
+  url,
+  method,
+  headers,
+  ip,
+  host,
+  peek = false,
+}) => {
   const u = new URL(url);
   const h = headerView(headers);
   const r = {
@@ -349,6 +377,7 @@ export const describeRequest = ({ url, method, headers, ip, host }) => {
     ip,
     host: host ?? u.host,
     headers: h,
+    peek,
   };
   r.env = {
     userAgent: r.userAgent,
@@ -405,7 +434,8 @@ export const buildPolicy = (
     for (const rule of rules) {
       let hit = false;
       try {
-        hit = await rule.test(request);
+        const tested = rule.test(request);
+        hit = tested instanceof Promise ? await tested : tested;
       } catch (e) {
         warn(`rule "${rule.name}" failed: ${e.message}`);
       }
@@ -441,5 +471,10 @@ export const buildPolicy = (
     };
   };
 
-  return { evaluate, rules, thresholds, statusCodes };
+  const refresh = (started) => {
+    for (const url of cache.keys())
+      rangesFrom(url, { warn, fetch: fetchFn, cache }, started);
+  };
+
+  return { evaluate, refresh, rules, thresholds, statusCodes };
 };

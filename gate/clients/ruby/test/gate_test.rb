@@ -106,6 +106,14 @@ class GateTest < Minitest::Test
     headers.select { |k, _| k.casecmp?(name) }.map(&:last)
   end
 
+  def test_a_trusted_proxy_sets_the_scheme
+    url, seen = recorder
+    request = Rack::MockRequest.new(Cap::Gate::Middleware.new(APP, gate_url: url, logger: Logger.new(nil),
+                                                                  trusted_proxies: ["203.0.113.0/24"]))
+    request.get("/", env("curl/8", "HTTP_X_FORWARDED_PROTO" => "https"))
+    assert_equal ["https"], values(seen.pop, "x-forwarded-proto")
+  end
+
   def test_forwarded_headers_replace_visitor_copies
     url, seen = recorder
     request = Rack::MockRequest.new(Cap::Gate::Middleware.new(APP, gate_url: url, logger: Logger.new(nil)))

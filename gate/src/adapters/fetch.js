@@ -15,6 +15,21 @@ const platformIp = (request) => {
   if (globalThis.process?.env?.VERCEL) return h.get("x-real-ip") ?? undefined;
 };
 
+const runGate = async (ready, request, ip, context) => {
+  const gate = await ready();
+  if (globalThis.navigator?.userAgent !== "Cloudflare-Workers")
+    return gate.handle(request, { ip });
+  let ctx;
+  try {
+    ctx = context();
+  } catch {}
+  if (!ctx?.waitUntil) return gate.handle(request, { ip });
+  gate.refresh((p) => ctx.waitUntil(p));
+  const response = await gate.handle(request, { ip });
+  if (gate.report?.due()) ctx.waitUntil(gate.report.flush());
+  return response;
+};
+
 export const withCapGate = (handler, options = {}) => {
   const gate = gateFor(options);
   return async (request, ...rest) => {
@@ -23,7 +38,7 @@ export const withCapGate = (handler, options = {}) => {
       rest[0]?.remoteAddr?.hostname ??
       platformIp(request);
     return (
-      (await (await gate()).handle(request, { ip })) ??
+      (await runGate(gate, request, ip, () => rest[1])) ??
       handler(request, ...rest)
     );
   };
@@ -36,7 +51,7 @@ export const hono = (options = {}) => {
       c.env?.requestIP?.(c.req.raw)?.address ??
       c.env?.incoming?.socket?.remoteAddress ??
       platformIp(c.req.raw);
-    const response = await (await gate()).handle(c.req.raw, { ip });
+    const response = await runGate(gate, c.req.raw, ip, () => c.executionCtx);
     if (response) return response;
     await next();
   };
@@ -54,11 +69,12 @@ export const elysia = (options = {}) => {
 export const sveltekit = (options = {}) => {
   const gate = gateFor(options);
   return async ({ event, resolve }) =>
-    (await (
-      await gate()
-    ).handle(event.request, {
-      ip: event.getClientAddress?.(),
-    })) ?? resolve(event);
+    (await runGate(
+      gate,
+      event.request,
+      event.getClientAddress?.(),
+      () => event.platform?.ctx ?? event.platform?.context,
+    )) ?? resolve(event);
 };
 
 export const astro = (options = {}) => {
@@ -68,16 +84,26 @@ export const astro = (options = {}) => {
     try {
       ip = context.clientAddress;
     } catch {}
-    return (await (await gate()).handle(context.request, { ip })) ?? next();
+    return (
+      (await runGate(
+        gate,
+        context.request,
+        ip,
+        () => context.locals?.cfContext ?? context.locals?.runtime?.ctx,
+      )) ?? next()
+    );
   };
 };
 
 export const nextjs = (options = {}) => {
   const gate = gateFor(options);
-  return async (request) =>
-    (await (
-      await gate()
-    ).handle(request, { ip: request.ip ?? platformIp(request) })) ?? undefined;
+  return async (request, event) =>
+    (await runGate(
+      gate,
+      request,
+      request.ip ?? platformIp(request),
+      () => event,
+    )) ?? undefined;
 };
 
 export { createGate };

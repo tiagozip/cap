@@ -1,0 +1,11 @@
+bots:
+  - name: headless
+    user_agent_regex: HeadlessChrome
+    action: DENY
+  - name: curl
+    user_agent_regex: ^curl/
+    action: ALLOW
+  - import: (cap)/well-known.yaml
+  - name: everyone
+    path_regex: .*
+    action: CHALLENGE

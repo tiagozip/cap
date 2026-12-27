@@ -411,6 +411,24 @@ describe("cli", () => {
     expect(await run()).toBe(1);
   });
 
+  test("--healthcheck reaches a Unix socket", async () => {
+    const bind = join(tmpdir(), `cap-gate-health-${process.pid}.sock`);
+    const s = await startServer({
+      bind,
+      bindNetwork: "unix",
+      socketMode: "0700",
+      target: "",
+      gate: gateOptions,
+    });
+    const run = () =>
+      Bun.spawn(["bun", "src/cli.js", "--healthcheck"], {
+        env: { ...process.env, BIND: `unix:${bind}` },
+      }).exited;
+    expect(await run()).toBe(0);
+    await s.close();
+    expect(await run()).toBe(1);
+  });
+
   test("the CLI starts from environment variables", async () => {
     const proc = Bun.spawn(["bun", "src/cli.js"], {
       env: {

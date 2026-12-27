@@ -3,6 +3,7 @@ import { feedSnapshot } from "./bundled.js";
 export const FEED_URL = "https://feed.trycap.dev/gate.json";
 const MAX_BYTES = 4 * 1024 * 1024;
 const HOUR = 3_600_000;
+const RETRY = 300_000;
 
 const valid = (doc) =>
   doc?.version === 1 &&
@@ -32,14 +33,15 @@ export const createFeed = ({
 } = {}) => {
   let state = index(initial);
   let at = 0;
-  let pending = null;
+  let pending = false;
 
   const refresh = () => {
-    if (!url || pending || Date.now() - at < every) return;
+    if (!url || Date.now() - at < (pending ? RETRY : every)) return;
     at = Date.now();
-    pending = fetchFn(url, {
+    pending = true;
+    return fetchFn(url, {
       signal: AbortSignal.timeout(10_000),
-      redirect: "error",
+      redirect: "manual",
     })
       .then(async (r) => {
         if (!r.ok) throw new Error(`status ${r.status}`);
@@ -52,11 +54,11 @@ export const createFeed = ({
         if (doc.updated > state.doc.updated) state = index(doc);
       })
       .catch((e) => {
-        at = Date.now() - every + 300_000;
+        at = Date.now() - every + RETRY;
         warn(`couldn't refresh the bot feed from ${url}: ${e.message}`);
       })
       .finally(() => {
-        pending = null;
+        pending = false;
       });
   };
 
@@ -66,6 +68,7 @@ export const createFeed = ({
   };
 
   return {
+    refresh,
     origins: (categories) => {
       const wanted = new Set([categories].flat());
       const all = wanted.has("all");
@@ -93,7 +96,7 @@ export const createFeed = ({
             },
           });
         if (direct?.has(origin))
-          return directFetch(target, { ...init, redirect: "error" });
+          return directFetch(target, { ...init, redirect: "manual" });
         return new Response(null, { status: 404 });
       },
     get updated() {

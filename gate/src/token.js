@@ -1,3 +1,5 @@
+import { remember } from "./policy.js";
+
 const encoder = new TextEncoder();
 
 const b64url = (bytes) =>
@@ -40,8 +42,13 @@ export const createSigner = async (secret) => {
     return `${body}.${await sign(body)}`;
   };
 
+  const checked = new Map();
+
   const check = async (value, { userAgent, now = Date.now() }) => {
     if (typeof value !== "string" || value.length > 512) return false;
+    const agent = userAgent ?? "";
+    const known = checked.get(value);
+    if (known?.agent === agent) return known.until > now;
     const [body, sig] = value.split(".");
     if (!body || !sig) return false;
     if (!/^[\w-]+$/.test(body) || !/^[\w-]+$/.test(sig)) return false;
@@ -60,7 +67,10 @@ export const createSigner = async (secret) => {
     } catch {
       return false;
     }
-    return claims.e * 1000 > now && claims.u === (await hash(userAgent ?? ""));
+    const until = claims.e * 1000;
+    if (!(until > now) || claims.u !== (await hash(agent))) return false;
+    if (agent.length <= 512) remember(checked, value, { agent, until }, 10_000);
+    return true;
   };
 
   return { issue, check };

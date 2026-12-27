@@ -413,6 +413,54 @@ describe("bot feed", () => {
     );
   });
 
+  test("refreshes without the redirect mode Workers refuse", async () => {
+    const seen = [];
+    const doc = { version: 1, updated: "2099-01-01", bots: [], ranges: {} };
+    const make = (answer) =>
+      createFeed({
+        url: "https://feed.test/gate.json",
+        initial: { version: 1, updated: "2026-01-01", bots: [], ranges: {} },
+        fetch: async (_, init) => {
+          seen.push(init.redirect);
+          return answer();
+        },
+      });
+    const fresh = make(() => Response.json(doc));
+    await fresh.refresh();
+    expect(fresh.updated).toBe("2099-01-01");
+    expect(fresh.refresh()).toBeUndefined();
+    const moved = make(() =>
+      Response.json(doc, { status: 302, headers: { location: "/x" } }),
+    );
+    await moved.refresh();
+    expect(moved.updated).toBe("2026-01-01");
+    const keys = fresh.directoryFetch(new Set(["https://own.test"]));
+    await keys("https://own.test/keys");
+    expect(seen).toEqual(["manual", "manual", "manual"]);
+  });
+
+  test("a refresh the runtime dropped is tried again", () => {
+    let calls = 0;
+    const stuck = createFeed({
+      url: "https://feed.test/gate.json",
+      fetch: () => {
+        calls++;
+        return new Promise(() => {});
+      },
+    });
+    const real = Date.now;
+    try {
+      stuck.refresh();
+      stuck.refresh();
+      expect(calls).toBe(1);
+      Date.now = () => real() + 301_000;
+      stuck.refresh();
+      expect(calls).toBe(2);
+    } finally {
+      Date.now = real;
+    }
+  });
+
   test("the default policy leaves out signed AI training crawlers", async () => {
     const doc = await expandPolicy(defaultPolicy);
     const names = doc.bots.map((b) => b.name);

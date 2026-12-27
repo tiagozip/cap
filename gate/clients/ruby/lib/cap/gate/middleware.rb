@@ -114,9 +114,15 @@ module Cap
         query.empty? ? full : "#{full}?#{query}"
       end
 
+      def https?(env)
+        peer = parse_ip(env["REMOTE_ADDR"])
+        return Rack::Request.new(env).scheme == "https" if peer && trusted?(peer)
+
+        env["HTTPS"] == "on" || env["rack.url_scheme"] == "https"
+      end
+
       def forwarded(env, headers)
-        request = Rack::Request.new(env)
-        headers["x-forwarded-proto"] = request.scheme == "https" ? "https" : "http"
+        headers["x-forwarded-proto"] = https?(env) ? "https" : "http"
         headers["x-forwarded-host"] = host_of(env)
         headers["x-real-ip"] = client_ip(env)
         headers
