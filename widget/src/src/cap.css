@@ -1,5 +1,6 @@
 :host {
   display: inline-block;
+  max-width: 100%;
   --_t-bg: #fdfdfd;
   --_t-text: #212121;
   --_t-border: #dddddd8f;
@@ -48,8 +49,8 @@
 .cap-tip {
   --_bg: var(--cap-background, var(--_t-bg));
   --_text: var(--cap-color, var(--_t-text));
-  --_box: #a1a1a8;
-  --_box: color-mix(in oklab, var(--_text) 40%, var(--_bg));
+  --_box: #919198;
+  --_box: color-mix(in oklab, var(--_text) 45%, var(--_bg));
   --_box-hover: #6e6e76;
   --_box-hover: color-mix(in oklab, var(--_text) 65%, var(--_bg));
   --_track: var(--cap-spinner-background-color, var(--_t-track));
@@ -92,6 +93,7 @@
   position: relative;
   display: inline-block;
   width: var(--cap-widget-width, 260px);
+  max-width: 100%;
   height: var(--cap-widget-height, 58px);
   background-color: var(--cap-background, var(--_t-bg));
   border: 1px solid var(--cap-border-color, var(--_t-border));
@@ -132,11 +134,11 @@
 }
 
 .captcha.two-lines {
-  height: calc(var(--cap-widget-height, 58px) + 12px);
+  height: calc(var(--cap-widget-height, 58px) + 12px + var(--_more, 0px));
 }
 
 .captcha.has-troubleshoot.two-lines {
-  height: calc(var(--cap-widget-height, 58px) + 44px);
+  height: calc(var(--cap-widget-height, 58px) + 44px + var(--_more, 0px));
 }
 
 .captcha:not([data-state]):active,
@@ -227,7 +229,11 @@
 }
 
 .captcha.two-lines .label-wrapper {
-  height: 2.7em;
+  height: calc(2.7em + var(--_more, 0px));
+}
+
+.captcha.two-lines:not(.has-troubleshoot) .label-wrapper {
+  margin-inline-end: 20px;
 }
 
 .captcha.two-lines .label-wrapper:not(:has(.label.exit)) {
@@ -238,8 +244,20 @@
 .captcha.two-lines .label {
   inset-inline: 0;
   white-space: normal;
+  text-align: match-parent;
   text-wrap: balance;
   line-height: 1.3;
+}
+
+.captcha.two-lines .label .why {
+  white-space: normal;
+}
+
+.label,
+.label span,
+.cap-tip,
+.cap-troubleshoot-link {
+  unicode-bidi: plaintext;
 }
 
 .captcha.has-troubleshoot .label.active {
@@ -278,7 +296,8 @@
   white-space: nowrap;
 }
 
-.label .stop {
+.label .stop,
+.status {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -682,8 +701,9 @@
 
 .credits {
   position: absolute;
-  inset-block-end: 6.5px;
+  inset-block-end: 3.5px;
   inset-inline-end: 6px;
+  min-height: 24px;
   font-size: 12px !important;
   line-height: 1;
   color: var(--cap-color, var(--_t-text));
@@ -706,7 +726,7 @@
 
 .credits:focus-visible {
   outline: 2px solid var(--cap-focus-ring, var(--_t-focus));
-  outline-offset: 2px;
+  outline-offset: 0;
   opacity: 1 !important;
 }
 
@@ -822,29 +842,52 @@
 }
 
 @media (forced-colors: active) {
-  .captcha {
-    border-color: CanvasText;
+  .captcha,
+  .cap-tip {
+    --_ink: CanvasText;
+    --_track: GrayText;
+    --_ok: CanvasText;
+    --_err: CanvasText;
+    --_link: LinkText;
   }
+  .captcha,
   .checkbox {
     border-color: CanvasText;
+  }
+  .captcha[data-state="verifying"] .checkbox,
+  .captcha[data-state="done"] .checkbox,
+  .captcha[data-state="error"] .checkbox,
+  .captcha.again .checkbox {
+    border-color: Canvas;
+  }
+  .captcha[data-state="verifying"] .label.active {
+    background: none;
+    animation: none;
+  }
+  .label .why {
+    opacity: 1;
   }
   .captcha-trigger:focus-visible,
   .credits:focus-visible,
   .cap-troubleshoot-link:focus-visible {
     outline-color: Highlight;
   }
-  .progress-ring-bg {
-    stroke: GrayText;
+  .cap-troubleshoot-link::before {
+    border: 1px solid LinkText;
   }
-  .progress-ring-circle {
-    stroke: CanvasText;
+  .cap-troubleshoot-link::after {
+    forced-color-adjust: none;
+    background: LinkText;
   }
   .captcha.invalid {
-    border-color: Mark;
+    border-color: Highlight;
     box-shadow: none;
   }
   .cap-tip {
     border: 1px solid CanvasText;
+  }
+  .cap-tip::after {
+    display: none;
   }
   .credits {
     opacity: 1 !important;

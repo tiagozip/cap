@@ -3,10 +3,16 @@
     if (!self.CAP_SILENT) console[method]("[cap worker]", ...args);
   };
 
-  const HASHWX_CLOCK_EVERY = 256;
-  const HASHWX_YIELD_MS = 16;
+  const HASHWX_BATCH = 64;
+  const HASHWX_YIELD_MS = 4;
   const HASHWX_PROGRESS_MS = 150;
+  const HASHWX_PAD_BYTES = 16400;
+  const HASHWX_PAD_LOADS = 224;
+  const HASHWX_GRIND =
+    "AGFzbQEAAAABGgRgAn9+AGACf38AYAF/AX5gBn9/f35/fgF/AhMDAWgBYgAAAWgBeAABAWgBZgACAwIBAwcFAQFnAAMKNAEyAQF/A0AgACADIAatfBAAIAEgAhABIAAQAiAFWARAIAYPCyAGQQFqIgYgBEkNAAtBfws=";
   let stopRequested = false;
+  let restMs = 0;
+  let solvedParts = new Set();
   const yieldChannel =
     typeof MessageChannel === "function" ? new MessageChannel() : null;
   const macrotask = () =>
@@ -15,6 +21,7 @@
       yieldChannel.port1.onmessage = () => resolve();
       yieldChannel.port2.postMessage(0);
     });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   const solveFallback = async ({ salt, target }) => {
     let nonce = 0;
@@ -229,35 +236,103 @@
       seedPtr: w.hashwx_seed(ctx),
       regPtr: compiled ? w.hashwx_registers(ctx) : 0,
       memPtr: compiled ? w.hashwx_memory(ctx) : 0,
+      low: new Uint8Array(w.memory.buffer, 0, HASHWX_PAD_BYTES).slice(),
+      grindModule: compiled
+        ? new WebAssembly.Module(
+            Uint8Array.from(atob(HASHWX_GRIND), (ch) => ch.charCodeAt(0)),
+          )
+        : null,
     };
     return hashwxRuntime;
   };
 
-  const solveHashwx = async (data) => {
-    const { c, d, n, workerIndex, workerCount, hashwxModule } = data;
-    if (!Number.isInteger(n) || n < 1 || !Number.isInteger(d) || d < 1) {
-      throw new Error("malformed hashwx challenge payload");
+  const rebaseHashwxPad = (code) => {
+    const out = code.slice();
+    let loads = 0;
+    for (let i = 0; i < out.length - 3; i++) {
+      if (
+        out[i] !== 0xa7 ||
+        out[i + 1] !== 0x20 ||
+        out[i + 2] !== 1 ||
+        out[i + 3] !== 0x6a
+      )
+        continue;
+      out.fill(1, i + 1, i + 4);
+      loads++;
     }
-    const noncesPerHash = n >>> 0;
-    const target = ((1n << 64n) - 1n) / BigInt(d);
+    return loads === HASHWX_PAD_LOADS ? out : null;
+  };
+
+  const buildHashwx = (runtime, seed) => {
+    const { w, ctx, compiled, seedPtr, regPtr, memPtr, low } = runtime;
+    const mem = new Uint8Array(w.memory.buffer);
+    mem.set(low);
+    mem.set(seed, seedPtr);
+    w.hashwx_make(ctx, seedPtr);
+
+    if (!compiled) {
+      return (nonce, count, target) => {
+        for (let i = 0; i < count; i++) {
+          const hash = w.hashwx_exec(ctx, nonce + BigInt(i));
+          if (BigInt.asUintN(64, hash) <= target) return i;
+        }
+        return -1;
+      };
+    }
+
+    const codePtr = w.hashwx_module(ctx);
+    const code = mem.subarray(codePtr, codePtr + w.hashwx_module_size(ctx));
+    const rebased = rebaseHashwxPad(code);
+    const { exec } = new WebAssembly.Instance(
+      new WebAssembly.Module(rebased ?? code.slice()),
+      { env: { memory: w.memory } },
+    ).exports;
+    const { g } = new WebAssembly.Instance(runtime.grindModule, {
+      h: { b: w.hashwx_exec_begin, x: exec, f: w.hashwx_exec_final },
+    }).exports;
+    const pad = rebased ? 0 : memPtr;
+    return (nonce, count, target) => g(ctx, regPtr, pad, nonce, count, target);
+  };
+
+  const solveHashwx = async (data) => {
+    const { parts, workerIndex, workerCount, hashwxModule } = data;
+    for (const { d, n } of parts) {
+      if (!Number.isInteger(n) || n < 1 || !Number.isInteger(d) || d < 1) {
+        throw new Error("malformed hashwx challenge payload");
+      }
+    }
     stopRequested = false;
+    restMs = data.restMs;
+    solvedParts = new Set(data.solved);
 
-    const { w, ctx, compiled, seedPtr, regPtr, memPtr } =
-      getHashwxRuntime(hashwxModule);
+    const nextPart = () => {
+      for (let i = workerIndex; i < parts.length; i += workerCount) {
+        if (!solvedParts.has(i)) return i;
+      }
+      for (let i = 0; i < parts.length; i++) {
+        const part = (workerIndex + i) % parts.length;
+        if (!solvedParts.has(part)) return part;
+      }
+      return -1;
+    };
 
-    const challenge = new Uint8Array(32);
-    for (let i = 0; i < 32; i++)
-      challenge[i] = parseInt(c.slice(i * 2, i * 2 + 2), 16);
     const seedInput = new Uint8Array(40);
-    seedInput.set(challenge, 0);
     const seedOut = new Uint8Array(32);
+    let lastYield = performance.now();
+    let lastReport = lastYield;
+    let fresh = 0;
 
-    const t0 = performance.now();
-    let hashes = 0;
-    let lastYield = t0;
-    let lastReport = t0;
+    const report = (part, nonce) => {
+      self.postMessage({ progress: fresh, part, nonce });
+      fresh = 0;
+    };
 
-    try {
+    const search = async (runtime, part) => {
+      const { c, d, n } = parts[part];
+      const target = ((1n << 64n) - 1n) / BigInt(d);
+      for (let i = 0; i < 32; i++)
+        seedInput[i] = parseInt(c.slice(i * 2, i * 2 + 2), 16);
+
       for (let block = workerIndex; ; block += workerCount) {
         let rest = block;
         for (let i = 0; i < 8; i++) {
@@ -265,61 +340,45 @@
           rest = Math.floor(rest / 256);
         }
         sha256Into(seedInput, seedOut);
-        new Uint8Array(w.memory.buffer, seedPtr, 32).set(seedOut);
-        w.hashwx_make(ctx, seedPtr);
+        const grind = buildHashwx(runtime, seedOut);
+        const base = BigInt(block) * BigInt(n);
 
-        let side = null;
-        if (compiled) {
-          const codePtr = w.hashwx_module(ctx);
-          const codeSize = w.hashwx_module_size(ctx);
-          const bytes = new Uint8Array(
-            w.memory.buffer,
-            codePtr,
-            codeSize,
-          ).slice();
-          side = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
-            env: { memory: w.memory },
-          }).exports.exec;
-        }
-
-        const base = BigInt(block) * BigInt(noncesPerHash);
-        for (let k = 0; k < noncesPerHash; k++) {
+        for (let k = 0; k < n; k += HASHWX_BATCH) {
+          const count = Math.min(HASHWX_BATCH, n - k);
           const nonce = base + BigInt(k);
-          let hash;
-          if (compiled) {
-            w.hashwx_exec_begin(ctx, nonce);
-            side(regPtr, memPtr);
-            hash = BigInt.asUintN(64, w.hashwx_exec_final(ctx));
-          } else {
-            hash = BigInt.asUintN(64, w.hashwx_exec(ctx, nonce));
+          const hit = grind(nonce, count, target);
+          fresh += hit < 0 ? count : hit + 1;
+          if (hit >= 0) {
+            solvedParts.add(part);
+            return report(part, (nonce + BigInt(hit)).toString());
           }
-          hashes++;
-          if (hash <= target) {
-            self.postMessage({
-              found: true,
-              nonce: nonce.toString(),
-              hashes,
-              compiled,
-              durationMs: (performance.now() - t0).toFixed(2),
-            });
+          const now = performance.now();
+          if (now - lastYield < HASHWX_YIELD_MS) continue;
+          if (now - lastReport >= HASHWX_PROGRESS_MS) {
+            lastReport = now;
+            report(part);
+          }
+          await (restMs ? sleep(restMs) : macrotask());
+          lastYield = performance.now();
+          if (stopRequested || solvedParts.has(part)) {
+            fresh = 0;
             return;
-          }
-          if ((hashes & (HASHWX_CLOCK_EVERY - 1)) === 0) {
-            const now = performance.now();
-            if (now - lastYield >= HASHWX_YIELD_MS) {
-              if (now - lastReport >= HASHWX_PROGRESS_MS) {
-                lastReport = now;
-                self.postMessage({ progress: hashes });
-              }
-              await macrotask();
-              lastYield = performance.now();
-              if (stopRequested) {
-                return self.postMessage({ found: false, error: "stopped" });
-              }
-            }
           }
         }
       }
+    };
+
+    try {
+      const runtime = getHashwxRuntime(hashwxModule);
+      let part = nextPart();
+      while (part !== -1) {
+        await search(runtime, part);
+        if (stopRequested) {
+          return self.postMessage({ found: false, error: "stopped" });
+        }
+        part = nextPart();
+      }
+      self.postMessage({ found: true, compiled: runtime.compiled });
     } catch (error) {
       hashwxRuntime = null;
       throw error;
@@ -455,6 +514,11 @@
   self.onmessage = async ({ data }) => {
     if (data?.kind === "stop") {
       stopRequested = true;
+      return;
+    }
+    if (data?.kind === "solved") return void solvedParts.add(data.part);
+    if (data?.kind === "pace") {
+      restMs = data.restMs;
       return;
     }
     if (data?.kind === "rsw") return solveRsw(data);

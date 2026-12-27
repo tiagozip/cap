@@ -172,10 +172,103 @@ if (!SHOULD_RUN_E2E) {
       const res = await attempt(page);
       expect(res.error).toBeUndefined();
       expect(res.ok).toBe(true);
-      expect(res.ms).toBeGreaterThan(1000);
       await page.close();
       challengeCount = 1;
       difficulty = DIFFICULTY;
+    }, 60_000);
+
+    test("solves more sub-challenges than there are workers", async () => {
+      override = null;
+      challengeCount = 9;
+      const page = await browser.newPage();
+      await page.goto(`${baseUrl}/page`, { waitUntil: "load" });
+      await page.evaluate(() =>
+        document
+          .getElementById("cap")
+          .setAttribute("data-cap-worker-count", "2"),
+      );
+      const res = await attempt(page);
+      expect(res.error).toBeUndefined();
+      expect(res.ok).toBe(true);
+      await page.close();
+      challengeCount = 1;
+    }, 60_000);
+
+    test("finishes when a worker dies halfway", async () => {
+      override = null;
+      challengeCount = 4;
+      difficulty = 400_000;
+      const page = await browser.newPage();
+      await page.addInitScript(() => {
+        const Base = window.Worker;
+        let made = 0;
+        window.Worker = class extends Base {
+          constructor(...args) {
+            super(...args);
+            if (made++ === 0)
+              setTimeout(() => this.dispatchEvent(new Event("error")), 60);
+          }
+        };
+      });
+      await page.goto(`${baseUrl}/page`, { waitUntil: "load" });
+      const res = await attempt(page);
+      expect(res.error).toBeUndefined();
+      expect(res.ok).toBe(true);
+      await page.close();
+      challengeCount = 1;
+      difficulty = DIFFICULTY;
+    }, 60_000);
+
+    test("only starts before the click when asked to, and reset stops it", async () => {
+      override = null;
+      challengeCount = 4;
+      difficulty = 5_000_000;
+      const page = await browser.newPage();
+      await page.addInitScript(() => {
+        const Base = window.Worker;
+        window.jobs = 0;
+        window.killed = 0;
+        window.Worker = class extends Base {
+          postMessage(msg, ...rest) {
+            if (msg.kind === "hashwx") window.jobs++;
+            super.postMessage(msg, ...rest);
+          }
+          terminate() {
+            window.killed++;
+            super.terminate();
+          }
+        };
+      });
+      const visit = async (early) => {
+        await page.goto(`${baseUrl}/page`, { waitUntil: "load" });
+        await page.evaluate(
+          (on) =>
+            document
+              .getElementById("cap")
+              .toggleAttribute("data-cap-early-start", on),
+          early,
+        );
+        await page.mouse.move(30, 30);
+        await page.waitForTimeout(3500);
+        return page.evaluate(() => window.jobs);
+      };
+      expect(await visit(false)).toBe(0);
+      expect(await visit(true)).toBe(1);
+      const killed = await page.evaluate(async () => {
+        document.getElementById("cap").reset();
+        await new Promise((r) => setTimeout(r, 600));
+        return window.killed;
+      });
+      expect(killed).toBe(1);
+      difficulty = DIFFICULTY;
+      expect(await visit(true)).toBe(1);
+      const res = await page.evaluate(async () => {
+        const out = await document.getElementById("cap").solve();
+        return !!out?.success;
+      });
+      expect(res).toBe(true);
+      await page.close();
+      challengeCount = 1;
     }, 60_000);
 
     test("rejects malformed payloads instead of spinning", async () => {

@@ -86,6 +86,7 @@
       I18N_KEYS.forEach((k, i) => {
         map[k] = parts[i];
       });
+      map.lang = code;
       return map;
     }
     return null;
@@ -351,19 +352,6 @@
     return wasmModulePromise;
   };
 
-  const firstFulfilled = (tasks) =>
-    new Promise((resolve, reject) => {
-      let pending = tasks.length;
-      let firstError = null;
-      for (const task of tasks) {
-        task.then(resolve, (err) => {
-          if (!firstError) firstError = err;
-          pending--;
-          if (pending === 0) reject(firstError);
-        });
-      }
-    });
-
   const MAX_HASHWX_DIFFICULTY = 1_000_000_000;
   const MAX_HASHWX_NONCES_PER_HASH = 1_048_576;
 
@@ -424,7 +412,6 @@
   }
 
   const WORKER_STOP_GRACE_MS = 250;
-  const HASHWX_SETTLE_MS = 1000;
 
   class WorkerPool {
     constructor(size) {
@@ -501,7 +488,7 @@
 
           if (data && typeof data.progress === "number" && !data.found) {
             if (task.onProgress) {
-              try { task.onProgress(data.progress); } catch {}
+              try { task.onProgress(data.progress, data); } catch {}
             }
             return;
           }
@@ -546,10 +533,10 @@
       }
     }
 
-    stopAll() {
+    broadcast(msg) {
       for (const w of this._workers) {
         try {
-          w.postMessage({ kind: "stop" });
+          w.postMessage(msg);
         } catch {}
       }
     }
@@ -573,6 +560,91 @@
       }, WORKER_STOP_GRACE_MS);
     }
   }
+
+  const HASHWX_EARLY_REST_MS = 4;
+  const HASHWX_STALL_MS = 60_000;
+
+  const startHashwx = (hashwxModule, parts, width) => {
+    const pool = new WorkerPool();
+    const nonces = new Array(parts.length).fill(null);
+    const tried = new Array(parts.length).fill(0);
+    const stallMs = Math.max(
+      HASHWX_STALL_MS,
+      Math.max(...parts.map(({ d }) => d)) / 40,
+    );
+    let left = parts.length;
+    let failed = 0;
+    let started = 0;
+    let timer = null;
+    let settle;
+    const done = new Promise((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    done.catch(() => {});
+
+    const run = {
+      done,
+      nonces,
+      broken: false,
+      onProgress: null,
+      share: (i) =>
+        nonces[i] === null ? Math.min(0.99, tried[i] / parts[i].d) : 1,
+      watch() {
+        clearTimeout(timer);
+        if (left === 0 || run.broken) return;
+        timer = setTimeout(
+          () => run.fail(new Error(`[cap] hashwx timed out after ${stallMs}ms`)),
+          stallMs,
+        );
+      },
+      fail(err) {
+        run.broken = true;
+        run.stop();
+        settle.reject(_err("solve_failed", err?.message || "every hashwx worker failed"));
+      },
+      stop() {
+        clearTimeout(timer);
+        pool.terminate();
+      },
+      start(restMs, count = width) {
+        pool.broadcast({ kind: "pace", restMs });
+        pool._ensureSize(count);
+        for (; started < count; started++) {
+          pool
+            .runMsg(
+              {
+                kind: "hashwx",
+                hashwxModule,
+                parts,
+                restMs,
+                workerIndex: started,
+                workerCount: width,
+                solved: nonces.flatMap((nonce, i) => (nonce === null ? [] : i)),
+              },
+              (hashes, { part, nonce }) => {
+                tried[part] += hashes;
+                if (nonce !== undefined && nonces[part] === null) {
+                  nonces[part] = nonce;
+                  left--;
+                  pool.broadcast({ kind: "solved", part });
+                  if (timer) run.watch();
+                }
+                if (left === 0) {
+                  run.stop();
+                  settle.resolve();
+                }
+                run.onProgress?.();
+              },
+            )
+            .catch((err) => {
+              failed++;
+              if (failed === started && left > 0) run.fail(err);
+            });
+        }
+      },
+    };
+    return run;
+  };
 
   class CapWidget extends HTMLElement {
     static formAssociated = true;
@@ -618,6 +690,11 @@
     #slow = false;
     #tip = null;
     #tipTimer = null;
+    #status = null;
+    #statusTimer = null;
+    #resizes = null;
+    #pressedAt = Number.NEGATIVE_INFINITY;
+    #pressWatch = null;
     #challengeStatus = 0;
 
     get #hasHaptics() {
@@ -686,6 +763,7 @@
       if (!spec) return;
       clearTimeout(spec.refreshTimer);
       spec.challengeResp?._instr?.stop();
+      spec.challengeResp?._hashwx?.stop();
     }
 
     #endpoint() {
@@ -886,6 +964,7 @@
           }
           spec.state = "idle";
           spec.notify();
+          await this.#startEarly(spec, resp);
           return;
         }
 
@@ -917,6 +996,40 @@
         spec.state = "error";
         spec.notify();
       }
+    }
+
+    async #startEarly(spec, resp) {
+      if (!this.hasAttribute("data-cap-early-start")) return;
+      const parts = this.#hashwxParts(resp.challenges);
+      if (!parts.length) return;
+      const hashwxModule = await getHashwxModule().catch(() => null);
+      if (!hashwxModule || this.#speculative !== spec || spec.challengeResp !== resp) return;
+      resp._hashwx = startHashwx(hashwxModule, parts, this.#hashwxWidth());
+      resp._hashwx.start(HASHWX_EARLY_REST_MS, 1);
+    }
+
+    #hashwxWidth() {
+      return Math.max(1, this.#workersCount);
+    }
+
+    #hashwxParts(challenges) {
+      return challenges.flatMap((ch) => {
+        if (ch?.protocol !== "hashwx") return [];
+        const { c, d, n } = ch.payload ?? {};
+        if (
+          typeof c !== "string" ||
+          !/^[0-9a-f]{64}$/i.test(c) ||
+          !Number.isInteger(d) ||
+          d < 1 ||
+          d > MAX_HASHWX_DIFFICULTY ||
+          !Number.isInteger(n) ||
+          n < 1 ||
+          n > MAX_HASHWX_NONCES_PER_HASH
+        ) {
+          throw _err("challenge_unsupported", "malformed hashwx challenge payload");
+        }
+        return { c, d, n };
+      });
     }
 
     async #speculativeSolveAll(challenges, spec) {
@@ -1086,6 +1199,45 @@
       );
     }
 
+    #langOf(text) {
+      for (const { name, value } of this.attributes) {
+        if (name.startsWith("data-cap-i18n-") && value === text)
+          return this.closest("[lang]")?.lang ?? "";
+      }
+      return this.#i18n?.lang ?? "en";
+    }
+
+    #write(element, text) {
+      element.lang = this.#langOf(text);
+      element.textContent = text;
+    }
+
+    #nameTrigger(key) {
+      const custom = this.getAttribute(`data-cap-i18n-${key}`);
+      if (custom) this.#trigger.setAttribute("aria-label", custom);
+      else this.#trigger.removeAttribute("aria-label");
+    }
+
+    #announce(parts, delay = 0) {
+      clearTimeout(this.#statusTimer);
+      if (delay || !parts.length) this.#status.replaceChildren();
+      this.#statusTimer = setTimeout(() => {
+        this.#status.replaceChildren(
+          ...parts.flatMap((part, i) => {
+            const span = document.createElement("span");
+            this.#write(span, part);
+            return i ? [". ", span] : [span];
+          }),
+        );
+      }, delay);
+    }
+
+    #announceError(...parts) {
+      this.#nameTrigger("error-aria-label");
+      const custom = this.getAttribute("data-cap-i18n-error-aria-label");
+      this.#announce(custom ? [custom] : parts);
+    }
+
     #commitSpeculativeToken() {
       log.debug(T("solve"), `served from speculative cache (saved ${this.#speculative._invisibleElapsed || "?"})`);
       this.dispatchEvent("progress", { progress: 100 });
@@ -1100,13 +1252,13 @@
       if (this.#resetTimer) clearTimeout(this.#resetTimer);
       this.#resetTimer = setTimeout(() => this.#expire(), expiresIn);
 
-      this.#trigger.setAttribute(
-        "aria-label",
+      this.#nameTrigger("verified-aria-label");
+      this.#announce([
         this.getI18nText(
           "verified-aria-label",
           "We have verified you're a human, you may now continue",
         ),
-      );
+      ]);
       if (this.#hasHaptics) navigator.vibrate([10, 50, 20, 30, 40]);
 
       this.#logInvisible();
@@ -1153,7 +1305,24 @@
       } catch {}
     }
 
+    #watchPresses() {
+      if (this.#pressWatch || !this.isConnected) return;
+      this.#pressWatch = new AbortController();
+      const options = { passive: true, capture: true, signal: this.#pressWatch.signal };
+      window.addEventListener("click", (e) => {
+        if (e.composedPath()[0]?.closest?.("button, input, [role=button]"))
+          this.#pressedAt = performance.now();
+      }, options);
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") this.#pressedAt = performance.now();
+      }, options);
+      window.addEventListener("input", () => {
+        this.#pressedAt = Number.NEGATIVE_INFINITY;
+      }, options);
+    }
+
     #updateValidity() {
+      if (this.hasAttribute("required")) this.#watchPresses();
       if (!this.#internals?.setValidity) return;
       if (this.hasAttribute("required") && !this.token) {
         this.#internals.setValidity(
@@ -1225,7 +1394,7 @@
       this.#host = this;
 
       if (!this.shadowRoot) {
-        this.#shadow = this.attachShadow({ mode: "open" });
+        this.#shadow = this.attachShadow({ mode: "open", delegatesFocus: true });
       } else {
         this.#shadow = this.shadowRoot;
       }
@@ -1250,6 +1419,15 @@
       this.#attachInteractionListeners();
       this.#prefetch();
       this.#updateValidity();
+      this.#fitLabel();
+      this.#handleScheme();
+      let width = this.#div.clientWidth;
+      this.#resizes = new ResizeObserver(() => {
+        if (this.#div.clientWidth === width) return;
+        width = this.#div.clientWidth;
+        this.#fitLabel();
+      });
+      this.#resizes.observe(this.#div);
 
       this.addEventListener("invalid", this.#handleInvalid);
       document.addEventListener("visibilitychange", this.#handleVisibility);
@@ -1264,6 +1442,16 @@
 
     #handleInvalid = (e) => {
       if (!this.#div) return;
+      if (performance.now() - this.#pressedAt > 1000) return;
+      this.#div.classList.remove("invalid");
+      void this.#div.offsetWidth;
+      this.#div.classList.add("invalid");
+      clearTimeout(this.#invalidTimer);
+      this.#invalidTimer = setTimeout(() => this.#div?.classList.remove("invalid"), 4000);
+      const firstInvalid = [...(this.#internals?.form?.elements ?? [])].find(
+        (field) => field.localName !== "fieldset" && field.matches(":invalid"),
+      );
+      if (firstInvalid && firstInvalid !== this) return;
       if (this.#tip?.showPopover && !this.#shownState) {
         e?.preventDefault();
         this.#showTip();
@@ -1276,12 +1464,7 @@
           this.scrollIntoView();
         }
       }
-      this.#div.classList.remove("invalid");
-      void this.#div.offsetWidth;
-      this.#div.classList.add("invalid");
       this.#trigger?.focus({ preventScroll: true });
-      clearTimeout(this.#invalidTimer);
-      this.#invalidTimer = setTimeout(() => this.#div?.classList.remove("invalid"), 4000);
     };
 
     solve(options) {
@@ -1336,12 +1519,15 @@
           this.getI18nText("verifying-label", "Verifying..."),
           true,
         );
-        this.#trigger.setAttribute(
-          "aria-label",
-          this.getI18nText(
-            "verifying-aria-label",
-            "Verifying you're a human, please wait",
-          ),
+        this.#nameTrigger("verifying-aria-label");
+        this.#announce(
+          [
+            this.getI18nText(
+              "verifying-aria-label",
+              "Verifying you're a human, please wait",
+            ),
+          ],
+          400,
         );
         this.dispatchEvent("progress", { progress: 0 });
 
@@ -1556,16 +1742,11 @@
                 blockReason: instrFail.blockReason ?? null,
               },
             };
-            const errorAria = this.getI18nText(
-              "error-aria-label",
-              "An error occurred, please try again",
-            );
             if (timedOut) {
               this.#showRetry(
                 "error",
                 this.getI18nText("retry-label", "Retry"),
                 this.getI18nText("timeout-label", "Took too long"),
-                errorAria,
               );
             } else {
               this.updateUIBlocked(
@@ -1576,7 +1757,6 @@
                     : this.getI18nText("instr-error-label", "Couldn't start verification"),
                 true,
               );
-              this.#trigger.setAttribute("aria-label", errorAria);
             }
             const instrCode = instrFail.__error
               ? `instr_${instrFail.__error}`
@@ -1681,13 +1861,6 @@
           if (signal?.aborted || !this.#speculative) return;
           if (err === reported) throw err;
           if (err?.code !== "expired") {
-            this.#trigger.setAttribute(
-              "aria-label",
-              this.getI18nText(
-                "error-aria-label",
-                "An error occurred, please try again",
-              ),
-            );
             this.error(err.message, err.code || "solve_failed");
             this.#resetSpeculativeState();
             throw err;
@@ -1725,28 +1898,9 @@
         }
       }
 
-      let needsCapWasm = false;
-      let hashwxCount = 0;
-      for (const ch of challenges) {
-        if (ch.protocol === "sha256-pow") needsCapWasm = true;
-        else if (ch.protocol === "hashwx") {
-          hashwxCount++;
-          const { c, d, n } = ch.payload ?? {};
-          if (
-            typeof c !== "string" ||
-            !/^[0-9a-f]{64}$/i.test(c) ||
-            !Number.isInteger(d) ||
-            d < 1 ||
-            d > MAX_HASHWX_DIFFICULTY ||
-            !Number.isInteger(n) ||
-            n < 1 ||
-            n > MAX_HASHWX_NONCES_PER_HASH
-          ) {
-            throw _err("challenge_unsupported", "malformed hashwx challenge payload");
-          }
-        }
-      }
-      const needsHashwx = hashwxCount > 0;
+      const needsCapWasm = challenges.some((ch) => ch.protocol === "sha256-pow");
+      const hashwxParts = this.#hashwxParts(challenges);
+      const hashwxAt = challenges.flatMap((ch, i) => (ch.protocol === "hashwx" ? i : []));
 
       const wasmSupported =
         typeof WebAssembly === "object" &&
@@ -1758,41 +1912,18 @@
         catch (e) { log.warn(T("wasm"), "unavailable, falling back to JS solver:", e.message || e); }
       }
 
-      let hashwxModule = null;
-      if (needsHashwx) {
+      let hashwx = owner._hashwx;
+      if (hashwxParts.length && (!hashwx || hashwx.broken)) {
         if (!wasmSupported) {
           throw _err("challenge_unsupported", "hashwx requires WebAssembly");
         }
-        hashwxModule = await getHashwxModule();
+        hashwx = startHashwx(await getHashwxModule(), hashwxParts, this.#hashwxWidth());
       }
 
       const poolSize = Math.max(1, Math.min(this.#workersCount, challenges.length));
       const pool = new WorkerPool(poolSize);
       pool.setWasm(wasmModule);
       pool._ensureSize(poolSize);
-
-      const hashwxWorkers = Math.max(1, this.#workersCount);
-      const hashwxQueued = hashwxCount > hashwxWorkers;
-      const hashwxStripes = hashwxQueued ? 1 : hashwxWorkers;
-      let hashwxPool = needsHashwx ? new WorkerPool(hashwxWorkers) : null;
-      if (hashwxPool) hashwxPool._ensureSize(hashwxWorkers);
-
-      const reclaimStripes = async (stripes) => {
-        hashwxPool.stopAll();
-        let timer;
-        const settled = await Promise.race([
-          Promise.allSettled(stripes).then(() => true),
-          new Promise((resolve) => {
-            timer = setTimeout(() => resolve(false), HASHWX_SETTLE_MS);
-          }),
-        ]);
-        clearTimeout(timer);
-        if (settled) return;
-        log.warn(T("solve"), "hashwx workers did not stop in time, replacing the pool");
-        hashwxPool.terminate();
-        hashwxPool = new WorkerPool(hashwxWorkers);
-        hashwxPool._ensureSize(hashwxWorkers);
-      };
 
       const TASK_TIMEOUT_MS = 60_000;
       const withTimeout = (promise, label) => {
@@ -1810,86 +1941,26 @@
 
       const inFlight = new Array(challenges.length).fill(0);
       const emit = () => {
-        const sum = inFlight.reduce((a, b) => a + b, 0) + completed;
+        let sum = inFlight.reduce((a, b) => a + b, 0) + completed;
+        for (let i = 0; i < hashwxAt.length; i++) sum += hashwx.share(i);
         const visual = Math.min(99, Math.round((sum / total) * 100));
         this.dispatchEvent("progress", { progress: visual });
       };
 
-      const solveHashwx = async (ch, idx) => {
-        const { c, d, n } = ch.payload;
-        const expected = Math.max(1, d);
-        const striped = new Array(hashwxStripes).fill(0);
-        const stripes = [];
-        try {
-          for (let s = 0; s < hashwxStripes; s++) {
-            const stripe = s;
-            const task = hashwxPool.runMsg(
-              {
-                kind: "hashwx",
-                hashwxModule,
-                c,
-                d,
-                n,
-                workerIndex: stripe,
-                workerCount: hashwxStripes,
-              },
-              (hashes) => {
-                striped[stripe] = hashes;
-                let sum = 0;
-                for (const v of striped) sum += v;
-                inFlight[idx] = Math.min(0.99, sum / expected);
-                emit();
-              },
-            );
-            task.catch(() => {});
-            stripes.push(task);
-          }
-          const data = await withTimeout(
-            firstFulfilled(stripes).catch((err) => {
-              throw _err(
-                "solve_failed",
-                err?.message || "every hashwx worker failed",
-              );
-            }),
-            `hashwx worker #${idx}`,
-          );
-          solutions[idx] = { nonce: data.nonce };
-          log.debug(
-            T("solve"),
-            `hashwx #${idx}: ${data.hashes} hashes in ${data.durationMs}ms`,
-            `compiled=${data.compiled}`,
-          );
-          inFlight[idx] = 0;
-          completed++;
-          emit();
-        } catch (err) {
-          await reclaimStripes(stripes);
-          throw err;
-        }
-        return stripes;
-      };
-
-      const hashwxJobs = [];
-      challenges.forEach((ch, idx) => {
-        if (ch.protocol === "hashwx") hashwxJobs.push({ ch, idx });
-      });
-      const hashwxSequence = hashwxJobs.length
-        ? hashwxQueued
-          ? Promise.all(hashwxJobs.map((job) => solveHashwx(job.ch, job.idx)))
-          : (async () => {
-              for (let i = 0; i < hashwxJobs.length; i++) {
-                const stripes = await solveHashwx(
-                  hashwxJobs[i].ch,
-                  hashwxJobs[i].idx,
-                );
-                if (i < hashwxJobs.length - 1) await reclaimStripes(stripes);
-              }
-            })()
-        : null;
+      if (hashwx) {
+        hashwx.onProgress = emit;
+        hashwx.start(0);
+        hashwx.watch();
+        emit();
+      }
 
       try {
         await raceAbort(Promise.all([
-          hashwxSequence,
+          hashwx?.done.then(() => {
+            hashwxAt.forEach((idx, i) => {
+              solutions[idx] = { nonce: hashwx.nonces[i] };
+            });
+          }),
           ...challenges.map((ch, idx) => {
             if (ch.protocol === "sha256-pow") {
               return withTimeout(
@@ -1933,7 +2004,7 @@
         ]), signal);
       } finally {
         pool.terminate();
-        if (hashwxPool) hashwxPool.terminate();
+        hashwx?.stop();
       }
 
       return solutions;
@@ -1963,7 +2034,7 @@
         if (!this.#shadow.querySelector(".warning")) {
           const warningEl = document.createElement("div");
           warningEl.className = "warning";
-          warningEl.style.cssText = `width:var(--cap-widget-width,230px);background:rgb(237,56,46);color:white;padding:4px 6px;padding-bottom:calc(var(--cap-border-radius,14px) + 5px);font-size:10px;box-sizing:border-box;font-family:system-ui;border-top-left-radius:8px;border-top-right-radius:8px;text-align:center;user-select:none;margin-bottom:-35.5px;opacity:0;transition:margin-bottom .3s,opacity .3s;`;
+          warningEl.style.cssText = `width:var(--cap-widget-width,230px);background:rgb(214,40,31);color:white;padding:4px 6px;padding-bottom:calc(var(--cap-border-radius,14px) + 5px);font-size:10px;box-sizing:border-box;font-family:system-ui;border-top-left-radius:8px;border-top-right-radius:8px;text-align:center;user-select:none;margin-bottom:-35.5px;opacity:0;transition:margin-bottom .3s,opacity .3s;`;
           warningEl.innerText = this.getI18nText(
             "wasm-disabled",
             "Enable WASM for significantly faster solving",
@@ -2023,27 +2094,21 @@
     createUI() {
       this.#div.classList.add("captcha");
       this.#div.setAttribute("role", "group");
-      this.#div.setAttribute(
-        "aria-label",
-        this.getI18nText("group-aria-label", "Cap verification"),
-      );
+      const groupName = this.getI18nText("group-aria-label", "Cap verification");
+      this.#div.setAttribute("aria-label", groupName);
+      this.#div.lang = this.#langOf(groupName);
 
       this.#trigger = document.createElement("div");
       this.#trigger.className = "captcha-trigger";
       this.#trigger.setAttribute("part", "trigger");
       this.#trigger.setAttribute("role", "button");
       this.#trigger.setAttribute("tabindex", "0");
-      this.#trigger.setAttribute(
-        "aria-label",
-        this.getI18nText("verify-aria-label", "Click to verify you're a human"),
-      );
-      this.#trigger.setAttribute("aria-live", "polite");
       this.#trigger.setAttribute("disabled", "true");
       this.#trigger.setAttribute("aria-disabled", "true");
       this.#trigger.innerHTML = `<div class="checkbox" part="checkbox" aria-hidden="true"><svg class="progress-ring" viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(-90 16 16)"><circle class="progress-ring-bg" cx="16" cy="16" r="14"></circle><circle class="progress-ring-circle" cx="16" cy="16" r="14"></circle></g></svg><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path class="flow ok" d="M16 2A14 14 0 1 1 16 30A14 14 0 1 1 16 2C20 2 21.5 6.56 23.8 9.2L13.4 20.6L8.4 15.6"></path><path class="flow err" d="M16 2A14 14 0 1 1 16 30A14 14 0 1 1 16 2C20 2 19 8 21.5 10.5L10.5 21.5"></path><path class="x2 err" pathLength="1" d="M10.5 10.5L21.5 21.5"></path><path class="bang ring" pathLength="1" d="M16 3.5a12.5 12.5 0 1 1 0 25a12.5 12.5 0 1 1 0-25"></path><path class="bang" pathLength="1" d="M16 10v7"></path><path class="bang dot" pathLength="1" d="M16 21.6v.1"></path><path class="again" pathLength="1" d="M25 16a9 9 0 1 1-2.64-6.36L25 12.3"></path><path class="again head" pathLength="1" d="M25 6.8v5.5h-5.5"></path></svg></div><p part="label" class="label-wrapper"><span class="label active"></span></p>`;
-      this.#trigger.querySelector(".label").textContent = this.getI18nText(
-        "initial-state",
-        "Verify you're human",
+      this.#write(
+        this.#trigger.querySelector(".label"),
+        this.getI18nText("initial-state", "Verify you're human"),
       );
       this.#div.replaceChildren(this.#trigger);
 
@@ -2066,11 +2131,18 @@
         "Secured by Cap: The self-hosted CAPTCHA for the modern web.",
       );
       this.#credits.textContent = "Cap";
+      this.#credits.lang = "en";
       this.#div.appendChild(this.#credits);
+
+      this.#status = document.createElement("div");
+      this.#status.className = "status";
+      this.#status.setAttribute("role", "status");
+      this.#div.appendChild(this.#status);
+      this.#nameTrigger("verify-aria-label");
 
       this.#tip = document.createElement("div");
       this.#tip.className = "cap-tip";
-      this.#tip.setAttribute("role", "status");
+      this.#tip.id = "tip";
       if (this.#tip.showPopover) this.#tip.popover = "manual";
       this.#shownState = "";
 
@@ -2175,11 +2247,11 @@
         const current = wrapper.querySelector(".label.active");
         if (current) {
           current.className = "label active";
-          current.textContent = text;
+          this.#write(current, text);
         } else {
           const span = document.createElement("span");
           span.className = "label active";
-          span.textContent = text;
+          this.#write(span, text);
           wrapper.appendChild(span);
         }
         return;
@@ -2190,7 +2262,7 @@
 
       const next = document.createElement("span");
       next.className = "label";
-      next.textContent = text;
+      this.#write(next, text);
       wrapper.appendChild(next);
 
       void next.offsetWidth;
@@ -2199,6 +2271,7 @@
       if (current) {
         current.classList.remove("active");
         current.classList.add("exit");
+        current.setAttribute("aria-hidden", "true");
         const drop = () => current.remove();
         current.addEventListener("transitionend", drop, { once: true });
         setTimeout(drop, 550);
@@ -2211,6 +2284,7 @@
       this.#div.classList.remove("retry", "again");
       this.#hideTip();
       if (state) {
+        this.#trigger.removeAttribute("aria-describedby");
         clearTimeout(this.#invalidTimer);
         this.#div.classList.remove("invalid");
       }
@@ -2290,7 +2364,10 @@
         this.#slowTimer = setTimeout(() => {
           if (this.#shownState !== "verifying") return;
           this.#slow = true;
-          this.animateLabel(this.getI18nText("slow-label", "Still working on it…"));
+          const slow = this.getI18nText("slow-label", "Still working on it…");
+          this.animateLabel(slow);
+          this.#fitLabel();
+          this.#announce([slow]);
         }, 5000);
       }
     }
@@ -2299,20 +2376,19 @@
       const wrapper = this.#trigger?.querySelector(".label-wrapper");
       const label = wrapper?.querySelector(".label.active");
       if (!label) return;
-      let two = false;
-      if (this.#div.classList.contains("has-troubleshoot") || this.#div.classList.contains("retry")) {
-        this.#div.classList.remove("two-lines");
-        const st = getComputedStyle(label);
-        const ctx = document.createElement("canvas").getContext("2d");
-        if (ctx) {
-          ctx.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
-          two = ctx.measureText(label.textContent).width > wrapper.clientWidth;
-        }
-      }
-      this.#div.classList.toggle("two-lines", two);
+      this.#div.classList.remove("two-lines");
+      this.#div.style.removeProperty("--_more");
+      if (!wrapper.clientWidth) return;
+      label.style.width = "max-content";
+      const wraps = label.offsetWidth > wrapper.clientWidth;
+      label.style.width = "";
+      if (!wraps) return;
+      this.#div.classList.add("two-lines");
+      const more = label.offsetHeight - wrapper.clientHeight;
+      if (more > 0) this.#div.style.setProperty("--_more", `${more}px`);
     }
 
-    #showRetry(state, act, why, aria, again = false) {
+    #showRetry(state, act, why, again = false) {
       if (!this.#div || !this.#trigger) return;
       this.updateUI(state, `${why}. ${act}`);
       this.#div.classList.add("retry");
@@ -2321,17 +2397,24 @@
       if (label) {
         const w = document.createElement("span");
         w.className = "why";
-        w.textContent = why;
+        this.#write(w, why);
         const stop = document.createElement("span");
         stop.className = "stop";
         stop.textContent = ". ";
         const a = document.createElement("span");
         a.className = "act";
-        a.textContent = act;
+        this.#write(a, act);
         label.classList.add("split");
         label.replaceChildren(w, stop, a);
       }
-      this.#trigger.setAttribute("aria-label", aria);
+      if (again) {
+        this.#nameTrigger("expired-aria-label");
+        this.#announce([
+          this.getI18nText("expired-aria-label", "Verification expired, click to verify again"),
+        ]);
+      } else {
+        this.#announceError(why, act);
+      }
       this.#fitLabel();
     }
 
@@ -2341,7 +2424,6 @@
         "",
         this.getI18nText("verify-again-label", "Verify again"),
         this.getI18nText("expired-label", "Expired"),
-        this.getI18nText("expired-aria-label", "Verification expired, click to verify again"),
         true,
       );
     }
@@ -2350,7 +2432,8 @@
       const tip = this.#tip;
       const box = this.#trigger?.querySelector(".checkbox");
       if (!tip?.showPopover || !box || this.#shownState) return;
-      tip.textContent = this.getI18nText("required-label", "Please verify you're human");
+      this.#write(tip, this.getI18nText("required-label", "Please verify you're human"));
+      this.#trigger.setAttribute("aria-describedby", tip.id);
       clearTimeout(this.#tipTimer);
       try {
         tip.showPopover();
@@ -2424,9 +2507,9 @@
       if (this.#troubleshootLink) {
         if (showTroubleshooting) {
           this.#troubleshootLink.setAttribute("href", this.#troubleshootHref());
-          this.#troubleshootLink.textContent = this.getI18nText(
-            "troubleshooting-label",
-            "Get help",
+          this.#write(
+            this.#troubleshootLink,
+            this.getI18nText("troubleshooting-label", "Get help"),
           );
           this.#troubleshootLink.hidden = false;
           this.#div.classList.add("has-troubleshoot");
@@ -2437,6 +2520,8 @@
       }
 
       this.animateLabel(label);
+      if (showTroubleshooting) this.#announceError(label, this.#troubleshootLink.textContent);
+      else this.#announceError(label);
       this.#fitLabel();
     }
 
@@ -2461,7 +2546,8 @@
           ? this.getI18nText("slow-label", "Still working on it…")
           : this.getI18nText("verifying-label", "Verifying...");
         if (activeLabel && this.#shownState === "verifying" && activeLabel.textContent !== text) {
-          activeLabel.textContent = text;
+          this.#write(activeLabel, text);
+          this.#fitLabel();
         }
       }
 
@@ -2541,7 +2627,6 @@
       const code = event?.detail?.code;
       const message = `${event?.detail?.message ?? ""}`;
       const status = this.#challengeStatus;
-      const aria = this.getI18nText("error-aria-label", "An error occurred, please try again");
       if (
         code === "missing_endpoint" ||
         code === "challenge_unsupported" ||
@@ -2574,7 +2659,6 @@
             ? this.getI18nText("offline-label", "No connection")
             : this.getAttribute("data-cap-i18n-error-label") ||
                 this.getI18nText("failed-label", "Something went wrong"),
-          aria,
         );
       }
       this.executeAttributeCode("onerror", event);
@@ -2584,10 +2668,9 @@
 
     handleReset(event) {
       this.updateUI("", this.getI18nText("initial-state", "Verify you're human"));
-      this.#trigger?.setAttribute(
-        "aria-label",
-        this.getI18nText("verify-aria-label", "Click to verify you're a human"),
-      );
+      this.#trigger?.removeAttribute("aria-describedby");
+      this.#nameTrigger("verify-aria-label");
+      this.#announce([]);
       this.executeAttributeCode("onreset", event);
       this.#updateValidity();
     }
@@ -2644,6 +2727,9 @@
     disconnectedCallback() {
       this.#abort?.abort();
       clearTimeout(this.#slowTimer);
+      this.#resizes?.disconnect();
+      this.#pressWatch?.abort();
+      this.#pressWatch = null;
       this.#hideTip();
       document.removeEventListener("visibilitychange", this.#handleVisibility);
       this.#schemeQuery?.removeEventListener("change", this.#handleScheme);
