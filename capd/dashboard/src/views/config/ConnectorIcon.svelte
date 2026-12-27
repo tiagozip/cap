@@ -1,19 +1,26 @@
-<script>
-import Icon from "../../components/Icon.svelte";
-
-const { id, size = 36 } = $props();
-
+<script module>
 const files = import.meta.glob("../../assets/connectors/*.{svg,png}", {
   eager: true,
   import: "default",
 });
 const BRANDS = { ipqs_email: "ipqs" };
-const src = $derived.by(() => {
-  const name = BRANDS[id] ?? id;
-  return Object.entries(files).find(
-    ([path]) => path.endsWith(`/${name}.svg`) || path.endsWith(`/${name}.png`),
-  )?.[1];
-});
+const sources = Object.fromEntries(
+  Object.entries(files).map(([path, src]) => [
+    path.replace(/^.*\/|\.\w+$/g, ""),
+    src,
+  ]),
+);
+
+export const warmIcons = () => {
+  for (const src of Object.values(sources)) new Image().src = src;
+};
+</script>
+
+<script>
+import Icon from "../../components/Icon.svelte";
+
+const { id, size = 36 } = $props();
+const src = $derived(sources[BRANDS[id] ?? id]);
 </script>
 
 <span

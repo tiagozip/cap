@@ -77,7 +77,7 @@ const checked = async (siteKey, signal) => {
   return signal.conditions.some(
     (c) => isListField(c.field) && !lists.has(c.value),
   )
-    ? `Signal "${signal.name}" points at a list that doesn't exist`
+    ? `Signal "${signal.name}" uses a list that isn't in this key's project`
     : null;
 };
 
@@ -133,7 +133,7 @@ export const customSignalRoutes = new Elysia({
         tags: ["Accounts"],
         summary: "Create a custom signal",
         description:
-          "Create a custom signal from a name, match (all or any), up to 12 conditions using the fields and operators from the rule catalog, and takeover and abuse weights from 0 to 100. The id comes from the name. Custom signals only raise scores and show on events, they never deny, and rules can check them through account_signal with custom_<id>.",
+          "Create a custom signal from a name, match (all or any), up to 12 conditions using the fields and operators from the rule catalog, and takeover and abuse weights from 0 to 100. Cap makes the id, which stays the same when you rename the signal. Custom signals only raise scores and show on events, they never deny, and rules can check them through account_signal with custom_<id>.",
       },
     },
   )

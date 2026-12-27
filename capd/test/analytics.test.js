@@ -201,6 +201,17 @@ if (!redisAvailable) {
       );
     });
 
+    test("a refused solve returns a reference that finds its event", async () => {
+      const res = await call(`${SITE_KEY}/redeem`, {
+        body: { token: "nope", solutions: [1] },
+      });
+      const { reference } = await res.json();
+      await events.flush();
+      const { event } = await analytics.eventDetail(SITE_KEY, reference);
+      expect(event.type).toBe("redeem");
+      expect(event.outcome).toBe("fail");
+    });
+
     test("overview counts outcomes and top dimensions", async () => {
       await call(`${SITE_KEY}/redeem`, {
         body: { token: "nope", solutions: [1] },
@@ -373,6 +384,36 @@ if (!redisAvailable) {
       expect(analytics.parseFilters(["bogus:1", "ip:", "flag:bh_x"])).toEqual([
         { field: "flag", neg: false, value: "bh_x" },
       ]);
+    });
+
+    test("samples events across the whole range", async () => {
+      const to = Date.now();
+      const from = to - 3_600_000;
+      const sample = await analytics.sampleEvents(SITE_KEY, {
+        from,
+        to,
+        filters: [],
+      });
+      const { events } = await analytics.listEvents(SITE_KEY, {
+        from,
+        to,
+        limit: 200,
+      });
+      expect(sample.windows).toHaveLength(12);
+      expect(sample.windows.map((w) => w.total)).toEqual(
+        sample.windows.map((w) => w.events.length),
+      );
+      expect(events.length).toBeGreaterThan(0);
+      expect(
+        sample.windows
+          .flatMap((w) => w.events)
+          .map((e) => e.id)
+          .toSorted(),
+      ).toEqual(events.map((e) => e.id).toSorted());
+      sample.windows.forEach((w, i) => {
+        for (const e of w.events)
+          expect(Math.min(11, Math.floor((e.ts - from) / 300_000))).toBe(i);
+      });
     });
 
     test("paginates with a cursor", async () => {
@@ -638,7 +679,9 @@ if (!redisAvailable) {
           ],
         },
       ]);
-      expect(ok.rules.map((r) => r.id)).toEqual(["same", "same-2"]);
+      const ids = ok.rules.map((r) => r.id);
+      expect(new Set(ids).size).toBe(2);
+      for (const id of ids) expect(id).toMatch(/^r_[0-9a-f]{12}$/);
       expect(ok.rules[0].conditions[0].value).toEqual(["US", "CA"]);
     });
   });
@@ -759,7 +802,11 @@ if (!redisAvailable) {
       ).toBe(v1);
       const payload = JSON.parse(received[0].body);
       expect(payload.event.reason).toBe("rule:no-firefox");
-      const log = await webhooks.deliveryLog("wh_test");
+      let log = [];
+      for (let i = 0; i < 50 && !log.length; i++) {
+        log = await webhooks.deliveryLog("wh_test");
+        await Bun.sleep(20);
+      }
       expect(log[0].ok).toBe(true);
       await saveRules(SITE_KEY, []);
       await webhooks.saveWebhooks(SITE_KEY, []);
@@ -1696,6 +1743,67 @@ if (!redisAvailable) {
       }
       await events.flush();
       expect((await events.storageStatus()).buffered).toBe(0);
+    });
+
+    test("erasing an account or a key also drops buffered events", async () => {
+      const key = "erasebuffered";
+      const account = "a1b2c3d4e5f60718";
+      const record = () =>
+        events.recordEvent({
+          site_key: key,
+          type: "account",
+          outcome: "pass",
+          account,
+        });
+      const store = events.getStore();
+      const { insert, ping } = store;
+      const down = async () => {
+        throw new Error("down");
+      };
+      const left = async () => {
+        store.insert = insert;
+        store.ping = ping;
+        await events.flush();
+        const [{ n }] = await store.query(
+          `SELECT count(*) AS n FROM events WHERE site_key = '${key}'`,
+        );
+        return n;
+      };
+      for (const erase of [
+        () => store.deleteAccount(key, account),
+        () => store.deleteAccounts(key),
+        () => store.deleteSite(key),
+      ]) {
+        record();
+        store.insert = down;
+        store.ping = down;
+        const flushing = events.flush();
+        record();
+        await erase();
+        await flushing;
+        expect(await left()).toBe(0);
+      }
+    });
+
+    test("old full IPs are still shortened when new ones aren't kept", async () => {
+      const { ipMode } = events.getPublicSettings();
+      const event = events.recordEvent({
+        site_key: SITE_KEY,
+        type: "redeem",
+        outcome: "pass",
+        ip: "198.51.100.77",
+        ts: Date.now() - 90 * 86_400_000,
+      });
+      await events.flush();
+      await db.del("analytics:anonymized");
+      try {
+        await events.updateSettings({ ipMode: "none" });
+        await events.pruneEvents();
+        const { ip } = await events.getQueries().get(SITE_KEY, event.id);
+        expect(ip).toBe("198.51.100.0");
+      } finally {
+        await events.updateSettings({ ipMode });
+      }
     });
 
     test("an unreachable store keeps the buffer", async () => {

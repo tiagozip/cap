@@ -549,7 +549,10 @@ export async function runDueFeeds() {
   let ran = 0;
   try {
     for (const siteKey of (await db.send("SMEMBERS", [KEYS])) ?? []) {
-      if (!(await db.exists(`key:${siteKey}`))) {
+      if (
+        !(await db.exists(`key:${siteKey}`)) &&
+        !(await db.exists(`project:${siteKey}`))
+      ) {
         await db.del(feedsKey(siteKey));
         await db.send("SREM", [KEYS, siteKey]);
         continue;

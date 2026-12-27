@@ -234,6 +234,29 @@ export async function hgetall(key) {
 
 export { db };
 
+const SWAP = `
+for i, key in ipairs(KEYS) do
+  local value = redis.call("GET", key)
+  local expected = ARGV[i * 3 - 2] == "1" and ARGV[i * 3 - 1]
+  if value ~= expected then return 0 end
+end
+for i, key in ipairs(KEYS) do redis.call("SET", key, ARGV[i * 3]) end
+return 1`;
+
+export const swapValues = async (changes) =>
+  Number(
+    await db.send("EVAL", [
+      SWAP,
+      String(changes.length),
+      ...changes.map(([key]) => key),
+      ...changes.flatMap(([, from, to]) => [
+        from == null ? "0" : "1",
+        from ?? "",
+        to,
+      ]),
+    ]),
+  ) === 1;
+
 export async function incrWithTtl(key, seconds) {
   const [count] = await Promise.all([
     db.incr(key),

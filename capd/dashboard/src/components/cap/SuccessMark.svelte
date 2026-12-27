@@ -89,7 +89,7 @@ $effect(() => {
 
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fadeIn = Math.max(320, delay * 0.9);
-  const END = 1400 + delay;
+  const END = 1100 + delay;
   let frame = 0;
   const start = origin ?? performance.now();
 
@@ -135,8 +135,8 @@ $effect(() => {
       );
     }
     for (const p of check) {
-      const t = clamp((m - 90 - p.at * 300) / 170);
-      const head = Math.exp(-(((m - 90) / 300 - p.at) ** 2) / 0.006);
+      const t = clamp((m - 60 - p.at * 220) / 150);
+      const head = Math.exp(-(((m - 60) / 220 - p.at) ** 2) / 0.006);
       const x = cx + (p.x - cx) * push;
       const y = cy + (p.y - cy) * push;
       if (t < 1) dot(x, y, 1 + 0.5 * hit, (0.4 + hit * 0.35) * (1 - t), tone);

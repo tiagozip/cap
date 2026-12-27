@@ -1,0 +1,42 @@
+@property --unfold {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@layer base {
+  tr[data-unfolding] {
+    border-block-width: 0 !important;
+  }
+
+  tr[data-unfolding] > td {
+    height: calc(var(--row-size) * var(--unfold)) !important;
+    padding-block: 0 !important;
+    border-block-width: 0 !important;
+    box-shadow: inset 0 -1px var(--row-line, var(--border)) !important;
+    line-height: calc(var(--row-size) * var(--unfold)) !important;
+    overflow: clip !important;
+  }
+
+  tr[data-unfolding] > td > * {
+    max-height: calc(var(--row-size) * var(--unfold)) !important;
+    line-height: 1.25rem !important;
+    vertical-align: top !important;
+    margin-block: -1px !important;
+    overflow: clip !important;
+  }
+}
+
+.chevron {
+  transition: rotate 140ms var(--ease-out-cubic);
+}
+
+[aria-expanded="true"] .chevron {
+  transition-duration: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

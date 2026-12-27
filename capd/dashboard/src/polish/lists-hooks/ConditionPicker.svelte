@@ -5,7 +5,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/index.js";
-import { WEBHOOK_CONDITIONS } from "../../views/rules/rules.js";
+import { unfold } from "../settings-c/motion.js";
+import { CONDITIONS } from "./conditions.js";
 
 let {
   id,
@@ -20,11 +21,13 @@ let query = $state("");
 let active = $state(0);
 let list = $state(null);
 
-const info = (t) => WEBHOOK_CONDITIONS[t] ?? [t, "", "Other", "info"];
+const info = (t) => CONDITIONS[t] ?? [t, "", "Other", "info"];
 
 const shown = $derived.by(() => {
   const q = query.trim().toLowerCase();
+  const groups = [...new Set(available.map((t) => info(t)[2]))];
   return available
+    .toSorted((a, b) => groups.indexOf(info(a)[2]) - groups.indexOf(info(b)[2]))
     .filter((t) => !value.includes(t))
     .filter(
       (t) => !q || info(t).slice(0, 3).join(" ").toLowerCase().includes(q),
@@ -62,10 +65,11 @@ const keydown = (e) => {
 
 <div class="flex flex-col gap-2">
   {#if value.length}
-    <ul class="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+    <ul transition:unfold class="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
       {#each value as t (t)}
         {@const [label, hint, , icon] = info(t)}
-        <li class="flex flex-col gap-2.5 px-3 py-2.5">
+        <li transition:unfold>
+          <div class="flex flex-col gap-2.5 px-3 py-2.5">
           <div class="flex items-center gap-3">
             <Icon name={icon} size={16} class="shrink-0 text-muted-foreground" />
             <span class="flex min-w-0 flex-1 flex-col">
@@ -82,6 +86,7 @@ const keydown = (e) => {
             </button>
           </div>
           {#if settings}{@render settings(t)}{/if}
+          </div>
         </li>
       {/each}
     </ul>
@@ -134,7 +139,7 @@ const keydown = (e) => {
             onkeydown={keydown}
           />
         </label>
-        <div bind:this={list} id="{id}-list" role="listbox" aria-label="Conditions" class="flex min-h-0 flex-col overflow-y-auto p-1">
+        <div bind:this={list} id="{id}-list" role="listbox" aria-label="Conditions" class="flex min-h-0 scroll-slim flex-col overflow-y-auto p-1.5 scroll-end-1.5">
           {#each shown as t, i (t)}
             {@const [label, hint, group, icon] = info(t)}
             {#if group !== info(shown[i - 1] ?? "")[2] || i === 0}

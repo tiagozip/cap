@@ -31,9 +31,15 @@ const FROM_ENV = [
 let current = { ...DEFAULTS };
 
 export async function loadServerSettings() {
+  let raw;
+  try {
+    raw = await db.get(KEY);
+  } catch {
+    return current;
+  }
   let saved = {};
   try {
-    saved = JSON.parse((await db.get(KEY)) || "{}");
+    saved = JSON.parse(raw || "{}");
   } catch {}
   const seeded = {};
   for (const [name, field, parse] of FROM_ENV) {

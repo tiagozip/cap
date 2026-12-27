@@ -1,10 +1,19 @@
 import { untrack } from "svelte";
-import { api, liveEvents, qs } from "../../lib/api.js";
+import { onNewer } from "../../lib/ahead.js";
+import { api, qs } from "../../lib/api.js";
 import { undoable } from "../../lib/ui.svelte.js";
 
 export const setup = $state({});
 
 const storeKey = (sk) => `cap_onboarded:${sk}`;
+
+const remembered = (sk) => {
+  try {
+    return localStorage.getItem(storeKey(sk)) === "1";
+  } catch {
+    return false;
+  }
+};
 
 const remember = (sk) => {
   try {
@@ -42,6 +51,8 @@ export const skipSetup = (sk) => {
 
 const watchers = {};
 
+const verifiedOnce = `events${qs({ range: "90d", limit: 1, f: ["type:siteverify", "outcome:pass"] })}`;
+
 async function check(sk) {
   const s = setup[sk];
   const w = watchers[sk];
@@ -51,19 +62,32 @@ async function check(sk) {
     w.stop = () => {};
     return;
   }
-  if (!w.fast && Date.now() - w.last < 20_000) return;
+  const wait = Math.max(w.fast ? 4500 : 20_000, w.took * 20);
+  if (Date.now() - w.last < wait) return;
   s.busy = true;
   w.last = Date.now();
   try {
+    if (s.startedDone === null) {
+      const first = await api("GET", `/keys/${sk}/${verifiedOnce}`);
+      s.lost = !!first?.error;
+      if (first?.error) return;
+      if (first?.events?.length) {
+        s.startedDone = true;
+        remember(sk);
+        return;
+      }
+    }
     const res = await api(
       "GET",
       `/keys/${sk}/analytics${qs({ range: "90d" })}`,
     );
+    s.lost = !!res?.error;
     if (res?.error || res?.storage === "off") return;
     s.counts = res.summary;
     s.startedDone ??= res.summary.verified > 0;
     if (s.startedDone) remember(sk);
   } finally {
+    w.took = Date.now() - w.last;
     s.busy = false;
   }
 }
@@ -73,24 +97,24 @@ export function watchSetup(sk, fast = false) {
   return untrack(() => {
     setup[sk] ??= {
       counts: null,
+      lost: false,
+      told: false,
       startedDone: null,
-      hidden: (() => {
-        try {
-          return localStorage.getItem(storeKey(sk)) === "1";
-        } catch {
-          return false;
-        }
-      })(),
+      hidden: remembered(sk),
     };
+    if (remembered(sk)) return () => {};
     let w = watchers[sk];
     if (!w) {
-      w = watchers[sk] = { count: 0, fast: 0, last: 0 };
+      w = watchers[sk] = { count: 0, fast: 0, last: 0, took: 0 };
       const tick = () => check(sk);
       const timer = setInterval(tick, 5000);
-      const stop = setup[sk].hidden ? () => {} : liveEvents(sk, tick);
+      const quit = onNewer(() => {
+        w.last = 0;
+        check(sk);
+      });
       w.stop = () => {
         clearInterval(timer);
-        stop();
+        quit();
       };
     }
     w.count++;

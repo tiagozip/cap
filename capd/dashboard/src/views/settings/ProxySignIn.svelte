@@ -4,19 +4,23 @@ import {
   CopyText,
   Field,
   Input,
+  LoadError,
   Row,
   Segmented,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { toast } from "../../lib/ui.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
+import Ready from "../../polish/settings-c/Ready.svelte";
+import Swap from "../../polish/settings-c/Swap.svelte";
+import { recall, remember } from "../../polish/settings-c/seen.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
 let loaded = $state(null);
 let loadError = $state("");
 let mode = $state("off");
 let header = $state("X-Cap-Proxy-Secret");
 let secret = $state("");
-let saving = $state(false);
 let error = $state("");
 let rotating = $state(false);
 let confirming = $state(false);
@@ -29,25 +33,71 @@ const load = async () => {
     return;
   }
   loadError = "";
+  show(remember("/settings/proxy-auth", res));
+};
+const show = (res) => {
+  const keep = dirty;
   loaded = res;
+  if (keep) return;
   mode = res.mode;
   header = res.header;
 };
-load();
 
 const cleanHeader = $derived(header.trim() || "X-Cap-Proxy-Secret");
 const dirty = $derived(
   !!loaded && (mode !== loaded.mode || cleanHeader !== loaded.header),
 );
 
+if (recall("/settings/proxy-auth")) show(recall("/settings/proxy-auth"));
+load();
+
+const MODES = [
+  ["off", "Off"],
+  ["allow", "Proxy or admin key"],
+  ["require", "Proxy only"],
+];
+const modeName = (id) => MODES.find(([m]) => m === id)?.[1];
+
+const changes = $derived(
+  loaded
+    ? [
+        mode !== loaded.mode && {
+          key: "mode",
+          label: "Sign in through a proxy",
+          target: "settings-proxy",
+          from: modeName(loaded.mode),
+          to: modeName(mode),
+        },
+        cleanHeader !== loaded.header && {
+          key: "header",
+          label: "Header name",
+          target: "proxy-header",
+          from: loaded.header,
+          to: cleanHeader,
+        },
+      ].filter(Boolean)
+    : [],
+);
+
+const draft = () => [mode, header];
+const restore = (kept) => {
+  [mode, header] = kept;
+};
+
+const discard = () => {
+  const kept = draft();
+  error = "";
+  mode = loaded.mode;
+  header = loaded.header;
+  return () => restore(kept);
+};
+
 const save = async () => {
   error = "";
-  saving = true;
   const res = await api("PUT", "/settings/proxy-auth", {
     mode,
     header: cleanHeader,
   });
-  saving = false;
   if (!res?.success) {
     error = res?.error || "Couldn't save proxy sign-in";
     return false;
@@ -82,44 +132,33 @@ const rotate = async () => {
 };
 </script>
 
-{#if !loaded && loadError}
-  <div class="flex flex-wrap items-center gap-3 py-5">
-    <p class="text-sm text-destructive" role="alert">{loadError}</p>
-    <Button size="sm" onclick={() => { loadError = ""; load(); }}>Try again</Button>
-  </div>
-{:else if !loaded}
-  <p class="py-5 text-sm text-muted-foreground" role="status">Loading proxy sign-in settings</p>
-{:else}
+<Ready form loading={!loaded && !loadError} error={loaded ? "" : loadError}>
+{#snippet errorMessage()}
+  <LoadError message={loadError} onretry={load} />
+{/snippet}
 <div class="proxy-settings flex min-w-0 flex-col divide-y divide-border">
-  <Row
-    label="Sign in through a proxy"
-    help="Trust a header from Authentik, Authelia or similar."
-  >
+  <Row label="Sign in through a proxy">
     <Segmented
       class="self-start @2xl/row:self-auto"
       label="Proxy sign-in"
       bind:value={mode}
-      options={[
-        ["off", "Off"],
-        ["allow", "Proxy or admin key"],
-        ["require", "Proxy only"],
-      ]}
+      options={MODES}
     />
     {#snippet below()}
-      {#if mode === "require"}
+      <Unfold open={mode === "require"}>
         <p class="text-sm text-pretty text-muted-foreground @2xl/row:text-end">The admin key stops working on the sign-in page, and every dashboard request needs the header. API keys keep working.</p>
-      {/if}
+      </Unfold>
     {/snippet}
   </Row>
 
-  {#if mode !== "off"}
-  <Row label="Header and secret" help="Your proxy adds this header to requests it signed in.">
-    <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
+  <Unfold open={mode !== "off"}>
+  <Row label="Header and secret">
+    <div class="flex w-full flex-col @2xl/row:max-w-sm">
       <Field label="Header name" for="proxy-header">
         <Input id="proxy-header" mono placeholder="X-Cap-Proxy-Secret" bind:value={header} />
       </Field>
-      {#key secret}
-        {#if secret}
+      <Unfold open={!!secret}>
+        <Swap key={secret} class="pt-4">
           <div class="flex flex-col gap-4">
             <Field label="Secret" for="proxy-secret" help="Copy it now. Cap only keeps a hash, so you can't see it again.">
               <CopyText value={secret} label="Copy secret" secret />
@@ -129,12 +168,13 @@ const rotate = async () => {
               <CopyText value={`header_up ${cleanHeader} ${secret}`} label="Copy Caddy line" secret />
             </div>
           </div>
-        {/if}
-      {/key}
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        </Swap>
+      </Unfold>
+      <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button
+          class="min-w-32"
           variant={confirming ? "danger" : "secondary"}
-          disabled={rotating || !loaded}
+          loading={rotating}
           onclick={rotate}
           onblur={() => (confirming = false)}
           onkeydown={(e) => {
@@ -143,7 +183,7 @@ const rotate = async () => {
             confirming = false;
           }}
         >
-          {rotating ? "Generating" : confirming ? "Replace now" : loaded?.hasSecret ? "Replace secret" : "Generate secret"}
+          {confirming ? "Replace now" : loaded?.hasSecret ? "Replace secret" : "Generate secret"}
         </Button>
         {#if confirming}
           <span class="text-sm text-pretty text-destructive" role="status">The old secret stops working right away.</span>
@@ -155,18 +195,7 @@ const rotate = async () => {
       </div>
     </div>
   </Row>
-  {/if}
-  <SaveBar
-    {dirty}
-    {saving}
-    {error}
-    label="Save proxy sign-in"
-    onsave={save}
-    ondiscard={() => {
-      error = "";
-      mode = loaded.mode;
-      header = loaded.header;
-    }}
-  />
+  </Unfold>
+  <SaveBar section="proxy" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
 </div>
-{/if}
+</Ready>

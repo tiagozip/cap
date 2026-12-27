@@ -70,6 +70,24 @@ describe("signal policy", () => {
     ).toBe("isolated_frame");
   });
 
+  test("listing a core signal doesn't make a key block it", () => {
+    for (const flag of [
+      "gecko_window_geometry",
+      "driver_flash",
+      "chromedriver_globals",
+      "webgl_render_mismatch",
+      "plugin_list_forged",
+      "request_init_engine",
+    ]) {
+      expect(applySignalPolicy({}, { riskFlags: [flag] })).toEqual({
+        flags: [flag],
+        blockedBy: null,
+        agentBlocked: false,
+      });
+      expect(cleanSignalActions({ [flag]: "report" })).toEqual({});
+    }
+  });
+
   test("the catalog lists the new flags and drops unused ones", () => {
     const ids = SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id]) => id));
     expect(ids).toContain("legacy_widget");

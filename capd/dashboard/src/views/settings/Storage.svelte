@@ -1,19 +1,21 @@
 <script>
 import {
-  Button,
   Input,
+  LoadError,
   Row,
-  Segmented,
   Select,
-  Skeleton,
   Switch,
 } from "../../components/cap/index.js";
-import Odometer from "../../components/cap/Odometer.svelte";
 import { api } from "../../lib/api.js";
 import { bytes, compact } from "../../lib/format.js";
 import { samples } from "../../lib/samples.js";
+import { confirm } from "../../lib/ui.svelte.js";
+import { onOff } from "../../polish/instance-settings/dirty.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
+import { serverSettings } from "../../polish/instance-settings/server.js";
 import Health from "../../polish/settings-c/Health.svelte";
+import { recall, remember } from "../../polish/settings-c/seen.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
 const RETENTION = [0, 1, 7, 14, 30, 90, 180, 365, 730];
 const ANONYMIZE = [7, 30, 60, 90, 180, 365];
@@ -27,11 +29,6 @@ const days = (d) =>
         : d === 730
           ? "2 years"
           : `${d} days`;
-const IP_MODES = {
-  full: "Exact addresses, so you can block and look up visitors.",
-  truncate: "Drops the last part. Still enough for country and network.",
-  none: "No addresses stored.",
-};
 const ENGINES = {
   duckdb: "DuckDB on this server",
   clickhouse: "ClickHouse database",
@@ -39,57 +36,64 @@ const ENGINES = {
   off: "Analytics are off",
 };
 
+import Ready from "../../polish/settings-c/Ready.svelte";
+
 let status = $state(structuredClone(samples.storage.status));
 let loadError = $state("");
 let form = $state(structuredClone(samples.storage.form));
 let stored = $state(structuredClone(samples.storage.form));
 let ready = $state(false);
 let customRetention = $state(false);
-let saving = $state(false);
 let duck = $state({ duckdbMemoryLimit: "256MB", duckdbThreads: 2 });
 let duckStored = $state({ duckdbMemoryLimit: "256MB", duckdbThreads: 2 });
 let error = $state("");
+let invalid = $state("");
 
 const counters = $derived(status.backend === "redis");
 const off = $derived(status.backend === "off");
 const events = $derived(status.info?.events ?? 0);
-const size = $derived.by(() => {
-  const [num, unit = ""] = bytes(status.info?.bytes ?? 0).split(" ");
-  const decimals = num.split(".")[1]?.length ?? 0;
-  return [Number(num), unit, decimals];
-});
 const health = $derived(
   off ? "off" : status.healthy && !status.lastError ? "ok" : "warn",
 );
 
-const load = async () => {
-  const r = await api("GET", "/settings/analytics");
+const load = async (sent = JSON.stringify([form, duck])) => {
+  const [r, server] = await Promise.all([
+    api("GET", "/settings/analytics"),
+    serverSettings(),
+  ]);
   if (!r?.settings) {
     loadError = r?.error || "Couldn't load storage settings";
     return;
   }
+  remember("/settings/analytics", r);
+  if (server && !server.error) remember("/settings/server", server);
+  show(r, server, sent);
+};
+const show = (r, server, sent = JSON.stringify([form, duck])) => {
   loadError = "";
   status = r.status;
   const s = r.settings;
-  form = {
+  const fresh = JSON.stringify([form, duck]) === sent;
+  stored = {
     retentionDays: s.retentionDays,
     anonymizeDays: s.anonymizeDays ?? 60,
     ipMode: s.ipMode,
     logChallenges: !!s.logChallenges,
   };
-  stored = { ...form };
-  const server = await api("GET", "/settings/server");
+  if (fresh) form = { ...stored };
   if (server?.duckdbMemoryLimit) {
     duckStored = {
       duckdbMemoryLimit: server.duckdbMemoryLimit,
       duckdbThreads: server.duckdbThreads,
     };
-    duck = { ...duckStored };
+    if (fresh) duck = { ...duckStored };
   }
-  customRetention = !RETENTION.includes(s.retentionDays);
+  if (fresh) customRetention = !RETENTION.includes(s.retentionDays);
   ready = true;
 };
 
+if (recall("/settings/analytics"))
+  show(recall("/settings/analytics"), recall("/settings/server"));
 load();
 
 $effect(() => {
@@ -111,15 +115,98 @@ const dirty = $derived(
     Number(duck.duckdbThreads) !== duckStored.duckdbThreads,
 );
 
+const deletes = $derived(
+  Number(form.retentionDays) >= 1 &&
+    (!stored.retentionDays ||
+      Number(form.retentionDays) < stored.retentionDays),
+);
+
+const ipChoice = ({ ipMode, anonymizeDays }) =>
+  ipMode === "full" && anonymizeDays ? String(anonymizeDays) : ipMode;
+const ipName = (choice) =>
+  ({
+    full: "Keep in full",
+    truncate: "Shorten right away",
+    none: "Don't keep",
+  })[choice] ?? `Shorten after ${days(Number(choice))}`;
+const ipOptions = $derived(
+  [
+    "full",
+    ...[...new Set([...ANONYMIZE, stored.anonymizeDays])]
+      .filter(Boolean)
+      .sort((a, b) => b - a)
+      .map(String),
+    "truncate",
+    "none",
+  ].map((choice) => [choice, ipName(choice)]),
+);
+const pickIp = (choice) => {
+  const full = !["truncate", "none"].includes(choice);
+  form.ipMode = full ? "full" : choice;
+  form.anonymizeDays = full ? Number(choice) || 0 : stored.anonymizeDays;
+};
+const changes = $derived(
+  [
+    Number(form.retentionDays) !== stored.retentionDays && {
+      key: "retention",
+      label: "Keep events for",
+      target: "retention",
+      from: days(stored.retentionDays),
+      to:
+        customRetention && !Number(form.retentionDays)
+          ? "Empty"
+          : days(Number(form.retentionDays)),
+    },
+    ipChoice(form) !== ipChoice(stored) && {
+      key: "ip",
+      label: "Visitor IP addresses",
+      target: "ip-mode",
+      from: ipName(ipChoice(stored)),
+      to: ipName(ipChoice(form)),
+    },
+    form.logChallenges !== stored.logChallenges && {
+      key: "log",
+      label: "Record every challenge",
+      target: "log-challenges",
+      from: onOff(stored.logChallenges),
+      to: onOff(form.logChallenges),
+    },
+    duck.duckdbMemoryLimit.trim() !== duckStored.duckdbMemoryLimit && {
+      key: "memory",
+      label: "DuckDB memory",
+      target: "duckdb-memory",
+      from: duckStored.duckdbMemoryLimit,
+      to: duck.duckdbMemoryLimit.trim() || "Empty",
+    },
+    Number(duck.duckdbThreads) !== duckStored.duckdbThreads && {
+      key: "threads",
+      label: "DuckDB threads",
+      target: "duckdb-threads",
+      from: String(duckStored.duckdbThreads),
+      to: String(duck.duckdbThreads ?? "Empty"),
+    },
+  ].filter(Boolean),
+);
+
+const draft = () => [form, duck, customRetention];
+const restore = (kept) => {
+  [form, duck, customRetention] = kept;
+};
+
 const discard = () => {
+  const kept = draft();
   error = "";
+  invalid = "";
   form = { ...stored };
   duck = { ...duckStored };
   customRetention = !RETENTION.includes(stored.retentionDays);
+  return () => restore(kept);
 };
 
 const save = async () => {
   error = "";
+  invalid = "";
+  const sent = JSON.stringify([form, duck]);
   const keep = Number(form.retentionDays);
   if (
     !Number.isInteger(keep) ||
@@ -127,7 +214,8 @@ const save = async () => {
     keep > 3650
   ) {
     error = "Keep events for between 1 and 3,650 days.";
-    document.getElementById("retention-custom")?.focus();
+    invalid = "retention-custom";
+    document.getElementById(invalid)?.focus();
     return false;
   }
   const memory = duck.duckdbMemoryLimit
@@ -138,16 +226,26 @@ const save = async () => {
   if (status.backend === "duckdb") {
     if (!/^\d+(\.\d+)?(KB|MB|GB|TB)$/.test(memory)) {
       error = "Write the memory limit like 256MB or 2GB.";
-      document.getElementById("duckdb-memory")?.focus();
+      invalid = "duckdb-memory";
+      document.getElementById(invalid)?.focus();
       return false;
     }
     if (!Number.isInteger(threads) || threads < 1 || threads > 64) {
       error = "Use between 1 and 64 threads.";
-      document.getElementById("duckdb-threads")?.focus();
+      invalid = "duckdb-threads";
+      document.getElementById(invalid)?.focus();
       return false;
     }
   }
-  saving = true;
+  if (deletes) {
+    const ok = await confirm({
+      title: `Delete events older than ${days(keep)}?`,
+      message: "You can't get them back.",
+      confirmText: "Delete and save",
+      danger: true,
+    });
+    if (!ok) return null;
+  }
   if (
     status.backend === "duckdb" &&
     (memory !== duckStored.duckdbMemoryLimit ||
@@ -158,7 +256,6 @@ const save = async () => {
       duckdbThreads: threads,
     });
     if (!r?.success) {
-      saving = false;
       error = r?.error || "Couldn't save the DuckDB limits";
       return false;
     }
@@ -169,18 +266,17 @@ const save = async () => {
     ipMode: form.ipMode,
     logChallenges: form.logChallenges,
   });
-  saving = false;
   if (!res?.success) {
     error = res?.error || "Couldn't save storage settings";
     return false;
   }
-  await load();
+  await load(sent);
 };
 </script>
 
-<Skeleton loading={!ready && !loadError} error={loadError} label="Loading storage settings">
+<Ready form loading={!ready && !loadError} error={loadError}>
   {#snippet errorMessage()}
-    <p class="py-5 text-sm text-destructive" role="alert">{loadError}</p>
+    <LoadError message={loadError} onretry={() => load()} />
   {/snippet}
   <div class="@container/row flex flex-col divide-y divide-border">
     <div class="grid items-start gap-3 py-5 @2xl/row:grid-cols-[minmax(0,1fr)_auto] @2xl/row:gap-x-12">
@@ -190,18 +286,18 @@ const save = async () => {
           <p class="text-sm text-pretty text-muted-foreground">Cap doesn't store any events.</p>
         {:else}
           <p class="text-sm text-pretty text-muted-foreground tabular-nums">
-            <Odometer class="text-foreground" value={events} format={compact} /> events{counters ? " counted" : ""}{#if !counters}, <Odometer class="text-foreground" value={size[0]} format={(v) => v.toFixed(size[2])} /> {size[1]} on disk{/if}{#if status.buffered}, <Odometer class="text-foreground" value={status.buffered} format={compact} /> waiting to be written{/if}{#if status.dropped}, <span class="text-destructive"><Odometer value={status.dropped} format={compact} /> dropped</span>{/if}
+            <span class="text-foreground">{compact(events)}</span> events{counters ? " counted" : ""}{#if !counters}, <span class="text-foreground">{bytes(status.info?.bytes ?? 0)}</span> on disk{/if}{#if status.buffered}, <span class="text-foreground">{compact(status.buffered)}</span> waiting to be written{/if}{#if status.dropped}, <span class="text-destructive">{compact(status.dropped)} dropped</span>{/if}
           </p>
         {/if}
       </div>
       <div class="flex min-w-0 flex-col gap-3 @2xl/row:items-end">
-        <Health tone={health} class="min-h-6">{off ? "Off" : health === "ok" ? "Working" : "Having trouble"}</Health>
-        {#if status.configured === "clickhouse" && status.backend !== "clickhouse"}
+        <Health tone={health}>{off ? "Off" : health === "ok" ? "Working" : "Having trouble"}</Health>
+        <Unfold open={status.configured === "clickhouse" && status.backend !== "clickhouse"}>
           <p class="text-sm text-destructive @2xl/row:text-end" role="alert">Couldn't reach ClickHouse, so Cap is storing events in DuckDB for now.</p>
-        {/if}
-        {#if status.lastError}
+        </Unfold>
+        <Unfold open={!!status.lastError}>
           <p class="text-sm text-destructive @2xl/row:text-end" role="alert">{status.lastError}</p>
-        {/if}
+        </Unfold>
       </div>
       {#if status.backend === "duckdb" || counters || off}
         <p class="text-sm text-pretty text-muted-foreground @2xl/row:col-span-2">
@@ -217,8 +313,8 @@ const save = async () => {
     </div>
 
     {#if !off}
-      <Row label="Keep events for" for="retention">
-        <div class="flex flex-wrap items-center gap-2 @2xl/row:justify-end">
+      <Row inline label="Keep events for" for="retention">
+        <div class="flex flex-wrap items-center justify-end gap-2">
           {#if customRetention}
             <label for="retention-custom" class="sr-only">Days to keep events</label>
             <Input
@@ -229,7 +325,7 @@ const save = async () => {
               min="1"
               max="3650"
               bind:value={form.retentionDays}
-              invalid={!!error}
+              invalid={invalid === "retention-custom"}
             />
             <span class="text-sm text-muted-foreground">days</span>
           {/if}
@@ -246,59 +342,34 @@ const save = async () => {
           />
         </div>
         {#snippet below()}
-          {#if Number(form.retentionDays) >= 1 && (!stored.retentionDays || Number(form.retentionDays) < stored.retentionDays)}
+          <Unfold open={deletes}>
             <p class="text-sm text-pretty text-warning-ink @2xl/row:text-end" role="status">Saving deletes events older than {days(Number(form.retentionDays))}.</p>
-          {/if}
+          </Unfold>
         {/snippet}
       </Row>
 
       {#if !counters}
-        <Row label="Visitor IP addresses" help={IP_MODES[form.ipMode]}>
-          <Segmented
-            class="self-start @2xl/row:self-auto"
-            label="Visitor IP addresses"
-            bind:value={form.ipMode}
-            options={[
-              ["full", "Full"],
-              ["truncate", "Shortened"],
-              ["none", "Don't keep"],
-            ]}
-          />
+        <Row inline label="Visitor IP addresses" for="ip-mode">
+          <Select id="ip-mode" options={ipOptions} bind:value={() => ipChoice(form), pickIp} />
         </Row>
-
-        {#if form.ipMode === "full"}
-          <Row label="Anonymize IP addresses after" for="anonymize" help="Older events keep only the shortened address.">
-            <Select
-              id="anonymize"
-              options={[
-                ...[...new Set([...ANONYMIZE, stored.anonymizeDays])]
-                  .filter(Boolean)
-                  .sort((a, b) => a - b)
-                  .map((d) => [String(d), days(d)]),
-                ["0", "Never"],
-              ]}
-              bind:value={() => String(form.anonymizeDays), (v) => (form.anonymizeDays = Number(v))}
-            />
-          </Row>
-        {/if}
       {/if}
 
-      <Row label="Record every challenge shown" for="log-challenges" help="When off, only solves, blocks and rate limits are kept.">
+      <Row label="Record every challenge shown" for="log-challenges">
         <Switch id="log-challenges" bind:checked={form.logChallenges} />
       </Row>
 
       {#if status.backend === "duckdb"}
         <Row label="DuckDB memory and threads" for="duckdb-memory" help="Applies the next time Cap starts.">
           <div class="flex items-center gap-2">
-            <Input id="duckdb-memory" class="max-w-28" bind:value={duck.duckdbMemoryLimit} invalid={!!error} />
+            <Input id="duckdb-memory" class="max-w-28" bind:value={duck.duckdbMemoryLimit} invalid={invalid === "duckdb-memory"} />
             <label for="duckdb-threads" class="sr-only">DuckDB threads</label>
-            <Input id="duckdb-threads" class="max-w-20" type="number" inputmode="numeric" min="1" max="64" bind:value={duck.duckdbThreads} invalid={!!error} />
+            <Input id="duckdb-threads" class="max-w-20" type="number" inputmode="numeric" min="1" max="64" bind:value={duck.duckdbThreads} invalid={invalid === "duckdb-threads"} />
             <span class="text-sm text-muted-foreground">threads</span>
           </div>
         </Row>
       {/if}
 
-      <SaveBar {dirty} {saving} {error} label="Save storage settings" onsave={save} ondiscard={discard} />
+      <SaveBar section="analytics" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
     {/if}
   </div>
-</Skeleton>
+</Ready>

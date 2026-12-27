@@ -35,8 +35,9 @@ if (!process.env.CAP_WORKERD_CHILD) {
   mock.module(src("app.js"), () => ({
     createApp: () => ({
       compile: () => ({
-        fetch: async () => {
+        fetch: async (req) => {
           calls.handled++;
+          calls.contentType = req.headers.get("content-type");
           return new Response("ok");
         },
       }),
@@ -115,6 +116,26 @@ if (!process.env.CAP_WORKERD_CHILD) {
     expect(calls.startup).toBe(1);
     await worker.fetch(request("/health"), env, ctx());
     expect(calls.startup).toBe(1);
+  });
+
+  test("a DELETE without a body isn't parsed as JSON", async () => {
+    const worker = await load();
+    const send = (method, body) =>
+      worker.fetch(
+        new Request("https://cap.example/server/keys/a/strict", {
+          method,
+          body,
+          headers: { "content-type": "application/json" },
+        }),
+        env,
+        ctx(),
+      );
+    await send("DELETE");
+    expect(calls.contentType).toBe(null);
+    await send("DELETE", "{}");
+    expect(calls.contentType).toBe("application/json");
+    await send("PUT", "{}");
+    expect(calls.contentType).toBe("application/json");
   });
 
   test("a failed startup is retried by the next request", async () => {

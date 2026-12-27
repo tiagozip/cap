@@ -70,6 +70,9 @@ if (!redisAvailable) {
     (await send("POST", "/keys", { name })).json.siteKey;
   const siteKey = await makeKey("Lists");
   const other = await makeKey("Other");
+  const outsider = await makeKey("Outsider");
+  const { moveKey } = await import("../src/account/projects.js");
+  await moveKey(siteKey, other, { fresh: true });
 
   const USER = "1".repeat(16);
   const FP = "a".repeat(16);
@@ -113,10 +116,15 @@ if (!redisAvailable) {
           name: "Watched",
           description: "Users we keep an eye on",
           kind: "user",
+          project: siteKey,
         })
       ).json.id;
-      devices = (await send("POST", "/lists", { name: "Watched devices" })).json
-        .id;
+      devices = (
+        await send("POST", "/lists", {
+          name: "Watched devices",
+          project: other,
+        })
+      ).json.id;
       const added = await send("POST", `/lists/${users}/items`, {
         items: [
           { kind: "account", value: USER, note: "Reset by support" },
@@ -150,20 +158,25 @@ if (!redisAvailable) {
           {
             name: "Also here",
             action: "flag",
-            conditions: [
-              { field: "account_list", op: "in_list", value: users },
-            ],
+            conditions: [{ field: "list", op: "in_list", value: users }],
           },
         ],
       });
       const r = await send("GET", `/keys/${siteKey}/lists`);
       expect(r.status).toBe(200);
-      expect(r.json.keys).toBe(await db.scard("keys"));
-      expect(r.json.keys).toBeGreaterThanOrEqual(2);
+      expect(r.json.keys).toBe(2);
       const u = r.json.lists.find((l) => l.id === users);
       const d = r.json.lists.find((l) => l.id === devices);
+      expect(u.project).toBe(siteKey);
+      expect(d.project).toBe(siteKey);
       expect(u.holds).toBe("user");
       expect(u.count).toBe(2);
+      expect(u.latest).toHaveLength(2);
+      expect(u.latest).toContainEqual({
+        kind: "account",
+        value: USER,
+        label: "one@example.com",
+      });
       expect(u.rules.map((x) => x.name)).toEqual(["Ask watched users"]);
       expect(u.otherKeys).toBe(1);
       expect(d.holds).toBe("device");
@@ -199,9 +212,9 @@ if (!redisAvailable) {
       );
     });
 
-    test("hides other keys' block lists", async () => {
-      await send("POST", `/keys/${other}/block-ip`, { ip: "192.0.2.9" });
-      const blk = `blk_${other}`;
+    test("hides other projects' lists", async () => {
+      await send("POST", `/keys/${outsider}/block-ip`, { ip: "192.0.2.9" });
+      const blk = `blk_${outsider}`;
       expect(await db.exists(`list:${blk}`)).toBe(true);
       const r = await send("GET", `/keys/${siteKey}/lists`);
       expect(r.json.lists.some((l) => l.id === blk)).toBe(false);
@@ -243,6 +256,41 @@ if (!redisAvailable) {
         items: [{ kind: "account", value: USER, ttl: 0 }],
       });
       expect(gone.status).toBe(404);
+    });
+
+    test("deleting a list drops the rules that only check it", async () => {
+      const made = await send("POST", "/lists", {
+        name: "Short lived",
+        kind: "device",
+        project: siteKey,
+      });
+      const { id } = made.json;
+      const only = {
+        name: "Short lived",
+        action: "flag",
+        conditions: [{ field: "list", op: "in_list", value: id }],
+      };
+      const more = {
+        name: "Short lived in France",
+        action: "flag",
+        conditions: [
+          { field: "list", op: "in_list", value: id },
+          { field: "country", op: "eq", value: "FR" },
+        ],
+      };
+      const before = (await send("GET", `/keys/${siteKey}/rules`)).json;
+      const put = (rules) =>
+        send("PUT", `/keys/${siteKey}/rules`, {
+          rules,
+          clearAccountRules: true,
+        });
+      expect((await put([only, more])).status).toBe(200);
+      expect((await send("DELETE", `/lists/${id}`)).status).toBe(409);
+      expect((await send("GET", `/keys/${siteKey}/rules`)).json.length).toBe(2);
+      expect((await put([only])).status).toBe(200);
+      expect((await send("DELETE", `/lists/${id}`)).status).toBe(200);
+      expect((await send("GET", `/keys/${siteKey}/rules`)).json).toEqual([]);
+      await put(before.map(({ stage, ...r }) => r));
     });
   });
 }

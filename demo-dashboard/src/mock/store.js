@@ -1,8 +1,25 @@
-import pkg from "../../../capd/package.json";
-import { DATACENTER_ASNS, DAY, HOUR, ipOf, models, RULE_IDS } from "./model.js";
+import { capAssets, version } from "../../../capd/package.json";
+import { laneOrder } from "../../../capd/src/policy/rule-order.js";
+import {
+  createdAt,
+  DATACENTER_ASNS,
+  DAY,
+  HOUR,
+  ipOf,
+  models,
+  PLAYWRIGHT_SHELL,
+  RULE_IDS,
+} from "./model.js";
 
-const VERSION = 4;
-const PROJECTS = { c4f1a9e27b: "Acme app", e7a2c90d14: "Acme app" };
+const VERSION = 15;
+export const CLAUDE_GRANT = "9c41e7b20fd3a86512be7047";
+const PROJECTS = {
+  c4f1a9e27b: "Acme app",
+  "8d03be6f52": "Acme app",
+  e7a2c90d14: "Acme app",
+  "5b98f3a0c6": "Acme blog",
+  a06d4e81f3: "Acme blog",
+};
 
 export const keyDefaults = {
   difficulty: 4,
@@ -11,6 +28,7 @@ export const keyDefaults = {
   instrumentation: true,
   obfuscationLevel: 5,
   blockAutomatedBrowsers: false,
+  obviousBots: null,
   detectAutomatedInteractions: false,
   blockAutomatedInteractions: false,
   behavior: "off",
@@ -24,6 +42,9 @@ export const keyDefaults = {
   behaviorStrict: false,
   requireInteraction: false,
 };
+
+const projectId = (sk) =>
+  models().find((m) => PROJECTS[m.siteKey] === PROJECTS[sk]).siteKey;
 
 const randomHex = (bytes) =>
   [...crypto.getRandomValues(new Uint8Array(bytes))]
@@ -45,21 +66,15 @@ export const newBase64Url = (bytes) =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
-const AGES = {
-  c4f1a9e27b: 96,
-  "8d03be6f52": 210,
-  e7a2c90d14: 288,
-  "5b98f3a0c6": 345,
-  a06d4e81f3: 412,
-};
-
 const RULES = {
   blocklist: (sk) => ({
     id: RULE_IDS.blocklist,
-    name: "Block entries on this key's blocklist",
+    name: "Block visitors and IPs on the block list",
     enabled: true,
     match: "all",
-    conditions: [{ field: "list", op: "in_list", value: `blk_${sk}` }],
+    conditions: [
+      { field: "list", op: "in_list", value: `blk_${projectId(sk)}` },
+    ],
     action: "block",
   }),
   headless: () => ({
@@ -68,6 +83,18 @@ const RULES = {
     enabled: true,
     match: "all",
     conditions: [{ field: "browser", op: "eq", value: "HeadlessChrome" }],
+    action: "block",
+  }),
+  shell: () => ({
+    id: RULE_IDS.shell,
+    name: "Block salty cobalt tern",
+    enabled: true,
+    match: "all",
+    conditions: PLAYWRIGHT_SHELL.map((value) => ({
+      field: "flag",
+      op: "has",
+      value,
+    })),
     action: "block",
   }),
   harder: () => ({
@@ -96,6 +123,12 @@ const RULES = {
       { field: "list", op: "in_list", value: "l_offices" },
       { field: "ip", op: "in", value: ["203.0.113.0/24"] },
     ],
+    unless: [
+      {
+        match: "all",
+        conditions: [{ field: "browser", op: "eq", value: "HeadlessChrome" }],
+      },
+    ],
     action: "allow",
   }),
 };
@@ -107,7 +140,7 @@ function seed() {
     siteKey: m.siteKey,
     name: m.def.name,
     ...(PROJECTS[m.siteKey] && { project: PROJECTS[m.siteKey] }),
-    created: day - AGES[m.siteKey] * DAY + 9 * HOUR + m.k * 1_234_567,
+    created: createdAt(m.def, m.k),
     secret: newSecret(),
     config: {
       ...keyDefaults,
@@ -117,14 +150,14 @@ function seed() {
       blockNonBrowserUA: null,
       requiredHeaders: null,
       ...m.def.config,
-      account: { ...m.def.config?.account, enabled: true },
+      account: { mode: "enforce", ...m.def.config?.account, enabled: true },
       name: m.def.name,
     },
   }));
   const rules = Object.fromEntries(
     models().map((m) => [
       m.siteKey,
-      m.def.rules.map((r) => RULES[r](m.siteKey)),
+      laneOrder(m.def.rules.map((r) => RULES[r](m.siteKey))),
     ]),
   );
   const item = (kind, value, note, ageHours, ttlDays = 0) => ({
@@ -137,6 +170,7 @@ function seed() {
   const lists = [
     {
       id: "l_datacenters",
+      project: "c4f1a9e27b",
       name: "Datacenter networks",
       description:
         "Cloud and hosting providers that real customers rarely browse from",
@@ -147,6 +181,7 @@ function seed() {
     },
     {
       id: "l_offices",
+      project: "c4f1a9e27b",
       name: "Office networks",
       description: "Our own offices and VPN exits",
       created: day - 64 * DAY,
@@ -158,6 +193,7 @@ function seed() {
     },
     {
       id: "l_scripts",
+      project: "c4f1a9e27b",
       name: "Scripted clients",
       description: "User agents from HTTP libraries and scrapers",
       created: day - 40 * DAY,
@@ -172,12 +208,23 @@ function seed() {
   for (const m of models()) {
     if (!m.def.rules.includes("blocklist")) continue;
     const blocked = m.cohorts.find((c) => c.kind === "blocked");
-    lists.push({
-      id: `blk_${m.siteKey}`,
-      name: `Blocked on ${m.def.name}`,
-      description: "Created from this key's IP blocking rules",
-      created: day - 30 * DAY,
-      items: [
+    const project = projectId(m.siteKey);
+    const id = `blk_${project}`;
+    let list = lists.find((l) => l.id === id);
+    if (!list) {
+      list = {
+        id,
+        project,
+        name: `Blocked on ${PROJECTS[project] ?? m.def.name}`,
+        description: "Created from this key's IP blocking rules",
+        created: day - 30 * DAY,
+        items: [],
+      };
+      lists.push(list);
+    }
+    const held = new Set(list.items.map((i) => `${i.kind}:${i.value}`));
+    list.items.push(
+      ...[
         ...Array.from({ length: blocked?.U ?? 0 }, (_, i) =>
           item(
             "ip",
@@ -194,9 +241,9 @@ function seed() {
           30,
         ),
         item("country", "KP", "", 29 * 24),
-        item("asn", "9009", "Proxy network", 12 * 24, 30),
-      ],
-    });
+        item("asn", "9009", "Proxy network", 3 * 24 + 5 - 100 / 60, 30),
+      ].filter((i) => !held.has(`${i.kind}:${i.value}`)),
+    );
   }
   const webhooks = {
     c4f1a9e27b: [
@@ -253,6 +300,16 @@ function seed() {
   return {
     v: VERSION,
     keys,
+    changes: {
+      c4f1a9e27b: [
+        {
+          at: now - 9.2 * HOUR,
+          changes: [
+            { field: "hashwxDifficulty", from: 750_000, to: 1_000_000 },
+          ],
+        },
+      ],
+    },
     rules,
     lists,
     webhooks,
@@ -262,6 +319,7 @@ function seed() {
         id: newHex(16),
         name: "Deploy pipeline",
         created: now - 58 * DAY,
+        lastUsed: now - 0.2 * DAY,
         siteKeys: null,
         readonly: false,
       },
@@ -269,6 +327,7 @@ function seed() {
         id: newHex(16),
         name: "Grafana dashboard",
         created: now - 23 * DAY,
+        lastUsed: now - 90_000,
         siteKeys: null,
         readonly: true,
       },
@@ -278,11 +337,12 @@ function seed() {
         created: now - 9 * DAY,
         siteKeys: ["8d03be6f52"],
         readonly: false,
+        app: { grant: CLAUDE_GRANT, name: "Claude Code" },
       },
     ],
     sessions: [
       {
-        token: newHex(7),
+        token: "7be1f04c92da63",
         created: now - 2 * HOUR,
         expires: now + 7 * DAY - 2 * HOUR,
         seen: now - 4 * 60_000,
@@ -317,12 +377,14 @@ function seed() {
         {
           id: newHex(8),
           name: "Marketing team",
+          token: newBase64Url(24),
           created: now - 33 * DAY,
           expires: null,
         },
         {
           id: newHex(8),
           name: "Quarterly review",
+          token: newBase64Url(24),
           created: now - 5 * DAY,
           expires: now + 25 * DAY,
         },
@@ -345,10 +407,22 @@ function seed() {
       },
       assets: {
         enabled: false,
-        widget: pkg.capAssets.widget,
-        wasm: pkg.capAssets.wasm,
+        autoUpdate: true,
+        widget: capAssets.widget,
+        wasm: capAssets.wasm,
       },
       assetsCachedAt: null,
+      server: {
+        webBotAuthHosts: [],
+        webhookAllowPrivate: false,
+        duckdbMemoryLimit: "256MB",
+        duckdbThreads: 2,
+      },
+      proxyAuth: {
+        mode: "off",
+        header: "X-Cap-Proxy-Secret",
+        hasSecret: false,
+      },
       ipdb: {
         mode: "dbip",
         cities: true,
@@ -374,10 +448,18 @@ const load = () => {
 export const state = load();
 if (globalThis.demoEmpty) state.keys = [];
 
-export const save = () => postMessage({ save: state });
+let saving = false;
+export const save = () => {
+  if (saving) return;
+  saving = true;
+  setTimeout(() => {
+    saving = false;
+    postMessage({ save: state });
+  }, 100);
+};
 
 export const about = {
-  ver: pkg.version,
+  ver: version,
   bun: "1.3.12",
-  capAssets: pkg.capAssets,
+  capAssets,
 };

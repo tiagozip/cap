@@ -1,23 +1,43 @@
 import { randomBytes } from "node:crypto";
 import { db } from "#db";
+import { carryLogs, keyLog, projectLog } from "../audit.js";
 import { invalidateKeyCache } from "../cap.js";
 import { getFeeds, saveFeeds } from "../policy/feeds.js";
+import { readViews, swapViewLists } from "../policy/list-migration.js";
 import {
+  copyIdOf,
+  copyList,
+  customLists,
   deleteList,
+  deleteLists,
   keyAllowListId,
   keyBlocklistId,
   keyChallengeListId,
   keyFraudListId,
+  moveLists,
+  swapListIds,
+  usesListId,
 } from "../policy/lists.js";
+import { copyRevisions, deleteRevisions } from "../policy/revisions.js";
 import {
+  editRules,
   ensureBlocklistRule,
   invalidateRules,
   isAccountRule,
   rawRules,
-  saveRules,
+  rulesIn,
 } from "../policy/rules.js";
+import { forgetHooks, handHooksTo, splitHooks } from "../policy/webhooks.js";
 import { eraseSiteAccounts } from "./privacy.js";
-import { bustScope, keysOf, scopeOf } from "./scope.js";
+import { deleteReviewAgent } from "./review-agent.js";
+import {
+  bustScope,
+  keysOf,
+  ownStore,
+  projectAccount,
+  scopeOf,
+  storeOf,
+} from "./scope.js";
 
 const keyLists = (sk) => [
   keyBlocklistId(sk),
@@ -34,6 +54,7 @@ const keyExists = async (sk) =>
 const settled = (keys) => {
   bustScope();
   invalidateRules();
+  forgetHooks();
   for (const k of keys) invalidateKeyCache(k);
 };
 
@@ -53,13 +74,30 @@ async function dropAccountConfig(sk) {
 }
 
 async function stripRules(sk, lists, account) {
-  const rules = await rawRules(sk);
-  const kept = rules.filter(
-    (r) =>
-      !(account && isAccountRule(r)) &&
-      !r.conditions?.some((c) => lists.includes(c.value)),
+  const onList = (r) => r.conditions?.some((c) => lists.includes(c.value));
+  await editRules(sk, (rules) =>
+    rules
+      .filter((r) => !(account && isAccountRule(r)) && !onList(r))
+      .map((r) =>
+        r.unless?.some(onList)
+          ? { ...r, unless: r.unless.filter((group) => !onList(group)) }
+          : r,
+      ),
   );
-  if (kept.length !== rules.length) await saveRules(sk, kept);
+}
+
+async function takeLists(sk, from, to) {
+  const stored = [await rawRules(sk), await readViews(sk)];
+  const copies = new Map();
+  for (const { id } of await customLists(from)) {
+    if (!usesListId(stored, id)) continue;
+    const wanted = copyIdOf(id, to);
+    const taken = await db.exists(`list:${wanted}`);
+    copies.set(id, await copyList(id, to, taken ? undefined : wanted));
+  }
+  if (!copies.size) return;
+  await editRules(sk, (rules) => swapListIds(rules, copies));
+  await swapViewLists(sk, copies);
 }
 
 async function holdsAccounts(sk) {
@@ -69,6 +107,8 @@ async function holdsAccounts(sk) {
     `csig:${sk}`,
     `sigw:${sk}`,
     `conn:${sk}`,
+    `panels:${sk}`,
+    `ragent:${sk}`,
   ]);
   if (Number(marked) > 0 || (await getFeeds(sk)).length) return true;
   for (const id of keyLists(sk))
@@ -93,18 +133,66 @@ export async function discard(sk) {
   await Promise.all([
     eraseSiteAccounts(sk),
     ...keyLists(sk).map((id) => deleteList(id)),
+    deleteLists(sk),
     db.del(`metrics:${sk}`),
     db.del(`csig:${sk}`),
     db.del(`sigw:${sk}`),
     db.del(`conn:${sk}`),
     db.del(`connst:${sk}`),
+    db.del(`panels:${sk}`),
+    deleteReviewAgent(sk),
     ...feeds.flatMap((f) =>
       ["owned", "status", "lock"].map((k) => db.del(`feed:${sk}:${f.id}:${k}`)),
     ),
     saveFeeds(sk, []),
-    dropAccountConfig(sk),
+    dropAccountRules(sk),
   ]);
-  await stripRules(sk, keyLists(sk), true);
+}
+
+async function dropAccountRules(pid) {
+  const store = await storeOf(pid);
+  if (store === pid) await dropAccountConfig(pid);
+  else await db.hdel(`project:${pid}`, "account");
+  await stripRules(store, keyLists(pid), true);
+}
+
+async function giveStore(pid) {
+  if ((await storeOf(pid)) !== pid) return;
+  const store = ownStore(pid);
+  await ensureProject(pid);
+  const [account, rules] = [
+    await projectAccount(pid),
+    rulesIn(await rawRules(pid), "project"),
+  ];
+  await Promise.all([
+    db.set(`rules:${store}`, JSON.stringify(rules)),
+    copyRevisions(pid, store),
+    splitHooks(pid, store),
+  ]);
+  await db.hmset(`project:${pid}`, [
+    "account",
+    JSON.stringify(account ?? {}),
+    "store",
+    store,
+  ]);
+  bustScope();
+}
+
+async function dissolve(pid) {
+  const store = await storeOf(pid);
+  await Promise.all([
+    db.del(`project:${pid}`),
+    db.del(`project:${pid}:keys`),
+    db.send("SREM", ["projects", pid]),
+    ...(store === pid
+      ? []
+      : [
+          db.del(`rules:${store}`),
+          db.del(`webhooks:${store}`),
+          deleteRevisions(store),
+        ]),
+  ]);
+  bustScope();
 }
 
 export async function countAccounts(pid) {
@@ -163,7 +251,9 @@ async function emptyProjects() {
 
 export async function dropEmptyProject(pid) {
   await Promise.all([
+    deleteLists(pid),
     db.del(`project:${pid}`),
+    db.del(projectLog(pid)),
     db.send("SREM", ["projects:empty", pid]),
   ]);
 }
@@ -182,8 +272,11 @@ export async function fillEmptyProject(pid, siteKey) {
   }
   const name = (await db.hget(`project:${pid}`, "name")) || undefined;
   await ensureProject(siteKey, name);
+  await moveLists(pid, siteKey);
+  await carryLogs([projectLog(pid)], siteKey);
   await Promise.all([
     db.send("SREM", ["projects:empty", pid]),
+    db.del(projectLog(pid)),
     db.send("EXPIRE", [`project:${pid}`, "600"]),
   ]);
   settled([siteKey]);
@@ -198,9 +291,10 @@ export async function describeProject(pid, allowed) {
       keys: [],
     };
   const keys = await keysOf(pid);
-  const ordered = [pid, ...keys.filter((k) => k !== pid)].filter(
-    (k) => !allowed || allowed.includes(k),
-  );
+  const ordered = [
+    ...keys.filter((k) => k === pid),
+    ...keys.filter((k) => k !== pid),
+  ].filter((k) => !allowed || allowed.includes(k));
   const names = await Promise.all(ordered.map(keyName));
   return {
     id: pid,
@@ -260,9 +354,10 @@ async function ensureProject(pid, name) {
   await db.send("HSETNX", [`project:${pid}`, "created", now]);
   if (name) await db.hmset(`project:${pid}`, ["name", name]);
   else await db.send("HSETNX", [`project:${pid}`, "name", await keyName(pid)]);
+  await db.sadd("projects", pid);
+  if ((await storeOf(pid)) !== pid) return;
   await Promise.all([
     db.sadd(`project:${pid}:keys`, pid),
-    db.sadd("projects", pid),
     db.hmset(`key:${pid}`, ["project", pid]),
   ]);
 }
@@ -277,6 +372,8 @@ export async function createProject(siteKey, name) {
 }
 
 export async function projectExists(pid) {
+  if (typeof pid !== "string") return false;
+  if ((await storeOf(pid)) !== pid) return true;
   return (await keyExists(pid)) && (await scopeOf(pid)) === pid;
 }
 
@@ -290,17 +387,21 @@ export async function renameProject(pid, name) {
 }
 
 export async function setProjectAccount(pid, account) {
-  const config = await readConfig(pid);
   if (!account) return;
-  const current = config.account ?? {};
-  config.account = {
+  const current = (await projectAccount(pid)) ?? {};
+  const next = {
     ...current,
     ...account,
     ...((current.email || account.email) && {
       email: { ...current.email, ...account.email },
     }),
   };
-  await db.hmset(`key:${pid}`, ["config", JSON.stringify(config)]);
+  if ((await storeOf(pid)) === pid)
+    await db.hmset(`key:${pid}`, [
+      "config",
+      JSON.stringify({ ...(await readConfig(pid)), account: next }),
+    ]);
+  else await db.hmset(`project:${pid}`, ["account", JSON.stringify(next)]);
   settled(await keysOf(pid));
 }
 
@@ -311,34 +412,30 @@ export async function moveKey(
 ) {
   if (!(await projectExists(pid))) return refuse(404, "Project not found");
   if (!(await keyExists(siteKey))) return refuse(404, "Key not found");
-  if (siteKey === pid) return refuse(400, "This key is already in the project");
   const current = await scopeOf(siteKey);
-  if (current === pid) return { project: await describeProject(pid) };
-  if (current === siteKey) {
-    if ((await keysOf(siteKey)).length > 1)
-      return refuse(
-        409,
-        "Other keys share this key's accounts, so move them out first",
-      );
-    const holds = !fresh && (await holdsAccounts(siteKey));
+  if (current === pid)
+    return siteKey === pid
+      ? refuse(400, "This key is already in the project")
+      : { project: await describeProject(pid) };
+  if ((await keysOf(current)).length > 1) {
+    await leave(siteKey, current);
+    await takeLists(siteKey, current, pid);
+  } else {
+    const holds = !fresh && (await holdsAccounts(current));
     if (holds && !confirmed)
       return refuse(
         409,
-        "This key has its own account data. Send discard: true to delete it and move the key",
+        "This is the project's only key and the project has account data. Send discard: true to delete that data and move the key",
       );
-    if (holds) await discard(siteKey);
-    else if (!fresh) {
-      await dropAccountConfig(siteKey);
-      await stripRules(siteKey, keyLists(siteKey), true);
+    await moveLists(current, pid);
+    if (holds) await discard(current);
+    else if (!fresh) await dropAccountRules(current);
+    const store = await storeOf(current);
+    if (store !== current) {
+      await handHooksTo(siteKey, store);
+      await stripRules(siteKey, keyLists(current), true);
     }
-    await Promise.all([
-      db.del(`project:${siteKey}`),
-      db.del(`project:${siteKey}:keys`),
-      db.send("SREM", ["projects", siteKey]),
-    ]);
-  } else {
-    await db.send("SREM", [`project:${current}:keys`, siteKey]);
-    await stripRules(siteKey, keyLists(current), true);
+    await dissolve(current);
   }
   await ensureProject(pid);
   await Promise.all([
@@ -351,48 +448,59 @@ export async function moveKey(
   return { project: await describeProject(pid) };
 }
 
-export async function removeKey(pid, siteKey) {
-  if (!(await keyExists(siteKey))) return refuse(404, "Key not found");
-  if ((await scopeOf(siteKey)) !== pid)
-    return refuse(404, "This key isn't in this project");
-  if (siteKey === pid)
-    return refuse(
-      409,
-      "The project keeps its accounts under this key, so move the other keys out instead",
-    );
+async function leave(siteKey, pid) {
+  if (siteKey === pid) await giveStore(pid);
   await Promise.all([
-    db.hdel(`key:${siteKey}`, "project"),
     db.send("SREM", [`project:${pid}:keys`, siteKey]),
     dropAccountConfig(siteKey),
   ]);
   await stripRules(siteKey, keyLists(pid), true);
+}
+
+export async function removeKey(pid, siteKey) {
+  if (!(await keyExists(siteKey))) return refuse(404, "Key not found");
+  if ((await scopeOf(siteKey)) !== pid)
+    return refuse(404, "This key isn't in this project");
+  if ((await keysOf(pid)).length < 2)
+    return refuse(409, "This is the project's only key");
+  await leave(siteKey, pid);
+  const taken = (await storeOf(siteKey)) !== siteKey;
+  const to = taken ? `p_${randomBytes(6).toString("hex")}` : siteKey;
+  await takeLists(siteKey, pid, to);
+  if (taken) {
+    await db.hmset(`project:${to}`, [
+      "name",
+      await keyName(siteKey),
+      "created",
+      String(Date.now()),
+      "store",
+      ownStore(to),
+    ]);
+    await Promise.all([
+      db.sadd("projects", to),
+      db.sadd(`project:${to}:keys`, siteKey),
+      db.hmset(`key:${siteKey}`, ["project", to]),
+    ]);
+  } else await db.hdel(`key:${siteKey}`, "project");
   settled([siteKey, pid]);
   return { project: await describeProject(pid) };
 }
 
 export async function leaveOnDelete(siteKey, { keepProject = false } = {}) {
   const pid = await scopeOf(siteKey);
-  if (pid === siteKey) {
-    if ((await keysOf(siteKey)).length > 1)
-      return refuse(
-        409,
-        "Other keys in this project keep their accounts under this key. Move them out first",
-      );
-    const name = keepProject
-      ? await db.hget(`project:${siteKey}`, "name")
-      : null;
-    await discard(siteKey);
-    await Promise.all([
-      db.del(`project:${siteKey}`),
-      db.del(`project:${siteKey}:keys`),
-      db.send("SREM", ["projects", siteKey]),
-    ]);
-    if (name) {
-      const { project } = await createEmptyProject(name);
-      settled([siteKey]);
-      return { emptyProject: project.id };
-    }
-  } else await db.send("SREM", [`project:${pid}:keys`, siteKey]);
-  settled([siteKey, pid]);
-  return null;
+  if ((await keysOf(pid)).length > 1) {
+    await leave(siteKey, pid);
+    settled([siteKey, pid]);
+    return null;
+  }
+  const name = keepProject ? await db.hget(`project:${pid}`, "name") : null;
+  const { project } = name ? await createEmptyProject(name) : {};
+  if (project) {
+    await moveLists(pid, project.id);
+    await carryLogs([projectLog(pid), keyLog(siteKey)], project.id);
+  }
+  await discard(pid);
+  await Promise.all([dissolve(pid), db.del(projectLog(pid))]);
+  settled([siteKey]);
+  return project ? { emptyProject: project.id } : null;
 }

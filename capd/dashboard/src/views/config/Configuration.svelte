@@ -1,8 +1,9 @@
 <script>
-import { onDestroy, tick, untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import {
   Button,
   Dialog,
+  Field,
   Group,
   Icon,
   Input,
@@ -13,108 +14,206 @@ import {
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
-import {
-  app,
-  loadKeys,
-  pageHref,
-  pageQuery,
-  swap,
-} from "../../lib/state.svelte.js";
+import { trackSections } from "../../lib/sections.svelte.js";
+import { app, keyPath, loadKeys, projectOf } from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
+import {
+  installKnown,
+  learnInstall,
+} from "../../polish/config-general/install-state.js";
+import { remembered } from "../../polish/config-general/remembered.js";
 import { describe } from "../../polish/key-settings/changes.js";
 import { drafts } from "../../polish/key-settings/drafts.js";
 import SaveBar from "../../polish/key-settings/SaveBar.svelte";
-import PeopleTabs from "../accounts/PeopleTabs.svelte";
+import Sections from "../../polish/settings-c/Sections.svelte";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
+import { loadWidget } from "../integration/embed.svelte.js";
 import Integration from "../integration/Integration.svelte";
-import { PROJECT_SETTINGS_TABS } from "../keyTabs.js";
+import { accountsOn } from "../keyTabs.js";
+import ProjectTabs from "../ProjectTabs.svelte";
 import Webhooks from "../rules/Webhooks.svelte";
-import Accounts from "./Accounts.svelte";
 import Advanced from "./Advanced.svelte";
-import Connectors from "./Connectors.svelte";
 import DangerZone from "./DangerZone.svelte";
 import DeleteProject from "./DeleteProject.svelte";
 import {
-  ACCOUNT_LIMITS,
-  CODE_LIMIT_FIELDS,
   changesOf,
   formFrom,
+  keepEdits,
   payloadOf,
+  withChanges,
 } from "./form.js";
 import Limits from "./Limits.svelte";
 import { normalizeOrigin } from "./origins.js";
+import Panels from "./Panels.svelte";
 import Project from "./Project.svelte";
 import ShareLinks from "./ShareLinks.svelte";
 import Sync from "./Sync.svelte";
-import WidgetDemo from "./WidgetDemo.svelte";
 
 const siteKey = app.key.siteKey;
-let form = $state(drafts.get(siteKey) ?? formFrom(app.key));
-drafts.delete(siteKey);
+const page = untrack(() => app.route.tab);
+const draft = drafts.get(siteKey);
+const known = page === "project" || installKnown(siteKey);
+const first = known ? undefined : learnInstall(siteKey);
+let installed = $state(known);
+first?.ready.then(() => {
+  installed = true;
+});
+let form = $state(
+  untrack(() =>
+    draft
+      ? keepEdits(formFrom(app.key), draft.base, draft.form)
+      : formFrom(app.key),
+  ),
+);
 let errors = $state({});
 let originBad = $state({});
-let saving = $state("");
-let hooks = $state(null);
+let failure = $state("");
+const project = $derived(
+  projectOf(siteKey) ?? {
+    id: siteKey,
+    name: app.key.name,
+    keys: [{ siteKey, name: app.key.name }],
+  },
+);
+let projectName = $state(
+  drafts.get(`${siteKey}:project`) ?? untrack(() => project.name) ?? "",
+);
+const projectDirty = $derived(projectName.trim() !== (project.name ?? ""));
+let saving = $state(false);
+let hooks = $state(remembered.get(`hooks:${siteKey}`) ?? null);
 let hooksError = $state("");
 let demoOpen = $state(false);
+let WidgetDemo = $state();
 let bar = $state();
-let turningOff = $state(false);
 
+const SERVER_DEFAULTS = {
+  ratelimitMax: app.settings.ratelimit?.max ?? 30,
+  ratelimitDuration: app.settings.ratelimit?.duration ?? 5000,
+};
+let copying = $state(false);
 let copyFrom = $state("");
+let source = $state(null);
+let sourceError = $state("");
 const others = $derived(
   (app.keys ?? [])
     .filter((k) => k.siteKey !== siteKey)
     .map((k) => [k.siteKey, k.name || k.siteKey]),
 );
 
-async function copySettings(from) {
-  const res = await api("GET", `/keys/${from}`);
-  copyFrom = "";
-  if (!res?.key?.config) {
-    toast(res?.error || "Couldn't load that key's settings", "error");
-    return;
-  }
-  const next = formFrom({ name: form.name, config: res.key.config });
-  if (!Object.keys(changesOf(next, form)).length) {
-    toast(`${res.key.name || from} already has the same settings`);
-    return;
-  }
-  form = next;
-  errors = {};
-  originBad = {};
-  toast(`Copied from ${res.key.name || from}. Review and save.`);
+const copied = $derived(
+  source && formFrom({ name: form.name, config: source.config }),
+);
+const copyRows = $derived(
+  copied
+    ? describe(changesOf(copied, form), payloadOf(form), SERVER_DEFAULTS)
+    : [],
+);
+
+async function pickSource(from) {
+  copyFrom = from;
+  source = null;
+  sourceError = "";
+  const res = await api("GET", keyPath(from));
+  if (copyFrom !== from) return;
+  if (res?.key?.config) source = res.key;
+  else sourceError = res?.error || "Couldn't load that key's settings";
 }
 
-const loadHooks = () =>
-  api("GET", `/keys/${app.key.siteKey}/webhooks`).then((h) => {
-    hooks = Array.isArray(h) ? h : [];
-    hooksError = Array.isArray(h) ? "" : (h?.error ?? "Something went wrong");
+const pullDemo = () => {
+  loadWidget().catch(() => {});
+  return import("./WidgetDemo.svelte").then((m) => {
+    WidgetDemo = m.default;
   });
-loadCatalog().then(loadHooks);
+};
+const warmDemo = () => pullDemo().catch(() => {});
+
+const openDemo = async () => {
+  try {
+    if (!WidgetDemo) await pullDemo();
+    await tick();
+    demoOpen = true;
+  } catch {
+    toast("Couldn't load the demo", "error");
+  }
+};
+
+const openCopy = () => {
+  copying = true;
+  pickSource(others[0][0]);
+};
+
+const copySettings = () => {
+  form = copied;
+  errors = {};
+  originBad = {};
+  copying = false;
+  toast("Settings copied. Save to apply them.");
+};
+
+const loadHooks = () =>
+  Promise.all([api("GET", `/keys/${siteKey}/webhooks`), loadCatalog()]).then(
+    ([h]) => {
+      hooks = Array.isArray(h) ? h : [];
+      hooksError = Array.isArray(h) ? "" : (h?.error ?? "Something went wrong");
+    },
+  );
+if (page === "project") loadHooks();
+
+$effect(() => {
+  if (hooks && !hooksError)
+    remembered.set(`hooks:${siteKey}`, $state.snapshot(hooks));
+});
 
 const baseline = $derived(formFrom(app.key));
-const changes = $derived(changesOf(form, baseline));
-const dirty = $derived(
-  Object.keys(changes).length > 0 ||
-    form.corsOn !== baseline.corsOn ||
+const allChanges = $derived(changesOf(form, baseline));
+const changes = $derived(page === "project" ? {} : allChanges);
+const listsDirty = $derived(
+  form.corsOn !== baseline.corsOn ||
     form.headersOn !== baseline.headersOn ||
     JSON.stringify(form.origins.filter((o) => o.trim())) !==
       JSON.stringify(baseline.origins),
 );
-
-const items = $derived(
-  describe(changes, payloadOf(baseline), {
-    ratelimitMax: app.settings.ratelimit?.max ?? 30,
-    ratelimitDuration: app.settings.ratelimit?.duration ?? 5000,
-  }),
+const dirty = $derived(
+  Object.keys(changes).length > 0 ||
+    (page === "project" && projectDirty) ||
+    (page === "configuration" && listsDirty),
 );
+const drafted = $derived(Object.keys(allChanges).length > 0 || listsDirty);
 
-onDestroy(() => {
-  if (dirty) drafts.set(siteKey, $state.snapshot(form));
+const items = $derived([
+  ...(page === "project" && projectDirty
+    ? [
+        {
+          key: "projectName",
+          label: "Project name",
+          target: "cfgProjectName",
+          from: project.name,
+          to: projectName.trim() || "Empty",
+        },
+      ]
+    : []),
+  ...describe(changes, payloadOf(baseline), SERVER_DEFAULTS),
+]);
+
+$effect(() => {
+  if (drafted)
+    drafts.set(siteKey, {
+      base: $state.snapshot(baseline),
+      form: $state.snapshot(form),
+    });
+  else drafts.delete(siteKey);
+});
+
+$effect(() => {
+  if (projectDirty) drafts.set(`${siteKey}:project`, projectName);
+  else drafts.delete(`${siteKey}:project`);
 });
 
 $effect(() => {
   JSON.stringify(form);
+  projectName;
   errors = {};
+  failure = "";
 });
 
 const ACCESS_FIELDS = [
@@ -133,6 +232,7 @@ const PUZZLE_FIELDS = [
   "obfuscationLevel",
 ];
 const ERROR_SECTIONS = {
+  projectName: "project",
   name: "general",
   difficulty: "puzzle",
   challengeCount: "puzzle",
@@ -144,8 +244,13 @@ const ERROR_SECTIONS = {
 const inRange = (v, min, max) =>
   v !== null && Number.isFinite(v) && v >= min && v <= max;
 
-function validate() {
-  const p = payloadOf(form);
+const badOrigin = $derived(
+  form.corsOn
+    ? form.origins.findIndex((o) => o.trim() && !normalizeOrigin(o))
+    : -1,
+);
+
+function keyErrors(p) {
   const next = {};
   if (!p.name) next.name = "Give this key a name so you can find it later.";
   const sha = form.protocol === "sha256-pow" || p.sha256Fallback;
@@ -160,26 +265,28 @@ function validate() {
     !inRange(p.ratelimitDuration, 1000, 3_600_000)
   )
     next.ratelimitSeconds = "The time window must be from 1 to 3,600 seconds.";
-  const badOrigin = form.corsOn
-    ? form.origins.findIndex((o) => o.trim() && !normalizeOrigin(o))
-    : -1;
   if (badOrigin >= 0) {
     originBad = { [badOrigin]: true };
     next.origins = "Enter a website like example.com or *.example.com.";
   }
   if (form.corsOn && badOrigin < 0 && !p.corsOrigins)
     next.origins = "Add a website, or turn this off.";
-  for (const [k, [, min, max]] of Object.entries(ACCOUNT_LIMITS))
-    if (
-      form.accountEnabled &&
-      (!inRange(p.account[k], min, max) || !Number.isInteger(p.account[k]))
-    )
-      next[`account.${k}`] =
-        `Enter a whole number from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
+  return next;
+}
+
+const pageErrors = {
+  configuration: keyErrors,
+  project: () =>
+    projectName.trim() ? {} : { projectName: "Give this project a name." },
+};
+
+function validate() {
+  const next = pageErrors[page](payloadOf(form));
   errors = next;
   const first = Object.keys(next)[0];
   if (!first) return true;
   const ids = {
+    projectName: "cfgProjectName",
     name: "cfgName",
     difficulty: "cfgDifficulty",
     challengeCount: "cfgChallengeCount",
@@ -187,220 +294,115 @@ function validate() {
     ratelimitSeconds: "cfgRatelimitSeconds",
     origins: `cfgOrigin-${Math.max(badOrigin, 0)}`,
   };
-  show(
-    ERROR_SECTIONS[first] ??
-      (CODE_LIMIT_FIELDS.includes(first.slice(8)) ? "limits" : "thresholds"),
-  );
-  tick().then(() =>
-    document
-      .getElementById(ids[first] ?? `cfgAccount-${first.slice(8)}`)
-      ?.focus(),
-  );
+  show(ERROR_SECTIONS[first]);
+  tick().then(() => document.getElementById(ids[first])?.focus());
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
     bar?.animate(
       { translate: ["0", "-4px", "3px", "-2px", "1px", "0"] },
-      { duration: 320, easing: "ease-out" },
+      { duration: 300, easing: "ease-out" },
     );
   return false;
 }
 
 async function save() {
   if (saving || !validate()) return;
-  if (!Object.keys(changes).length) {
-    form = formFrom(app.key);
+  if (!items.length) {
+    if (page !== "project") form = formFrom(app.key);
     return;
   }
-  if (
-    changes.account?.enabled === false &&
-    app.key.config.account?.enabled === true
-  ) {
-    turningOff = true;
-    return;
-  }
-  await persist(false);
+  await persist();
 }
 
-async function persist(wipe) {
-  const body = { ...changes };
-  saving = "Saving";
-  const res = await api("PUT", `/keys/${app.key.siteKey}/config`, body);
-  if (res?.success && wipe) {
-    const gone = await api("DELETE", `/keys/${app.key.siteKey}/accounts/data`);
-    if (!gone?.success)
-      toast(gone?.error || "Couldn't delete account data", "error");
+async function rename() {
+  const name = projectName.trim();
+  const res = await api("PATCH", `/projects/${project.id}`, { name });
+  if (!res || res.error) return res?.error || "Couldn't rename the project";
+  await loadKeys();
+  if (projectName.trim() === name) projectName = name;
+  return "";
+}
+
+async function persist() {
+  const body = $state.snapshot(changes);
+  const sent = $state.snapshot(form);
+  failure = "";
+  saving = true;
+  const problem = page === "project" && projectDirty ? await rename() : "";
+  if (problem || !Object.keys(body).length) {
+    await tick();
+    failure = problem;
+    saving = false;
+    return;
   }
-  saving = "";
-  turningOff = false;
+  const res = await api("PUT", `/keys/${siteKey}/config`, body);
+  saving = false;
   if (!res?.success) {
-    toast(res?.error || "Couldn't save your changes", "error");
+    failure = res?.error || "Couldn't save your changes";
     return;
   }
   const { name, ...config } = body;
-  Object.assign(app.key.config, config);
+  if (app.key?.siteKey !== siteKey) return;
+  app.key.config = withChanges(app.key.config, config);
   if (name !== undefined) app.key.name = name;
-  if (name !== undefined || config.account?.enabled !== undefined) loadKeys();
-  form = formFrom(app.key);
-  toast("Settings saved");
+  if (name !== undefined) loadKeys();
+  form = keepEdits(formFrom(app.key), sent, $state.snapshot(form));
 }
-const projectPage = $derived(app.route.tab === "project");
-const accountPage = $derived(app.route.tab === "account-settings");
-
-const accountRest = (f) =>
-  JSON.stringify(
-    Object.entries(payloadOf(f).account).filter(
-      ([k]) => !(k in ACCOUNT_LIMITS),
-    ),
-  );
-const limitDirty = (k) =>
-  `${form.accountLimits[k]}` !== `${baseline.accountLimits[k]}`;
-const limitsDirty = $derived(CODE_LIMIT_FIELDS.some(limitDirty));
-const thresholdsDirty = $derived(
-  Object.keys(ACCOUNT_LIMITS)
-    .filter((k) => !CODE_LIMIT_FIELDS.includes(k))
-    .some(limitDirty),
-);
-
+const projectPage = page === "project";
 const sections = $derived(
-  accountPage
+  projectPage
     ? [
         {
-          id: "mode",
-          label: "Checks",
-          dot:
-            thresholdsDirty ||
-            ["enforce", "maxFactor", "sitePressure"].some(
-              (k) => k in (changes.account ?? {}),
-            ),
+          id: "project",
+          label: "Project",
+          dot: projectDirty,
         },
-        { id: "email", label: "Email checks" },
-        {
-          id: "proof",
-          label: "Sensitive changes",
-          dot: accountRest(form) !== accountRest(baseline),
-        },
-        { id: "limits", label: "Code limits", dot: limitsDirty },
-        { id: "connectors", label: "Connectors" },
+        { id: "webhooks", label: "Webhooks" },
+        ...(accountsOn(app.key.siteKey)
+          ? [{ id: "panels", label: "Panels" }]
+          : []),
+        { id: "sync", label: "Feeds and syncing" },
+        { id: "danger", label: "Danger zone" },
       ]
-    : projectPage
-      ? [
-          { id: "project", label: "Project" },
-          {
-            id: "features",
-            label: "Features",
-            dot: form.accountEnabled !== baseline.accountEnabled,
-          },
-          { id: "webhooks", label: "Webhooks" },
-          { id: "sync", label: "Feeds and syncing" },
-          { id: "danger", label: "Danger zone" },
-        ]
-      : [
-          { id: "install", label: "Install" },
-          { id: "general", label: "General", dot: "name" in changes },
-          {
-            id: "access",
-            label: "Access",
-            dot: ACCESS_FIELDS.some((k) => k in changes),
-          },
-          {
-            id: "puzzle",
-            label: "Puzzle",
-            dot: PUZZLE_FIELDS.some((k) => k in changes),
-          },
-          { id: "share-links", label: "Share links" },
-          { id: "danger", label: "Danger zone" },
-        ],
+    : [
+        { id: "general", label: "General", dot: "name" in changes },
+        { id: "install", label: "Install" },
+        {
+          id: "access",
+          label: "Access",
+          dot: ACCESS_FIELDS.some((k) => k in changes),
+        },
+        {
+          id: "puzzle",
+          label: "Puzzle",
+          dot: PUZZLE_FIELDS.some((k) => k in changes),
+        },
+        { id: "share-links", label: "Share links" },
+        { id: "danger", label: "Danger zone" },
+      ],
 );
 
-const sectionPath = (id) => `/keys/${siteKey}/${app.route.tab}?section=${id}`;
-const sectionHref = (id) => pageHref(sectionPath(id));
-
-const sectionInHash = () => pageQuery().get("section") ?? "";
-let section = $state(sectionInHash());
-$effect.pre(() => {
-  if (!sections.some((s) => s.id === section)) section = sections[0].id;
+const spy = trackSections({
+  ids: () => sections.map((s) => s.id),
+  path: () => `/keys/${siteKey}/${app.route.tab}`,
+  body: "configBody",
 });
-
-$effect(() => {
-  const next = new URLSearchParams(app.route.query).get("section");
-  if (next && next !== untrack(() => section)) show(next);
-});
-
-let jumping = 0;
-function show(id, smooth = true) {
-  section = id;
-  swap(sectionPath(id));
-  const el = document.getElementById(`sec-${id}`);
-  if (!el) return;
-  jumping = Date.now();
-  el.scrollIntoView({
-    behavior: smooth ? "smooth" : "instant",
-    block: "start",
-  });
-}
-
-$effect(() => {
-  const first = untrack(sectionInHash);
-  if (!first) return;
-  const start = Date.now();
-  requestAnimationFrame(() => show(first, false));
-  const body = document.getElementById("configBody");
-  if (!body) return;
-  const ro = new ResizeObserver(() => {
-    if (Date.now() - start < 1500 && section === first) show(first, false);
-  });
-  ro.observe(body);
-  const stop = setTimeout(() => ro.disconnect(), 1500);
-  return () => {
-    clearTimeout(stop);
-    ro.disconnect();
-  };
-});
-
-$effect(() => {
-  const ids = sections.map((x) => x.id);
-  const els = ids
-    .map((id) => document.getElementById(`sec-${id}`))
-    .filter(Boolean);
-  const io = new IntersectionObserver(
-    (entries) => {
-      if (Date.now() - jumping < 800) return;
-      const top = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (top) section = top.target.id.slice(4);
-    },
-    { rootMargin: "-64px 0px -60% 0px" },
-  );
-  for (const el of els) io.observe(el);
-  return () => io.disconnect();
-});
+const { show } = spy;
 </script>
 
-<PageHeader title={projectPage ? "Project settings" : accountPage ? "Account settings" : "Settings"} />
-{#if projectPage}<PeopleTabs tabs={PROJECT_SETTINGS_TABS} label="Project settings" />{/if}
+<PageHeader title={projectPage ? "Project settings" : "Key settings"} />
+{#if projectPage}<ProjectTabs />{/if}
 
-<Dialog
-  bind:open={turningOff}
-  title="Turn off account protection?"
-  description="Cap stops checking logins and signups, and the Accounts pages leave the sidebar. You can keep what Cap has collected or delete it for good."
->
-  {#snippet footer()}
-    <Button disabled={!!saving} onclick={() => (turningOff = false)}>Cancel</Button>
-    <Button disabled={!!saving} onclick={() => persist(false)}>Keep data</Button>
-    <Button variant="danger" aria-busy={!!saving} disabled={!!saving} onclick={() => persist(true)}>Delete data</Button>
-  {/snippet}
-</Dialog>
-
-<div id="configBody" class="flex items-start gap-10 px-4 pt-5 pb-12 max-lg:flex-col max-lg:gap-5 md:px-5">
+<div id="configBody" class="flex items-start gap-10 px-4 pt-5 pb-20 max-lg:flex-col max-lg:gap-5 md:px-5">
 <SectionNav
   label="Settings sections"
+  class="lg:w-44 max-md:sticky max-md:top-12 max-md:z-20 max-md:-mx-4 max-md:-my-2 max-md:w-auto! max-md:self-stretch! max-md:bg-background max-md:px-4 max-md:py-2"
   items={sections}
-  bind:current={section}
-  href={sectionHref}
+  bind:current={spy.current}
+  href={spy.href}
   onselect={show}
 />
-<div class="flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-6">
-  {#if accountPage}
+<Sections>
+  {#if !projectPage}
   <form
     class="flex flex-col gap-6"
     novalidate
@@ -409,29 +411,10 @@ $effect(() => {
       save();
     }}
   >
-    <Accounts bind:form {errors} page="accounts" />
-  </form>
-
-  <div id="sec-connectors" class="scroll-mt-20">
-    <Connectors />
-  </div>
-  {:else if !projectPage}
-  <div id="sec-install" class="scroll-mt-20">
-    <Integration onreset={() => show("danger")} />
-  </div>
-
-  <form
-    class="flex flex-col gap-6"
-    novalidate
-    onsubmit={(e) => {
-      e.preventDefault();
-      save();
-    }}
-  >
-    <div id="sec-general" class="scroll-mt-20">
+    <div id="sec-general" class="scroll-mt-20 max-md:scroll-mt-28">
     <Group id="cfgGeneral" title="General">
       <Row label="Key name" for="cfgName">
-        <div class="flex w-full flex-col gap-1.5 @2xl/row:max-w-sm">
+        <div class="flex w-full flex-col @2xl/row:max-w-sm">
           <Input
             id="cfgName"
             type="text"
@@ -441,53 +424,27 @@ $effect(() => {
             aria-describedby={errors.name ? "cfgName-error" : undefined}
             bind:value={form.name}
           />
-          {#if errors.name}<p id="cfgName-error" class="text-sm text-destructive">{errors.name}</p>{/if}
+          <Unfold open={!!errors.name}><p id="cfgName-error" class="pt-1.5 text-sm text-destructive">{errors.name}</p></Unfold>
         </div>
       </Row>
       {#if others.length}
-        <Row label="Copy settings from" for="cfgCopyFrom">
-          <Select
-            id="cfgCopyFrom"
-            class="w-full @2xl/row:w-64"
-            options={[["", "Choose a key"], ...others]}
-            bind:value={
-              () => copyFrom,
-              (v) => {
-                copyFrom = v;
-                if (v) copySettings(v);
-              }
-            }
-          />
+        <Row label="Copy settings from another key">
+          <Button size="sm" class="self-start @2xl/row:self-auto" onclick={openCopy}>Choose a key</Button>
         </Row>
       {/if}
       <Row label="Try this widget">
-        <Button onclick={() => (demoOpen = true)}>
+        <Button size="sm" class="self-start @2xl/row:self-auto" onpointerenter={warmDemo} onfocus={warmDemo} onclick={openDemo}>
           <Icon name="eye" size={14} />
           Open demo
         </Button>
       </Row>
     </Group>
     </div>
-
-    <div id="sec-access" class="scroll-mt-20">
-      <Limits bind:form bind:originBad {errors} />
-    </div>
-
-    <div id="sec-puzzle" class="scroll-mt-20">
-      <Advanced bind:form {errors} {baseline} />
-    </div>
   </form>
 
-  <div id="sec-share-links" class="scroll-mt-20">
-    <ShareLinks />
-  </div>
-
-  <div id="sec-danger" class="scroll-mt-20">
-    <DangerZone />
-  </div>
-  {:else}
-  <div id="sec-project" class="scroll-mt-20">
-    <Project />
+  {#if installed}
+  <div id="sec-install" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Integration {first} onreset={() => show("danger")} />
   </div>
 
   <form
@@ -498,26 +455,100 @@ $effect(() => {
       save();
     }}
   >
-    <Accounts bind:form {errors} />
+    <div id="sec-access" class="scroll-mt-20 max-md:scroll-mt-28">
+      <Limits bind:form bind:originBad {errors} />
+    </div>
+
+    <div id="sec-puzzle" class="scroll-mt-20 max-md:scroll-mt-28">
+      <Advanced bind:form {errors} {baseline} />
+    </div>
   </form>
 
-  {#if hooks}
-    <div id="sec-webhooks" class="scroll-mt-20">
-      <Webhooks siteKey={app.key.siteKey} bind:hooks error={hooksError} onchange={loadHooks} />
-    </div>
-    <div id="sec-sync" class="scroll-mt-20">
-      <Sync {hooks} />
-    </div>
-  {/if}
+  <div id="sec-share-links" class="scroll-mt-20 max-md:scroll-mt-28">
+    <ShareLinks />
+  </div>
 
-  <div id="sec-danger" class="scroll-mt-20">
+  <div id="sec-danger" class="scroll-mt-20 max-md:scroll-mt-28">
+    <DangerZone />
+  </div>
+  {/if}
+  {:else}
+  <form
+    id="sec-project"
+    class="scroll-mt-20 max-md:scroll-mt-28"
+    novalidate
+    onsubmit={(e) => {
+      e.preventDefault();
+      save();
+    }}
+  >
+    <Project {project} bind:name={projectName} error={errors.projectName} />
+  </form>
+
+  <div id="sec-webhooks" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Webhooks siteKey={app.key.siteKey} bind:hooks error={hooksError} onchange={loadHooks} />
+  </div>
+  {#if accountsOn(app.key.siteKey)}
+  <div id="sec-panels" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Panels siteKey={app.key.siteKey} />
+  </div>
+  {/if}
+  <div id="sec-sync" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Sync {hooks} />
+  </div>
+  <div id="sec-danger" class="scroll-mt-20 max-md:scroll-mt-28">
     <DeleteProject />
   </div>
   {/if}
-</div>
+</Sections>
 </div>
 
-<WidgetDemo bind:open={demoOpen} {dirty} onsave={save} />
+<Dialog bind:open={copying} title="Copy settings from another key" size="md">
+  <div class="flex min-w-0 flex-col gap-5">
+    <Field label="Copy from" for="cfgCopyFrom">
+      <Select id="cfgCopyFrom" class="w-full" options={others} bind:value={() => copyFrom, pickSource} />
+    </Field>
+    <div class="min-h-32">
+      {#if sourceError}
+        <p class="text-sm text-destructive" role="alert">{sourceError}</p>
+      {:else if copyRows.length}
+        <table class="w-full table-fixed text-sm">
+          <thead class="text-xs text-muted-foreground">
+            <tr class="border-b border-border">
+              <th class="w-[42%] pe-4 pb-2 text-start font-medium">Setting</th>
+              <th class="w-[26%] pe-4 pb-2 text-start font-medium">Now</th>
+              <th class="pb-2 text-start font-medium">After</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            {#each copyRows as c (c.key)}
+              <tr>
+                <td class="py-2.5 pe-4 align-top text-pretty">{c.label}</td>
+                {#if c.added}
+                  <td class="py-2.5 pe-4 align-top text-muted-foreground [overflow-wrap:anywhere]">{c.before.join(", ") || c.empty}</td>
+                  <td class="py-2.5 align-top font-medium [overflow-wrap:anywhere]">{c.after.join(", ") || c.empty}</td>
+                {:else}
+                  <td class="py-2.5 pe-4 align-top text-muted-foreground tabular-nums">{c.from}</td>
+                  <td class="py-2.5 align-top font-medium tabular-nums">{c.to}</td>
+                {/if}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else if source}
+        <p class="text-sm" role="status">Both keys have the same settings.</p>
+      {/if}
+    </div>
+  </div>
+  {#snippet footer()}
+    <Button onclick={() => (copying = false)}>Cancel</Button>
+    <Button variant="primary" disabled={!copyRows.length} onclick={copySettings}>Copy settings</Button>
+  {/snippet}
+</Dialog>
+
+{#if WidgetDemo}
+  <WidgetDemo bind:open={demoOpen} {dirty} onsave={save} />
+{/if}
 
 <svelte:window
   onkeydown={(e) => {
@@ -527,29 +558,32 @@ $effect(() => {
     save();
   }}
   onbeforeunload={(e) => {
-    if (dirty) e.preventDefault();
+    if (dirty || drafted || projectDirty) e.preventDefault();
   }}
 />
 
-{#if dirty}
-  <SaveBar
-    bind:bar
-    {items}
-    invalid={Object.keys(errors).length > 0}
-    saving={!!saving}
-    onsave={save}
-    ondiscard={() => {
-      const kept = $state.snapshot(form);
-      form = formFrom(app.key);
-      errors = {};
-      originBad = {};
-      undoable({
-        message: "Changes discarded",
-        commit: () => null,
-        undo: () => {
-          form = kept;
-        },
-      });
-    }}
-  />
-{/if}
+<SaveBar
+  bind:bar
+  {dirty}
+  {items}
+  invalid={Object.keys(errors).length > 0}
+  error={failure}
+  {saving}
+  onsave={save}
+  ondiscard={() => {
+    const kept = $state.snapshot(form);
+    const keptName = projectName;
+    if (projectPage) projectName = project.name ?? "";
+    else form = formFrom(app.key);
+    errors = {};
+    originBad = {};
+    undoable({
+      message: "Changes discarded",
+      commit: () => null,
+      undo: () => {
+        form = kept;
+        projectName = keptName;
+      },
+    });
+  }}
+/>

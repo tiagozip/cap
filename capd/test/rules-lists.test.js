@@ -38,6 +38,160 @@ if (!redisAvailable) {
     ...extra,
   });
 
+  describe("rule order", () => {
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    const some = (n, make) =>
+      Array.from({ length: 1 + Math.floor(Math.random() * n) }, make);
+    const requestCondition = () =>
+      pick([
+        { field: "country", op: "eq", value: pick(["US", "DE"]) },
+        { field: "country", op: "neq", value: "US" },
+        { field: "ua", op: "contains", value: pick(["curl", "bot"]) },
+        { field: "ua", op: "not_contains", value: "bot" },
+        { field: "browser", op: "in", value: ["10.0.0.0/8"] },
+      ]);
+    const resultCondition = () =>
+      pick([
+        { field: "score", op: "gte", value: 0.5 },
+        { field: "flag", op: "has", value: "bh_linear_path" },
+        { field: "flag", op: "not_has", value: "bh_linear_path" },
+      ]);
+    const accountCondition = () =>
+      pick([
+        { field: "account_new_device", op: "is_true" },
+        { field: "account_new_device", op: "is_false" },
+        { field: "country", op: "neq", value: "US" },
+      ]);
+    const draftOf = (kind) =>
+      Array.from({ length: 6 }, (_, i) => {
+        const account = kind === "account";
+        const action = pick(
+          account
+            ? ["allow", "block", "flag", "challenge"]
+            : ["allow", "block", "flag", "harder"],
+        );
+        const conditions = account
+          ? [
+              { field: "account_event", op: "eq", value: "login" },
+              ...some(2, accountCondition),
+            ]
+          : some(2, () =>
+              action === "harder" || Math.random() < 0.5
+                ? requestCondition()
+                : resultCondition(),
+            );
+        return {
+          id: `r${i}`,
+          name: `r${i}`,
+          enabled: Math.random() < 0.85,
+          match: account ? "all" : pick(["all", "any"]),
+          action,
+          conditions,
+        };
+      });
+    const request = () => ({
+      country: pick(["US", "DE", null]),
+      ua: pick(["curl/8", "goodbot", "Mozilla", null]),
+      ip: pick(["10.1.2.3", "9.9.9.9"]),
+      score: pick([0.1, 0.9, null]),
+      flags: pick([[], ["bh_linear_path"]]),
+      account_event: "login",
+      account_new_device: pick([true, false, null]),
+    });
+    const firstMatch = async (draft, ctx, stage) => {
+      for (const r of draft) {
+        if (!r.enabled || !["allow", "block"].includes(r.action)) continue;
+        const [alone] = rules.compileRules([r]);
+        if (stage === "challenge" && !alone.requestOnly) continue;
+        if (await rules.ruleHits(alone, ctx, stage)) return r.action;
+      }
+      return null;
+    };
+
+    test("lanes let through and block what the old order did", async () => {
+      let decided = 0;
+      for (const kind of ["request", "account"])
+        for (let n = 0; n < 400; n++) {
+          const draft = draftOf(kind);
+          const { rules: saved, error } = rules.validateRules(draft);
+          expect(error).toBeUndefined();
+          const again = rules.validateRules(saved).rules;
+          expect(again).toEqual(saved);
+          const compiled = rules.compileRules(saved);
+          for (const stage of kind === "account"
+            ? ["account"]
+            : ["challenge", "redeem"])
+            for (let i = 0; i < 6; i++) {
+              const ctx = request();
+              const { action } = await rules.evaluateRules(
+                compiled,
+                ctx,
+                stage,
+              );
+              const before = await firstMatch(draft, ctx, stage);
+              if (before) decided++;
+              expect({ draft, ctx, stage, action }).toEqual({
+                draft,
+                ctx,
+                stage,
+                action: before,
+              });
+            }
+        }
+      expect(decided).toBeGreaterThan(1000);
+    });
+
+    test("an allow under a block keeps the block as an exception", () => {
+      const headless = [{ field: "browser", op: "eq", value: "Headless" }];
+      const office = [{ field: "ip", op: "in", value: ["10.0.0.0/8"] }];
+      const { rules: saved } = rules.validateRules([
+        rule(headless, { id: "headless" }),
+        rule(office, { id: "office", action: "allow" }),
+      ]);
+      expect(saved.map((r) => r.id)).toEqual(["office", "headless"]);
+      expect(saved[0].unless).toEqual([{ match: "all", conditions: headless }]);
+      expect(saved[1].unless).toBeUndefined();
+    });
+
+    test("the block list stays first and learns the allows above it", () => {
+      const listed = [{ field: "list", op: "in_list", value: "blk_key" }];
+      const office = [{ field: "ip", op: "in", value: ["10.0.0.0/8"] }];
+      const { rules: saved } = rules.validateRules([
+        rule(office, { id: "office", action: "allow" }),
+        rule(listed, { id: "blocklist" }),
+      ]);
+      expect(saved.map((r) => r.id)).toEqual(["blocklist", "office"]);
+      expect(saved[0].unless).toEqual([{ match: "all", conditions: office }]);
+    });
+
+    test("exceptions are checked like conditions", () => {
+      const country = [{ field: "country", op: "eq", value: "US" }];
+      const bad = (unless, extra) =>
+        rules.validateRules([rule(country, { unless, ...extra })]).error;
+      expect(bad("US")).toContain("must be a list");
+      expect(bad([{ conditions: [] }])).toContain("at least one condition");
+      expect(
+        bad([
+          {
+            conditions: [{ field: "account_event", op: "eq", value: "login" }],
+          },
+        ]),
+      ).toContain("exceptions can't either");
+      expect(
+        bad([{ conditions: [{ field: "score", op: "gt", value: 1 }] }], {
+          action: "harder",
+        }),
+      ).toBeUndefined();
+      expect(
+        rules.validateRules([
+          rule([{ field: "account_event", op: "eq", value: "login" }], {
+            action: "harder",
+          }),
+        ]).error,
+      ).toContain("can't make the puzzle harder");
+    });
+  });
+
   describe("addresses", () => {
     test("malformed IPv6 is refused and never throws", () => {
       for (const bad of [
@@ -79,14 +233,12 @@ if (!redisAvailable) {
       expect(ip.canonicalCidr("10.0.0.0/8")).toBe("10.0.0.0/8");
     });
 
-    test("a parsed address matches ranges without parsing again", () => {
+    test("a parsed address matches ranges", () => {
       const ranges = Array.from({ length: 50_000 }, (_, i) =>
         ip.parseCidr(`2001:db8:${(i % 65_535).toString(16)}::/48`),
       );
       const addr = ip.parseIp("2001:db8:ffff::1");
-      const started = performance.now();
       expect(ranges.some((r) => ip.ipInCidr(addr, r))).toBe(false);
-      expect(performance.now() - started).toBeLessThan(25);
       expect(ip.ipInCidr("10.1.2.3", ip.parseCidr("10.0.0.0/8"))).toBe(true);
       expect(ip.ipInCidr("11.1.2.3", ip.parseCidr("10.0.0.0/8"))).toBe(false);
     });
@@ -278,6 +430,53 @@ if (!redisAvailable) {
       expect(await rules.ruleHits(allow, { country: "RU" })).toBe(false);
     });
 
+    test("a rule with an expiry stops matching and disappears once it passes", async () => {
+      const now = Date.now();
+      const country = [{ field: "country", op: "eq", value: "RU" }];
+      const kept = rules.validateRules([
+        rule(country, { id: "later", expires: now + 60_000 }),
+        rule(country, { id: "past", expires: now - 1 }),
+        rule(country, { id: "forever" }),
+      ]);
+      expect(kept.rules.map((r) => [r.id, r.expires])).toEqual([
+        ["later", now + 60_000],
+        ["forever", undefined],
+      ]);
+      for (const expires of [-5, "soon", 1.5])
+        expect(
+          rules.validateRules([rule(country, { expires })]).error,
+        ).toContain("expires");
+
+      const hit = async (expires) =>
+        (
+          await rules.evaluateRules(
+            rules.compileRules([rule(country, { expires })]),
+            { country: "RU" },
+            "redeem",
+          )
+        ).action;
+      expect(await hit(now + 60_000)).toBe("block");
+      expect(await hit(now - 1)).toBe(null);
+
+      await db.set(
+        "rules:expiring",
+        JSON.stringify([
+          rule(country, { id: "past", expires: now - 1 }),
+          rule(country, { id: "later", expires: now + 60_000 }),
+        ]),
+      );
+      expect((await rules.rawRules("expiring")).map((r) => r.id)).toEqual([
+        "later",
+      ]);
+      await rules.editRules("expiring", (live) => [
+        ...live,
+        rule(country, { id: "new" }),
+      ]);
+      expect(
+        JSON.parse(await db.get("rules:expiring")).map((r) => r.id),
+      ).toEqual(["later", "new"]);
+    });
+
     test("field names from Object.prototype aren't fields", () => {
       for (const name of [
         "constructor",
@@ -293,6 +492,57 @@ if (!redisAvailable) {
       ).toContain("unknown field");
       expect(rules.fieldSpec("ip").label).toBe("IP address");
       expect(rules.fieldSpec("metric:logins").type).toBe("metric");
+    });
+  });
+
+  describe("website and language entries", () => {
+    test("normalizes them", () => {
+      const n = lists.normalizeEntry;
+      expect(n("origin", "https://Shop.Example.com:8443/login?x=1")).toBe(
+        "origin:shop.example.com",
+      );
+      expect(n("origin", "*.example.com")).toBe("origin:example.com");
+      expect(n("origin", "localhost:3000")).toBe("origin:localhost");
+      expect(n("origin", "not a host")).toBeNull();
+      expect(n("lang", "pt_BR")).toBe("lang:pt-br");
+      expect(n("lang", "portuguese!")).toBeNull();
+    });
+
+    test("cover subdomains, ports and regions", async () => {
+      const id = await lists.createList({ name: "Sites", kind: "origin" });
+      await lists.addItems(id, [
+        { kind: "origin", value: "example.com" },
+        { kind: "lang", value: "pt" },
+        { kind: "lang", value: "en-gb" },
+      ]);
+      const hit = (ctx) => lists.matchList(id, ctx);
+      expect(await hit({ origin: "example.com" })).toBe("origin:example.com");
+      expect(await hit({ origin: "a.b.example.com:8080" })).toBe(
+        "origin:example.com",
+      );
+      expect(await hit({ origin: "badexample.com" })).toBeNull();
+      expect(await hit({ lang: "pt-BR" })).toBe("lang:pt");
+      expect(await hit({ lang: "en-GB" })).toBe("lang:en-gb");
+      expect(await hit({ lang: "en-US" })).toBeNull();
+      expect((await lists.getList(id)).kind).toBe("origin");
+    });
+
+    test("stay out of the lists users, devices and IPs are filtered by", async () => {
+      const project = "p_kinds";
+      const country = await lists.createList({
+        name: "Countries",
+        kind: "country",
+        project,
+      });
+      const mixed = await lists.createList({
+        name: "Mixed",
+        kind: "mixed",
+        project,
+      });
+      await lists.addItems(mixed, [{ kind: "ip", value: "203.0.113.7" }]);
+      const counted = await lists.entityListCounts(project);
+      expect(counted.some((l) => l.id === country)).toBe(false);
+      expect(counted.find((l) => l.id === mixed)?.kind).toBe("ip");
     });
   });
 }

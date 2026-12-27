@@ -1,3 +1,4 @@
+import { locale } from "./locale.js";
 export const compact = (n) => {
   const v = Number(n) || 0;
   const sign = v < 0 ? "-" : "";
@@ -26,22 +27,20 @@ export const latency = (ms) => {
   return `${Math.floor(secs / 60)}m${rest ? ` ${rest}s` : ""}`;
 };
 
-export const solveTime = (ms) => (ms > 0 ? latency(ms) : "None");
-
-export const timeFmt = new Intl.DateTimeFormat(undefined, {
+const timeFmt = new Intl.DateTimeFormat(locale, {
   hour: "numeric",
   minute: "2-digit",
   second: "2-digit",
 });
-export const minuteFmt = new Intl.DateTimeFormat(undefined, {
+export const minuteFmt = new Intl.DateTimeFormat(locale, {
   hour: "numeric",
   minute: "2-digit",
 });
-export const dateFmt = new Intl.DateTimeFormat(undefined, {
+export const dateFmt = new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
 });
-export const fullFmt = new Intl.DateTimeFormat(undefined, {
+export const fullFmt = new Intl.DateTimeFormat(locale, {
   dateStyle: "medium",
   timeStyle: "medium",
 });
@@ -73,14 +72,6 @@ export const ago = (ts) => {
 };
 
 export const until = (ts) => span(Math.max((ts - Date.now()) / 1000, 0));
-
-export const trend = (current, previous) => {
-  if (previous == null || (!current && !previous)) return null;
-  if (!previous) return { dir: "up", text: "New" };
-  const pct = Math.round(((current - previous) / previous) * 100);
-  if (pct === 0) return { dir: "flat", text: "0%" };
-  return { dir: pct > 0 ? "up" : "down", text: `${compact(Math.abs(pct))}%` };
-};
 
 export const bytes = (n) => {
   const v = Math.max(Number(n) || 0, 0);

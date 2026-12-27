@@ -2,6 +2,10 @@ import { resolveRange } from "./analytics.js";
 import { getQueries } from "./index.js";
 
 const DIMS = ["flag", "agent"];
+const DAY = 86_400_000;
+
+const solvesIn = (rows) =>
+  rows.reduce((sum, row) => (row.type === "redeem" ? sum + row.n : sum), 0);
 
 export async function checkActivity(siteKey, { range } = {}) {
   const r = resolveRange({ range: range ?? "7d" });
@@ -9,10 +13,9 @@ export async function checkActivity(siteKey, { range } = {}) {
   const queries = getQueries();
   const ctx = { siteKey, from: r.from, to: r.to };
   const prevCtx = { siteKey, from: r.from - span, to: r.from };
-  const solved = [{ field: "type", value: "redeem" }];
   const [now, before, ...rows] = await Promise.all([
-    queries.summary({ ...ctx, filters: solved }),
-    queries.summary({ ...prevCtx, filters: solved }),
+    queries.series(ctx, DAY),
+    queries.series(prevCtx, DAY),
     ...DIMS.flatMap((dim) => [
       queries.dimensionSeries(ctx, dim, r.bucket),
       queries.top(prevCtx, dim, 500),
@@ -52,7 +55,7 @@ export async function checkActivity(siteKey, { range } = {}) {
   });
   return {
     range: { from: r.from, to: r.to, bucket: r.bucket },
-    attempts: { current: now.total, previous: before.total },
+    attempts: { current: solvesIn(now), previous: solvesIn(before) },
     ...out,
   };
 }

@@ -2,6 +2,8 @@ import { db, hgetall } from "#db";
 import { resolveRange } from "../events/analytics.js";
 import { getStore } from "../events/index.js";
 import { profileQueries } from "../events/profile-queries.js";
+import { Params, READ_LIMITS } from "../events/queries.js";
+import { siteKeyIn } from "../events/schema.js";
 import {
   keyAllowListId,
   keyBlocklistId,
@@ -11,7 +13,9 @@ import {
 import { getRules } from "../policy/rules.js";
 import { applyBlocks, blockState } from "./blocking.js";
 import { labels } from "./profiles.js";
+import { forgetLogUser } from "./review-log.js";
 import { keysOf, projectSettings } from "./scope.js";
+import { listSignalWeights, rankSignals } from "./signal-weights.js";
 
 export const DECISIONS = ["block", "challenge", "allow"];
 export const VERDICT_OF = {
@@ -27,7 +31,13 @@ export const MANAGED_RULES = new Set([
 ]);
 
 const SHORT = /^[0-9a-f]{16}$/;
-const EXCLUDE_CAP = 5_000;
+const EXCLUDE_CAP = { clickhouse: 5_000, duckdb: 50_000, d1: 50_000 };
+const SPLIT = {
+  duckdb: (p) => `SELECT unnest(string_split(${p}, ','))`,
+  clickhouse: (p) => `SELECT arrayJoin(splitByChar(',', ${p}))`,
+  d1: (p) =>
+    `SELECT value FROM json_each('["' || replace(${p}, ',', '","') || '"]')`,
+};
 const QUALITY_CAP = 2_000;
 const CHUNK = 500;
 const PAGE_MAX = 50;
@@ -36,11 +46,20 @@ const keyOf = (sk) => `review:${sk}`;
 const logOf = (sk) => `reviewlog:${sk}`;
 const LOG_MAX = 20;
 
-async function noteHistory(sk, short, entry, seed = null) {
-  const prev = parse(await db.send("HGET", [logOf(sk), short]));
-  const older = Array.isArray(prev) ? prev : seed ? [publicOf(seed)] : [];
-  const list = [entry, ...older].slice(0, LOG_MAX);
-  await db.send("HSET", [logOf(sk), short, JSON.stringify(list)]);
+async function noteHistories(sk, notes) {
+  if (!notes.length) return;
+  const logs = await db.send("HMGET", [
+    logOf(sk),
+    ...notes.map(([short]) => short),
+  ]);
+  await db.send("HSET", [
+    logOf(sk),
+    ...notes.flatMap(([short, entry, seed], i) => {
+      const prev = parse(logs?.[i]);
+      const older = Array.isArray(prev) ? prev : seed ? [publicOf(seed)] : [];
+      return [short, JSON.stringify([entry, ...older].slice(0, LOG_MAX))];
+    }),
+  ]);
 }
 
 export async function reviewHistory(sk, short) {
@@ -84,23 +103,117 @@ const allVerdicts = async (sk) =>
     .map(([account, raw]) => [account, parse(raw)])
     .filter(([, v]) => v);
 
+const latestOf = (column, scale = 1) =>
+  `(max(CASE WHEN ${column} IS NOT NULL THEN ts * 1000 + round(${column} * ${scale}) END) % 1000)`;
+const countIf = (cond) => `sum(CASE WHEN ${cond} THEN 1 ELSE 0 END)`;
+const numberOrNull = (v) => (v == null ? null : Number(v));
+
+const read = async (store, build) => {
+  const ps = new Params(store.dialect);
+  const sql = build(ps);
+  return store.query(sql, ps.values, READ_LIMITS);
+};
+const accountsIn = (ps, { siteKey, from, to }, ids) =>
+  `WHERE ${[
+    siteKeyIn(ps, siteKey),
+    `events.ts >= ${ps.add(from, "Int64")}`,
+    `events.ts < ${ps.add(to, "Int64")}`,
+    "type = 'account'",
+    ids
+      ? `account IN (${ids.map((id) => ps.add(id)).join(", ")})`
+      : "account != ''",
+  ].join(" AND ")}`;
+
+async function riskyAccounts(store, ctx, { threshold, exclude, size, offset }) {
+  const d = store.dialect;
+  const peak = d.greatest(["coalesce(ato, 0)", "coalesce(abuse, 0)"]);
+  const risky = (
+    ps,
+  ) => `FROM (SELECT account AS v, ${latestOf("risk_ato")} AS ato,
+      ${latestOf("risk_abuse")} AS abuse, max(ts) AS last
+      FROM events ${accountsIn(ps, ctx)} GROUP BY account) AS grouped
+    WHERE ${peak} >= ${ps.add(threshold, "Float64")}${
+      exclude.length
+        ? ` AND v NOT IN (${SPLIT[d.name](ps.add(exclude.join(",")))})`
+        : ""
+    }`;
+  const rows = size
+    ? await read(
+        store,
+        (
+          ps,
+        ) => `SELECT v, ato, abuse, last, count(*) OVER () AS total ${risky(ps)}
+          ORDER BY ${peak} DESC, last DESC, v ASC
+          LIMIT ${ps.add(size, "UInt32")} OFFSET ${ps.add(offset, "UInt32")}`,
+      )
+    : [];
+  if (rows.length || (size && !offset))
+    return { rows, total: Number(rows[0]?.total ?? 0) };
+  const [counted] = await read(
+    store,
+    (ps) => `SELECT count(*) AS total ${risky(ps)}`,
+  );
+  return { rows, total: Number(counted?.total ?? 0) };
+}
+
+async function accountTotals(store, ctx, ids) {
+  if (!ids.length) return { totals: new Map(), signals: {} };
+  const d = store.dialect;
+  const [rows, flags] = await Promise.all([
+    read(
+      store,
+      (ps) => `SELECT account AS v, count(*) AS n, min(ts) AS first,
+          ${latestOf("score", 100)} AS bot,
+          count(DISTINCT CASE WHEN fp != '' THEN fp END) AS devices,
+          count(DISTINCT ip) AS ips,
+          count(DISTINCT CASE WHEN country != '' THEN country END) AS countries,
+          ${countIf("outcome = 'pass'")} AS passed,
+          ${countIf("outcome = 'challenge'")} AS challenged,
+          ${countIf("outcome = 'block'")} AS blocked,
+          ${countIf("action LIKE '%:failed%'")} AS failed,
+          ${countIf("action LIKE '%:succeeded%'")} AS succeeded
+        FROM events ${accountsIn(ps, ctx, ids)} GROUP BY account`,
+    ),
+    read(
+      store,
+      (ps) => `SELECT account AS k, ${d.explodeSelect} AS f, count(*) AS n
+        FROM ${d.explode(
+          accountsIn(ps, ctx, ids),
+          (x) =>
+            `(${x} LIKE 'signal:%' OR ${x} LIKE 'account:%') AND ${x} != 'account:proof'`,
+        )} GROUP BY k, f ORDER BY n DESC, f`,
+    ),
+  ]);
+  const signals = {};
+  for (const { k, f } of flags) {
+    if (!/^(signal|account):/.test(f) || f === "account:proof") continue;
+    signals[k] ??= [];
+    signals[k].push(f.replace(/^signal:/, ""));
+  }
+  return { totals: new Map(rows.map((row) => [row.v, row])), signals };
+}
+
 export async function reviewQueue(
   sk,
   { range = "7d", from, to, page = 1, limit = 20, skip = [] } = {},
 ) {
-  const pq = profileQueries(getStore());
+  const store = getStore();
+  const pq = profileQueries(store);
   if (!pq) return null;
   const r = resolveRange({ range, from, to });
-  const ctx = { siteKey: await keysOf(sk), from: r.from, to: r.to };
-  const size = Math.min(Math.max(Number(limit) || 20, 1), PAGE_MAX);
+  const size = Math.min(limit, PAGE_MAX);
   const current = Math.max(Number(page) || 1, 1);
   const now = Date.now();
-  const [verdicts, ...listed] = await Promise.all([
-    allVerdicts(sk),
-    ...[keyBlocklistId, keyChallengeListId, keyAllowListId].map((id) =>
-      liveEntries(id(sk)),
-    ),
-  ]);
+  const [siteKey, { riskyScore: threshold }, verdicts, ...listed] =
+    await Promise.all([
+      keysOf(sk),
+      projectSettings(sk),
+      allVerdicts(sk),
+      ...[keyBlocklistId, keyChallengeListId, keyAllowListId].map((id) =>
+        liveEntries(id(sk)),
+      ),
+    ]);
+  const ctx = { siteKey, from: r.from, to: r.to };
   const decided = verdicts
     .filter(([, v]) => !v.expiresAt || v.expiresAt > now)
     .sort((a, b) => b[1].at - a[1].at)
@@ -108,58 +221,69 @@ export async function reviewQueue(
   const held = listed
     .flat()
     .filter((e) => e.startsWith("account:"))
-    .map((e) => e.slice(8));
+    .map((e) => e.slice(8))
+    .filter((e) => !/[,"\\]/.test(e));
   const exclude = [
     ...new Set([...skip.filter((s) => SHORT.test(s)), ...decided, ...held]),
-  ].slice(0, EXCLUDE_CAP);
-  const data = await pq.entities(ctx, {
-    kind: "user",
-    preset: "review",
-    sort: "risk",
-    limit: size,
-    offset: (current - 1) * size,
+  ].slice(0, EXCLUDE_CAP[store.dialect.name]);
+  const { rows, total } = await riskyAccounts(store, ctx, {
+    threshold,
     exclude,
-    threshold: (await projectSettings(sk)).riskyScore,
+    size,
+    offset: (current - 1) * size,
   });
-  const ids = data.rows.map((row) => row.v);
-  const [details, names, rules, blocks] = await Promise.all([
-    pq.reviewDetails(ctx, ids),
-    labels(sk, ids),
-    getRules(sk),
-    blockState(
-      sk,
-      ids.map((id) => `account:${id}`),
-    ),
-  ]);
-  const ruleOf = new Map(rules.map((x) => [x.id, x]));
-  return {
+  const summary = {
     range: { from: r.from, to: r.to },
     page: current,
     limit: size,
-    total: data.total,
-    threshold: data.threshold,
+    total,
+    threshold,
     decided: decided.length,
-    rows: data.rows.map((row) => {
+  };
+  if (!rows.length) return { ...summary, rows: [] };
+  const ids = rows.map((row) => row.v);
+  const [{ totals, signals }, details, names, rules, blocks, tuned] =
+    await Promise.all([
+      accountTotals(store, ctx, ids),
+      pq.reviewDetails(ctx, ids, { top: 7 }),
+      labels(sk, ids),
+      getRules(sk),
+      blockState(
+        sk,
+        ids.map((id) => `account:${id}`),
+      ),
+      listSignalWeights(sk),
+    ]);
+  const ruleOf = new Map(rules.map((x) => [x.id, x]));
+  return {
+    ...summary,
+    rows: rows.map((row) => {
       const d = details[row.v] ?? {};
+      const sums = totals.get(row.v);
       return {
         account: row.v,
         label: names[row.v] ?? null,
         scores: {
-          ...row.scores,
-          bot: row.scores.bot == null ? null : Math.round(row.scores.bot * 100),
+          ato: numberOrNull(row.ato),
+          abuse: numberOrNull(row.abuse),
+          bot: numberOrNull(sums?.bot),
         },
-        events: row.events,
-        first: row.first,
-        last: row.last,
-        outcomes: row.outcomes,
-        failed: row.failed,
-        succeeded: row.succeeded,
+        events: Number(sums?.n ?? 0),
+        first: Number(sums?.first ?? row.last),
+        last: Number(row.last),
+        outcomes: {
+          pass: Number(sums?.passed ?? 0),
+          challenge: Number(sums?.challenged ?? 0),
+          block: Number(sums?.blocked ?? 0),
+        },
+        failed: Number(sums?.failed ?? 0),
+        succeeded: Number(sums?.succeeded ?? 0),
         counts: {
-          devices: row.devices,
-          ips: row.ips,
-          countries: row.countries,
+          devices: Number(sums?.devices ?? 0),
+          ips: Number(sums?.ips ?? 0),
+          countries: Number(sums?.countries ?? 0),
         },
-        signals: row.signals.slice(0, TOP_SIGNALS),
+        signals: rankSignals(signals[row.v] ?? [], tuned).slice(0, TOP_SIGNALS),
         rules: Object.entries(d.rules ?? {})
           .filter(([id]) => !MANAGED_RULES.has(id))
           .sort((a, b) => b[1] - a[1])
@@ -180,108 +304,172 @@ export async function reviewQueue(
   };
 }
 
-export async function decideAccount(
+const readVerdicts = async (sk, shorts) =>
+  ((await db.send("HMGET", [keyOf(sk), ...shorts])) ?? []).map(parse);
+
+export async function decideAccounts(
   sk,
-  short,
+  accounts,
   { decision, note = "", expires = null, by = "dashboard" },
 ) {
-  if (!SHORT.test(short ?? "")) return { error: "Unknown account" };
+  const notes = new Map(
+    accounts.map((a) => [
+      a.account,
+      String(a.note ?? note ?? "")
+        .trim()
+        .slice(0, 200),
+    ]),
+  );
+  const shorts = [...notes.keys()];
+  if (!shorts.length || shorts.some((s) => !SHORT.test(s ?? "")))
+    return { error: "Unknown account" };
   if (!DECISIONS.includes(decision)) return { error: "Unknown decision" };
-  const entry = `account:${short}`;
-  const [prevRaw, state] = await Promise.all([
-    db.send("HGET", [keyOf(sk), short]),
-    blockState(sk, [entry], { allow: true }),
+  const [previous, state] = await Promise.all([
+    readVerdicts(sk, shorts),
+    blockState(
+      sk,
+      shorts.map((s) => `account:${s}`),
+      { allow: true },
+    ),
   ]);
-  const text = String(note ?? "")
-    .trim()
-    .slice(0, 200);
-  const keep = decision === "challenge" && state[entry]?.action === "block";
-  const res = keep
-    ? {}
-    : await applyBlocks(sk, {
-        action: decision,
-        targets: [{ kind: "user", value: short }],
-        expires,
-        note: text,
-        by,
-      });
+  const targets = shorts
+    .filter(
+      (s) =>
+        decision !== "challenge" || state[`account:${s}`]?.action !== "block",
+    )
+    .map((s) => ({ kind: "user", value: s, note: notes.get(s) }));
+  const res = targets.length
+    ? await applyBlocks(sk, { action: decision, targets, expires, by })
+    : {};
   if (res.error) return res;
   const now = Date.now();
-  const previous = prevRaw ? parse(prevRaw) : null;
-  const verdict = {
+  const verdicts = shorts.map((s) => ({
     verdict: VERDICT_OF[decision],
     decision,
     by,
     at: now,
-    note: text,
+    note: notes.get(s),
     expiresAt: expires ? now + expires * 1000 : null,
-  };
+  }));
   await db.send("HSET", [
     keyOf(sk),
-    short,
-    JSON.stringify({
-      ...verdict,
-      undo: {
-        verdict: previous ? publicOf(previous) : null,
-        block: state[entry] ?? null,
-      },
-    }),
+    ...shorts.flatMap((s, i) => [
+      s,
+      JSON.stringify({
+        ...verdicts[i],
+        undo: {
+          verdict: previous[i] ? publicOf(previous[i]) : null,
+          block: state[`account:${s}`] ?? null,
+        },
+      }),
+    ]),
   ]);
-  await noteHistory(
+  await noteHistories(
     sk,
-    short,
-    {
-      verdict: verdict.verdict,
-      decision,
-      by,
-      at: now,
-      note: text,
-      expiresAt: verdict.expiresAt,
-    },
-    previous,
+    shorts.map((s, i) => [s, verdicts[i], previous[i]]),
   );
-  return { success: true, account: short, review: verdict };
+  return {
+    success: true,
+    decided: shorts.map((account, i) => ({ account, review: verdicts[i] })),
+  };
 }
 
-export async function undoDecision(sk, short, by = "dashboard") {
-  if (!SHORT.test(short ?? "")) return { error: "Unknown account" };
-  const current = parse(await db.send("HGET", [keyOf(sk), short]));
-  if (!current) return { error: "Nothing to undo" };
-  const before = current.undo?.block;
-  const entry = `account:${short}`;
-  const now = (await blockState(sk, [entry], { allow: true }))[entry];
-  const untouched =
-    !!now &&
-    now.action === current.decision &&
-    (now.addedAt ?? 0) <= current.at;
-  const res = untouched
-    ? await applyBlocks(sk, {
-        action: before?.action ?? "unblock",
-        targets: [{ kind: "user", value: short }],
-        expires: before?.expiresAt
-          ? Math.max(Math.round((before.expiresAt - Date.now()) / 1000), 60)
-          : null,
-        note: before?.note ?? "",
-        by: before?.by ?? current.by,
-      })
-    : {};
-  if (res.error) return res;
-  const restored = current.undo?.verdict ?? null;
-  if (restored)
-    await db.send("HSET", [keyOf(sk), short, JSON.stringify(restored)]);
-  else await db.send("HDEL", [keyOf(sk), short]);
-  await noteHistory(
+export async function decideAccount(sk, account, options) {
+  const res = await decideAccounts(sk, [{ account }], options);
+  return res.error ? res : { success: true, ...res.decided[0] };
+}
+
+export async function undoDecisions(sk, accounts, by = "dashboard") {
+  const shorts = [...new Set(accounts)];
+  if (!shorts.length || shorts.some((s) => !SHORT.test(s ?? "")))
+    return { error: "Unknown account" };
+  const [found, state] = await Promise.all([
+    readVerdicts(sk, shorts),
+    blockState(
+      sk,
+      shorts.map((s) => `account:${s}`),
+      { allow: true },
+    ),
+  ]);
+  const failed = [];
+  const steady = [];
+  const groups = new Map();
+  for (const [i, account] of shorts.entries()) {
+    const current = found[i];
+    if (!current) {
+      failed.push({ account, error: "Nothing to undo" });
+      continue;
+    }
+    const row = { account, current, restored: current.undo?.verdict ?? null };
+    const now = state[`account:${account}`];
+    const untouched =
+      !!now &&
+      now.action === current.decision &&
+      (now.addedAt ?? 0) <= current.at;
+    if (!untouched) {
+      steady.push(row);
+      continue;
+    }
+    const before = current.undo?.block;
+    const back = {
+      action: before?.action ?? "unblock",
+      expires: before?.expiresAt
+        ? Math.max(Math.round((before.expiresAt - Date.now()) / 1000), 60)
+        : null,
+      by: before?.by ?? current.by,
+    };
+    const key = JSON.stringify(back);
+    if (!groups.has(key)) groups.set(key, { back, rows: [], targets: [] });
+    const group = groups.get(key);
+    group.rows.push(row);
+    group.targets.push({
+      kind: "user",
+      value: account,
+      note: before?.note ?? "",
+    });
+  }
+  const undone = steady;
+  for (const { back, rows, targets } of groups.values()) {
+    const { error } = await applyBlocks(sk, { ...back, targets });
+    if (error) failed.push(...rows.map(({ account }) => ({ account, error })));
+    else undone.push(...rows);
+  }
+  const kept = undone.filter((r) => r.restored);
+  const cleared = undone.filter((r) => !r.restored);
+  if (kept.length)
+    await db.send("HSET", [
+      keyOf(sk),
+      ...kept.flatMap((r) => [r.account, JSON.stringify(r.restored)]),
+    ]);
+  if (cleared.length)
+    await db.send("HDEL", [keyOf(sk), ...cleared.map((r) => r.account)]);
+  await noteHistories(
     sk,
-    short,
-    {
-      verdict: restored?.verdict ?? null,
-      undo: current.verdict,
-      by,
-      at: Date.now(),
-    },
-    current,
+    undone.map(({ account, current, restored }) => [
+      account,
+      {
+        verdict: restored?.verdict ?? null,
+        undo: current.verdict,
+        by,
+        at: Date.now(),
+      },
+      current,
+    ]),
   );
-  return { success: true, account: short, review: restored };
+  return {
+    success: true,
+    undone: undone.map(({ account, restored }) => ({
+      account,
+      review: restored,
+    })),
+    failed,
+  };
+}
+
+export async function undoDecision(sk, short, by) {
+  const res = await undoDecisions(sk, [short], by);
+  const error = res.error ?? res.failed[0]?.error;
+  return error ? { error } : { success: true, ...res.undone[0] };
 }
 
 export async function forgetVerdict(sk, short) {
@@ -289,6 +477,8 @@ export async function forgetVerdict(sk, short) {
   await Promise.all([
     db.send("HDEL", [keyOf(sk), short]),
     db.send("HDEL", [logOf(sk), short]),
+    db.send("HDEL", [`reviewhint:${sk}`, short]),
+    forgetLogUser(sk, short),
   ]);
 }
 
@@ -389,18 +579,16 @@ export async function markAccounts(
   });
   for (let i = 0; i < args.length; i += 1000)
     await db.send("HSET", [keyOf(sk), ...args.slice(i, i + 1000)]);
-  for (let i = 0; i < changed.length; i += 50)
-    await Promise.all(
+  for (let i = 0; i < changed.length; i += CHUNK)
+    await noteHistories(
+      sk,
       changed
-        .slice(i, i + 50)
-        .map((c) =>
-          noteHistory(
-            sk,
-            c.value,
-            { verdict, by, at: now, note: text },
-            seeds.get(c.value),
-          ),
-        ),
+        .slice(i, i + CHUNK)
+        .map(({ value }) => [
+          value,
+          { verdict, by, at: now, note: text },
+          seeds.get(value),
+        ]),
     );
   return changed;
 }

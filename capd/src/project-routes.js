@@ -72,10 +72,11 @@ export const projectRoutes = new Elysia({
         });
       if (!(await projectExists(params.pid)))
         return answer(set, { status: 404, error: "Project not found" });
-      return answer(set, {
-        project: await describeProject(params.pid),
-        accounts: await countAccounts(params.pid),
-      });
+      const [project, accounts] = await Promise.all([
+        describeProject(params.pid),
+        countAccounts(params.pid),
+      ]);
+      return answer(set, { project, accounts });
     },
     {
       params: pidParams,
@@ -158,7 +159,7 @@ export const projectRoutes = new Elysia({
       detail: {
         summary: "Move a key into a project",
         description:
-          "The key starts sharing the project's accounts, account rules and lists. Its own account data is deleted, so a key that has any needs discard: true and gets a 409 without it. A key whose accounts other keys share can't move.",
+          "The key starts sharing the project's accounts, account rules and lists. Its own account data is deleted, so a key that has any needs discard: true and gets a 409 without it. When the key leaves other keys behind, their project keeps its accounts.",
       },
     },
   )
@@ -174,7 +175,7 @@ export const projectRoutes = new Elysia({
       detail: {
         summary: "Move a key out of a project",
         description:
-          "The key becomes its own project again, with no accounts. The project keeps its accounts.",
+          "The key gets a project of its own, with no accounts. The project it leaves keeps its accounts, account rules, lists and ID, even when the ID is this key's site key. A project's only key can't move out.",
       },
     },
   );

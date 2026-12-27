@@ -9,6 +9,7 @@ import {
   Input,
   Select,
 } from "../../components/cap/index.js";
+import LoadBar from "../../components/cap/LoadBar.svelte";
 import { api, qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { toast } from "../../lib/ui.svelte.js";
@@ -26,7 +27,7 @@ const COPY = {
     "Search by email or paste an account hash",
     "Account hashes are 16 hex characters.",
   ],
-  device: ["Search or paste a pawprint", "Pawprints are 16 hex characters."],
+  device: ["Search or paste a device ID", "Device IDs are 16 hex characters."],
   ip: ["Search or paste an IP", "That isn't a valid IPv4 or IPv6 address."],
 };
 const [placeholder, invalidText] = COPY[holds];
@@ -77,7 +78,7 @@ const onInput = (value) => {
   query = value;
   error = "";
   clearTimeout(typing);
-  typing = setTimeout(() => search(value.trim()), 200);
+  typing = setTimeout(() => search(value.trim()), 150);
 };
 
 const label = (v) =>
@@ -129,13 +130,10 @@ async function add() {
 
 <Dialog title="Add {conf.noun[1]} to {list.name}" {onclose}>
   <Field label="Find {conf.noun[1]}" for="listAddSearch" error={error}>
-    <div class="relative">
-      <Icon name="search" size={14} class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint-foreground" />
-      <Input id="listAddSearch" type="search" class="ps-8" autocomplete="off" {placeholder} value={query} invalid={!!error} aria-describedby={error ? "listAddSearch-error" : undefined} oninput={(e) => onInput(e.currentTarget.value)} />
-    </div>
+    <div class="relative"><Input id="listAddSearch" type="search" icon="search" autocomplete="off" {placeholder} value={query} invalid={!!error} aria-describedby={error ? "listAddSearch-error" : undefined} oninput={(e) => onInput(e.currentTarget.value)} /><LoadBar on={searching} /></div>
   </Field>
   {#if picked.length || results.length || pasted || (raw && !searching)}
-    <ul class="-mx-2 -mt-2 flex max-h-64 flex-col overflow-y-auto" aria-label="Matching {conf.noun[1]}">
+    <ul class="-ms-2 -me-3.5 -mt-2 flex max-h-64 scroll-slim flex-col overflow-y-auto" aria-label="Matching {conf.noun[1]}">
       {#each picked.filter((p) => !results.some((r) => r.v === p.v)) as p (p.v)}
         {@render option(p.v, p.row)}
       {/each}
@@ -148,11 +146,11 @@ async function add() {
           <span class="min-w-0 truncate">Add <span class="text-foreground tabular-nums">{pasted}</span> even though this key hasn't seen it in 90 days</span>
         </li>
       {:else if raw && !searching && !results.length && !picked.length}
-        <li class="px-2 py-2 text-[13px] text-muted-foreground">No {conf.noun[1]} on this key match "{raw}" in the past 90 days. Paste the full {holds === "ip" ? "address" : holds === "device" ? "pawprint" : "hash"} to add it anyway.</li>
+        <li class="px-2 py-2 text-[13px] text-muted-foreground">No {conf.noun[1]} on this key match "{raw}" in the past 90 days. Paste the full {holds === "ip" ? "address" : holds === "device" ? "device ID" : "hash"} to add it anyway.</li>
       {/if}
     </ul>
   {/if}
-  <Field label="Note" for="listAddNote" optional>
+  <Field label="Reason" for="listAddNote" optional>
     <Input id="listAddNote" maxlength={200} placeholder="Why it's on the list" bind:value={note} />
   </Field>
   <Field label="Remove after" for="listAddTtl">
@@ -160,7 +158,7 @@ async function add() {
   </Field>
   {#snippet footer()}
     <Button variant="ghost" onclick={onclose}>Cancel</Button>
-    <Button variant="primary" loading={saving} onclick={add}>{picked.length > 1 ? `Add ${picked.length} ${conf.noun[1]}` : `Add ${conf.noun[0]}`}</Button>
+    <Button variant="primary" disabled={saving} onclick={add}>{picked.length > 1 ? `Add ${picked.length} ${conf.noun[1]}` : `Add ${conf.noun[0]}`}</Button>
   {/snippet}
 </Dialog>
 

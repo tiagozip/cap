@@ -1,4 +1,5 @@
 import { countryNames } from "../../lib/geo.js";
+import { locale } from "../../lib/locale.js";
 
 const byName = new Map(
   Object.entries(countryNames).map(([code, name]) => [
@@ -7,7 +8,7 @@ const byName = new Map(
   ]),
 );
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact" });
+const compact = new Intl.NumberFormat(locale, { notation: "compact" });
 
 const v4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const v6 = /^[\da-f:]*:[\da-f:.]*$/i;

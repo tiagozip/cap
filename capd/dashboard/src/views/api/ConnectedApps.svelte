@@ -1,63 +1,87 @@
 <script>
-import { flip } from "svelte/animate";
 import AgentIcon from "../../components/cap/AgentIcon.svelte";
-import Bone from "../../components/cap/Bone.svelte";
 import {
   Button,
   Checkbox,
   Dialog,
   Drawer,
   Icon,
+  LoadError,
   Segmented,
+  Tag,
 } from "../../components/cap/index.js";
 import { agentIconId } from "../../lib/agents.js";
 import { api } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
+import { locale } from "../../lib/locale.js";
 import { app, navigate } from "../../lib/state.svelte.js";
-import { undoable } from "../../lib/ui.svelte.js";
+import { confirm, toast } from "../../lib/ui.svelte.js";
+import { unfold } from "../../polish/settings-c/motion.js";
+import Ready from "../../polish/settings-c/Ready.svelte";
+import Swap from "../../polish/settings-c/Swap.svelte";
+import { recall, remember } from "../../polish/settings-c/seen.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { toolName } from "./tools.js";
 
-let grants = $state(null);
+let grants = $state.raw(recall("/oauth/grants") ?? null);
 let error = $state("");
 
-api("GET", "/oauth/grants").then((r) => {
+const load = async () => {
+  const r = await api("GET", "/oauth/grants");
   if (!Array.isArray(r)) {
     error = r?.error || "Couldn't load connected apps";
     return;
   }
+  error = "";
   grants = r;
+};
+
+load();
+$effect(() => {
+  if (grants) remember("/oauth/grants", grants);
 });
 
-let asking = $state(null);
+let asking = $state.raw(null);
+let askOpen = $state(false);
 let dropKeys = $state(true);
 
-const disconnect = (g) => {
-  if (!g.apiKeys?.length) return revoke(g);
-  dropKeys = true;
-  asking = g;
-};
+let removing = $state(null);
 
-const revoke = (g, apiKeys = "keep") => {
-  const at = grants.indexOf(g);
-  grants = grants.filter((x) => x.id !== g.id);
-  undoable({
-    message: `${g.clientName} disconnected`,
-    commit: async () => {
-      const res = await api(
-        "DELETE",
-        `/oauth/grants/${g.id}?apiKeys=${apiKeys}`,
-      );
-      return res?.success ? null : res?.error || "Couldn't disconnect the app";
-    },
-    undo: () => {
-      grants = grants.toSpliced(at, 0, g);
-    },
+const disconnect = async (g) => {
+  if (removing) return;
+  if (g.apiKeys?.length) {
+    dropKeys = true;
+    asking = g;
+    askOpen = true;
+    return;
+  }
+  const ok = await confirm({
+    title: `Disconnect ${g.clientName}?`,
+    message: "It loses access right away and has to be approved again.",
+    confirmText: "Disconnect app",
+    danger: true,
   });
+  if (ok) revoke(g);
 };
 
-let viewing = $state(null);
+const revoke = async (g, apiKeys = "keep") => {
+  removing = g.id;
+  const res = await api("DELETE", `/oauth/grants/${g.id}?apiKeys=${apiKeys}`);
+  removing = null;
+  if (!res?.success) {
+    toast(
+      res?.error || `Couldn't disconnect ${g.clientName}. It still has access.`,
+      "error",
+    );
+    return;
+  }
+  grants = grants.filter((x) => x.id !== g.id);
+  toast(`${g.clientName} disconnected`);
+};
+
+let viewing = $state.raw(null);
 let open = $state(false);
-let calls = $state(null);
+let calls = $state.raw(null);
 let logError = $state("");
 
 const openKey = (siteKey) => {
@@ -65,21 +89,28 @@ const openKey = (siteKey) => {
   navigate({ view: "key", siteKey, tab: "activity" });
 };
 
+const logPath = (g) => `/oauth/grants/${g.id}/log`;
+const fetchLog = async (g) => {
+  const res = await api("GET", logPath(g));
+  if (Array.isArray(res?.calls))
+    return { calls: remember(logPath(g), normalize(res.calls)) };
+  return { error: res?.error || "Couldn't load this app's activity" };
+};
+const warm = (g) => {
+  if (!recall(logPath(g))) fetchLog(g);
+};
+
 const showLog = async (g) => {
   viewing = g;
-  fresh = new Set();
-  calls = null;
+  calls = recall(logPath(g)) ?? null;
   only = "all";
   hour = null;
   logError = "";
   open = true;
-  const res = await api("GET", `/oauth/grants/${g.id}/log`);
+  const res = await fetchLog(g);
   if (viewing !== g) return;
-  if (!Array.isArray(res?.calls)) {
-    logError = res?.error || "Couldn't load this app's activity";
-    return;
-  }
-  calls = normalize(res.calls);
+  if (res.calls) calls = res.calls;
+  else if (!calls) logError = res.error;
 };
 
 const normalize = (list) => {
@@ -92,45 +123,19 @@ const normalize = (list) => {
   });
 };
 
-let fresh = $state(new Set());
 const loaded = $derived(!!calls);
 $effect(() => {
   if (!open || !loaded) return;
   const g = viewing;
   const timer = setInterval(async () => {
     if (document.visibilityState !== "visible") return;
-    const res = await api("GET", `/oauth/grants/${g.id}/log`);
-    if (viewing !== g || !open || !Array.isArray(res?.calls)) return;
-    const next = normalize(res.calls);
-    const known = new Set(calls.map((c) => c.id));
-    const added = next.filter((c) => !known.has(c.id)).map((c) => c.id);
-    if (!added.length) return;
-    fresh = new Set(added);
+    const { calls: next } = await fetchLog(g);
+    if (viewing !== g || !open || !next) return;
     calls = next;
   }, 8000);
   return () => clearInterval(timer);
 });
 
-const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const rowOut = () =>
-  still()
-    ? { duration: 0 }
-    : {
-        duration: 150,
-        easing: (t) => t * t,
-        css: (t) =>
-          `opacity:${t};filter:blur(${(1 - t) * 4}px);transform:translateX(${(1 - t) * -6}px)`,
-      };
-const rowIn = () =>
-  still()
-    ? { duration: 0 }
-    : {
-        duration: 260,
-        easing: (t) => 1 - (1 - t) ** 3,
-        css: (t) =>
-          `opacity:${t};filter:blur(${(1 - t) * 4}px);transform:translateY(${(1 - t) * 4}px)`,
-      };
-const live = (t) => t && Date.now() - t < 10 * 60_000;
 const failed = $derived(calls?.filter((c) => c.status >= 400).length ?? 0);
 const summary = $derived.by(() => {
   if (!calls?.length) return "Tool calls";
@@ -164,7 +169,7 @@ const hours = $derived.by(() => {
 const peak = $derived(
   hours ? Math.max(...hours.map((h) => h.ok + h.failed)) : 0,
 );
-const hourFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
+const hourFmt = new Intl.DateTimeFormat(locale, { hour: "numeric" });
 const hourLabel = (h) =>
   `${hourFmt.format(h.t)}, ${h.ok + h.failed} call${h.ok + h.failed === 1 ? "" : "s"}${h.failed ? `, ${h.failed} failed` : ""}`;
 const shown = $derived(
@@ -177,11 +182,21 @@ const shown = $derived(
 const keyName = (sk) => app.keys.find((k) => k.siteKey === sk)?.name ?? sk;
 const projectName = (pid) =>
   app.projects.find((p) => p.id === pid)?.name ?? pid;
-const time = new Intl.DateTimeFormat(undefined, {
+const reach = ({ projects, siteKeys }) => {
+  if (projects)
+    return projects.length === 1
+      ? projectName(projects[0])
+      : `${projects.length} projects`;
+  if (!siteKeys) return "All projects";
+  return siteKeys.length === 1
+    ? keyName(siteKeys[0])
+    : `${siteKeys.length} site keys`;
+};
+const time = new Intl.DateTimeFormat(locale, {
   dateStyle: "medium",
   timeStyle: "medium",
 });
-const dayFmt = new Intl.DateTimeFormat(undefined, {
+const dayFmt = new Intl.DateTimeFormat(locale, {
   weekday: "long",
   month: "short",
   day: "numeric",
@@ -212,51 +227,41 @@ const failure = (status) =>
   })[status] ?? (status >= 500 ? "Server error" : `HTTP ${status}`);
 </script>
 
-{#if error}
-  <p class="py-5 text-sm text-destructive" role="alert">{error}</p>
-{:else if !grants}
-  <div class="flex flex-col pb-3" role="status">
-    <span class="sr-only">Loading connected apps</span>
-    {#each [6, 4.5] as w, i (i)}
-      <div class="flex items-center gap-3 border-b border-border py-3 last:border-b-0">
-        <Bone height="2.25rem" width="2.25rem" radius="10px" />
-        <div class="flex flex-col gap-1.5">
-          <Bone height="0.875rem" width="{w}rem" />
-          <Bone height="0.75rem" width="7rem" />
-        </div>
-      </div>
-    {/each}
-  </div>
-{:else if !grants.length}
-  <p class="pt-1 pb-3 text-[13px] text-pretty text-muted-foreground">Agents you connect with the setup above show up here for approval.</p>
+<Ready data={grants} {error}>
+{#snippet errorMessage()}
+  <LoadError message={error} onretry={load} />
+{/snippet}
+{#if grants}
+<Swap key={!grants.length}>
+{#if !grants.length}
+  <p class="pb-3 text-sm text-pretty text-muted-foreground">No agents connected yet</p>
 {:else}
-  <ul class="flex flex-col pb-3">
+  <ul class="@container flex flex-col">
     {#each grants as g (g.id)}
-      <li class="app-row relative flex items-center gap-3 border-b border-border py-3 last:border-b-0" animate:flip={{ delay: still() ? 0 : 110, duration: still() ? 0 : 220, easing: (t) => 1 - (1 - t) ** 3 }} in:rowIn out:rowOut>
-        <span class="relative grid size-9 shrink-0 place-items-center rounded-[10px] bg-muted ring-1 ring-foreground/10">
-          <AgentIcon id={agentIconId(g.clientName)} size={18} />
-          {#if live(g.lastUsed)}<span class="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-success ring-2 ring-background"><span class="sr-only">Active in the last 10 minutes</span></span>{/if}
-        </span>
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="flex min-w-0 items-center gap-2">
-            <button type="button" class="app-open truncate text-start text-sm font-medium outline-none" aria-label="Show what {g.clientName} did" onclick={() => showLog(g)}>{g.clientName}</button>
+      <li class="grid border-b border-border last:border-b-0" transition:unfold>
+        <div class="min-h-0 min-w-0">
+        <div class="app-row relative isolate flex min-h-13 items-center gap-3 py-2.5">
+        <AgentIcon id={agentIconId(g.clientName)} size={18} />
+        <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-1 text-sm @2xl:flex-row @2xl:items-center">
+          <span class="flex min-w-0 items-center gap-2 @2xl:flex-1">
+            <button type="button" class="app-open truncate text-start text-sm font-medium outline-none" aria-label="Show what {g.clientName} did" onpointerenter={() => warm(g)} onfocus={() => warm(g)} onclick={() => showLog(g)}>{g.clientName}</button>
           </span>
-          <span class="flex min-w-0 flex-wrap items-center gap-x-3 text-xs text-muted-foreground tabular-nums">
-            <span>{g.access === "read" ? "Read-only" : "Full access"}</span>
-            {#if g.projects}
-              <span title={g.projects.map(projectName).join(", ")}>{g.projects.length === 1 ? projectName(g.projects[0]) : `${g.projects.length} projects`}</span>
-            {:else}
-              <span title={g.siteKeys?.map(keyName).join(", ")}>{g.siteKeys ? (g.siteKeys.length === 1 ? keyName(g.siteKeys[0]) : `${g.siteKeys.length} site keys`) : "All projects"}</span>
-            {/if}
-            <span class={live(g.lastUsed) ? "text-foreground" : ""}>{g.lastUsed ? `Used ${ago(g.lastUsed)}` : "Not used yet"}</span>
+          <span class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground tabular-nums @2xl:flex-nowrap @2xl:gap-x-6">
+            <span class="shrink-0 @2xl:w-20"><Tag>{g.access === "read" ? "Read-only" : "Full access"}</Tag></span>
+            <span class="truncate @2xl:w-28" title={(g.projects?.map(projectName) ?? g.siteKeys?.map(keyName))?.join(", ")}>{reach(g)}</span>
+            <span class="shrink-0 @2xl:w-24 @2xl:text-end">{g.lastUsed ? `Used ${ago(g.lastUsed)}` : "Never used"}</span>
           </span>
         </div>
-        <Icon name="right" size={14} class="app-chevron shrink-0 text-faint-foreground" />
-        <Button size="sm" class="relative z-10 shrink-0 text-destructive" aria-label="Disconnect {g.clientName}" onclick={() => disconnect(g)}>Disconnect</Button>
+        <Icon name="right" size={14} class="-me-1 app-chevron shrink-0 text-faint-foreground" />
+        </div>
+        </div>
       </li>
     {/each}
   </ul>
 {/if}
+</Swap>
+{/if}
+</Ready>
 
 <Drawer
   bind:open
@@ -277,23 +282,13 @@ const failure = (status) =>
   {/snippet}
   {#snippet lead()}
     {#if viewing}
-      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted ring-1 ring-foreground/10"><AgentIcon id={agentIconId(viewing.clientName)} size={18} /></span>
+      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted"><AgentIcon id={agentIconId(viewing.clientName)} size={18} /></span>
     {/if}
   {/snippet}
   {#if logError}
     <p class="text-sm text-destructive" role="alert">{logError}</p>
   {:else if !calls}
-    <div class="flex flex-col gap-1" role="status">
-      <span class="sr-only">Loading activity</span>
-      <Bone height="0.75rem" width="3.5rem" class="mb-2" />
-      {#each [7, 5, 6, 8] as w, i (i)}
-        <div class="flex items-center gap-3 py-2.5">
-          <Bone height="1.25rem" width="1.25rem" radius="999px" />
-          <Bone height="0.875rem" width="{w}rem" />
-          <Bone height="0.75rem" width="3rem" class="ms-auto" />
-        </div>
-      {/each}
-    </div>
+    <div class="h-40" aria-busy="true"></div>
   {:else if !calls.length}
     <p class="text-sm text-pretty text-muted-foreground">No tool calls yet.</p>
   {:else}
@@ -356,14 +351,14 @@ const failure = (status) =>
         <p class="text-sm text-muted-foreground">No calls match.</p>
       {/if}
       {#each days as day, d (day.label)}
-        <section class="calls-day flex flex-col gap-1" style:--d={Math.min(d, 4)} aria-labelledby="calls-day-{d}">
+        <section class="flex flex-col gap-1" aria-labelledby="calls-day-{d}">
           <h3 id="calls-day-{d}" class="text-xs font-medium text-muted-foreground">{day.label}</h3>
           <ol class="flex flex-col">
             {#each day.calls as c (c.id)}
               {@const ok = c.status < 400}
-              <li class="flex items-start gap-3 py-2" class:call-new={fresh.has(c.id)}>
+              <li class="flex items-start gap-3 py-2">
                 <span class="flex h-lh items-center" aria-hidden="true">
-                  <span class="grid size-5 place-items-center rounded-full {ok ? 'bg-success/12 text-success-ink' : 'bg-destructive/12 text-destructive'}">
+                  <span class="grid size-5 place-items-center rounded-full {ok ? 'text-faint-foreground' : 'bg-destructive/12 text-destructive'}">
                     <Icon name={ok ? "check" : "x"} size={12} />
                   </span>
                 </span>
@@ -395,7 +390,15 @@ const failure = (status) =>
   .app-open::after {
     content: "";
     position: absolute;
-    inset: 0;
+    inset: 1px -0.625rem;
+    border-radius: 10px;
+  }
+
+  .app-row::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 1px -0.625rem;
     border-radius: 10px;
   }
 
@@ -413,7 +416,7 @@ const failure = (status) =>
   }
 
   @media (hover: hover) {
-    .app-row:has(.app-open:hover) {
+    .app-row:has(.app-open:hover)::before {
       background: color-mix(in oklab, var(--color-muted) 50%, transparent);
     }
 
@@ -426,25 +429,24 @@ const failure = (status) =>
 
 {#if asking}
   <Dialog
+    bind:open={askOpen}
     title="Disconnect {asking.clientName}?"
     description="It created {asking.apiKeys.length === 1 ? 'an API key that keeps' : `${asking.apiKeys.length} API keys that keep`} working without it."
-    onclose={() => (asking = null)}
   >
-    <label class="flex cursor-pointer items-center gap-2.5 text-sm">
-      <Checkbox label="Delete the API keys it created" bind:checked={dropKeys} />
-      <span class="flex min-w-0 flex-col gap-1">
+    <label class="flex cursor-pointer items-start gap-2.5 text-sm">
+      <span class="flex h-lh items-center"><Checkbox label="Delete the API keys it created" bind:checked={dropKeys} /></span>
+      <span class="flex min-w-0 flex-col gap-0.5">
         <span>Delete {asking.apiKeys.length === 1 ? "the API key" : `the ${asking.apiKeys.length} API keys`} it created</span>
         <span class="text-xs text-muted-foreground [overflow-wrap:anywhere]">{asking.apiKeys.map((k) => k.name).join(", ")}</span>
       </span>
     </label>
     {#snippet footer()}
-      <Button variant="ghost" onclick={() => (asking = null)}>Cancel</Button>
+      <Button onclick={() => (askOpen = false)}>Cancel</Button>
       <Button
-        variant="primary"
+        variant="danger"
         onclick={() => {
-          const g = asking;
-          asking = null;
-          revoke(g, dropKeys ? "delete" : "keep");
+          askOpen = false;
+          revoke(asking, dropKeys ? "delete" : "keep");
         }}>Disconnect app</Button>
     {/snippet}
   </Dialog>

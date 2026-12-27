@@ -1,5 +1,7 @@
 <script>
+import { untrack } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
+import { holdBack } from "../../lib/state.svelte.js";
 import Icon from "../Icon.svelte";
 import {
   Sheet,
@@ -8,6 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "../ui/index.js";
+import ScrollThumb from "./ScrollThumb.svelte";
 
 let {
   open = $bindable(false),
@@ -19,10 +22,12 @@ let {
   docked = false,
   onclose,
   actions,
+  footer,
   children,
 } = $props();
 
 let edited = $state(false);
+let body = $state(null);
 const wide = new MediaQuery("min-width: 80rem");
 const inPane = $derived(docked && wide.current);
 
@@ -32,10 +37,19 @@ const close = () => {
   onclose?.();
 };
 
+$effect(() => {
+  if (open) return untrack(() => holdBack(close));
+});
+
 const toPane = (node) => {
+  const opener = document.activeElement;
   document.getElementById("detail-pane")?.append(node);
   node.focus({ preventScroll: true });
-  return () => node.remove();
+  return () => {
+    node.remove();
+    if (document.activeElement === document.body)
+      opener?.focus({ preventScroll: true });
+  };
 };
 
 const closeOnEscape = (ev) => {
@@ -59,7 +73,7 @@ const closeOnEscape = (ev) => {
 {#snippet closeButton()}
 <button
   type="button"
-  class="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
+  class="-me-2.5 flex size-8 pointer-coarse:size-10 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none transition-[scale] duration-150 ease-out active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-foreground/7 [@media(hover:hover)]:hover:text-foreground"
   aria-label="Close"
   aria-keyshortcuts="Escape"
   onclick={close}
@@ -86,7 +100,7 @@ const closeOnEscape = (ev) => {
       {@attach toPane}
       tabindex="-1"
       aria-label={title}
-      class="cap-pane flex min-h-0 w-[30rem] shrink-0 flex-col border-s border-border bg-background outline-none 2xl:w-[34rem]"
+      class="absolute inset-y-0 end-0 z-45 flex w-[30rem] flex-col border-s border-border bg-background shadow-[-1px_0_2px_rgb(0_0_0/0.03),-8px_0_24px_rgb(0_0_0/0.06)] outline-none dark:shadow-[-1px_0_2px_rgb(0_0_0/0.15),-8px_0_24px_rgb(0_0_0/0.3)] 2xl:w-[34rem]"
     >
       <header class="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-5 py-3">
         {#if lead}{@render lead()}{/if}
@@ -99,7 +113,8 @@ const closeOnEscape = (ev) => {
           {@render closeButton()}
         </div>
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 [--pane-bg:var(--background)]">{@render children()}</div>
+      <div bind:this={body} class="min-h-0 flex-1 overflow-y-auto px-5 py-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [--pane-bg:var(--background)]">{@render children()}</div>
+      <ScrollThumb of={body} />
     </aside>
   {/if}
 {:else}
@@ -119,25 +134,12 @@ const closeOnEscape = (ev) => {
       oninput={() => (edited = true)}
       onchange={() => (edited = true)}
     >
-      <SheetHeader class="flex-row items-center gap-3 border-b border-border px-5 pe-4">
+      <SheetHeader class="flex-row items-center gap-3 border-b border-border px-5">
         {@render head(SheetTitle, SheetDescription)}
       </SheetHeader>
-      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 [--pane-bg:var(--popover)]">{@render children()}</div>
+      <div bind:this={body} class="min-h-0 flex-1 overflow-y-auto px-5 py-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [--pane-bg:var(--popover)]">{@render children()}</div>
+      <ScrollThumb of={body} />
+      {#if footer}{@render footer()}{/if}
     </SheetContent>
   </Sheet>
 {/if}
-
-<style>
-  @media (prefers-reduced-motion: no-preference) {
-    .cap-pane {
-      animation: cap-pane-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-  }
-
-  @keyframes cap-pane-in {
-    from {
-      opacity: 0;
-      translate: 12px 0;
-    }
-  }
-</style>

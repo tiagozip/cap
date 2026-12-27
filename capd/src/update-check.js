@@ -11,7 +11,7 @@ import {
   forgetErrorSettings,
   sendErrorReports,
 } from "./error-reports.js";
-import { solvesByKey } from "./events/analytics.js";
+import { reliance, solvesByKey } from "./events/analytics.js";
 import { listLists } from "./policy/lists.js";
 import { getRules } from "./policy/rules.js";
 import { getWebhooks, notifyUpdates } from "./policy/webhooks.js";
@@ -74,17 +74,27 @@ export function packVars({ docker, analytics, features }) {
   ]).toString("base64url");
 }
 
-async function load() {
-  let saved = {};
+async function read() {
   try {
-    saved = JSON.parse((await db.get(KEY)) || "{}");
-  } catch {}
+    return JSON.parse((await db.get(KEY)) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export const checksOn = (saved) =>
+  saved.enabled !== false && !(saved.pausedUntil > Date.now());
+
+async function load() {
+  let saved = await read();
   if (!ID.test(saved.id ?? "")) {
     saved = { ...saved, id: randomBytes(6).toString("base64url") };
     await db.set(KEY, JSON.stringify(saved));
   }
   return {
-    enabled: saved.enabled !== false,
+    enabled: checksOn(saved),
+    pausedUntil: saved.pausedUntil > Date.now() ? saved.pausedUntil : null,
+    off: checksOn(saved) ? null : (saved.off ?? null),
     sidebar: saved.sidebar !== false,
     errorReports: saved.errorReports !== false,
     id: saved.id,
@@ -98,8 +108,8 @@ async function load() {
 export const installId = async () => (await load()).id;
 
 async function save(patch) {
-  const current = await load();
-  await db.set(KEY, JSON.stringify({ ...current, ...patch }));
+  await load();
+  await db.set(KEY, JSON.stringify({ ...(await read()), ...patch }));
 }
 
 export async function usageReport() {
@@ -163,10 +173,20 @@ export async function usageReport() {
   };
 }
 
-export async function updateCheckStatus() {
-  const { enabled, sidebar, errorReports, lastSent, interval } = await load();
+export async function updateCheckStatus({ impact = false } = {}) {
+  const {
+    enabled,
+    pausedUntil,
+    off,
+    sidebar,
+    errorReports,
+    lastSent,
+    interval,
+  } = await load();
   return {
     enabled: enabled && !envDisabled(),
+    pausedUntil,
+    off,
     sidebar,
     lockedByEnv: envDisabled(),
     errorReports: errorReports && !errorReportsEnvDisabled(),
@@ -175,25 +195,32 @@ export async function updateCheckStatus() {
     lastSent: lastSent || null,
     nextCheck: lastSent ? lastSent + INTERVALS[interval] * DAY : null,
     report: await usageReport(),
+    ...(impact && { impact: await reliance() }),
   };
 }
 
-export async function setUpdateCheck({
-  enabled,
-  interval,
-  sidebar,
-  errorReports,
-}) {
+export async function setUpdateCheck(
+  { enabled, pauseDays, interval, sidebar, errorReports },
+  by = null,
+) {
+  const stop = enabled === false || pauseDays > 0;
+  const already = stop && !checksOn(await read());
   await save({
-    ...(enabled !== undefined && { enabled }),
-    ...(enabled === false && { lastSent: 0, failure: null }),
+    ...(enabled !== undefined && { enabled, pausedUntil: null }),
+    ...(pauseDays > 0 && {
+      enabled: true,
+      pausedUntil: Date.now() + pauseDays * DAY,
+    }),
+    ...(stop && { lastSent: 0, failure: null }),
+    ...(stop && !already && { off: { at: Date.now(), by: by?.name ?? null } }),
+    ...(enabled && !stop && { off: null }),
     ...(sidebar !== undefined && { sidebar }),
     ...(errorReports !== undefined && { errorReports }),
     ...(INTERVALS[interval] && { interval }),
   });
   forgetErrorSettings();
-  if (enabled === false) await db.send("DEL", [NOTICES, LOCK]).catch(() => {});
-  if (enabled === false || errorReports === false)
+  if (stop) await db.send("DEL", [NOTICES, LOCK]).catch(() => {});
+  if (stop || errorReports === false)
     await db.send("DEL", ["errors:pending", "errors:count"]).catch(() => {});
 }
 
@@ -233,7 +260,15 @@ const cleanNotices = (body) => {
 };
 
 export async function updateNotices() {
-  const { enabled, sidebar, interval, lastSent, failure } = await load();
+  const {
+    enabled,
+    pausedUntil,
+    off: stopped,
+    sidebar,
+    interval,
+    lastSent,
+    failure,
+  } = await load();
   const off = envDisabled() || !enabled;
   let saved = null;
   if (!off) {
@@ -244,6 +279,9 @@ export async function updateNotices() {
   const current = saved?.forVersion === pkg.version;
   return {
     enabled: !off,
+    lockedByEnv: envDisabled(),
+    pausedUntil,
+    off: stopped,
     sidebar,
     interval,
     nextCheck: !off && lastSent ? lastSent + INTERVALS[interval] * DAY : null,

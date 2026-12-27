@@ -1,10 +1,16 @@
 import { url as realUrl } from "../../../capd/dashboard/src/lib/api.js";
+import {
+  asked,
+  begin,
+} from "../../../capd/dashboard/src/lib/loading.svelte.js";
 
-export { qs } from "../../../capd/dashboard/src/lib/api.js";
+export { patientFetch, qs } from "../../../capd/dashboard/src/lib/api.js";
 
 const STORAGE_KEY = "cap_demo_state";
 const BACKGROUND_KEY = "cap_demo_login_background";
-const empty = new URLSearchParams(location.search).has("empty");
+const params = new URLSearchParams(location.search);
+const empty = params.has("empty");
+const slow = Math.min(Number(params.get("slow")) || 0, 10_000);
 
 let background = (() => {
   try {
@@ -29,9 +35,21 @@ export const url = (p) =>
 
 export const authHeader = () => "";
 
+export const authHash = () => null;
+
+export const useReads = () => {};
+
 const realFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init) => {
   const target = String(input?.url ?? input);
+  if (init?.method === "POST" && /(^|\/)mcp$/.test(target)) {
+    const { default: mcp } = await import("./mcp-tools.json");
+    const result =
+      JSON.parse(init.body).method === "tools/list"
+        ? { tools: mcp.tools }
+        : { content: [{ type: "text", text: JSON.stringify(mcp) }] };
+    return Response.json({ jsonrpc: "2.0", id: 1, result });
+  }
   const at = target.indexOf("server/keys/");
   if (at < 0 || !/\/(events|entities\/\w+)\/export(\?|$)/.test(target))
     return realFetch(input, init);
@@ -89,7 +107,17 @@ export function signOut() {
   location.reload();
 }
 
-export async function api(method, path, body) {
+export async function api(...request) {
+  const done = asked() ? begin() : null;
+  if (slow) await new Promise((r) => setTimeout(r, slow));
+  try {
+    return await answer(...request);
+  } finally {
+    done?.();
+  }
+}
+
+async function answer(method, path, body) {
   await ready;
   const id = next++;
   const route = String(path).split("?")[0];
@@ -110,10 +138,15 @@ export async function api(method, path, body) {
   });
 }
 
+let onScreen = true;
+new IntersectionObserver((entries) => {
+  onScreen = entries.at(-1).isIntersecting;
+}).observe(document.documentElement);
+
 export function liveEvents(_siteKey, onEvents) {
   let timer = null;
   const tick = () => {
-    onEvents();
+    if (onScreen && !document.hidden) onEvents();
     timer = setTimeout(tick, 1400 + Math.random() * 800);
   };
   timer = setTimeout(tick, 400);

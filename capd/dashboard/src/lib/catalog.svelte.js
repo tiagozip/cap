@@ -4,7 +4,7 @@ import {
 } from "../../../src/policy/reasons.js";
 import { api } from "./api.js";
 
-const ruleNames = $state({ key: null, names: {} });
+export const ruleNames = $state({ key: null, loaded: false, names: {} });
 
 const rulesInFlight = new Map();
 
@@ -22,6 +22,7 @@ export function fetchRules(siteKey) {
 export function loadRuleNames(siteKey) {
   if (!siteKey || ruleNames.key === siteKey) return;
   ruleNames.key = siteKey;
+  ruleNames.loaded = false;
   ruleNames.names = {};
   fetchRules(siteKey).then((r) => {
     if (ruleNames.key === siteKey && Array.isArray(r)) setRuleNames(siteKey, r);
@@ -30,33 +31,63 @@ export function loadRuleNames(siteKey) {
 
 export function setRuleNames(siteKey, rules) {
   ruleNames.key = siteKey;
+  ruleNames.loaded = true;
   ruleNames.names = Object.fromEntries(
     rules.filter((x) => x.name).map((x) => [x.id, x.name]),
   );
 }
 
+export const addRuleNames = (rules) => {
+  for (const r of rules) ruleNames.names[r.id] ??= r.name;
+};
+
 export const ruleName = (id) => ruleNames.names[id];
 
-export const reasonLabel = (r) =>
-  r?.startsWith("rule:") && ruleNames.names[r.slice(5)]
-    ? `${ruleNames.names[r.slice(5)]} rule`
-    : baseReason(r);
+const RANDOM_ID = /^r_[0-9a-f]{12}$/;
 
-export const catalog = $state({
-  loaded: false,
-  fields: {},
-  ops: {},
-  actions: [],
-  signals: [],
-  defaultOff: [],
-  agents: [],
-  signedAgents: [],
-  risk: { weights: {}, weakCap: 0.6, threshold: 0.75 },
-  webhookTriggers: [],
-  webhookDigests: [],
-  webhookMinCounts: [],
-  webhookServices: [],
-});
+export const ruleLabel = (id) =>
+  ruleNames.names[id] ??
+  (RANDOM_ID.test(id) ? (ruleNames.loaded ? "Deleted rule" : "Rule") : id);
+
+const GATE_REASONS = { trapped: "Trapped crawler" };
+
+export const reasonLabel = (r) =>
+  r?.startsWith("rule:")
+    ? ruleNames.names[r.slice(5)]
+      ? `${ruleNames.names[r.slice(5)]} rule`
+      : ruleLabel(r.slice(5))
+    : (GATE_REASONS[r] ?? baseReason(r));
+
+class Catalog {
+  loaded = $state(false);
+  fields = $state({});
+  ops = $state.raw({});
+  actions = $state.raw([]);
+  signals = $state.raw([]);
+  defaultOff = $state.raw([]);
+  agents = $state.raw([]);
+  signedAgents = $state.raw([]);
+  risk = $state.raw({ weights: {}, weakCap: 0.6, threshold: 0.75 });
+  webhookTriggers = $state.raw([]);
+  webhookInstanceTriggers = $state.raw();
+  webhookDigests = $state.raw([]);
+  webhookMinCounts = $state.raw([]);
+  webhookServices = $state.raw([]);
+}
+
+export const catalog = new Catalog();
+
+const agentNames = $derived(new Map(catalog.agents));
+const signalsById = $derived(
+  new Map(
+    catalog.signals.flatMap((g) =>
+      g.signals.map(([id, text, strength]) => [
+        id,
+        { id, text, strength, group: g.label },
+      ]),
+    ),
+  ),
+);
 
 let pending;
 export function loadCatalog() {
@@ -71,8 +102,7 @@ export function loadCatalog() {
   return pending;
 }
 
-export const agentName = (id) =>
-  catalog.agents.find(([a]) => a === id)?.[1] ?? id;
+export const agentName = (id) => agentNames.get(id) ?? id;
 
 const EMAIL_SIGNALS = {
   disposable: "disposable_email_domain",
@@ -87,10 +117,8 @@ const EMAIL_SIGNALS = {
 };
 
 export function signalInfo(flag) {
-  for (const g of catalog.signals) {
-    const s = g.signals.find(([id]) => id === flag);
-    if (s) return { id: s[0], text: s[1], strength: s[2], group: g.label };
-  }
+  const known = signalsById.get(flag);
+  if (known) return known;
   if (flag.startsWith("signal:")) {
     const id = flag.slice(7);
     return {
@@ -116,7 +144,11 @@ export function signalInfo(flag) {
       group: "AI agents",
     };
   if (flag.startsWith("rule:"))
-    return { id: flag, text: `Matched rule ${flag.slice(5)}`, group: "Rules" };
+    return {
+      id: flag,
+      text: `Matched rule: ${ruleLabel(flag.slice(5))}`,
+      group: "Rules",
+    };
   if (flag.startsWith("metric:")) {
     const [id, value] = flag.slice(7).split("=");
     return {
@@ -132,7 +164,7 @@ export function signalInfo(flag) {
   if (flag.startsWith("method:"))
     return {
       id: flag,
-      text: `Signed in with ${METHOD_NAMES[flag.slice(7)] ?? flag.slice(7)}`,
+      text: `Used ${METHOD_NAMES[flag.slice(7)] ?? flag.slice(7)}`,
       group: "Account",
     };
   if (flag.startsWith("factor:"))
@@ -152,11 +184,16 @@ export function signalInfo(flag) {
   if (flag.startsWith("account_observe:"))
     return {
       id: flag,
-      text: `Would have ${flag.slice(16) === "deny" ? "denied" : "asked for a code"}`,
+      text: `Would have ${flag.slice(16) === "deny" ? "blocked it" : "asked for a code"}`,
       group: "Account",
     };
-  return { id: flag, text: flag };
+  return { id: flag, text: reasonLabel(flag) };
 }
+
+export const isRiskFlag = (flag) =>
+  !/^(rule|method|factor|metric|harder|observe_harder|account_observe):/.test(
+    flag,
+  );
 
 export const METHOD_NAMES = {
   password: "a password",
@@ -191,12 +228,17 @@ export const SENSITIVE_EVENT_NAMES = {
 };
 
 export const OUTCOMES = {
-  pass: { label: "Passed", icon: "check" },
-  flagged: { label: "Flagged", icon: "flag" },
-  fail: { label: "Failed", icon: "x" },
-  block: { label: "Blocked", icon: "ban" },
-  limit: { label: "Rate limited", icon: "clock" },
-  challenge: { label: "Step-up", icon: "shield" },
+  pass: { label: "Passed", icon: "check", color: "var(--chart-3)" },
+  allowed: { label: "Allowed", icon: "check", color: "var(--chart-3)" },
+  flagged: { label: "Flagged", icon: "flag", color: "var(--warning)" },
+  fail: { label: "Failed", icon: "x", color: "var(--faint-foreground)" },
+  block: { label: "Blocked", icon: "ban", color: "var(--destructive)" },
+  limit: { label: "Rate limited", icon: "hourglass", color: "var(--violet)" },
+  challenge: {
+    label: "Asked for a code",
+    icon: "passcode",
+    color: "var(--warning)",
+  },
 };
 
 export const EVENT_TYPES = {

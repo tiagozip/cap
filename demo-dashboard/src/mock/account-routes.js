@@ -5,19 +5,29 @@ import {
   RULE_FIELDS,
   SIGNAL_CATALOG,
 } from "virtual:cap-demo-server";
+import { countryName } from "../../../capd/dashboard/src/lib/geo.js";
 import {
   CONNECTOR_KINDS,
   CONNECTOR_SIGNALS,
   CONNECTORS,
 } from "../../../capd/src/account/connector-catalog.js";
+import {
+  domainEnding,
+  emailDomain,
+  FREE_PROVIDERS,
+  matchesLabel,
+  relayDomain,
+} from "../../../capd/src/account/email-names.js";
 import { integrationPrompt } from "../../../capd/src/account/integration-prompt.js";
 import { REASONS, SENSITIVE_EVENTS } from "../../../capd/src/account/policy.js";
 import {
   BOT_WEIGHTS,
+  covered,
   REASON_SIGNALS,
   riskScores,
   SCORE_WEIGHTS,
   SIGNAL_NAMES,
+  splitScore,
 } from "../../../capd/src/account/risk.js";
 import {
   EXPLORE_FIELDS,
@@ -26,9 +36,16 @@ import {
   EXPLORE_SPLITS,
 } from "../../../capd/src/events/queries.js";
 import { ENUMS, SIGNALS } from "../../../capd/src/events/schema.js";
+import { botId } from "../../../capd/src/policy/bots.js";
 import { isIp, parseCidr } from "../../../capd/src/policy/ip.js";
 import { pawName } from "../../../capd/src/policy/pawname.js";
 import { SIGNAL_LABELS } from "../../../capd/src/policy/reasons.js";
+import {
+  isAccountFlag,
+  laneOrder,
+  orderRules,
+  ruleConditions,
+} from "../../../capd/src/policy/rule-order.js";
 import {
   ACCOUNT_KEY,
   ACCOUNT_RULES,
@@ -43,11 +60,22 @@ import {
   THRESHOLD,
 } from "./accounts.js";
 import { listEvents, parseFilters, resolveRange } from "./analytics.js";
+import { eventStore } from "./event-store.js";
 import { DAY, HOUR, h2 } from "./model.js";
+import { panelRoutes } from "./panels.js";
+import { isAccountRule } from "./policy.js";
+import { reviewAgentRoutes } from "./review-agent.js";
 
 const LIST_PREFIX = { user: "account", device: "visitor", ip: "ip" };
 const ENTITY_FIELD = { user: "account", device: "fp", ip: "ip" };
-const ENTRY_OF = { user: "account", device: "visitor", ip: "ip", cidr: "cidr" };
+const ENTRY_OF = {
+  user: "account",
+  device: "visitor",
+  ip: "ip",
+  cidr: "cidr",
+  asn: "asn",
+  country: "country",
+};
 const KIND_OF = { account: "user", visitor: "device", ip: "ip", cidr: "cidr" };
 const LIST_FIELDS = new Set(["list", "account_list"]);
 const OUTCOMES = ["allow", "challenge", "deny"];
@@ -126,6 +154,8 @@ export function accountRoutes({
   state,
   save,
   validateRules,
+  projectOf,
+  retention,
 }) {
   state.accounts ??= {
     reviews: {},
@@ -154,12 +184,27 @@ export function accountRoutes({
   for (const rule of ACCOUNT_RULES)
     if (!state.rules[ACCOUNT_KEY].some((x) => x.id === rule.id))
       state.rules[ACCOUNT_KEY].push(structuredClone(rule));
+  state.rules[ACCOUNT_KEY] = laneOrder(state.rules[ACCOUNT_KEY]);
 
   const removed = () => new Set(store.removed);
-  const all = (sk) =>
-    sk === ACCOUNT_KEY
-      ? accountData().events.filter((e) => !store.removed.includes(e.account))
-      : [];
+  const observing = (sk) => findKey(sk)?.config?.account?.mode === "observe";
+  const recordedAs = (e) =>
+    e.outcome === "challenge" && e.flags.includes("signal:credential_stuffing")
+      ? {
+          ...e,
+          outcome: "pass",
+          rule: "",
+          flags: [...e.flags, "account_observe:challenge"],
+        }
+      : e;
+  const all = (sk) => {
+    if (sk !== ACCOUNT_KEY) return [];
+    const { events } = accountData();
+    const list = store.removed.length
+      ? events.filter((e) => !store.removed.includes(e.account))
+      : events;
+    return observing(sk) ? list.map(recordedAs) : list;
+  };
   const rangeOf = (query, fallback = "7d") =>
     resolveRange(
       {
@@ -169,10 +214,24 @@ export function accountRoutes({
       },
       90,
     );
-  const within = (sk, r) =>
-    all(sk).filter((e) => e.ts >= r.from && e.ts < r.to);
+  const firstAt = (list, ts) => {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].ts < ts) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const within = (sk, r) => {
+    const list = all(sk);
+    return list.slice(firstAt(list, r.from), firstAt(list, r.to));
+  };
   const label = (id) =>
-    removed().has(id) ? null : (accountData().accounts.get(id)?.label ?? null);
+    store.removed.includes(id)
+      ? null
+      : (accountData().accounts.get(id)?.label ?? null);
   const labelsOf = (ids) =>
     Object.fromEntries(
       ids.filter((id) => label(id)).map((id) => [id, label(id)]),
@@ -194,8 +253,11 @@ export function accountRoutes({
   };
 
   const live = (i) => !i.expires || i.expires > Date.now();
-  const listsOf = (kind, value) =>
+  const projectId = (sk) => projectOf(sk)?.id ?? sk;
+  const usable = (sk, l) => !!l.source || l.project === projectId(sk);
+  const listsOf = (kind, value, sk = ACCOUNT_KEY) =>
     state.lists
+      .filter((l) => usable(sk, l))
       .filter((l) =>
         l.items.some(
           (i) => i.kind === LIST_PREFIX[kind] && i.value === value && live(i),
@@ -203,7 +265,9 @@ export function accountRoutes({
       )
       .map((l) => ({ id: l.id, name: l.name }));
   const keyList = (sk, action) =>
-    state.lists.find((l) => l.id === `${KEY_LISTS[action].prefix}${sk}`);
+    state.lists.find(
+      (l) => l.id === `${KEY_LISTS[action].prefix}${projectId(sk)}`,
+    );
   const blockState = (sk, kind, value, actions = ["block", "challenge"]) => {
     for (const action of actions) {
       const i = keyList(sk, action)?.items.find(
@@ -221,6 +285,8 @@ export function accountRoutes({
     return null;
   };
   const blockOf = (kind, value) => blockState(ACCOUNT_KEY, kind, value);
+  const markOf = (kind, value) =>
+    blockState(ACCOUNT_KEY, kind, value, ["block", "challenge", "allow"]);
   const setBlock = (sk, kind, value, next) => {
     const entry = ENTRY_OF[kind];
     for (const action of Object.keys(KEY_LISTS)) {
@@ -232,11 +298,12 @@ export function accountRoutes({
     }
     if (!next) return;
     const spec = KEY_LISTS[next.action];
-    const id = `${spec.prefix}${sk}`;
+    const id = `${spec.prefix}${projectId(sk)}`;
     if (!keyList(sk, next.action))
       state.lists.push({
         id,
-        name: `${spec.name} ${findKey(sk)?.name || sk}`,
+        project: projectId(sk),
+        name: `${spec.name} ${projectOf(sk)?.name || sk}`,
         description: spec.description,
         created: Date.now(),
         items: [],
@@ -249,14 +316,20 @@ export function accountRoutes({
           r.conditions.some((c) => LIST_FIELDS.has(c.field) && c.value === id),
       )
     )
-      state.rules[sk].unshift({
-        id: spec.rule,
-        name: spec.ruleName,
-        enabled: true,
-        match: "all",
-        conditions: [{ field: "account_list", op: "in_list", value: id }],
-        action: next.action,
-      });
+      state.rules[sk] = orderRules(
+        [
+          {
+            id: spec.rule,
+            name: spec.ruleName,
+            enabled: true,
+            match: "all",
+            conditions: [{ field: "account_list", op: "in_list", value: id }],
+            action: next.action,
+          },
+          ...state.rules[sk],
+        ],
+        isAccountRule,
+      );
     keyList(sk, next.action).items.push({
       kind: entry,
       value,
@@ -329,13 +402,20 @@ export function accountRoutes({
     return out;
   };
   const daily = (r) => (r.to - r.from > 2 * DAY ? DAY : HOUR);
-  const signalsIn = (list) => [
-    ...new Set(
-      list.flatMap((e) =>
-        e.flags.filter((f) => !f.startsWith("method:")).map(signalId),
+  const strengthOf = (id) =>
+    Math.max(
+      ...Object.values(
+        signalInfo(id.startsWith("account:") ? id : `signal:${id}`).weights,
       ),
-    ),
-  ];
+    );
+  const signalsIn = (list) =>
+    [
+      ...new Set(
+        list.flatMap((e) =>
+          e.flags.filter((f) => !f.startsWith("method:")).map(signalId),
+        ),
+      ),
+    ].sort((a, b) => strengthOf(b) - strengthOf(a));
   const latestBy = (list) =>
     list.reduce((a, b) => (b.ts > a.ts ? b : a), list[0]);
   const scoresOf = (e) =>
@@ -417,10 +497,32 @@ export function accountRoutes({
     label: label(e.account),
   });
 
-  const entityRows = (sk, kind, r) => {
+  const passing = (list, field, f) => {
+    const filters = parseFilters(f);
+    if (!filters.length) return list;
+    const groups = [
+      ...Map.groupBy(filters, (x) => `${x.neg}${x.field}`).values(),
+    ];
+    const test = (g) => (e) =>
+      matches(e, {
+        field: g[0].field,
+        op: "in",
+        value: g.map((x) => x.value),
+      });
+    const wanted = groups.filter((g) => !g[0].neg).map(test);
+    const unwanted = groups.filter((g) => g[0].neg).map(test);
+    const found = new Set(
+      list.filter((e) => wanted.every((t) => t(e))).map((e) => e[field]),
+    );
+    for (const e of list)
+      if (unwanted.some((t) => t(e))) found.delete(e[field]);
+    return list.filter((e) => found.has(e[field]));
+  };
+
+  const entityRows = (sk, kind, r, f) => {
     const field = ENTITY_FIELD[kind];
     const groups = new Map();
-    for (const e of within(sk, r)) {
+    for (const e of passing(within(sk, r), field, f)) {
       const v = e[field];
       if (!v) continue;
       if (!groups.has(v)) groups.set(v, []);
@@ -446,7 +548,10 @@ export function accountRoutes({
         succeeded: count(list, succeeded),
         latest: short(latest),
         people: [...new Set(list.map((e) => e.account))].slice(0, 3),
-        signals: signalsIn(list).slice(0, 6),
+        signals: signalsIn(list),
+        ...(kind === "ip" && {
+          kinds: accountData().ipInfo.get(v)?.kinds ?? [],
+        }),
         fresh: firstSeen.get(v) >= r.from,
       };
     });
@@ -479,7 +584,7 @@ export function accountRoutes({
       : "all";
     const needle = query.get("search")?.trim().toLowerCase();
     const list = query.get("list");
-    let rows = entityRows(sk, kind, r);
+    let rows = entityRows(sk, kind, r, query.getAll("f"));
     if (list) {
       const members =
         list === "none"
@@ -492,7 +597,7 @@ export function accountRoutes({
             );
       const listed = new Set(
         state.lists.flatMap((l) =>
-          l.items
+          (usable(sk, l) ? l.items : [])
             .filter((i) => i.kind === LIST_PREFIX[kind])
             .map((i) => i.value),
         ),
@@ -505,7 +610,7 @@ export function accountRoutes({
       rows = rows.filter(
         (row) =>
           row.v.toLowerCase().startsWith(needle) ||
-          (kind === "user" && label(row.v)?.toLowerCase().includes(needle)) ||
+          (kind === "user" && matchesLabel(label(row.v), needle)) ||
           (kind === "device" && pawName(row.v) === needle),
       );
     const sort = SORT_BY[query.get("sort")] ?? SORT_BY.last;
@@ -558,7 +663,7 @@ export function accountRoutes({
         rows: pageRows.map(({ fresh, ...row }) => ({
           ...row,
           lists: listsOf(kind, row.v),
-          block: blockOf(kind, row.v),
+          block: markOf(kind, row.v),
           ...(kind === "user" && { review: reviewOf(row.v) }),
         })),
         labels: labelsOf(people),
@@ -758,7 +863,9 @@ export function accountRoutes({
           allowed: count(list, (e) => e.outcome === "pass"),
           challenged: count(list, (e) => e.outcome === "challenge"),
           denied: count(list, (e) => e.outcome === "block"),
-          observed: 0,
+          observed: count(list, (e) =>
+            e.flags.some((f) => f.startsWith("account_observe:")),
+          ),
         },
         methods: top(logins, "method", 6, (rows) => ({
           attempts: rows.length,
@@ -831,6 +938,7 @@ export function accountRoutes({
                 browser: row.latest.browser,
                 os: row.latest.os,
                 country: list.find((e) => e.fp === row.v)?.country ?? "",
+                block: blockOf("device", row.v),
               }),
             ),
           series: series(list, r, r.bucket, {
@@ -853,9 +961,7 @@ export function accountRoutes({
       const list = pick(r.from, r.to);
       const prev = pick(r.from - (r.to - r.from), r.from);
       const stats = (rows) => {
-        const tries = rows.filter(
-          (e) => e.action.endsWith("attempt") || failed(e),
-        );
+        const tries = rows.filter((e) => e.action.endsWith("attempt"));
         return {
           attempts: tries.length,
           failed: count(rows, failed),
@@ -867,9 +973,7 @@ export function accountRoutes({
           accounts: distinct(rows, "account"),
         };
       };
-      const tries = list.filter(
-        (e) => e.action.endsWith("attempt") || failed(e),
-      );
+      const tries = list.filter((e) => e.action.endsWith("attempt"));
       const attack = list.filter((e) =>
         e.flags.includes("signal:credential_stuffing"),
       );
@@ -879,12 +983,13 @@ export function accountRoutes({
         current: stats(list),
         previous: stats(prev),
         series: series(list, r, r.bucket, {
-          attempts: (e) => e.action.endsWith("attempt") || failed(e),
+          attempts: (e) => e.action.endsWith("attempt"),
           failed,
           succeeded,
           allowed: (e) => e.action.endsWith("attempt") && e.outcome === "pass",
-          challenged: (e) => e.outcome === "challenge",
-          denied: (e) => e.outcome === "block",
+          challenged: (e) =>
+            e.action.endsWith("attempt") && e.outcome === "challenge",
+          denied: (e) => e.action.endsWith("attempt") && e.outcome === "block",
         }),
         actions: series(tries, r, r.bucket, {
           allowed: (e) => e.outcome === "pass",
@@ -904,7 +1009,7 @@ export function accountRoutes({
           }),
         ),
         signals: top(
-          list,
+          tries,
           (e) => e.flags.filter((f) => !f.startsWith("method:")),
           10,
           (rows, v) => ({
@@ -916,17 +1021,12 @@ export function accountRoutes({
         reasons: top(list.filter(failed), "reason", 8, (rows) => ({
           accounts: distinct(rows, "account"),
         })),
-        methods: top(
-          list.filter((e) => !e.action.endsWith("attempt")),
-          "method",
-          6,
-          (rows) => ({
-            attempts: rows.length,
-            succeeded: count(rows, succeeded),
-            failed: count(rows, failed),
-            accounts: distinct(rows, "account"),
-          }),
-        ).map(({ n, ...x }) => x),
+        methods: top(list, "method", 6, (rows) => ({
+          attempts: count(rows, (e) => e.action.endsWith("attempt")),
+          succeeded: count(rows, succeeded),
+          failed: count(rows, failed),
+          accounts: distinct(rows, "account"),
+        })).map(({ n, ...x }) => x),
         attack: {
           n: attack.length,
           previous: 0,
@@ -952,7 +1052,7 @@ export function accountRoutes({
       return {
         success: true,
         ready: list.length > 0,
-        mode: "enforce",
+        mode: observing(params.siteKey) ? "observe" : "enforce",
         counts: {
           bind: sv,
           bind_device: sv,
@@ -1060,23 +1160,44 @@ export function accountRoutes({
       events: page.map((e) => fullEvent(sk, e)),
     };
   };
+  const weightsOf = (n) =>
+    signalInfo(`${SIGNAL_NAMES.includes(n) ? "signal" : "account"}:${n}`);
   const factorsOf = (e, key) => {
-    const at = { risk_ato: 0, risk_abuse: 1 }[key];
-    return e.names
+    const field = { risk_ato: "takeover", risk_abuse: "abuse" }[key] ?? "bot";
+    const skip =
+      field === "bot"
+        ? new Set()
+        : covered(e.names, (n) => {
+            const { takeover, abuse } = weightsOf(n).weights;
+            return takeover > 0 || abuse > 0;
+          });
+    const factors = e.names
+      .filter((n) => !skip.has(n))
       .map((n) => {
-        const info = signalInfo(
-          `${SIGNAL_NAMES.includes(n) ? "signal" : "account"}:${n}`,
-        );
-        const weight =
-          at == null
-            ? info.weights.bot
-            : at === 0
-              ? info.weights.takeover
-              : info.weights.abuse;
-        return { flag: info.flag, weight };
+        const { flag, weights } = weightsOf(n);
+        return { flag, weight: weights[field] };
       })
       .filter((f) => f.weight > 0)
       .sort((a, b) => b.weight - a.weight);
+    const points = splitScore(
+      factors.map((f) => f.weight),
+      e.proof && field === "takeover" ? 100 : e[key],
+    );
+    return factors.map((f, i) => ({ ...f, points: points[i] }));
+  };
+  const cameFrom = (e) => {
+    if (!e.names.includes("impossible_travel")) return null;
+    const last = accountData().events.findLast(
+      (x) =>
+        x.account === e.account &&
+        x.ts < e.ts &&
+        x.country &&
+        (x.city !== e.city || x.country !== e.country) &&
+        x.action.includes(":succeeded"),
+    );
+    return last
+      ? { ts: last.ts, city: last.city, country: last.country }
+      : null;
   };
   const explainOf = (list) =>
     Object.fromEntries(
@@ -1100,6 +1221,7 @@ export function accountRoutes({
           browser: e.browser,
           os: e.os,
           proof: e.proof,
+          cameFrom: cameFrom(e),
           factors: factorsOf(e, key),
         });
         const peak = list.reduce((a, b) => (b[key] > a[key] ? b : a), list[0]);
@@ -1378,7 +1500,7 @@ export function accountRoutes({
         locations: locations(list),
         trust: trustOf(id),
         lists: listsOf("user", id),
-        block: blockOf("user", id),
+        block: markOf("user", id),
         review: reviewOf(id),
         reviewHistory: historyOf(id),
         activity: activity(list, r),
@@ -1456,7 +1578,7 @@ export function accountRoutes({
         countries: placeRows(list),
         locations: locations(list),
         lists: listsOf("device", fp),
-        block: blockOf("device", fp),
+        block: markOf("device", fp),
         activity: activity(list, r),
         events: profileEvents(sk, list, query),
       };
@@ -1508,7 +1630,7 @@ export function accountRoutes({
           countries: placeRows([]),
           locations: locations([]),
           lists: listsOf("ip", ip),
-          block: blockOf("ip", ip),
+          block: markOf("ip", ip),
           activity: activity([], r),
           events: profileEvents(sk, [], query),
         };
@@ -1552,7 +1674,7 @@ export function accountRoutes({
         countries: placeRows(list),
         locations: locations(list),
         lists: listsOf("ip", ip),
-        block: blockOf("ip", ip),
+        block: markOf("ip", ip),
         activity: activity(list, r),
         events: profileEvents(sk, list, query),
       };
@@ -1701,13 +1823,36 @@ export function accountRoutes({
       .filter(([, v]) => !v.expiresAt || v.expiresAt > Date.now())
       .map(([account]) => account);
 
+  const suggest = reviewAgentRoutes({
+    state,
+    route,
+    withKey,
+    save,
+    fail,
+    queue: (sk) => {
+      const decided = new Set(decidedIds());
+      return entityRows(sk, "user", rangeOf(new URLSearchParams("range=all")))
+        .filter((r) => peakOf(r.scores) >= THRESHOLD && !decided.has(r.v))
+        .sort((a, b) => peakOf(b.scores) - peakOf(a.scores) || b.last - a.last)
+        .map((r) => ({
+          ...r,
+          account: r.v,
+          label: label(r.v),
+          name: label(r.v),
+          domain: String(label(r.v)).split("@")[1],
+          signals: r.signals.map((s) => SIGNAL_LABELS[s] ?? s),
+          counts: { devices: r.devices, ips: r.ips, countries: r.countries },
+        }));
+    },
+  });
+
   route(
     "GET",
     "/keys/:siteKey/review",
     withKey(({ params, query }) => {
       const sk = params.siteKey;
       const r = rangeOf(query);
-      const limit = Math.min(Number(query.get("limit")) || 20, 100);
+      const limit = Math.min(Number(query.get("limit") ?? 20), 100);
       const decided = decidedIds();
       const gone = new Set([
         ...(query.get("skip") ?? "").split(",").filter(Boolean),
@@ -1747,7 +1892,8 @@ export function accountRoutes({
               ips: row.ips,
               countries: row.countries,
             },
-            signals: row.signals,
+            agent: suggest({ account: row.v }, sk),
+            signals: row.signals.slice(0, 6),
             rules: top(
               mine.filter((e) => e.rule && !MANAGED_RULES.has(e.rule)),
               "rule",
@@ -1761,7 +1907,7 @@ export function accountRoutes({
             latest: reviewEvent(latestBy(mine)),
             recent: mine.slice(-5).reverse().map(reviewEvent),
             devices: deviceRows(mine)
-              .slice(0, 4)
+              .slice(0, 7)
               .map(({ fp, browser, os, platform, n, last }) => ({
                 fp,
                 browser,
@@ -1771,7 +1917,7 @@ export function accountRoutes({
                 last,
               })),
             ips: ipRows(mine)
-              .slice(0, 4)
+              .slice(0, 7)
               .map(({ ip, country, org, n, last }) => ({
                 ip,
                 country: country ?? "",
@@ -1844,45 +1990,102 @@ export function accountRoutes({
   );
 
   const VERDICT = { block: "fraud", challenge: "suspect", allow: "legit" };
+  const decideOne = (sk, account, body) => {
+    const decision = body?.decision;
+    if (!VERDICT[decision]) return fail("Unknown decision");
+    const now = Date.now();
+    const previous = store.reviews[account] ?? null;
+    seedLog(account);
+    const before = blockState(sk, "user", account, [
+      "block",
+      "challenge",
+      "allow",
+    ]);
+    const note = String(body.note ?? "")
+      .trim()
+      .slice(0, 200);
+    const expiresAt = body.expires ? now + body.expires * 1000 : null;
+    setBlock(sk, "user", account, {
+      action: decision,
+      expiresAt,
+      note,
+    });
+    const verdict = {
+      verdict: VERDICT[decision],
+      decision,
+      by: "dashboard",
+      at: now,
+      note,
+      expiresAt,
+    };
+    store.reviews[account] = {
+      ...verdict,
+      undo: { previous, block: before },
+    };
+    logReview(account, verdict);
+    return { success: true, account, review: verdict };
+  };
+  const undoOne = (sk, account) => {
+    const current = store.reviews[account];
+    if (!current) return fail("Nothing to undo");
+    seedLog(account);
+    setBlock(sk, "user", account, current.undo?.block ?? null);
+    if (current.undo?.previous) store.reviews[account] = current.undo.previous;
+    else delete store.reviews[account];
+    logReview(account, {
+      verdict: current.undo?.previous?.verdict ?? null,
+      undo: current.verdict,
+      by: "dashboard",
+      at: Date.now(),
+    });
+    return { success: true, account };
+  };
+
+  route(
+    "POST",
+    "/keys/:siteKey/review",
+    withKey(({ params, body }) => {
+      if (!VERDICT[body?.decision]) return fail("Unknown decision");
+      const decided = body.accounts.map(({ account, note }) =>
+        decideOne(params.siteKey, account, {
+          ...body,
+          note: note ?? body.note,
+        }),
+      );
+      save();
+      return {
+        success: true,
+        decided: decided.map(({ success, ...row }) => row),
+      };
+    }),
+  );
+
+  route(
+    "POST",
+    "/keys/:siteKey/review/undo",
+    withKey(({ params, body }) => {
+      const undone = [];
+      const failed = [];
+      for (const account of body.accounts) {
+        if (!store.reviews[account]) {
+          failed.push({ account, error: "Nothing to undo" });
+          continue;
+        }
+        undoOne(params.siteKey, account);
+        undone.push({ account, review: store.reviews[account] ?? null });
+      }
+      save();
+      return { success: true, undone, failed };
+    }),
+  );
+
   route(
     "POST",
     "/keys/:siteKey/review/:account",
     withKey(({ params, body }) => {
-      const decision = body?.decision;
-      if (!VERDICT[decision]) return fail("Unknown decision");
-      const sk = params.siteKey;
-      const now = Date.now();
-      const previous = store.reviews[params.account] ?? null;
-      seedLog(params.account);
-      const before = blockState(sk, "user", params.account, [
-        "block",
-        "challenge",
-        "allow",
-      ]);
-      const note = String(body.note ?? "")
-        .trim()
-        .slice(0, 200);
-      const expiresAt = body.expires ? now + body.expires * 1000 : null;
-      setBlock(sk, "user", params.account, {
-        action: decision,
-        expiresAt,
-        note,
-      });
-      const verdict = {
-        verdict: VERDICT[decision],
-        decision,
-        by: "dashboard",
-        at: now,
-        note,
-        expiresAt,
-      };
-      store.reviews[params.account] = {
-        ...verdict,
-        undo: { previous, block: before },
-      };
-      logReview(params.account, verdict);
+      const res = decideOne(params.siteKey, params.account, body);
       save();
-      return { success: true, account: params.account, review: verdict };
+      return res;
     }),
   );
 
@@ -1890,26 +2093,154 @@ export function accountRoutes({
     "POST",
     "/keys/:siteKey/review/:account/undo",
     withKey(({ params }) => {
-      const current = store.reviews[params.account];
-      if (!current) return fail("Nothing to undo");
-      seedLog(params.account);
-      setBlock(
-        params.siteKey,
-        "user",
-        params.account,
-        current.undo?.block ?? null,
-      );
-      if (current.undo?.previous)
-        store.reviews[params.account] = current.undo.previous;
-      else delete store.reviews[params.account];
-      logReview(params.account, {
-        verdict: current.undo?.previous?.verdict ?? null,
-        undo: current.verdict,
-        by: "dashboard",
-        at: Date.now(),
-      });
+      const res = undoOne(params.siteKey, params.account);
       save();
-      return { success: true, account: params.account };
+      return res;
+    }),
+  );
+
+  route(
+    "GET",
+    "/keys/:siteKey/email-domains",
+    withKey(({ params, query }) => {
+      const r = rangeOf(query);
+      const by = query.get("by") === "ending" ? "ending" : "domain";
+      const page = Math.max(Number(query.get("page")) || 1, 1);
+      const limit = Math.min(Number(query.get("limit")) || 50, 100);
+      const sort = query.get("sort") ?? "users";
+      const needle = query
+        .get("search")
+        ?.trim()
+        .toLowerCase()
+        .replace(/^@/, "");
+      const users = Map.groupBy(
+        passing(within(params.siteKey, r), "account", query.getAll("f")),
+        (e) => e.account,
+      );
+      const groups = new Map();
+      for (const [id, events] of users) {
+        const domain = emailDomain(label(id));
+        if (!domain) continue;
+        const name = by === "ending" ? `.${domainEnding(domain)}` : domain;
+        const row = groups.get(name) ?? {
+          name,
+          users: 0,
+          signups: 0,
+          logins: 0,
+          blocked: 0,
+          last: 0,
+          ...(by === "domain" && {
+            kind: FREE_PROVIDERS.has(domain)
+              ? "free"
+              : relayDomain(domain)
+                ? "relay"
+                : null,
+          }),
+        };
+        row.users += 1;
+        row.signups += count(events, (e) => e.action === "signup:succeeded");
+        row.logins += count(events, (e) => e.action === "login:succeeded");
+        row.blocked += events.some((e) => e.outcome === "block") ? 1 : 0;
+        row.last = Math.max(row.last, latestBy(events).ts);
+        if (
+          by === "domain" &&
+          events.some((e) => e.flags.includes("signal:disposable_email_domain"))
+        )
+          row.kind = "disposable";
+        groups.set(name, row);
+      }
+      const rank = (row) =>
+        sort === "blocked" ? row.blocked / row.users : row[sort];
+      const rows = [...groups.values()]
+        .filter((row) => !needle || row.name.includes(needle))
+        .sort(
+          (a, b) =>
+            rank(b) - rank(a) ||
+            b.users - a.users ||
+            a.name.localeCompare(b.name),
+        );
+      return {
+        range: { from: r.from, to: r.to, bucket: r.bucket },
+        by,
+        page,
+        limit,
+        total: rows.length,
+        accounts: users.size,
+        truncated: false,
+        rows: rows.slice((page - 1) * limit, page * limit),
+      };
+    }),
+  );
+
+  const GROUP_FIELD = {
+    network: "asn",
+    country: "country",
+    browser: "browser",
+    os: "os",
+  };
+  const TREND = 24;
+
+  route(
+    "GET",
+    "/keys/:siteKey/user-groups",
+    withKey(({ params, query }) => {
+      const r = rangeOf(query);
+      const by = GROUP_FIELD[query.get("by")] ? query.get("by") : "network";
+      const field = GROUP_FIELD[by];
+      const page = Math.max(Number(query.get("page")) || 1, 1);
+      const limit = Math.min(Number(query.get("limit")) || 50, 100);
+      const sort = query.get("sort") ?? "users";
+      const needle = query.get("search")?.trim().toLowerCase();
+      const events = passing(
+        within(params.siteKey, r),
+        "account",
+        query.getAll("f"),
+      ).filter((e) => e[field]);
+      const slot = (r.to - r.from) / TREND;
+      const rank = (row) =>
+        sort === "blocked" ? row.blocked / row.users : row[sort];
+      const rows = [...Map.groupBy(events, (e) => String(e[field]))]
+        .map(([value, list]) => {
+          const seen = Array.from({ length: TREND }, () => new Set());
+          for (const e of list)
+            seen[Math.min(TREND - 1, Math.floor((e.ts - r.from) / slot))].add(
+              e.account,
+            );
+          return {
+            value,
+            name:
+              by === "country"
+                ? countryName(value)
+                : by === "network"
+                  ? list[0].asn_org
+                  : value,
+            users: distinct(list, "account"),
+            last: latestBy(list).ts,
+            signups: count(list, (e) => e.action === "signup:succeeded"),
+            logins: count(list, (e) => e.action === "login:succeeded"),
+            blocked: distinct(
+              list.filter((e) => e.outcome === "block"),
+              "account",
+            ),
+            trend: seen.map((s) => s.size),
+          };
+        })
+        .filter(
+          (row) =>
+            !needle ||
+            row.name.toLowerCase().includes(needle) ||
+            row.value.toLowerCase() === needle ||
+            (by === "network" && `as${row.value}` === needle),
+        )
+        .sort((a, b) => rank(b) - rank(a) || b.users - a.users);
+      return {
+        by,
+        page,
+        limit,
+        total: rows.length,
+        range: { from: r.from, to: r.to, bucket: r.bucket },
+        rows: rows.slice((page - 1) * limit, page * limit),
+      };
     }),
   );
 
@@ -1929,9 +2260,21 @@ export function accountRoutes({
         );
         const signups = count(rows, (e) => e.action === "signup:succeeded");
         const risky = count(users, (row) => peakOf(row.scores) >= THRESHOLD);
-        const infra = [...new Set(rows.map((e) => e.ip))].filter(
+        const shared = [
+          ...new Set(rows.filter((e) => e.fp === fp).map((e) => e.ip)),
+        ];
+        const infra = count(
+          shared,
           (ip) => accountData().ipInfo.get(ip)?.kinds?.length,
-        ).length;
+        );
+        const burst = Math.round(signups * 0.85);
+        const score = Math.round(
+          100 *
+            (0.2 * Math.min(1, Math.log2(accounts.size) / Math.log2(50)) +
+              (0.3 * risky + 0.2 * signups + 0.15 * (burst >= 3 ? burst : 0)) /
+                accounts.size +
+              (0.15 * infra) / shared.length),
+        );
         return {
           id: fp,
           size: accounts.size,
@@ -1953,18 +2296,19 @@ export function accountRoutes({
             pattern:
               count(users, (u) => /\d{4}/.test(label(u.v) ?? "")) > 3 ? 1 : 0,
           },
-          score: Math.max(...users.map((u) => peakOf(u.scores))),
+          score,
           risky,
           fresh: signups,
           signups,
-          burst: Math.round(signups * 0.85),
+          burst,
           infra,
           formed: rows[0].ts,
           last: latestBy(rows).ts,
-          ring: risky >= 3,
-          sample: [...accounts]
-            .slice(0, 4)
-            .map((account) => ({ account, label: label(account) })),
+          ring: accounts.size >= 5 && score >= 50,
+          sample: users
+            .toSorted((a, b) => peakOf(b.scores) - peakOf(a.scores))
+            .slice(0, 3)
+            .map(({ v: account }) => ({ account, label: label(account) })),
           _rows: rows,
           _users: users,
           _fp: fp,
@@ -1990,7 +2334,15 @@ export function accountRoutes({
         total: found.length,
         rings: count(found, (c) => c.ring),
         accounts: found.reduce((n, c) => n + c.size, 0),
-        rows: found.slice(offset, offset + limit).map(strip),
+        rows: found.slice(offset, offset + limit).map((c) => {
+          const states = c._users.map((u) => blockOf("user", u.v));
+          return {
+            ...strip(c),
+            block: states.every((b) => b?.action === "block")
+              ? states[0]
+              : null,
+          };
+        }),
         skipped: { devices: 0, ips: 0 },
         capped: false,
         truncated: 0,
@@ -2134,7 +2486,7 @@ export function accountRoutes({
         ...info,
         ...tuning(info),
         rules: ACCOUNT_RULES.filter((x) =>
-          x.conditions.some((c) => c.value === info.id),
+          ruleConditions(x).some((c) => c.value === info.id),
         ).map((x) => ({
           id: x.id,
           name: x.name,
@@ -2463,9 +2815,13 @@ export function accountRoutes({
       const range = body?.range ?? "7d";
       if (!["24h", "7d", "30d", "90d"].includes(range))
         return fail("Range must be 24h, 7d, 30d or 90d");
-      const lists = new Map(state.lists.map((l) => [l.id, l]));
+      const lists = new Map(
+        state.lists
+          .filter((l) => usable(params.siteKey, l))
+          .map((l) => [l.id, l]),
+      );
       const missing = rules.find((x) =>
-        x.conditions.some(
+        ruleConditions(x).some(
           (c) => LIST_FIELDS.has(c.field) && !lists.has(c.value),
         ),
       );
@@ -2491,7 +2847,9 @@ export function accountRoutes({
       const compile = (c) => {
         if (LIST_FIELDS.has(c.field)) {
           const items = lists.get(c.value).items.filter(live);
-          const kept = items.filter((i) => i.kind !== "email_domain");
+          const kept = items.filter(
+            (i) => !["email_domain", "origin"].includes(i.kind),
+          );
           const emails = items.length - kept.length;
           if (!kept.length && emails) return { skip: "unstored" };
           const by = {};
@@ -2597,12 +2955,11 @@ export function accountRoutes({
           if (!cmp) return { skip: "unstored" };
           return { test: (e) => !gap(e) && cmp(e[c.field]) };
         }
-        if (c.field === "account_signal") {
-          const v = String(c.value);
+        if (c.field === "account_signal" || isAccountFlag(c)) {
+          const v = c.field === "flag" ? String(c.value) : `signal:${c.value}`;
           const hit = v.endsWith("*")
-            ? (e) =>
-                e.flags.some((f) => f.startsWith(`signal:${v.slice(0, -1)}`))
-            : (e) => e.flags.includes(`signal:${v}`);
+            ? (e) => e.flags.some((f) => f.startsWith(v.slice(0, -1)))
+            : (e) => e.flags.includes(v);
           return { test: c.op === "has" ? hit : (e) => !hit(e) };
         }
         if (c.field === "account_method") {
@@ -2644,53 +3001,51 @@ export function accountRoutes({
         };
       };
       const prep = (set) =>
-        set
-          .filter((rule) =>
-            rule.conditions.some(
-              (c) =>
-                c.field.startsWith("metric:") ||
-                RULE_FIELDS[c.field]?.stage === "account",
-            ),
-          )
-          .map((rule, i) => {
-            const parts = [];
-            const skipped = [];
-            for (const c of rule.conditions) {
-              const out = compile(c);
-              for (const why of out.partial ?? [])
-                skipped.push({
-                  field: c.field,
-                  label: BACKTEST_PARTIAL[why],
-                  why,
-                  partial: true,
-                });
-              if (!out.skip) {
-                parts.push(out.test);
-                continue;
-              }
+        set.filter(isAccountRule).map((rule, i) => {
+          const skipped = [];
+          const testOf = (c) => {
+            const out = compile(c);
+            for (const why of out.partial ?? [])
               skipped.push({
                 field: c.field,
-                label: c.field.startsWith("metric:")
-                  ? `The ${c.field.slice(7).replaceAll("_", " ")} metric`
-                  : (RULE_FIELDS[c.field]?.label ?? c.field),
-                why: out.skip,
+                label: BACKTEST_PARTIAL[why],
+                why,
+                partial: true,
               });
-            }
-            return {
-              rule,
-              i,
-              test: parts.length
-                ? (e) =>
-                    rule.match === "any"
-                      ? parts.some((p) => p(e))
-                      : parts.every((p) => p(e))
-                : null,
-              skipped: skipped.map((s) => ({
-                ...s,
-                reason: BACKTEST_SKIPS[s.why],
-              })),
-            };
+            if (!out.skip) return out.test;
+            skipped.push({
+              field: c.field,
+              label: c.field.startsWith("metric:")
+                ? `The ${c.field.slice(7).replaceAll("_", " ")} metric`
+                : (RULE_FIELDS[c.field]?.label ?? c.field),
+              why: out.skip,
+            });
+            return null;
+          };
+          const hits = (match, tests) => (e) =>
+            match === "any"
+              ? tests.some((t) => t(e))
+              : tests.every((t) => t(e));
+          const parts = rule.conditions.map(testOf).filter(Boolean);
+          const main = parts.length ? hits(rule.match, parts) : null;
+          const exceptions = (rule.unless ?? []).flatMap((group) => {
+            const tests = group.conditions.map(testOf);
+            const usable = tests.filter(Boolean);
+            return usable.length &&
+              (group.match === "any" || usable.length === tests.length)
+              ? [hits(group.match, usable)]
+              : [];
           });
+          return {
+            rule,
+            i,
+            test: main && ((e) => main(e) && !exceptions.some((x) => x(e))),
+            skipped: skipped.map((s) => ({
+              ...s,
+              reason: BACKTEST_SKIPS[s.why],
+            })),
+          };
+        });
       const draftSet = prep(rules);
       const savedSet = prep(state.rules[params.siteKey] ?? []);
       const terminal = (x) =>
@@ -2905,6 +3260,15 @@ export function accountRoutes({
     }),
   );
 
+  panelRoutes({
+    state,
+    route,
+    withKey,
+    save,
+    fail,
+    gone: (id) => removed().has(id),
+  });
+
   const connectorView = () =>
     Object.keys(CONNECTORS).map((id) => {
       const c = store.connectors[id] ?? {};
@@ -3030,15 +3394,9 @@ export function accountRoutes({
     "POST",
     "/keys/:siteKey/custom-signals",
     withKey(({ body }) => {
-      const base =
-        String(body?.name ?? "")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "_")
-          .replace(/^_+|_+$/g, "")
-          .slice(0, 32) || "signal";
-      const taken = new Set(store.customSignals.map((x) => x.id));
-      let id = base;
-      for (let n = 2; taken.has(id); n++) id = `${base.slice(0, 29)}_${n}`;
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
       const signal = { ...body, id, created: Date.now() };
       store.customSignals.push(signal);
       save();
@@ -3089,7 +3447,7 @@ export function accountRoutes({
   };
   const usedBy = (sk, id) =>
     (state.rules[sk] ?? [])
-      .filter((r) => r.conditions.some((c) => c.field === `metric:${id}`))
+      .filter((r) => ruleConditions(r).some((c) => c.field === `metric:${id}`))
       .map((r) => ({ id: r.id, name: r.name, enabled: r.enabled }));
   const presentMetric = (sk, m) => ({
     ...m,
@@ -3366,6 +3724,14 @@ export function accountRoutes({
           const ip = lower.replace(/^::ffff:/, "");
           return isIp(ip) ? { kind: "ip", value: ip } : null;
         }
+        if (t.kind === "asn") {
+          const asn = lower.replace(/^as/, "");
+          return /^\d{1,10}$/.test(asn) ? { kind: "asn", value: asn } : null;
+        }
+        if (t.kind === "country")
+          return /^[a-z]{2}$/.test(lower)
+            ? { kind: "country", value: lower.toUpperCase() }
+            : null;
         return parseCidr(lower) ? { kind: "cidr", value: lower } : null;
       };
       const targets = [...(body.targets ?? [])];
@@ -3412,7 +3778,11 @@ export function accountRoutes({
       const skipped = [];
       const seen = new Set();
       for (const t of targets) {
-        if (!["user", "email", "device", "ip", "cidr"].includes(t?.kind)) {
+        if (
+          !["user", "email", "device", "ip", "cidr", "asn", "country"].includes(
+            t?.kind,
+          )
+        ) {
           skipped.push({ value: t?.value, reason: "unknown_kind" });
           continue;
         }
@@ -3466,14 +3836,13 @@ export function accountRoutes({
   );
 
   const ENTITY_OF = { account: "user", visitor: "device", ip: "ip" };
-  const isKeyList = (id) => /^(blk|chl|alw)_/.test(id);
-  const visible = (sk, id) =>
-    !isKeyList(id) ||
-    Object.values(KEY_LISTS).some((k) => id === `${k.prefix}${sk}`);
+  const isKeyList = (id) => /^(blk|chl|alw|frd)_/.test(id);
   const usage = (sk, id) => {
     const on = (rules = []) =>
       rules.filter((x) =>
-        x.conditions.some((c) => LIST_FIELDS.has(c.field) && c.value === id),
+        ruleConditions(x).some(
+          (c) => LIST_FIELDS.has(c.field) && c.value === id,
+        ),
       );
     return {
       rules: on(state.rules[sk]).map((x) => ({
@@ -3481,12 +3850,16 @@ export function accountRoutes({
         name: x.name,
         action: x.action,
         enabled: x.enabled !== false,
-        op: x.conditions.find((c) => LIST_FIELDS.has(c.field) && c.value === id)
-          .op,
+        op: ruleConditions(x).find(
+          (c) => LIST_FIELDS.has(c.field) && c.value === id,
+        ).op,
       })),
       otherKeys: count(
         Object.entries(state.rules),
-        ([key, rules]) => key !== sk && on(rules).length > 0,
+        ([key, rules]) =>
+          key !== sk &&
+          projectId(key) === projectId(sk) &&
+          on(rules).length > 0,
       ),
     };
   };
@@ -3500,12 +3873,23 @@ export function accountRoutes({
       description: l.description ?? "",
       created: l.created,
       ...(l.kind && { kind: l.kind }),
-      ...(l.id === `blk_${sk}` && { blocklist: true }),
-      ...(l.id === `chl_${sk}` && { challengelist: true }),
-      ...(l.id === `alw_${sk}` && { allowlist: true }),
+      ...(l.source
+        ? { source: l.source, refreshed: l.refreshed }
+        : { project: l.project }),
+      ...(l.id.startsWith("blk_") && { blocklist: true }),
+      ...(l.id.startsWith("chl_") && { challengelist: true }),
+      ...(l.id.startsWith("alw_") && { allowlist: true }),
       holds: l.kind ?? (most ? (ENTITY_OF[most] ?? most) : "user"),
       count: items.length,
       counts,
+      latest: items
+        .toSorted((a, b) => (b.added ?? 0) - (a.added ?? 0))
+        .slice(0, 3)
+        .map(({ kind, value }) => ({
+          kind,
+          value,
+          ...(kind === "account" && label(value) && { label: label(value) }),
+        })),
       ...usage(sk, l.id),
     };
   };
@@ -3514,9 +3898,9 @@ export function accountRoutes({
     "GET",
     "/keys/:siteKey/lists",
     withKey(({ params }) => ({
-      keys: state.keys.length || 1,
+      keys: projectOf(params.siteKey)?.keys.length || 1,
       lists: state.lists
-        .filter((l) => visible(params.siteKey, l.id))
+        .filter((l) => usable(params.siteKey, l))
         .map((l) => listHead(params.siteKey, l, l.items.filter(live)))
         .sort((a, b) => a.name.localeCompare(b.name) || a.created - b.created),
     })),
@@ -3527,9 +3911,7 @@ export function accountRoutes({
     "/keys/:siteKey/lists/:id",
     withKey(({ params, query }) => {
       const sk = params.siteKey;
-      const l = visible(sk, params.id)
-        ? state.lists.find((x) => x.id === params.id)
-        : null;
+      const l = state.lists.find((x) => x.id === params.id && usable(sk, x));
       if (!l) return fail("List not found");
       const r = rangeOf(query);
       const limit = Math.min(Number(query.get("limit")) || 50, 100);
@@ -3605,9 +3987,11 @@ export function accountRoutes({
   route(
     "GET",
     "/keys/:siteKey/entity-lists",
-    withKey(() =>
+    withKey(({ params }) =>
       state.lists
-        .filter((l) => !isKeyList(l.id) && !l.source)
+        .filter(
+          (l) => l.project === projectId(params.siteKey) && !isKeyList(l.id),
+        )
         .map((l) => {
           const items = l.items.filter(live);
           const counts = {
@@ -3616,12 +4000,13 @@ export function accountRoutes({
             ip: count(items, (i) => i.kind === "ip"),
           };
           const total = counts.user + counts.device + counts.ip;
-          if (l.items.length && !total) return null;
+          const own = Object.hasOwn(counts, l.kind) ? l.kind : null;
+          if (!total && (l.items.length || (l.kind && !own))) return null;
           return {
             id: l.id,
             name: l.name,
             kind:
-              l.kind ??
+              own ??
               (total
                 ? Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
                 : "user"),
@@ -3634,13 +4019,11 @@ export function accountRoutes({
   );
 
   const exploreValue = (e, field) =>
-    field === "type"
-      ? "account"
-      : field === "score"
-        ? e.score == null
-          ? null
-          : Math.round(e.score * 1000) / 10
-        : e[field];
+    field === "score"
+      ? e.score == null
+        ? null
+        : Math.round(e.score * 1000) / 10
+      : e[field];
   const exploreLeaf = (e, { field, op, value }) => {
     const many = (v) => (Array.isArray(v) ? v : [v]).map(String);
     if (field === "list") {
@@ -3674,6 +4057,14 @@ export function accountRoutes({
         : !!e.flags.length;
       return value === false ? !some : some;
     }
+    if (field === "bot") return (botId(e.flags) === value) === (op !== "neq");
+    if (field === "outcome" && (value === "flagged" || value === "allowed"))
+      return (
+        (e.type === "redeem" &&
+          e.outcome === "pass" &&
+          !!e.flags.length === (value === "flagged")) ===
+        (op !== "neq")
+      );
     const v = exploreValue(e, field);
     const s = v == null ? "" : String(v);
     if (op === "eq") return s === String(value);
@@ -3702,6 +4093,7 @@ export function accountRoutes({
   };
   const exploreMatch = (e, n) => {
     if (!n || n.off) return true;
+    if (n.$not) return !exploreMatch(e, n.$not);
     const kids = n.$and ?? n.$or;
     if (!kids) return exploreLeaf(e, n);
     const on = kids.filter((k) => k && !k.off);
@@ -3709,6 +4101,30 @@ export function accountRoutes({
     return n.$and
       ? on.every((k) => exploreMatch(e, k))
       : on.some((k) => exploreMatch(e, k));
+  };
+  const events = eventStore({
+    keysOf: (sk) => (projectOf(sk)?.keys ?? []).map((k) => k.siteKey),
+    retention,
+    match: exploreMatch,
+    accountRows: (sk, r) => within(sk, r).map((e) => fullEvent(sk, e)),
+  });
+  const withLists = (e) => ({
+    ...e,
+    lists: Object.entries({ account: "user", fp: "device", ip: "ip" })
+      .flatMap(([field, kind]) =>
+        e[field] ? listsOf(kind, e[field], e.site_key) : [],
+      )
+      .filter((l, i, found) => found.findIndex((x) => x.id === l.id) === i),
+  });
+  const weigh = (rows) => Math.round(rows.reduce((n, e) => n + e.weight, 0));
+  const ranked = (rows, values, limit) => {
+    const found = new Map();
+    for (const e of rows)
+      for (const v of values(e)) found.set(v, (found.get(v) ?? 0) + e.weight);
+    return [...found]
+      .map(([v, n]) => ({ v, n: Math.round(n) }))
+      .sort((a, b) => b.n - a.n)
+      .slice(0, limit);
   };
   const latestScore = (rows, key) => {
     const hit = rows
@@ -3721,7 +4137,7 @@ export function accountRoutes({
     "GET",
     "/keys/:siteKey/explore/schema",
     withKey(({ params }) => {
-      const lists = state.lists.filter((l) => visible(params.siteKey, l.id));
+      const lists = state.lists.filter((l) => usable(params.siteKey, l));
       const customs = store.customSignals;
       return {
         fields: Object.entries(EXPLORE_FIELDS).map(([id, def]) => ({
@@ -3762,21 +4178,20 @@ export function accountRoutes({
           ? { range: body.range }
           : { from: body.range?.from, to: body.range?.to };
       const r = resolveRange(span, 90);
-      const list = within(sk, r)
-        .filter((e) => exploreMatch(e, body.filters))
-        .sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
+      const list = events.gather(sk, body.range ?? "7d", body.filters);
       const pageSize = body.pageSize ?? 50;
       const page = body.page ?? 0;
       const groupBy =
         body.groupBy && body.groupBy !== "none" ? body.groupBy : null;
+      if (body.chart === null) return fail("chart can't be null");
       const chart =
-        body.chart === false || body.chart === null
+        body.chart === false
           ? "none"
           : typeof body.chart === "string"
             ? body.chart
             : "series";
       const totals = {
-        events: list.length,
+        events: weigh(list),
         users: distinct(list, "account"),
         devices: distinct(list, "fp"),
         ips: distinct(list, "ip"),
@@ -3795,14 +4210,14 @@ export function accountRoutes({
           const o = Object.fromEntries(
             ["pass", "fail", "block", "limit", "challenge"].map((k) => [
               k,
-              count(rows, (e) => e.outcome === k),
+              weigh(rows.filter((e) => e.outcome === k)),
             ]),
           );
           const lead = Object.entries(o).sort((a, b) => b[1] - a[1])[0];
           const first = rows.at(-1);
           return {
             value: v,
-            events: rows.length,
+            events: weigh(rows),
             users: distinct(rows, "account"),
             devices: distinct(rows, "fp"),
             ips: distinct(rows, "ip"),
@@ -3834,10 +4249,10 @@ export function accountRoutes({
         out.total = rows.length;
         out.rows = rows.slice(page * pageSize, (page + 1) * pageSize);
       } else {
-        out.total = list.length;
+        out.total = weigh(list);
         out.rows = list
           .slice(page * pageSize, (page + 1) * pageSize)
-          .map((e) => fullEvent(sk, e));
+          .map(({ weight, spot, ...e }) => withLists(e));
       }
       if (chart === "series") {
         const field = body.split?.field;
@@ -3848,7 +4263,7 @@ export function accountRoutes({
               ? e.flags.filter((f) => f.startsWith("signal:"))
               : [e[field]].filter((v) => v != null && v !== "");
         const keys = field
-          ? top(list, values, Math.min(10, body.split.limit || 5)).map(
+          ? ranked(list, values, Math.min(10, body.split.limit || 5)).map(
               (x) => x.v,
             )
           : [];
@@ -3857,17 +4272,24 @@ export function accountRoutes({
         for (let t = start; t < r.to && points.length < 2000; t += r.bucket)
           points.push({ b: t, n: 0, parts: {}, other: 0 });
         for (const e of list) {
-          const p = points[Math.floor((e.ts - start) / r.bucket)];
+          const p = points[Math.floor(((e.spot ?? e.ts) - start) / r.bucket)];
           if (!p) continue;
-          p.n++;
+          p.n += e.weight;
           if (!field) continue;
           let hit = false;
           for (const v of values(e))
             if (keys.includes(v)) {
-              p.parts[v] = (p.parts[v] ?? 0) + 1;
+              p.parts[v] = (p.parts[v] ?? 0) + e.weight;
               hit = true;
             }
-          if (!hit && field !== "flag" && field !== "signal") p.other++;
+          if (!hit && field !== "flag" && field !== "signal")
+            p.other += e.weight;
+        }
+        for (const p of points) {
+          p.n = Math.round(p.n);
+          p.other = Math.round(p.other);
+          for (const v of Object.keys(p.parts))
+            p.parts[v] = Math.round(p.parts[v]);
         }
         out.series = { bucket: r.bucket, keys, points };
       }
@@ -3878,8 +4300,8 @@ export function accountRoutes({
             ? e.flags
             : field === "signal"
               ? e.flags.filter((f) => f.startsWith("signal:"))
-              : e[field];
-        const rows = top(list, values, 12).map((x) => ({
+              : [e[field]].filter((v) => v != null && v !== "");
+        const rows = ranked(list, values, 12).map((x) => ({
           value: x.v,
           n: x.n,
         }));
@@ -3890,13 +4312,17 @@ export function accountRoutes({
           other:
             field === "flag" || field === "signal"
               ? 0
-              : Math.max(0, list.length - rows.reduce((a, x) => a + x.n, 0)),
+              : Math.max(0, weigh(list) - rows.reduce((a, x) => a + x.n, 0)),
         };
       }
       if (chart === "geo")
         out.chart = {
           kind: "geo",
-          countries: top(list, "country", 300).map((x) => ({
+          countries: ranked(
+            list,
+            (e) => (e.country ? [e.country] : []),
+            300,
+          ).map((x) => ({
             v: x.v,
             n: x.n,
           })),
@@ -3914,7 +4340,8 @@ export function accountRoutes({
           const parts = Object.fromEntries(
             zone.formatToParts(new Date(e.ts)).map((x) => [x.type, x.value]),
           );
-          cells[days.indexOf(parts.weekday) * 24 + (Number(parts.hour) % 24)]++;
+          cells[days.indexOf(parts.weekday) * 24 + (Number(parts.hour) % 24)] +=
+            Math.round(e.weight);
         }
         out.chart = {
           kind: "heatmap",
@@ -3932,6 +4359,8 @@ export function accountRoutes({
   );
 
   return {
+    events,
+    withLists,
     eventDetail: (sk, id) => {
       const list = all(sk);
       const e = list.find((x) => x.id === id);

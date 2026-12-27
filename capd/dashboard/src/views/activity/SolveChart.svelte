@@ -22,6 +22,7 @@ const span = $derived.by(() => {
 
 const bins = $derived.by(() => {
   const out = Array.from({ length: span.hi - span.lo }, (_, i) => ({
+    k: span.lo + i,
     from: edge(span.lo + i),
     to: edge(span.lo + i + 1),
     pass: 0,
@@ -53,47 +54,23 @@ const ticks = $derived(
   })),
 );
 
-const stats = $derived.by(() => {
+const median = $derived.by(() => {
   const sorted = [...solve.rows].sort((a, b) => a.b - b.b);
   const total = sorted.reduce((a, r) => a + r.n, 0);
-  if (!total) return null;
-  const quantile = (q) => {
-    let seen = 0;
-    for (const r of sorted) {
-      seen += r.n;
-      if (seen >= total * q) return ms(r);
-    }
-    return ms(sorted.at(-1));
-  };
-  const p10 = quantile(0.1);
-  let fast = 0;
-  let bad = 0;
+  let seen = 0;
   for (const r of sorted) {
-    if (ms(r) > p10) break;
-    fast += r.n;
-    bad += r.flagged + (r.outcome === "block" ? r.n : 0);
+    seen += r.n;
+    if (seen >= total / 2) return ms(r);
   }
-  const share = (n, d) => Math.round((n / d) * 100);
-  return {
-    median: quantile(0.5),
-    p10,
-    fastBad: share(bad, fast),
-    allBad: share(
-      sorted.reduce(
-        (a, r) => a + r.flagged + (r.outcome === "block" ? r.n : 0),
-        0,
-      ),
-      total,
-    ),
-  };
+  return null;
 });
 </script>
 
 {#snippet marks()}
-  {#if stats}
-    {@const x = Math.min(1, Math.max(0, at(stats.median)))}
-    <div data-bone="ignore" class="pointer-events-none absolute inset-y-0 z-10 border-s border-dashed border-foreground/35" style:left="{x * 100}%">
-      <span class="absolute -top-4 rounded-[4px] px-1 text-[11px] leading-4 whitespace-nowrap text-muted-foreground tabular-nums {x > 0.75 ? 'end-1' : 'start-1'}">Median {latency(stats.median)}</span>
+  {#if median != null}
+    {@const x = Math.min(1, Math.max(0, at(median)))}
+    <div class="pointer-events-none absolute inset-0 z-10 border-s border-dashed border-foreground/35" style:translate="{x * 100}% 0">
+      <span class="absolute start-0 -top-4 rounded-[4px] px-1 text-[11px] leading-4 whitespace-nowrap text-muted-foreground tabular-nums {x > 0.75 ? '-translate-x-full -ms-1' : 'ms-1'}">Median {latency(median)}</span>
     </div>
   {/if}
 {/snippet}
@@ -107,20 +84,3 @@ const stats = $derived.by(() => {
   {ticks}
   empty="No solves in this period"
 />
-
-{#if stats}
-  <dl class="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4 text-sm">
-    <div class="flex min-w-0 flex-col gap-0.5">
-      <dt class="truncate text-xs text-muted-foreground">Fastest 10%</dt>
-      <dd class="font-medium tabular-nums">{latency(stats.p10)}</dd>
-    </div>
-    <div class="flex min-w-0 flex-col gap-0.5" title="Share of the fastest 10% that were flagged or blocked">
-      <dt class="truncate text-xs text-muted-foreground">Of those flagged</dt>
-      <dd class="font-medium tabular-nums {stats.fastBad > stats.allBad * 1.5 ? 'text-warning-ink' : ''}">{stats.fastBad}%</dd>
-    </div>
-    <div class="flex min-w-0 flex-col gap-0.5" title="Share of all solves that were flagged or blocked">
-      <dt class="truncate text-xs text-muted-foreground">Flagged overall</dt>
-      <dd class="font-medium tabular-nums">{stats.allBad}%</dd>
-    </div>
-  </dl>
-{/if}

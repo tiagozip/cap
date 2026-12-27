@@ -1,19 +1,37 @@
 <script>
-import { Button, Dialog, Row } from "../../components/cap/index.js";
+import { flagName } from "../../../../src/flags.js";
+import { Button, Dialog, Icon, Row } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { refreshSettings } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
+import Unfold from "../settings-c/Unfold.svelte";
 
 let { onapplied } = $props();
 
 const onOff = (v) => (v ? "On" : "Off");
 const orNone = (v) => v || "Not set";
-const IP_MODES = { full: "Full", truncate: "Shortened", none: "Don't keep" };
+const IP_MODES = {
+  full: "Keep in full",
+  truncate: "Shorten right away",
+  none: "Don't keep",
+};
 const INTERVALS = {
   daily: "Every day",
   "4d": "Every 4 days",
   weekly: "Every week",
   monthly: "Every month",
+};
+
+const PROXY_MODES = {
+  off: "Off",
+  allow: "Proxy or admin key",
+  require: "Proxy only",
+};
+const BACKGROUNDS = {
+  default: "Default",
+  color: "Color",
+  image: "Image",
+  flag: "Pride flag",
 };
 
 const GROUPS = {
@@ -24,6 +42,9 @@ const GROUPS = {
   analytics: "/settings/analytics",
   assets: "/settings/assets",
   updateCheck: "/settings/update-check",
+  server: "/settings/server",
+  proxyAuth: "/settings/proxy-auth",
+  loginBackground: "/settings/login-background",
 };
 
 const FIELDS = [
@@ -60,23 +81,52 @@ const FIELDS = [
   [
     "analytics",
     "anonymizeDays",
-    "Anonymize IP addresses after",
+    "Shorten IP addresses after",
     (v) => (v ? `${v} day${v === 1 ? "" : "s"}` : "Never"),
   ],
   ["analytics", "logChallenges", "Record every challenge shown", onOff],
   ["assets", "enabled", "Serve widget files from this server", onOff],
+  ["assets", "autoUpdate", "Update widget files automatically", onOff],
   ["assets", "widget", "Widget version", String],
   ["assets", "wasm", "WebAssembly version", String],
   ["updateCheck", "enabled", "Check for updates", onOff],
-  ["updateCheck", "sidebar", "Show update notices in the sidebar", onOff],
-  ["updateCheck", "interval", "How often", (v) => INTERVALS[v] ?? v],
+  ["updateCheck", "sidebar", "Show notices in the sidebar", onOff],
+  ["updateCheck", "errorReports", "Send crash reports", onOff],
+  [
+    "updateCheck",
+    "interval",
+    "How often to check for updates",
+    (v) => INTERVALS[v] ?? v,
+  ],
+  [
+    "server",
+    "webBotAuthHosts",
+    "Hostnames for signed AI agents",
+    (v) => (v?.length ? v.join("\n") : "None"),
+  ],
+  [
+    "server",
+    "webhookAllowPrivate",
+    "Let webhooks and feeds reach private addresses",
+    onOff,
+  ],
+  ["server", "duckdbMemoryLimit", "DuckDB memory", String],
+  ["server", "duckdbThreads", "DuckDB threads", String],
+  ["proxyAuth", "mode", "Proxy sign-in", (v) => PROXY_MODES[v] ?? v],
+  ["proxyAuth", "header", "Proxy sign-in header", String],
+  ["loginBackground", "mode", "Sign-in background", (v) => BACKGROUNDS[v] ?? v],
+  ["loginBackground", "color", "Sign-in background color", orNone],
+  ["loginBackground", "flag", "Sign-in flag", (v) => flagName(v) ?? orNone(v)],
 ];
 
 let busy = $state("");
 let file = $state(null);
 let plan = $state(null);
 let applying = $state(false);
+let problem = $state("");
 let open = $state(false);
+let exported = $state(false);
+let exportTimer;
 let picker = $state(null);
 
 const pick = (source, keys) =>
@@ -86,8 +136,18 @@ const fieldsOf = (group) =>
   FIELDS.filter(([g]) => g === group).map(([, k]) => k);
 
 const current = async () => {
-  const [ratelimit, cors, filtering, headers, analytics, assets, updateCheck] =
-    await Promise.all(Object.values(GROUPS).map((p) => api("GET", p)));
+  const [
+    ratelimit,
+    cors,
+    filtering,
+    headers,
+    analytics,
+    assets,
+    updateCheck,
+    server,
+    proxyAuth,
+    loginBackground,
+  ] = await Promise.all(Object.values(GROUPS).map((p) => api("GET", p)));
   const ok = (r) => (r && !r.error ? r : null);
   return {
     ratelimit: pick(ok(ratelimit), fieldsOf("ratelimit")),
@@ -96,16 +156,28 @@ const current = async () => {
     headers: pick(ok(headers), fieldsOf("headers")),
     analytics: pick(ok(analytics)?.settings, fieldsOf("analytics")),
     assets: pick(ok(assets)?.builtWith && assets, fieldsOf("assets")),
-    updateCheck: ok(updateCheck)?.lockedByEnv
-      ? null
-      : pick(ok(updateCheck)?.report && updateCheck, fieldsOf("updateCheck")),
+    updateCheck: pick(
+      ok(updateCheck)?.report && updateCheck,
+      fieldsOf("updateCheck").filter(
+        (k) =>
+          !(k === "enabled" && updateCheck.lockedByEnv) &&
+          !(k === "errorReports" && updateCheck.errorReportsLockedByEnv),
+      ),
+    ),
+    server: pick(ok(server), fieldsOf("server")),
+    proxyAuth: pick(ok(proxyAuth), fieldsOf("proxyAuth")),
+    loginBackground: ok(loginBackground) && {
+      mode: loginBackground.mode,
+      color: loginBackground.color ?? "",
+      flag: loginBackground.flag ?? "",
+    },
   };
 };
 
 const exportFile = async () => {
   busy = "export";
   const settings = Object.fromEntries(
-    Object.entries(await current()).filter(([, v]) => v),
+    Object.entries(await current()).filter(([, v]) => v && v.mode !== "image"),
   );
   busy = "";
   const blob = new Blob(
@@ -119,6 +191,11 @@ const exportFile = async () => {
   a.download = `cap-settings-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  exported = true;
+  clearTimeout(exportTimer);
+  exportTimer = setTimeout(() => {
+    exported = false;
+  }, 1600);
 };
 
 const sameType = (a, b) =>
@@ -162,37 +239,52 @@ const readFile = async (e) => {
   }
   file = f.name;
   plan = { changes, groups };
+  problem = "";
   open = true;
 };
 
 const apply = async () => {
   applying = true;
-  const failed = [];
+  problem = "";
+  const failed = {};
   for (const [group, body] of Object.entries(plan.groups)) {
     const payload =
       group === "cors"
         ? { origins: body.origins?.length ? body.origins : null }
         : body;
     const r = await api("PUT", GROUPS[group], payload);
-    if (!r?.success) failed.push(r?.error || group);
+    if (!r?.success) failed[group] = r?.error || "Couldn't reach the server.";
   }
   applying = false;
   await refreshSettings();
-  const count = plan.changes.length;
-  open = false;
-  onapplied?.();
-  if (failed.length) {
-    toast(`Some settings didn't import: ${failed[0]}`, "error");
+  const left = plan.changes.filter((c) => c.group in failed);
+  const count = plan.changes.length - left.length;
+  if (count) onapplied?.();
+  if (left.length) {
+    plan = {
+      changes: left,
+      groups: Object.fromEntries(
+        Object.entries(plan.groups).filter(([g]) => g in failed),
+      ),
+    };
+    problem = `Couldn't import ${left.length === 1 ? "this setting" : "these settings"}: ${Object.values(failed)[0]}`;
     return;
   }
+  open = false;
   toast(count === 1 ? "Imported 1 setting" : `Imported ${count} settings`);
 };
 </script>
 
 <Row label="Settings file" help="Secrets won't get exported.">
   <div class="flex flex-wrap items-center gap-2">
-    <Button disabled={busy === "export"} onclick={exportFile}>{busy === "export" ? "Exporting" : "Export"}</Button>
-    <Button disabled={busy === "import"} onclick={() => picker?.click()}>{busy === "import" ? "Reading" : "Import"}</Button>
+    <Button size="sm" loading={busy === "export"} onclick={exportFile}>
+      <span class="grid place-items-center">
+        <span class="tr-face" data-off={exported || undefined}>Export</span>
+        <span class="tr-face flex text-success-ink" data-off={!exported || undefined}><Icon name="check" size={16} /></span>
+      </span>
+      <span class="sr-only" role="status">{exported ? "Exported" : ""}</span>
+    </Button>
+    <Button size="sm" loading={busy === "import"} onclick={() => picker?.click()}>Import</Button>
     <input bind:this={picker} type="file" accept="application/json,.json" class="hidden" tabindex="-1" aria-hidden="true" onchange={readFile} />
   </div>
 </Row>
@@ -201,38 +293,52 @@ const apply = async () => {
   <Dialog
     bind:open
     title="Import settings"
-    description="{plan.changes.length === 1 ? '1 setting' : `${plan.changes.length} settings`} in {file} differ from this server."
+    description="{plan.changes.length === 1 ? '1 setting' : `${plan.changes.length} settings`} in {file} {plan.changes.length === 1 ? 'differs' : 'differ'} from this server."
     size="md"
-    onclose={() => {
-      plan = null;
-      open = false;
-    }}
   >
-    <div class="overflow-hidden rounded-lg border border-border">
-      <table class="w-full table-fixed text-sm">
-        <thead class="bg-muted/50 text-start text-muted-foreground">
+    <table class="w-full table-fixed text-sm">
+      <thead class="text-xs text-muted-foreground">
+        <tr class="border-b border-border">
+          <th class="w-[42%] pe-4 pb-2 text-start font-medium">Setting</th>
+          <th class="w-[23%] pe-4 pb-2 text-start font-medium">Now</th>
+          <th class="pb-2 text-start font-medium">From file</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        {#each plan.changes as c (`${c.group}.${c.key}`)}
           <tr>
-            <th class="w-[38%] px-3 py-2 text-start font-medium">Setting</th>
-            <th class="px-3 py-2 text-start font-medium">Now</th>
-            <th class="px-3 py-2 text-start font-medium">From file</th>
+            <td class="py-2.5 pe-4 align-top text-pretty">{c.label}</td>
+            <td class="py-2.5 pe-4 align-top text-muted-foreground tabular-nums whitespace-pre-line [overflow-wrap:anywhere]">{c.now}</td>
+            <td class="py-2.5 align-top font-medium tabular-nums whitespace-pre-line [overflow-wrap:anywhere]">{c.next}</td>
           </tr>
-        </thead>
-        <tbody class="divide-y divide-border">
-          {#each plan.changes as c (`${c.group}.${c.key}`)}
-            <tr>
-              <td class="px-3 py-2 align-top">{c.label}</td>
-              <td class="px-3 py-2 align-top text-muted-foreground tabular-nums whitespace-pre-line [overflow-wrap:anywhere]">{c.now}</td>
-              <td class="px-3 py-2 align-top font-medium tabular-nums whitespace-pre-line [overflow-wrap:anywhere]">{c.next}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+        {/each}
+      </tbody>
+    </table>
+    <Unfold open={!!problem}><p class="pt-3 text-sm text-pretty text-destructive" role="alert">{problem}</p></Unfold>
     {#snippet footer()}
       <Button onclick={() => (open = false)}>Cancel</Button>
-      <Button variant="primary" disabled={applying} onclick={apply}>
-        {applying ? "Importing" : plan.changes.length === 1 ? "Import 1 setting" : `Import ${plan.changes.length} settings`}
+      <Button variant="primary" loading={applying} onclick={apply}>
+        {plan.changes.length === 1 ? "Import 1 setting" : `Import ${plan.changes.length} settings`}
       </Button>
     {/snippet}
   </Dialog>
 {/if}
+
+<style>
+  .tr-face {
+    grid-area: 1 / 1;
+  }
+
+  .tr-face[data-off] {
+    opacity: 0;
+    scale: 0.6;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tr-face {
+      transition:
+        opacity 150ms var(--ease-out),
+        scale 250ms var(--spring);
+    }
+  }
+</style>

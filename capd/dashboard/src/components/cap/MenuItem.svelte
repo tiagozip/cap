@@ -18,7 +18,7 @@ const variant = $derived(danger ? "destructive" : "default");
 {#snippet body()}
   {#if icon}<Icon name={icon} size={16} class={danger ? "" : "text-muted-foreground"} />{:else if inset}<span class="size-4 shrink-0" aria-hidden="true"></span>{/if}
   <span class="min-w-0 flex-1">{@render children()}</span>
-  {#if hint}<span class="text-xs text-muted-foreground">{hint}</span>{/if}
+  {#if hint}<span class="shrink-0 ps-4 text-xs text-muted-foreground tabular-nums">{hint}</span>{/if}
 {/snippet}
 
 {#if href}

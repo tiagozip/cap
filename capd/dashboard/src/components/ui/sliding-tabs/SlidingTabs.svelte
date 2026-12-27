@@ -1,5 +1,5 @@
 <script>
-import { tick } from "svelte";
+import { untrack } from "svelte";
 import { cn } from "../../../lib/utils.js";
 
 let {
@@ -8,7 +8,6 @@ let {
   onChange,
   indicator = "pill",
   flat = false,
-  icons = "active",
   class: className,
   pillClass,
   tabClass,
@@ -16,98 +15,54 @@ let {
   label,
 } = $props();
 
-const raised = $derived(indicator === "pill" && !flat);
+const underline = $derived(indicator === "underline");
+const raised = $derived(!underline && !flat);
 let root = $state(null);
 const tabEls = $state({});
-const labelEls = $state({});
-const iconEls = $state({});
-let box = $state(null);
-let spans = $state({});
-let iconWidths = $state({});
 
-const showsIcon = (tab) => !!tab.icon && (icons === "all" || tab.id === value);
-
-const measure = () => {
-  const active = tabEls[value];
-  if (!root || !active) return;
-  const slots = [...root.querySelectorAll('[data-slot="sliding-tabs-icon"]')];
-  const from = slots.map((slot) => slot.style.width);
-  const settled = slots.map((slot) => getComputedStyle(slot).width);
-  for (const slot of slots) slot.style.transition = "none";
-  box = {
-    x: active.offsetLeft,
-    width: active.offsetWidth,
-    y: active.offsetTop,
-    height: active.offsetHeight,
-  };
-  const next = {};
-  for (const tab of tabs) {
-    const button = tabEls[tab.id];
-    const label = labelEls[tab.id];
-    if (button && label)
-      next[tab.id] = {
-        left: button.offsetLeft + label.offsetLeft,
-        width: label.offsetWidth,
-      };
+let face = $state(null);
+let placed = false;
+let at = "";
+const place = (slide) => {
+  const tab = tabEls[value];
+  if (!face || !tab?.offsetWidth) return;
+  const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = tab;
+  const spot = underline
+    ? [offsetLeft, offsetTop + offsetHeight - 2, offsetWidth, 2]
+    : [offsetLeft + 1, offsetTop + 1, offsetWidth - 2, offsetHeight - 2];
+  if (spot.join() === at) return;
+  at = spot.join();
+  if (!slide || !placed) {
+    face.style.transitionProperty = "none";
+    requestAnimationFrame(() => {
+      if (face) face.style.transitionProperty = "";
+    });
   }
-  spans = next;
-  for (const [index, slot] of slots.entries())
-    slot.style.width = settled[index] ?? "";
-  void root.offsetWidth;
-  for (const [index, slot] of slots.entries()) {
-    slot.style.transition = "";
-    slot.style.width = from[index] ?? "";
-  }
+  placed = true;
+  Object.assign(face.style, {
+    translate: `${spot[0]}px ${spot[1]}px`,
+    width: `${spot[2]}px`,
+    height: `${spot[3]}px`,
+  });
 };
 
 $effect(() => {
-  tabs;
-  let last = "";
-  const read = () => {
-    const next = {};
-    for (const tab of tabs) {
-      const icon = iconEls[tab.id];
-      if (icon) next[tab.id] = icon.offsetWidth;
-    }
-    const key = JSON.stringify(next);
-    if (key === last) return;
-    last = key;
-    iconWidths = next;
-  };
-  read();
-  const ro = new ResizeObserver(read);
-  for (const tab of tabs) if (iconEls[tab.id]) ro.observe(iconEls[tab.id]);
-  return () => ro.disconnect();
-});
-
-$effect(() => {
   value;
-  indicator;
-  icons;
-  iconWidths;
-  tick().then(measure);
-  let cancelled = false;
-  document.fonts.ready.then(() => {
-    if (!cancelled) measure();
-  });
-  return () => {
-    cancelled = true;
-  };
+  if (placed) untrack(() => place(true));
 });
 
 $effect(() => {
-  if (!root) return;
-  let frame;
-  const ro = new ResizeObserver(() => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(measure);
-  });
-  ro.observe(root);
-  return () => {
-    cancelAnimationFrame(frame);
-    ro.disconnect();
-  };
+  if (!face) return;
+  const watch = new ResizeObserver(() => place(false));
+  watch.observe(root);
+  for (const { id } of tabs) if (tabEls[id]) watch.observe(tabEls[id]);
+  return () => watch.disconnect();
 });
+
+const pick = (id) => {
+  value = id;
+  onChange?.(id);
+};
 
 const step = (event, from) => {
   const ids = tabs.map((tab) => tab.id);
@@ -122,107 +77,48 @@ const step = (event, from) => {
   if (to == null || to === from) return;
   event.preventDefault();
   tabEls[to]?.focus();
-  value = to;
-  onChange?.(to);
-};
-
-const pill = $derived(
-  box === null
-    ? null
-    : indicator === "underline"
-      ? { x: box.x, width: box.width, top: box.y + box.height - 2, height: 2 }
-      : {
-          x: box.x + 1,
-          width: box.width - 2,
-          top: box.y + 1,
-          height: box.height - 2,
-        },
-);
-
-const clip = (id) => {
-  const span = spans[id];
-  if (!pill || !span) return undefined;
-  return `inset(0 ${span.left + span.width - (pill.x + pill.width)}px 0 ${pill.x - span.left}px)`;
+  pick(to);
 };
 </script>
 
-{#snippet iconSlot(tab, measured)}
-  {#if tab.icon}
-    <span
-      data-slot="sliding-tabs-icon"
-      data-shown={showsIcon(tab) || undefined}
-      class="sliding-tab-icon-slot flex justify-end"
-      style:width={`${showsIcon(tab) ? (iconWidths[tab.id] ?? 0) : 0}px`}
-    >
-      {#if measured}
-        <span bind:this={iconEls[tab.id]} class="pointer-events-none flex w-max shrink-0 items-center pe-1.5">
-          <span aria-hidden="true" class="sliding-tab-icon flex">{@render tab.icon()}</span>
-        </span>
-      {:else}
-        <span class="pointer-events-none flex w-max shrink-0 items-center pe-1.5">
-          <span aria-hidden="true" class="sliding-tab-icon flex">{@render tab.icon()}</span>
-        </span>
-      {/if}
-    </span>
-  {/if}
-{/snippet}
-
-{#snippet labelText(tab)}
-  {#if typeof tab.label === "function"}{@render tab.label(tab)}{:else}{tab.label}{/if}
-{/snippet}
-
-<div bind:this={root} role={label ? "group" : undefined} aria-label={label} class={cn("relative inline-flex", indicator === "pill" && "rounded-full", className)}>
-  {#if pill}
-    <span
-      class={cn(
-        "sliding-tab-pill pointer-events-none absolute left-0 rounded-full",
-        raised ? "sliding-tab-face" : indicator === "pill" && "bg-foreground shadow-sm",
-        pillClass,
-      )}
-      style:transform={`translateX(${pill.x}px)`}
-      style:width={`${pill.width}px`}
-      style:top={`${pill.top}px`}
-      style:height={`${pill.height}px`}
-    ></span>
-  {/if}
+<div bind:this={root} role={label ? "group" : undefined} aria-label={label} class={cn("relative inline-flex", !underline && "rounded-lg", className)}>
+  <span
+    bind:this={face}
+    aria-hidden="true"
+    data-slot="sliding-tabs-indicator"
+    class={cn(
+      "pointer-events-none absolute left-0 top-0 transition-[translate,width,height] duration-(--tabs-duration) ease-(--tabs-ease) motion-reduce:transition-none",
+      underline ? "rounded-full" : "rounded-md",
+      raised ? "sliding-tab-face" : "bg-foreground",
+      pillClass,
+    )}
+  ></span>
   {#each tabs as tab (tab.id)}
+    {@const current = tab.id === value}
     <button
       bind:this={tabEls[tab.id]}
       type="button"
       data-slot="sliding-tabs-item"
-      data-tip={tab.tip}
-      data-current={tab.id === value || undefined}
-      aria-pressed={tab.id === value}
-      onclick={() => {
-        value = tab.id;
-        onChange?.(tab.id);
-      }}
+      data-current={current || undefined}
+      data-underline={underline || undefined}
+      aria-pressed={current}
+      onclick={() => pick(tab.id)}
       onkeydown={(event) => step(event, tab.id)}
       class={cn(
-        "relative z-10 flex-none cursor-pointer rounded-full whitespace-nowrap text-muted-foreground transition-[transform,color,box-shadow] duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:not-data-current:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100",
+        "trail group relative z-10 flex-none cursor-pointer rounded-md whitespace-nowrap text-muted-foreground [@media(hover:hover)]:hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         raised && "text-foreground/80 dark:text-muted-foreground",
+        !underline && !current && "[@media(hover:hover)]:hover:bg-nav-hover",
         tabClass,
+        current && (activeTabClass ?? (raised || underline ? "text-foreground" : "text-background hover:text-background")),
       )}
     >
-      <span class="relative grid" bind:this={labelEls[tab.id]}>
-        <span class={cn("col-start-1 row-start-1", tab.icon && "flex items-center")}>
-          {@render iconSlot(tab, true)}
-          {@render labelText(tab)}
-        </span>
-        {#if pill}
-          <span
-            aria-hidden="true"
-            class={cn(
-              "sliding-tab-active-label pointer-events-none col-start-1 row-start-1",
-              tab.icon && "flex items-center",
-              activeTabClass ?? (raised ? "text-foreground" : indicator === "pill" ? "text-background" : "text-foreground"),
-            )}
-            style:clip-path={clip(tab.id)}
-          >
-            {@render iconSlot(tab, false)}
-            {@render labelText(tab)}
-          </span>
-        {/if}
+      {#if import.meta.env.SSR && current && !underline}<span aria-hidden="true" class={cn("absolute inset-px -z-10 rounded-md", raised ? "sliding-tab-face" : "bg-foreground", pillClass)}></span>{/if}
+      {#if import.meta.env.SSR && current && underline}
+        <span aria-hidden="true" data-slot="sliding-tabs-indicator" class={cn("pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-0.5 rounded-full", pillClass)}></span>
+      {/if}
+      <span class={cn("flex items-center", underline && "trail -mx-1.5 rounded-md px-1.5 py-1", underline && !current && "[@media(hover:hover)]:group-hover:bg-nav-hover")}>
+        {#if tab.icon}<span aria-hidden="true" class="flex shrink-0 pe-1.5">{@render tab.icon()}</span>{/if}
+        {#if typeof tab.label === "function"}{@render tab.label(tab)}{:else}{tab.label}{/if}
       </span>
     </button>
   {/each}

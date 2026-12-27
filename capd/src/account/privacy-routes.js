@@ -82,9 +82,9 @@ export const privacyRoutes = new Elysia({
     },
     {
       detail: {
-        summary: "Delete all account data for a key",
+        summary: "Delete all account data in a project",
         description:
-          "Deletes every account's counters, profiles, history and account events on this key. Captcha events stay.",
+          "Deletes the counters, profiles, history and account events of every account in the key's project, for all of its keys. Captcha events stay.",
       },
     },
   );

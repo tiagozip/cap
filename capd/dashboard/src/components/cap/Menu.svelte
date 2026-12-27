@@ -12,6 +12,7 @@ let {
   width = "w-56",
   open = $bindable(false),
   children,
+  ...rest
 } = $props();
 </script>
 
@@ -19,7 +20,7 @@ let {
   <DropdownMenuTrigger>
     {#snippet child({ props })}{@render trigger(props)}{/snippet}
   </DropdownMenuTrigger>
-  <DropdownMenuContent {align} {side} class="z-[95] min-w-0 {width}">
+  <DropdownMenuContent {align} {side} class="z-[95] min-w-0 {width}" {...rest}>
     {@render children()}
   </DropdownMenuContent>
 </DropdownMenu>

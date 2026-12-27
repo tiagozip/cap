@@ -1,17 +1,21 @@
+<script module>
+const kept = new Map();
+</script>
+
 <script>
-import { onMount } from "svelte";
+import { onNewer } from "../../lib/ahead.js";
+import { onMount, untrack } from "svelte";
 import {
   Button,
   PageHeader,
   RangePicker,
-  Skeleton,
+  toast,
 } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { Card } from "../../components/ui/index.js";
 import { api, liveEvents, qs } from "../../lib/api.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
-import { samples } from "../../lib/samples.js";
-import { app, navigate, openEvents } from "../../lib/state.svelte.js";
+import { app, keyHref, navigate, openEvents } from "../../lib/state.svelte.js";
 import Breakdown from "../activity/Breakdown.svelte";
 import MetricTiles from "../activity/MetricTiles.svelte";
 import TrafficChart from "../activity/TrafficChart.svelte";
@@ -34,11 +38,11 @@ const METRICS = [
   },
   {
     id: "deny",
-    label: "Denied",
+    label: "Blocked",
     color: "var(--destructive)",
     chart: true,
     bad: true,
-    view: "View denied requests",
+    view: "View blocked requests",
     filters: ["action:deny"],
   },
   {
@@ -64,31 +68,64 @@ const siteKey = app.key.siteKey;
 let range = $state("24h");
 let custom = $state(null);
 let metric = $state("challenge");
-let data = $state(null);
+const where = () => (custom ? { from: custom.from, to: custom.to } : { range });
+const path = $derived(`/keys/${siteKey}/gate${qs(where())}`);
+let data = $state.raw(untrack(() => kept.get(path) ?? null));
+let shown = $state.raw({ range: "24h", custom: null });
 let loading = $state(true);
 let failed = $state(false);
 let seq = 0;
+let nextAt = 0;
+let wait = null;
 
+const REFRESH = 5000;
+const REST = 10;
+
+const current = $derived(METRICS.find((m) => m.id === metric));
 const rangeInfo = $derived(
-  custom ? { long: "this range" } : RANGES.find((r) => r.id === range),
+  shown.custom
+    ? { long: "this range" }
+    : RANGES.find((r) => r.id === shown.range),
 );
-const where = () => (custom ? { from: custom.from, to: custom.to } : { range });
+
+const show = (res) => {
+  data = res;
+  shown = { range, custom };
+};
 
 async function load() {
   const id = ++seq;
+  const asked = path;
   loading = true;
-  const res = await api("GET", `/keys/${siteKey}/gate${qs(where())}`);
+  clearTimeout(wait);
+  wait = null;
+  const known = kept.get(asked);
+  if (known) show(known);
+  const began = performance.now();
+  const res = await api("GET", asked);
   if (id !== seq) return;
   loading = false;
+  const ended = performance.now();
+  nextAt = ended + Math.max(REFRESH, (ended - began) * REST);
   failed = !!res?.error;
-  if (!res?.error) data = res;
+  if (!failed) {
+    if (kept.size >= 20) kept.clear();
+    kept.set(asked, res);
+    show(res);
+    return;
+  }
+  if (!data || (range === shown.range && custom === shown.custom)) return;
+  ({ range, custom } = shown);
+  toast.error("Couldn't load gate data, try again");
 }
 
-const drill = (filters) =>
-  openEvents([
+const link = (filters) =>
+  keyHref("events", [
     "type:gate",
     ...filters,
-    custom ? `window:${custom.from}-${custom.to}` : `range:${range}`,
+    shown.custom
+      ? `window:${shown.custom.from}-${shown.custom.to}`
+      : `range:${shown.range}`,
   ]);
 
 const setRange = (id) => {
@@ -97,11 +134,26 @@ const setRange = (id) => {
   load();
 };
 
+onMount(() => onNewer(load));
+
 onMount(() => {
   load();
-  return liveEvents(siteKey, () => {
-    if (!loading) load();
-  });
+  const refresh = () => {
+    if (wait) return;
+    wait = setTimeout(
+      () => {
+        wait = null;
+        if (loading) refresh();
+        else load();
+      },
+      Math.max(loading ? 1000 : 0, nextAt - performance.now()),
+    );
+  };
+  const stop = liveEvents(siteKey, refresh);
+  return () => {
+    stop();
+    clearTimeout(wait);
+  };
 });
 
 const total = $derived(
@@ -206,7 +258,7 @@ const tabs = $derived(tabsFor(data?.top));
   {#if failed && !data}
     <section class="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-popover p-6 text-center">
       <p class="text-sm font-medium" role="status">Couldn't load gate data.</p>
-      <Button size="sm" {loading} onclick={load}>Try again</Button>
+      <Button size="sm" aria-busy={loading} onclick={load}>Try again</Button>
     </section>
   {:else}
     {#if data?.storage === "redis" || data?.storage === "off"}
@@ -217,30 +269,30 @@ const tabs = $derived(tabsFor(data?.top));
     {/if}
 
     <Card variant="layered" class="min-w-0" role="region" aria-label="Gate decisions">
-      <MetricTiles class="lg:grid-cols-4" metrics={METRICS} bind:metric summary={data?.totals} previous={custom ? null : data?.previous} />
-      <div class="flex flex-col gap-2 rounded-lg bg-background px-4 pt-4 pb-2 transition-opacity duration-200 {loading && data ? 'opacity-60' : ''}">
-        <Skeleton {data} sample={samples.overview} label="Loading chart">
-          {#snippet children(d)}
-            {#if !total}
+      <MetricTiles class="lg:grid-cols-4" metrics={METRICS} bind:metric summary={data?.totals} previous={shown.custom ? null : data?.previous} />
+      <div class="flex flex-col gap-2 rounded-lg bg-background px-4 pt-4 pb-2">
+            {#if !data}
+              <div class="h-[13.5rem]"></div>
+            {:else if !total}
               <p class="flex h-[13.5rem] items-center justify-center text-sm text-muted-foreground">No gate traffic in {rangeInfo.long}</p>
             {:else}
-              <TrafficChart height="h-48" series={d.series} bucket={d.range.bucket} {metric} metrics={METRICS} onpick={(from, to) => openEvents(["type:gate", ...METRICS.find((m) => m.id === metric).filters, `window:${from}-${to}`])} />
+              <TrafficChart height="h-48" series={data.series} bucket={data.range.bucket} {metric} metrics={METRICS} onpick={(from, to) => openEvents(["type:gate", ...current.filters, `window:${from}-${to}`])} />
             {/if}
-          {/snippet}
-        </Skeleton>
-        <div class="flex justify-end max-sm:-ms-2 sm:-me-2">
-          <Button variant="ghost" size="sm" onclick={() => drill(METRICS.find((m) => m.id === metric).filters)}>
-            {METRICS.find((m) => m.id === metric).view}
-            <Icon name="right" size={13} />
-          </Button>
-        </div>
+        {#if !data || total}
+          <div class="flex justify-end max-sm:-ms-2 sm:-me-2">
+            <Button variant="ghost" size="sm" href={link(current.filters)}>
+              {current.view}
+              <Icon name="right" size={13} />
+            </Button>
+          </div>
+        {/if}
       </div>
     </Card>
 
     {#if !data || total}
       <div class="grid gap-4 lg:grid-cols-2">
-        <Breakdown tabs={tabs.requests} stale={loading && !!data} onpick={drill} />
-        <Breakdown tabs={tabs.sources} stale={loading && !!data} onpick={drill} />
+        <Breakdown tabs={tabs.requests} href={link} />
+        <Breakdown tabs={tabs.sources} href={link} />
       </div>
     {/if}
   {/if}

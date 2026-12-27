@@ -6,7 +6,7 @@ import { useSidebar } from "./context.svelte.js";
 let {
   onclick,
   label = "Toggle sidebar",
-  ref = $bindable(null),
+  class: className = "",
   ...rest
 } = $props();
 
@@ -14,11 +14,11 @@ const sidebar = useSidebar();
 </script>
 
 <Button
-  bind:ref
   data-sidebar="trigger"
   data-slot="sidebar-trigger"
   variant="ghost"
   size="icon-sm"
+  class="max-md:size-10 {className}"
   aria-label={label}
   aria-expanded={sidebar.isMobile ? sidebar.openMobile : sidebar.open}
   onclick={(event) => {
@@ -27,5 +27,5 @@ const sidebar = useSidebar();
   }}
   {...rest}
 >
-  <Icon name="layout-sidebar" class="rtl:-scale-x-100" />
+  <Icon name="layout-sidebar" class="size-[18px] rtl:-scale-x-100" />
 </Button>

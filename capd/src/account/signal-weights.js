@@ -13,8 +13,9 @@ export const tunable = (id) =>
   Object.hasOwn(SCORE_WEIGHTS, id) || Object.hasOwn(BOT_WEIGHTS, id);
 
 export async function listSignalWeights(sk) {
+  const raw = await db.get(storeKey(sk));
   try {
-    return JSON.parse((await db.get(storeKey(sk))) || "{}");
+    return JSON.parse(raw || "{}");
   } catch {
     return {};
   }
@@ -23,12 +24,13 @@ export async function listSignalWeights(sk) {
 export async function getSignalWeights(sk) {
   const hit = cache.get(sk);
   if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.value;
-  const value = await listSignalWeights(sk);
+  const value = await listSignalWeights(sk).catch(() => null);
+  if (!value) return hit?.value ?? {};
   cache.set(sk, { value, ts: Date.now() });
   return value;
 }
 
-export function cleanOverride(input) {
+function cleanOverride(input) {
   const takeover = weight(input?.takeover);
   const abuse = weight(input?.abuse);
   const bot = weight(input?.bot);
@@ -66,4 +68,18 @@ export const effectiveWeights = (id, overrides = {}) => {
   if (!o) return { takeover: a, abuse: b, bot };
   if (o.off) return { takeover: 0, abuse: 0, bot: 0 };
   return { takeover: o.takeover ?? a, abuse: o.abuse ?? b, bot: o.bot ?? bot };
+};
+
+export const rankSignals = (names, overrides = {}) => {
+  const strength = new Map(
+    names.map((name) => [
+      name,
+      Math.max(
+        ...Object.values(
+          effectiveWeights(name.replace(/^account:/, ""), overrides),
+        ),
+      ),
+    ]),
+  );
+  return names.toSorted((a, b) => strength.get(b) - strength.get(a));
 };

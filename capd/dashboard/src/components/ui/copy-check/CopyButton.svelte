@@ -1,6 +1,8 @@
 <script>
+import { cn } from "../../../lib/utils.js";
 import Button from "../button/Button.svelte";
 import CopyCheck from "./CopyCheck.svelte";
+import { writeClipboard } from "./clipboard.js";
 import { createReceipt } from "./receipt.svelte.js";
 
 let {
@@ -10,6 +12,7 @@ let {
   variant = "ghost",
   size = "icon-sm",
   onCopy,
+  class: className,
   children,
   ...rest
 } = $props();
@@ -20,12 +23,13 @@ const receipt = createReceipt();
 <Button
   {variant}
   {size}
+  class={cn(!children && variant === "ghost" && "text-muted-foreground [@media(hover:hover)]:hover:text-foreground", className)}
   aria-label={children ? undefined : receipt.copied ? copiedLabel : label}
   onclick={async () => {
     const value = typeof text === "function" ? await text() : text;
     if (value == null) return;
     try {
-      await navigator.clipboard.writeText(value);
+      await writeClipboard(value);
       receipt.mark();
       onCopy?.(value);
     } catch {}

@@ -1,12 +1,37 @@
 import { accountPeople } from "../../lib/account-labels.svelte.js";
-import { compact, trend } from "../../lib/format.js";
-import {
-  app,
-  filterQuery,
-  navigate,
-  openEvents,
-} from "../../lib/state.svelte.js";
-import { KEY_TABS } from "../keyTabs.js";
+import { compact } from "../../lib/format.js";
+import { locale } from "../../lib/locale.js";
+import { app, filterQuery, navigate, toQuery } from "../../lib/state.svelte.js";
+import { fromExplore } from "../events/filter.js";
+import { RANGES } from "./range.svelte.js";
+
+export const KINDS = {
+  user: {
+    tab: "users",
+    all: "All users",
+    gone: "Account not found",
+    idLabel: "Account hash",
+    art: "people",
+  },
+  device: {
+    tab: "devices",
+    all: "All devices",
+    gone: "Device not found",
+    idLabel: "Device ID",
+    art: "devices",
+  },
+  ip: { tab: "ips", all: "All IPs", gone: "IP not found", art: "location" },
+  cluster: {
+    tab: "clusters",
+    all: "All clusters",
+    gone: "Cluster not found",
+    idLabel: "Cluster ID",
+    art: "people",
+  },
+};
+
+export const profilePath = (kind, id) =>
+  `/keys/${app.key.siteKey}/${KINDS[kind].tab}/${encodeURIComponent(id)}`;
 
 export const SCORES = [
   ["account_takeover", "Takeover", "risk_ato"],
@@ -31,18 +56,6 @@ export const SCORE_MEANINGS = {
   },
 };
 
-export const scoreTone = (v) =>
-  v == null
-    ? "text-faint-foreground"
-    : v >= 70
-      ? "text-destructive"
-      : v >= 40
-        ? "text-warning-ink"
-        : "text-foreground";
-
-export const scoreWord = (v) =>
-  v == null ? "No score yet" : v >= 70 ? "High" : v >= 40 ? "Elevated" : "Low";
-
 const BROWSER_NAMES = {
   HeadlessChrome: "Headless Chrome",
   "Non-browser": "Script or HTTP client",
@@ -56,12 +69,7 @@ export const deviceName = (d) => {
   return browser || (d?.os ? `Unknown browser on ${d.os}` : "Unknown browser");
 };
 
-export const RANGES = [
-  { id: "24h", short: "1d", label: "Past day", long: "the last 24 hours" },
-  { id: "7d", short: "7d", label: "Past 7 days", long: "the last 7 days" },
-  { id: "30d", short: "30d", label: "Past 30 days", long: "the last 30 days" },
-  { id: "90d", short: "90d", label: "Past 90 days", long: "the last 90 days" },
-];
+export { RANGES };
 
 export const openUser = (account) =>
   navigate({
@@ -77,19 +85,20 @@ export const openDevice = (fp) =>
 export const openIp = (ip) =>
   navigate({ view: "key", siteKey: app.key.siteKey, tab: "ips", id: ip });
 
+export const eventsQuery = (query) => toQuery(fromExplore(query));
+
 export const drill = (filters) => {
-  if (!KEY_TABS.some((t) => t.id === "explore")) return openEvents(filters);
   navigate({
     view: "key",
     siteKey: app.key.siteKey,
-    tab: "explore",
-    query: filterQuery(filters),
+    tab: "events",
+    query: eventsQuery(filterQuery(filters)),
   });
 };
 
 export const fullDate = (ts) =>
   ts
-    ? new Date(ts).toLocaleDateString(undefined, {
+    ? new Date(ts).toLocaleDateString(locale, {
         year:
           new Date(ts).getFullYear() === new Date().getFullYear()
             ? undefined
@@ -122,27 +131,6 @@ export const fillBins = (series, { from, to, bucket }, keys) => {
   return out;
 };
 
-export const changeOf = (cur, prev, badUp) => {
-  const t = trend(cur, prev);
-  if (!t) return { text: "No change", tone: "text-muted-foreground" };
-  if (t.text === "New")
-    return { text: "New this period", tone: "text-muted-foreground" };
-  if (t.dir === "flat")
-    return { text: "Same as before", tone: "text-muted-foreground" };
-  const big = cur > prev * 10;
-  return {
-    text: big
-      ? `Up from ${compact(prev)}`
-      : `${t.dir === "up" ? "Up" : "Down"} ${t.text}`,
-    tone:
-      badUp == null
-        ? "text-muted-foreground"
-        : (t.dir === "up") === badUp
-          ? "text-destructive"
-          : "text-success-ink",
-  };
-};
-
 export const initial = (text) =>
   String(text || "?")
     .replace(/[^\p{L}\p{N}]/gu, "")
@@ -169,7 +157,7 @@ export const joinWords = (words) =>
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
-export const SESSION_GAP = 30 * 60 * 1000;
+const SESSION_GAP = 30 * 60 * 1000;
 
 export const sessionsOf = (events, by) => {
   const out = [];
@@ -208,7 +196,15 @@ const EVENT_WORDS = [
   ["logout", "logout", "logouts"],
 ];
 
-const wordsOf = (action) => {
+const TYPE_WORDS = {
+  challenge: ["puzzle", "puzzles"],
+  redeem: ["solve", "solves"],
+  siteverify: ["token check", "token checks"],
+};
+
+const wordsOf = ({ action, type }) => {
+  const words = !action && TYPE_WORDS[type];
+  if (words) return [`${EVENT_WORDS.length}${type}`, ...words];
   const [event, step] = String(action ?? "").split(":");
   const at = EVENT_WORDS.findIndex(
     ([k]) => k === `${event}:${step}` || k === event,
@@ -232,13 +228,13 @@ export const describeEvents = (events) => {
       results.set(event, results.get(event) - 1);
       continue;
     }
-    const [rank, one, many] = wordsOf(e.action);
+    const [rank, one, many] = wordsOf(e);
     const c = counts.get(rank) ?? { rank, one, many, n: 0 };
     c.n++;
     counts.set(rank, c);
   }
   const parts = [...counts.values()]
-    .sort((a, b) => a.rank - b.rank)
+    .sort((a, b) => Number.parseInt(a.rank, 10) - Number.parseInt(b.rank, 10))
     .map((c) => plural(c.n, c.one, c.many));
   return joinWords(
     parts.length > 3
@@ -247,18 +243,16 @@ export const describeEvents = (events) => {
   );
 };
 
-export const shortWhen = new Intl.DateTimeFormat(undefined, {
+export const shortWhen = new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
-  hour: "2-digit",
+  hour: "numeric",
   minute: "2-digit",
-  hourCycle: "h23",
 });
 
-export const clock = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
+export const clock = new Intl.DateTimeFormat(locale, {
+  hour: "numeric",
   minute: "2-digit",
-  hourCycle: "h23",
 });
 
 export const spanText = (from, to) => {
@@ -276,6 +270,13 @@ export const lengthText = (ms) => {
   if (min < 60) return plural(min, "minute");
   const h = Math.round(min / 6) / 10;
   return `${h} ${h === 1 ? "hour" : "hours"}`;
+};
+
+export const foldAt = (total, limit) => (total - limit > 3 ? limit : total);
+
+export const scoresVary = (list) => {
+  const tops = list.map((s) => topScore(s)[1] ?? 0);
+  return Math.max(...tops) - Math.min(...tops) >= 10;
 };
 
 export const topScore = (s) => {

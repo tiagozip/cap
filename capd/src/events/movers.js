@@ -13,6 +13,9 @@ const DIMS = [
 const PER_DIM = 50;
 const MIN_COUNT = 20;
 const LIMIT = 12;
+const DAY = 86_400_000;
+
+const countOf = (rows) => rows.reduce((sum, row) => sum + row.n, 0);
 
 const redundant = (dim, value) =>
   (dim === "flag" && /^(rule|agent):/.test(value)) ||
@@ -23,15 +26,17 @@ export async function movers(siteKey, { range, filters = [], q } = {}) {
   const queries = getQueries();
   const ctx = { siteKey, from: r.from, to: r.to, filters, q };
   const prevCtx = { ...ctx, from: r.from - (r.to - r.from), to: r.from };
-  const [now, before, ...tops] = await Promise.all([
-    queries.summary(ctx),
-    queries.summary(prevCtx),
+  const [nowRows, beforeRows, ...tops] = await Promise.all([
+    queries.series(ctx, DAY),
+    queries.series(prevCtx, DAY),
     ...DIMS.flatMap((d) => [
       queries.top(ctx, d, PER_DIM),
       queries.top(prevCtx, d, PER_DIM),
     ]),
   ]);
-  const scale = before.total ? now.total / before.total : 1;
+  const total = countOf(nowRows);
+  const previousTotal = countOf(beforeRows);
+  const scale = previousTotal ? total / previousTotal : 1;
   const out = [];
   DIMS.forEach((dim, i) => {
     const current = tops[i * 2];
@@ -72,8 +77,8 @@ export async function movers(siteKey, { range, filters = [], q } = {}) {
   out.sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
   return {
     range: { from: r.from, to: r.to },
-    total: now.total,
-    previousTotal: before.total,
+    total,
+    previousTotal,
     movers: out.slice(0, LIMIT),
   };
 }

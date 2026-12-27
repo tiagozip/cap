@@ -7,10 +7,10 @@
     "build": "vite build"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@tailwindcss/vite": "4.3.5",
-    "svelte": "5.57.3",
+    "svelte": "5.63.0",
     "tailwindcss": "4.3.5",
-    "vite": "8.3.8"
+    "vite": "8.4.6"
   }
 }

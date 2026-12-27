@@ -8,9 +8,8 @@ import { profileQueries } from "../events/profile-queries.js";
 import { ipKinds } from "../ipintel.js";
 import { blockState } from "./blocking.js";
 import { canonicalEmail } from "./identity.js";
-import { accountConfig } from "./policy.js";
 import { labels } from "./profiles.js";
-import { keysOf, scopeOf } from "./scope.js";
+import { keysOf, projectSettings, scopeOf } from "./scope.js";
 import { ringKey } from "./store.js";
 
 const HOUR = 3_600_000;
@@ -126,7 +125,11 @@ async function build(sk, ctx) {
     const c = canonicalEmail(label);
     if (c) canon.set(a.account, c);
   }
-  for (const [account, c] of canon) member(`e:${c}`, "email", c, account, {});
+  const seen = new Set();
+  const aliased = new Set();
+  for (const c of canon.values()) (seen.has(c) ? aliased : seen).add(c);
+  for (const [account, c] of canon)
+    if (aliased.has(c)) member(`e:${c}`, "email", c, account, {});
   const stems = new Map();
   for (const a of raw.accounts) {
     const c = canon.get(a.account);
@@ -135,10 +138,10 @@ async function build(sk, ctx) {
     const stem = local.replace(/[0-9]+/g, "").replace(/[._-]+$/, "");
     if (stem === local || stem.length < 3) continue;
     const key = `${stem}*@${domain}`;
-    stems.set(key, [
-      ...(stems.get(key) ?? []),
-      { account: a.account, local, at: a.signup },
-    ]);
+    const item = { account: a.account, local, at: a.signup };
+    const list = stems.get(key);
+    if (list) list.push(item);
+    else stems.set(key, [item]);
   }
   for (const [pattern, list] of stems) {
     if (list.length < BURST_MIN) continue;
@@ -247,11 +250,16 @@ async function build(sk, ctx) {
     kept.push(g);
   }
   const members = kept.flatMap(([, list]) => list);
-  const stats = new Map(
-    (await pq.clusterMembers(ctx, members)).map((m) => [m.v, m]),
-  );
-  const extra = members.filter((m) => !(m in names));
-  Object.assign(names, await labelsFor(sk, extra));
+  const asked = new Set(raw.accounts.map((a) => a.account));
+  const [rows, extra] = await Promise.all([
+    pq.clusterMembers(ctx, members),
+    labelsFor(
+      sk,
+      members.filter((m) => !asked.has(m)),
+    ),
+  ]);
+  const stats = new Map(rows.map((m) => [m.v, m]));
+  Object.assign(names, extra);
   const linked = new Map(kept.map(([root]) => [root, new Map()]));
   for (const [i, nd] of live.entries()) {
     const root = find(i);
@@ -349,7 +357,7 @@ async function build(sk, ctx) {
   const byAccount = new Map();
   for (const [i, c] of clusters.entries())
     for (const a of c.members) byAccount.set(a, i);
-  if (ctx.to >= Date.now() - HOUR) {
+  if (ctx.mark !== false && ctx.to >= Date.now() - HOUR) {
     const marks = clusters
       .filter((c) => c.ring)
       .flatMap((c) => c.members.map((a) => [a, c.id]));
@@ -379,17 +387,28 @@ async function build(sk, ctx) {
 }
 
 export async function computeClusters(sk, ctx) {
-  const id = `${sk}:${ctx.from}:${ctx.to}`;
+  const id = `${sk}:${ctx.from}:${ctx.to >= Date.now() ? "now" : ctx.to}:${ctx.mark !== false}`;
   const hit = computed.get(id);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
   const result = build(sk, ctx);
-  computed.set(id, { at: Date.now(), result });
-  result.catch(() => computed.delete(id));
+  const entry = { at: Date.now(), result };
+  const drop = () => {
+    if (computed.get(id) === entry) computed.delete(id);
+  };
+  computed.set(id, entry);
+  result.then(() => {
+    if (runtime === "bun") later(drop, CACHE_MS);
+  }, drop);
   if (computed.size > CACHE_MAX) computed.delete(computed.keys().next().value);
   return result;
 }
 
-const summary = ({ members, edges, ...rest }) => rest;
+const summary = ({ members, edges, ...rest }, blocks) => ({
+  ...rest,
+  block: members.every((a) => blocks[`account:${a}`]?.action === "block")
+    ? blocks[`account:${members[0]}`]
+    : null,
+});
 
 export async function listClusters(
   sk,
@@ -400,11 +419,22 @@ export async function listClusters(
   const rows = r.clusters
     .filter((c) => c.size >= min)
     .sort(SORTS[sort] ?? SORTS.risk);
+  const page = rows.slice(offset, offset + limit);
+  const lead = await blockState(
+    sk,
+    page.map((c) => `account:${c.members[0]}`),
+  );
+  const blocks = await blockState(
+    sk,
+    page
+      .filter((c) => lead[`account:${c.members[0]}`]?.action === "block")
+      .flatMap((c) => c.members.map((a) => `account:${a}`)),
+  );
   return {
     total: rows.length,
     rings: rows.filter((c) => c.ring).length,
     accounts: rows.reduce((n, c) => n + c.size, 0),
-    rows: rows.slice(offset, offset + limit).map(summary),
+    rows: page.map((c) => summary(c, blocks)),
     skipped: r.skipped,
     capped: r.capped,
     truncated: r.truncated,
@@ -478,7 +508,7 @@ export async function clusterDetail(sk, ctx, account) {
       emailGroups.set(id, g);
     }
   return {
-    ...summary(c),
+    ...summary(c, blocks),
     range: { from: ctx.from, to: ctx.to, bucket: ctx.bucket ?? HOUR },
     nodes: {
       users: c.members
@@ -566,14 +596,10 @@ export async function sweepClusters() {
   if (got !== "OK") return 0;
   let ran = 0;
   try {
-    for (const sk of (await db.smembers("keys")) ?? []) {
-      const [config] = await db.hmget(`key:${sk}`, ["config"]);
-      let parsed = {};
-      try {
-        parsed = JSON.parse(config || "{}") ?? {};
-      } catch {}
-      if (!accountConfig(parsed).enabled) continue;
-      if ((await scopeOf(sk)) !== sk) continue;
+    const siteKeys = (await db.smembers("keys")) ?? [];
+    const projects = new Set(await Promise.all(siteKeys.map(scopeOf)));
+    for (const sk of projects) {
+      if (!(await projectSettings(sk)).enabled) continue;
       const r = resolveRange({ range: "7d" });
       try {
         await computeClusters(sk, {

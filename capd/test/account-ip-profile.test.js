@@ -180,6 +180,7 @@ if (!redisAvailable) {
 
   const { json: list } = await call("POST", "/lists", {
     name: "Watched IPs",
+    project: siteKey,
   });
   await call("POST", `/lists/${list.id}/items`, {
     items: [{ kind: "ip", value: IP }],

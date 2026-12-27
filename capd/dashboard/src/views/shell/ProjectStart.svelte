@@ -1,4 +1,5 @@
 <script>
+import { untrack } from "svelte";
 import {
   Button,
   Empty,
@@ -17,7 +18,8 @@ let busy = $state(false);
 
 $effect(() => {
   const key = project?.keys[0]?.siteKey;
-  if (key) navigate({ view: "key", siteKey: key, tab: "activity" });
+  if (key)
+    untrack(() => navigate({ view: "key", siteKey: key, tab: "activity" }));
 });
 
 const create = () => {

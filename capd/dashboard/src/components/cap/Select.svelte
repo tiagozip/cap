@@ -15,7 +15,7 @@ const items = $derived(
 );
 </script>
 
-<NativeSelect bind:value size={size === "sm" ? "sm" : "default"} class="cursor-pointer [&_select]:cursor-pointer {size === 'sm' ? '' : '[&_select]:h-9'} {className}" {...rest}>
+<NativeSelect bind:value size={size === "sm" ? "sm" : "default"} class="cursor-pointer [&_select]:cursor-pointer {className}" {...rest}>
   {#each items as o (o.value)}
     <option value={o.value}>{o.label}</option>
   {/each}

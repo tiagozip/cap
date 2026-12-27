@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
-import { toast as kitToast } from "../components/ui/toast.svelte.js";
+import { writeClipboard } from "../components/ui/copy-check/clipboard.js";
+import { toast as kitToast, toasts } from "../components/ui/toast.svelte.js";
 
 export const ui = $state({ confirm: null });
 
@@ -24,10 +25,11 @@ addEventListener("keydown", (e) => {
     e.target.closest?.("input, textarea, select, [contenteditable]")
   )
     return;
-  const revert = [...pending.values()].at(-1);
-  if (!revert) return;
+  const note = toasts.notes.find((n) => n.action?.label === "Undo");
+  if (!note) return;
   e.preventDefault();
-  revert();
+  note.action.run();
+  kitToast.dismiss(note.id);
 });
 
 export const undoable = ({ message, commit, undo }) => {
@@ -81,7 +83,7 @@ export const confirm = ({ title, message, confirmText, danger = false }) =>
 
 export async function copy(text) {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeClipboard(text);
     toast("Copied to clipboard");
   } catch {
     toast("Couldn't copy, select the text and copy it yourself", "error");
@@ -124,7 +126,44 @@ export function setTheme(value) {
   applyTheme();
 }
 
-export const palette = $state({ open: false, shortcuts: false, used: false });
+const readFlag = () => {
+  try {
+    return JSON.parse(localStorage.getItem("cap_flag"));
+  } catch {
+    return null;
+  }
+};
+
+export const flag = $state({ value: readFlag() });
+
+export const FLAG_VARS = {
+  image: "--flag-image",
+  light: "--flag-light",
+  dark: "--flag-dark",
+  side: "--flag-side",
+};
+
+export function setFlag(value) {
+  flag.value = value;
+  const root = document.documentElement;
+  for (const [key, name] of Object.entries(FLAG_VARS)) {
+    if (value) root.style.setProperty(name, value[key]);
+    else root.style.removeProperty(name);
+  }
+  if (value) root.dataset.flag = value.id;
+  else delete root.dataset.flag;
+  try {
+    if (value) localStorage.setItem("cap_flag", JSON.stringify(value));
+    else localStorage.removeItem("cap_flag");
+  } catch {}
+}
+
+export const palette = $state({
+  open: false,
+  shortcuts: false,
+  used: false,
+  early: "",
+});
 
 export const eventPeek = $state({ id: null, siteKey: null, open: false });
 

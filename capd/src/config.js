@@ -8,8 +8,6 @@ export function deprecated(name, message) {
   console.warn(`[cap] ${message}`);
 }
 
-export const resetDeprecations = () => warned.clear();
-
 export function parseClickhouseUrl(raw) {
   const match = /^(https?):\/\/(.+)$/i.exec(String(raw ?? "").trim());
   if (!match)

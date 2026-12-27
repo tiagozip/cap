@@ -1,45 +1,22 @@
 <script>
 import { DropdownMenu } from "bits-ui";
-import { getContext } from "svelte";
 import { cn } from "../../../lib/utils.js";
 import Icon from "../icon/Icon.svelte";
-import { itemBase, menuSizes, sizeKey } from "./sizes.js";
+import { checkRow } from "./sizes.js";
 
-let {
-  class: className,
-  value,
-  inset,
-  marked = true,
-  ref = $bindable(null),
-  children: content,
-  ...rest
-} = $props();
-
-const size = getContext(sizeKey);
-const s = $derived(menuSizes[size?.() ?? "default"]);
+let { class: className, value, children: content, ...rest } = $props();
 </script>
 
 <DropdownMenu.RadioItem
-  bind:ref
   {value}
   data-slot="dropdown-menu-radio-item"
-  data-inset={inset || undefined}
-  class={cn(
-    itemBase,
-    marked ? s.check : s.row,
-    s.inset,
-    s.icon,
-    "relative data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50",
-    className,
-  )}
+  class={cn(checkRow, className)}
   {...rest}
 >
   {#snippet children({ checked })}
-    {#if marked}
-      <span class={cn("pointer-events-none absolute", s.mark)}>
-        {#if checked}<Icon name="check" />{/if}
-      </span>
-    {/if}
+    <span class="pointer-events-none absolute end-2.5">
+      {#if checked}<Icon name="check" />{/if}
+    </span>
     {@render content?.()}
   {/snippet}
 </DropdownMenu.RadioItem>

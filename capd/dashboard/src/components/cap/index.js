@@ -3,11 +3,9 @@ export {
   CodeBlock,
   CopyButton,
   Slider,
-  Spinner,
   Tip,
   toast,
 } from "../ui/index.js";
-export { default as Bone } from "./Bone.svelte";
 export { default as Button } from "./Button.svelte";
 export { default as Checkbox } from "./Checkbox.svelte";
 export { default as CopyText } from "./CopyText.svelte";
@@ -18,18 +16,21 @@ export { default as Field } from "./Field.svelte";
 export { default as Group } from "./Group.svelte";
 export { default as Input } from "./Input.svelte";
 export { default as LinkTabs } from "./LinkTabs.svelte";
+export { default as LoadError } from "./LoadError.svelte";
 export { default as Menu } from "./Menu.svelte";
 export { default as MenuItem } from "./MenuItem.svelte";
 export { default as MenuLabel } from "./MenuLabel.svelte";
 export { default as MenuSeparator } from "./MenuSeparator.svelte";
+export { default as MenuSub } from "./MenuSub.svelte";
+export { default as More } from "./More.svelte";
 export { default as PageHeader } from "./PageHeader.svelte";
+export { default as PaneHandle } from "./PaneHandle.svelte";
 export { default as RangePicker } from "./RangePicker.svelte";
 export { default as Row } from "./Row.svelte";
 export { default as ScoreRing } from "./ScoreRing.svelte";
 export { default as SectionNav } from "./SectionNav.svelte";
 export { default as Segmented } from "./Segmented.svelte";
 export { default as Select } from "./Select.svelte";
-export { default as Skeleton } from "./Skeleton.svelte";
 export { default as Switch } from "./Switch.svelte";
 export { default as Table } from "./Table.svelte";
 export { default as Tabs } from "./Tabs.svelte";

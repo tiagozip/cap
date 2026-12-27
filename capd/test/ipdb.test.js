@@ -33,7 +33,7 @@ if (!redisAvailable) {
   const dir = mkdtempSync(join(tmpdir(), "capd-ipdb-"));
   process.env.DATA_DIR = dir;
   const { db } = await import("../src/db.js");
-  const ipdb = await import("../src/ipdb.js");
+  const ipdb = await import(`../src/ipdb.js?dir=${dir}`);
   const country = readFileSync(
     join(import.meta.dir, "../data/dbip-country.mmdb"),
   );

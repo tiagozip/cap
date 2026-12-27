@@ -21,7 +21,8 @@ import { keysOf } from "./scope.js";
 
 export const BLOCK_ACTIONS = ["block", "challenge", "allow", "unblock"];
 export const SYNC_ACTIONS = [...BLOCK_ACTIONS, "unallow"];
-export const TARGET_KINDS = ["user", "email", "device", "ip", "cidr"];
+const TARGET_KINDS = ["user", "email", "device", "ip", "cidr"];
+export const ENTRY_KINDS = [...TARGET_KINDS, "asn", "country"];
 export const ENTITY_KIND = {
   account: "user",
   visitor: "device",
@@ -133,7 +134,7 @@ export async function applyBlocks(
             .slice(0, 200),
         });
     };
-    if (!TARGET_KINDS.includes(kind)) {
+    if (!ENTRY_KINDS.includes(kind)) {
       skipped.push({ value: raw, reason: "unknown_kind" });
       continue;
     }
@@ -254,24 +255,17 @@ export async function applyBlocks(
   };
   if (removing) await removeFrom(null);
   else if (fresh.length) {
-    const target = LIST_OF[action](siteKey);
-    const byNote = new Map();
-    for (const r of fresh)
-      byNote.set(r.note, [...(byNote.get(r.note) ?? []), r]);
-    for (const [n, group] of byNote) {
-      const res = await addItems(
-        target,
-        items(group).map((i) => ({ ...i, ttl: expires || 0, note: n })),
-        source,
-      );
-      if (!res.success)
-        return {
-          applied: 0,
-          changed: [],
-          skipped,
-          error: res.error,
-        };
-    }
+    const res = await addItems(
+      LIST_OF[action](siteKey),
+      fresh.map((r) => ({
+        ...splitEntry(r.entry),
+        ttl: expires || 0,
+        note: r.note,
+      })),
+      source,
+    );
+    if (!res.success)
+      return { applied: 0, changed: [], skipped, error: res.error };
     await removeFrom(action);
   }
   const shorts = fresh
@@ -322,18 +316,20 @@ export async function blockedEntries(
   siteKey,
   { action, kind, search, page = 1 } = {},
 ) {
-  const shown = action === "allow" ? ["allow"] : ["block", "challenge"];
+  const shown = action ? [action] : ["block", "challenge"];
   const found = await Promise.all(
     shown.map((a) => getList(LIST_OF[a](siteKey))),
   );
-  const all = found
-    .flatMap((l, i) =>
-      (l?.items ?? []).map((x) => ({ ...x, action: shown[i] })),
-    )
-    .map((i) => ({ ...i, kind: ENTITY_KIND[i.kind] ?? i.kind }))
-    .filter(
-      (i) => (!action || i.action === action) && (!kind || i.kind === kind),
-    );
+  const all = found.flatMap((l, n) =>
+    (l?.items ?? [])
+      .map((i) =>
+        Object.assign(i, {
+          kind: ENTITY_KIND[i.kind] ?? i.kind,
+          action: shown[n],
+        }),
+      )
+      .filter((i) => !kind || i.kind === kind),
+  );
   const needle = search?.trim().toLowerCase();
   const names = {};
   const lookup = async (list) => {

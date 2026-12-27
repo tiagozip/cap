@@ -2,7 +2,12 @@
 import { Checkbox, Input, Row, Switch } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { app, refreshSettings } from "../../lib/state.svelte.js";
+import {
+  listChange,
+  onOff,
+} from "../../polish/instance-settings/dirty.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 import OriginList from "../config/OriginList.svelte";
 
 const HEADERS = [
@@ -36,8 +41,9 @@ let originList = $state([...initial.origins]);
 let blockUA = $state(initial.blockUA);
 let headersOn = $state(initial.headers.length > 0);
 let headers = $state([...initial.headers]);
-let saving = $state(false);
 let error = $state("");
+let invalid = $state("");
+let problem = $state("");
 
 const duration = $derived(Math.round((Number(seconds) || 0) * 1000));
 const origins = $derived(corsOn ? originList : []);
@@ -53,7 +59,66 @@ const dirty = $derived({
 });
 const anyDirty = $derived(dirty.ratelimit || dirty.cors || dirty.filtering);
 
+const changes = $derived(
+  [
+    Number(max) !== saved.max && {
+      key: "max",
+      label: "Challenges per visitor",
+      target: "rl-max",
+      from: String(saved.max),
+      to: String(max ?? "Empty"),
+    },
+    duration !== saved.duration && {
+      key: "window",
+      label: "Challenge window",
+      target: "rl-window",
+      from: `${saved.duration / 1000} seconds`,
+      to: `${duration / 1000} seconds`,
+    },
+    dirty.cors &&
+      listChange(
+        "origins",
+        "Allowed websites",
+        "cors-on",
+        saved.origins,
+        origins,
+        "Any website",
+      ),
+    blockUA !== saved.blockUA && {
+      key: "ua",
+      label: "Block non-browsers",
+      target: "block-ua",
+      from: onOff(saved.blockUA),
+      to: onOff(blockUA),
+    },
+    JSON.stringify(required) !== JSON.stringify(saved.headers) &&
+      listChange(
+        "headers",
+        "Required headers",
+        "req-headers",
+        saved.headers,
+        required,
+        "None",
+      ),
+  ].filter(Boolean),
+);
+
+const draft = () => [
+  max,
+  seconds,
+  corsOn,
+  originList,
+  blockUA,
+  headersOn,
+  headers,
+];
+const restore = (kept) => {
+  [max, seconds, corsOn, originList, blockUA, headersOn, headers] = kept;
+};
+
 const discard = () => {
+  invalid = "";
+  const kept = draft();
   error = "";
   max = saved.max;
   seconds = saved.duration / 1000;
@@ -62,22 +127,32 @@ const discard = () => {
   blockUA = saved.blockUA;
   headersOn = saved.headers.length > 0;
   headers = [...saved.headers];
+  return () => restore(kept);
 };
 
 const save = async () => {
   error = "";
+  invalid = "";
   const m = Number(max);
   if (dirty.ratelimit && (!Number.isInteger(m) || m < 1 || m > 10000)) {
-    error = "Allow between 1 and 10,000 challenges per window.";
-    document.getElementById("rl-max")?.focus();
+    problem = "Allow between 1 and 10,000 challenges per window.";
+    invalid = "rl-max";
+    document.getElementById(invalid)?.focus();
     return false;
   }
   if (dirty.ratelimit && (duration < 1000 || duration > 3_600_000)) {
-    error = "Pick a window between 1 and 3,600 seconds.";
-    document.getElementById("rl-window")?.focus();
+    problem = "Pick a window between 1 and 3,600 seconds.";
+    invalid = "rl-window";
+    document.getElementById(invalid)?.focus();
     return false;
   }
-  saving = true;
+  const sent = {
+    max: m,
+    duration,
+    origins: [...origins],
+    blockUA,
+    headers: [...required],
+  };
   const jobs = [];
   if (dirty.ratelimit)
     jobs.push(api("PUT", "/settings/ratelimit", { max: m, duration }));
@@ -95,19 +170,12 @@ const save = async () => {
       }),
     );
   const results = await Promise.all(jobs);
-  saving = false;
   const failed = results.find((r) => !r?.success);
   if (failed) {
     error = failed.error || "Couldn't save every change. Try again.";
     return false;
   }
-  saved = {
-    max: m,
-    duration,
-    origins: [...origins],
-    blockUA,
-    headers: [...required],
-  };
+  saved = sent;
   await refreshSettings();
 };
 </script>
@@ -116,19 +184,20 @@ const save = async () => {
   <Row label="Challenges per visitor">
     <div class="flex items-center gap-2 text-sm whitespace-nowrap">
       <label for="rl-max" class="sr-only">Challenges allowed</label>
-      <div class="w-16 tabular-nums"><Input id="rl-max" type="number" inputmode="numeric" min="1" max="10000" bind:value={max} /></div>
+      <div class="w-16 tabular-nums"><Input id="rl-max" type="number" inputmode="numeric" min="1" max="10000" invalid={invalid === "rl-max"} aria-describedby={invalid ? "rl-error" : undefined} oninput={() => (invalid = "")} bind:value={max} /></div>
       <label for="rl-window" class="text-muted-foreground">every</label>
-      <div class="w-16 tabular-nums"><Input id="rl-window" type="number" inputmode="decimal" min="1" max="3600" step="any" bind:value={seconds} /></div>
+      <div class="w-16 tabular-nums"><Input id="rl-window" type="number" inputmode="decimal" min="1" max="3600" step="any" invalid={invalid === "rl-window"} aria-describedby={invalid ? "rl-error" : undefined} oninput={() => (invalid = "")} bind:value={seconds} /></div>
       <span class="text-muted-foreground">seconds</span>
     </div>
+    <Unfold open={!!invalid} class="flex flex-col @2xl/row:items-end"><p id="rl-error" class="text-sm text-destructive" role="alert">{problem}</p></Unfold>
   </Row>
 
   <Row label="Only allow my websites" for="cors-on">
     <Switch id="cors-on" bind:checked={corsOn} />
     {#snippet below()}
-      {#if corsOn}
-        <div class="w-full @2xl/row:max-w-sm"><OriginList id="cors-origin" bind:values={originList} /></div>
-      {/if}
+      <Unfold open={corsOn} class="w-full @2xl/row:ms-auto @2xl/row:max-w-sm">
+        <OriginList id="cors-origin" bind:values={originList} />
+      </Unfold>
     {/snippet}
   </Row>
 
@@ -136,7 +205,7 @@ const save = async () => {
     <Switch id="block-ua" bind:checked={blockUA} />
   </Row>
 
-  <Row label="Block requests missing browser headers" for="req-headers">
+  <Row label="Require browser headers" for="req-headers">
     <Switch
       id="req-headers"
       bind:checked={headersOn}
@@ -145,8 +214,8 @@ const save = async () => {
       }}
     />
     {#snippet below()}
-      {#if headersOn}
-        <div class="grid gap-x-6 gap-y-2.5 sm:grid-cols-2" role="group" aria-label="Required headers">
+      <Unfold open={headersOn} class="flex flex-col @2xl/row:items-end">
+        <div class="grid w-full gap-x-6 gap-y-2.5 sm:grid-cols-2 @2xl/row:max-w-sm" role="group" aria-label="Required headers">
           {#each HEADERS as h (h)}
             <div class="flex items-center gap-2.5">
               <Checkbox
@@ -160,9 +229,9 @@ const save = async () => {
             </div>
           {/each}
         </div>
-      {/if}
+      </Unfold>
     {/snippet}
   </Row>
 
-  <SaveBar dirty={anyDirty} {saving} {error} onsave={save} ondiscard={discard} />
+  <SaveBar section="security" dirty={anyDirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
 </div>

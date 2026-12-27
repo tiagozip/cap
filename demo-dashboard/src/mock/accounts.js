@@ -312,7 +312,9 @@ export const ACCOUNT_RULES = [
     name: "Block users and devices on the block list",
     enabled: true,
     match: "all",
-    conditions: [{ field: "list", op: "in_list", value: `blk_${ACCOUNT_KEY}` }],
+    conditions: [
+      { field: "account_list", op: "in_list", value: `blk_${ACCOUNT_KEY}` },
+    ],
     action: "block",
   },
 ];
@@ -327,6 +329,7 @@ const weighted = (r, list, w = (x) => x[1]) => {
   return list[0];
 };
 const one = (r, list) => list[Math.floor(r() * list.length)];
+const unaccented = (s) => s.normalize("NFD").replace(/\p{M}/gu, "");
 const hex = (r, n) =>
   Array.from({ length: n }, () => Math.floor(r() * 16).toString(16)).join("");
 const flagOf = (n) =>
@@ -451,6 +454,15 @@ function generate() {
         ? emailClasses(a.label, all).map((c) => `email:${c}`)
         : []),
     ];
+    if (action.startsWith("login:failed:"))
+      events.push({
+        ...e,
+        id: uuid(ts - 1200, prng(e.ts)),
+        ts: ts - 1200,
+        action: "login:attempt",
+        reason: null,
+      });
+    if (outcome === "pass" && action.includes(":failed")) e.outcome = "fail";
     events.push(e);
     a.events++;
     return e;
@@ -542,7 +554,7 @@ function generate() {
     const first = one(r, FIRST);
     const last = one(r, LAST);
     const domain = weighted(r, DOMAINS)[0];
-    const label = `${first}.${last}${r() < 0.4 ? Math.floor(r() * 99) : ""}@${domain}`;
+    const label = `${unaccented(`${first}.${last}`)}${r() < 0.4 ? Math.floor(r() * 99) : ""}@${domain}`;
     const fresh = r() < 0.24;
     const registered = fresh
       ? start + r() * 44 * DAY
@@ -721,9 +733,9 @@ function generate() {
   for (let i = 0; i < 40; i++) {
     const gid = hex(r, 16);
     const pick = (list, at) =>
-      list[Number.parseInt(gid.slice(at, at + 4), 16) % list.length]
-        .normalize("NFD")
-        .replace(/\p{M}/gu, "");
+      unaccented(
+        list[Number.parseInt(gid.slice(at, at + 4), 16) % list.length],
+      );
     const ghost = account(
       gid,
       `${pick(FIRST, 0)}${pick(LAST, 4)}${Number.parseInt(gid.slice(8, 11), 16)}@${pick(["yahoo.com", "hotmail.com", "aol.com", "gmail.com", "mail.ru"], 12)}`,
@@ -758,7 +770,7 @@ function generate() {
     const first = one(r, FIRST);
     const a = account(
       hex(r, 16),
-      `${first}.${one(r, "abcdefghijklmnoprst".split(""))}${1990 + Math.floor(r() * 12)}${Math.floor(r() * 20)}@gmail.com`,
+      `${unaccented(first)}.${one(r, "abcdefghijklmnoprst".split(""))}${1990 + Math.floor(r() * 12)}${Math.floor(r() * 20)}@gmail.com`,
       { registered: ringStart + i * 6 * MIN, fresh: true },
     );
     ring.push(a);

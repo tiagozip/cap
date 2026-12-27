@@ -1,6 +1,4 @@
-export const COPIED_HOLD = 1500;
-
-export const createReceipt = (hold = COPIED_HOLD) => {
+export const createReceipt = () => {
   let copied = $state(false);
   let timer = 0;
   return {
@@ -12,7 +10,7 @@ export const createReceipt = (hold = COPIED_HOLD) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         copied = false;
-      }, hold);
+      }, 1500);
     },
   };
 };

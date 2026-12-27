@@ -5,18 +5,45 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cap</title>
     <meta name="robots" content="noindex" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="./src/fonts/ibm-plex-sans.woff2" />
+    <link rel="preload" as="image" href="./public/logo-small.webp" />
     <link rel="icon" href="./public/logo-small.webp" />
     <script>
       (() => {
         let pref = "system";
         try {
           pref = localStorage.getItem("cap_theme") || "system";
+          document.documentElement.toggleAttribute("data-folded", localStorage.getItem("cap_sidebar") === "0");
+        } catch {}
+        try {
+          const flag = JSON.parse(localStorage.getItem("cap_flag"));
+          if (flag) {
+            document.documentElement.dataset.flag = flag.id;
+            for (const name of ["image", "light", "dark", "side"]) document.documentElement.style.setProperty(`--flag-${name}`, flag[name]);
+          }
         } catch {}
         const dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.classList.toggle("dark", dark);
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
       })();
     </script>
+    <style>
+      @media (prefers-reduced-motion: no-preference) {
+        @view-transition { navigation: auto; }
+      }
+      body { background: var(--sidebar); }
+      [data-holding] #app { opacity: 0; }
+      #cap-frame * { animation: none !important; transition: none !important; }
+      body::before { content: ""; position: fixed; z-index: -1; inset: 0; background: var(--background); view-transition-name: cap-panel; }
+      @media (min-width: 48rem) {
+        body::before { inset: 0.5rem 0.5rem 0 15rem; box-sizing: border-box; border: 1px solid var(--border); border-bottom: 0; border-radius: 0.625rem 0.625rem 0 0; }
+        [data-folded] body::before { left: 0.5rem; }
+      }
+      ::view-transition-group(cap-panel) { animation-duration: 320ms; animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); overflow: clip; border-radius: 0.625rem; background: var(--background); }
+      ::view-transition-old(cap-panel) { width: 100%; height: auto; object-fit: none; animation-duration: 100ms; }
+      ::view-transition-new(cap-panel) { width: 100%; height: 100%; }
+      ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 200ms; }
+    </style>
   </head>
   <body>
     <div id="app"></div>

@@ -315,14 +315,27 @@ if (!redisAvailable) {
 
   describe("list hits", () => {
     test("counts traffic per list entry across keys", async () => {
-      const id = await lists.createList({ name: `hits-${Date.now()}` });
+      const id = await lists.createList({
+        name: `hits-${Date.now()}`,
+        project: siteKey,
+      });
       await lists.addItems(id, [
         { kind: "ip", value: "192.0.2.50" },
         { kind: "ip", value: "192.0.2.99" },
         { kind: "country", value: "RU" },
         { kind: "org", value: "bad hosting" },
         { kind: "cidr", value: "10.0.0.0/8" },
+        { kind: "account", value: "0123456789abcdef" },
+        { kind: "email_domain", value: "spam.test" },
       ]);
+      events.recordEvent({
+        site_key: siteKey,
+        type: "account",
+        outcome: "block",
+        account: "0123456789abcdef",
+        action: "login:attempt",
+      });
+      await events.flush();
       try {
         const { status, json } = await call(
           "GET",
@@ -330,9 +343,13 @@ if (!redisAvailable) {
           { auth: admin },
         );
         expect(status).toBe(200);
-        expect(json.total).toBe(5);
-        expect(json.counted).toBe(4);
-        expect(json.uncounted).toEqual(["cidr"]);
+        expect(json.total).toBe(7);
+        expect(json.counted).toBe(5);
+        expect(json.uncounted.toSorted()).toEqual(["cidr", "email_domain"]);
+        expect(json.hits["account:0123456789abcdef"]).toEqual({
+          n: 1,
+          blocked: 1,
+        });
         expect(json.hits["ip:192.0.2.50"].n).toBeGreaterThanOrEqual(4);
         expect(json.hits["ip:192.0.2.99"]).toBeUndefined();
         expect(json.hits["country:RU"].n).toBeGreaterThanOrEqual(5);
@@ -422,6 +439,7 @@ if (!redisAvailable) {
         country: "ZZ",
         ua: "a;b\tc",
         asn_org: "=cmd()",
+        lon: -9.1,
         ts: Date.now() - 20 * 86_400_000,
       });
       await events.flush();
@@ -433,6 +451,7 @@ if (!redisAvailable) {
       const row = csv.text.trim().split("\n")[1];
       expect(row).toContain('"a;b\tc"');
       expect(row).toContain("'=cmd()");
+      expect(row).toContain(",-9.1,");
     });
 
     test("streams filtered events as csv and ndjson", async () => {
@@ -495,6 +514,41 @@ if (!redisAvailable) {
         expect(new Set(lines.slice(1).map((l) => l.split(",")[1])).size).toBe(
           1203,
         );
+      } finally {
+        await call("DELETE", `/server/keys/${key}`, { auth: admin });
+      }
+    });
+
+    test("keeps every event in order across bursts and long gaps", async () => {
+      const key = (
+        await call("POST", "/server/keys", {
+          body: { name: "Export gaps" },
+          auth: admin,
+        })
+      ).json.siteKey;
+      const day = 86_400_000;
+      const times = [
+        ...Array.from({ length: 30 }, (_, i) => now - 60_000 - i * 1000),
+        ...Array.from({ length: 2300 }, () => now - 2 * day),
+        ...Array.from({ length: 40 }, (_, i) => now - 5 * day - i * 700_000),
+        now - 29 * day,
+      ];
+      for (const ts of times)
+        events.recordEvent({ ...base, site_key: key, ts });
+      await events.flush();
+      await events.flush();
+      try {
+        const res = await call(
+          "GET",
+          `/server/keys/${key}/events/export?range=30d&format=ndjson`,
+          { auth: admin },
+        );
+        const rows = res.text
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l));
+        expect(rows.map((r) => r.ts)).toEqual(times);
+        expect(new Set(rows.map((r) => r.id)).size).toBe(times.length);
       } finally {
         await call("DELETE", `/server/keys/${key}`, { auth: admin });
       }
@@ -582,6 +636,14 @@ if (!redisAvailable) {
           action: "block",
         },
         {
+          id: "block-new-browsers",
+          name: "Block new browsers",
+          enabled: true,
+          match: "all",
+          conditions: [{ field: "account_known_device", op: "is_false" }],
+          action: "block",
+        },
+        {
           id: "pt",
           name: "PT",
           enabled: true,
@@ -590,7 +652,10 @@ if (!redisAvailable) {
           action: "flag",
         },
       ]);
-      const id = await lists.createList({ name: `ctx-${Date.now()}` });
+      const id = await lists.createList({
+        name: `ctx-${Date.now()}`,
+        project: key,
+      });
       await lists.addItems(id, [{ kind: "country", value: "RU" }]);
       const bot = {
         ...base,
@@ -680,6 +745,121 @@ if (!redisAvailable) {
     });
   });
 
+  describe("account rule backtest", () => {
+    test("allow rules skip events with an unknown value, like they do live", async () => {
+      const { backtestAccountRules } = await import(
+        "../src/policy/backtest.js"
+      );
+      const { compileRules, evaluateRules } = await import(
+        "../src/policy/rules.js"
+      );
+      const key = (
+        await call("POST", "/server/keys", {
+          body: { name: "Backtest" },
+          auth: admin,
+        })
+      ).json.siteKey;
+      const attempt = {
+        site_key: key,
+        type: "account",
+        outcome: "challenge",
+        account: "bbbbbbbbbbbbbbbb",
+        action: "login:attempt",
+      };
+      events.recordEvent(attempt);
+      events.recordEvent({
+        ...attempt,
+        country: "PT",
+        flags: ["method:passkey"],
+      });
+      await events.flush();
+      const login = { field: "account_event", op: "eq", value: "login" };
+      try {
+        for (const condition of [
+          { field: "country", op: "neq", value: "RU" },
+          { field: "country", op: "not_in", value: ["RU"] },
+          { field: "country", op: "not_contains", value: "RU" },
+          { field: "account_method", op: "neq", value: "password" },
+          { field: "account_method", op: "not_in", value: ["password"] },
+          { field: "account_method", op: "not_contains", value: "word" },
+        ])
+          for (const [action, matched] of [
+            ["allow", 1],
+            ["block", 2],
+          ]) {
+            const rules = [
+              {
+                id: "r",
+                name: "r",
+                enabled: true,
+                match: "all",
+                conditions: [condition, login],
+                action,
+              },
+            ];
+            const { rules: replayed } = await backtestAccountRules(key, rules);
+            expect(replayed[0].matched).toBe(matched);
+            const live = await Promise.all(
+              [{}, { country: "PT", account_method: "passkey" }].map((ctx) =>
+                evaluateRules(
+                  compileRules(rules),
+                  { ...ctx, account_event: "login" },
+                  "account",
+                ),
+              ),
+            );
+            expect(live.filter((d) => d.action).length).toBe(matched);
+          }
+      } finally {
+        await call("DELETE", `/server/keys/${key}`, { auth: admin });
+      }
+    });
+
+    test("replays as many account rules as a project can hold", async () => {
+      const { backtestAccountRules } = await import(
+        "../src/policy/backtest.js"
+      );
+      const { MAX_RULES } = await import("../src/policy/rules.js");
+      const key = (
+        await call("POST", "/server/keys", {
+          body: { name: "Backtest limit" },
+          auth: admin,
+        })
+      ).json.siteKey;
+      events.recordEvent({
+        site_key: key,
+        type: "account",
+        outcome: "pass",
+        account: "bbbbbbbbbbbbbbbb",
+        action: "login:attempt",
+        country: "PT",
+      });
+      await events.flush();
+      const rules = Array.from({ length: MAX_RULES }, (_, i) => ({
+        id: `r${i}`,
+        name: `r${i}`,
+        enabled: true,
+        match: "all",
+        action: "block",
+        conditions: [
+          { field: "account_event", op: "eq", value: "login" },
+          {
+            field: "country",
+            op: "in",
+            value: [`X${i}`, ...(i === MAX_RULES - 1 ? ["PT"] : [])],
+          },
+        ],
+      }));
+      try {
+        const { rules: replayed } = await backtestAccountRules(key, rules);
+        expect(replayed.at(-1).matched).toBe(1);
+        expect(replayed[0].matched).toBe(0);
+      } finally {
+        await call("DELETE", `/server/keys/${key}`, { auth: admin });
+      }
+    }, 30_000);
+  });
+
   describe("rule preview", () => {
     test("counts matches per rule and compares with the saved rules", async () => {
       const res = await preview([
@@ -699,7 +879,7 @@ if (!redisAvailable) {
       expect(sampled).toBe(11);
       expect(estimated).toBe(false);
       const [low, flag] = rules;
-      expect(low.id).toBe("low-score");
+      expect(low.id).toMatch(/^r_[0-9a-f]{12}$/);
       expect(low.stage).toBe("redeem");
       expect(low.matched).toBe(4);
       expect(low.decided).toBe(4);
@@ -782,7 +962,10 @@ if (!redisAvailable) {
     });
 
     test("lists resolve like live traffic", async () => {
-      const id = await lists.createList({ name: `preview-${Date.now()}` });
+      const id = await lists.createList({
+        name: `preview-${Date.now()}`,
+        project: siteKey,
+      });
       await lists.addItems(id, [{ kind: "ip", value: "192.0.2.50" }]);
       try {
         const res = await preview([
@@ -876,6 +1059,125 @@ if (!redisAvailable) {
         expect(spain.estimate.matched).toBe(300);
       } finally {
         await call("DELETE", `/server/keys/${busy}`, { auth: admin });
+      }
+    });
+
+    test("preview says how many matching solves the site verified", async () => {
+      const key = (
+        await call("POST", "/server/keys", {
+          body: { name: "Verified" },
+          auth: admin,
+        })
+      ).json.siteKey;
+      for (let i = 0; i < 8; i++) {
+        const solve = {
+          ...base,
+          site_key: key,
+          type: "redeem",
+          outcome: "pass",
+          ip: `198.51.100.${i}`,
+          country: i < 6 ? "PT" : "ES",
+          token_id: `aa0${i}`,
+        };
+        events.recordEvent({ ...solve, ts: now - 60_000 - i });
+        if (i % 2) continue;
+        events.recordEvent({
+          ...solve,
+          ts: now - 30_000 - i,
+          type: "siteverify",
+          outcome: i === 4 ? "fail" : "pass",
+        });
+      }
+      await events.flush();
+      try {
+        const rule = (id, conditions) => ({
+          id,
+          name: id,
+          action: "block",
+          conditions,
+        });
+        const res = await call("POST", `/server/keys/${key}/rules/preview`, {
+          body: {
+            rules: [
+              rule("all", [{ field: "country", op: "in", value: "PT, ES" }]),
+              rule("pt", [{ field: "country", op: "eq", value: "PT" }]),
+              rule("none", [{ field: "country", op: "eq", value: "FR" }]),
+            ],
+          },
+          auth: admin,
+        });
+        const [all, pt, none] = res.json.rules.map((r) => r.verified);
+        expect(all).toMatchObject({ checked: 8, accepted: 3, estimate: 3 });
+        expect(pt).toMatchObject({ checked: 6, accepted: 2, estimate: 2 });
+        expect(none).toEqual({
+          checked: 0,
+          accepted: 0,
+          estimate: 0,
+        });
+      } finally {
+        await call("DELETE", `/server/keys/${key}`, { auth: admin });
+      }
+    });
+
+    test("rule stats count blocked visitors who were verified later", async () => {
+      const key = (
+        await call("POST", "/server/keys", {
+          body: { name: "Returned" },
+          auth: admin,
+        })
+      ).json.siteKey;
+      const rule = {
+        id: "strict",
+        name: "Strict",
+        enabled: true,
+        match: "all",
+        conditions: [{ field: "country", op: "eq", value: "PT" }],
+        action: "block",
+      };
+      await saveRules(key, [rule]);
+      const visit = (ip, blockedAt, solvedAt, verified, ua = base.ua) => {
+        const e = { ...base, ua, site_key: key, ip };
+        events.recordEvent({
+          ...e,
+          ts: blockedAt,
+          type: "challenge",
+          outcome: "block",
+          reason: "rule:strict",
+          rule: "strict",
+        });
+        if (!solvedAt) return;
+        const token_id = `bb${ip.replaceAll(".", "")}`;
+        const solve = { ...e, ua: base.ua, ts: solvedAt, token_id };
+        events.recordEvent({ ...solve, type: "redeem", outcome: "pass" });
+        if (verified)
+          events.recordEvent({
+            ...solve,
+            ts: solvedAt + 10,
+            type: "siteverify",
+            outcome: "pass",
+          });
+      };
+      visit("192.0.2.1", now - 90_000, now - 60_000, true);
+      visit("192.0.2.2", now - 90_000, now - 60_000, false);
+      visit("192.0.2.3", now - 60_000, now - 90_000, true);
+      visit("192.0.2.4", now - 90_000, now - 60_000, true, "Other/1.0");
+      visit("192.0.2.5", now - 90_000);
+      await events.flush();
+      try {
+        const get = async () =>
+          (
+            await call("GET", `/server/keys/${key}/rules/stats?range=30d`, {
+              auth: admin,
+            })
+          ).json;
+        const first = await get();
+        const { returned } = first.rules.strict;
+        expect(returned).toMatchObject({ visitors: 5, verified: 1 });
+        expect(first.range.to - returned.from).toBe(7 * 86_400_000);
+        await saveRules(key, [{ ...rule, action: "flag" }]);
+        expect((await get()).rules.strict.returned).toBeUndefined();
+      } finally {
+        await call("DELETE", `/server/keys/${key}`, { auth: admin });
       }
     });
 
@@ -981,7 +1283,7 @@ if (!redisAvailable) {
     test("is rate limited per client", async () => {
       const ip = "203.0.113.251";
       let last;
-      for (let i = 0; i < 61; i++)
+      for (let i = 0; i < 241; i++)
         last = await call("GET", "/server/keys/nope/rules/stats", {
           auth: admin,
           ip,

@@ -1,17 +1,16 @@
 <script>
+import { flagBackdrop } from "../../../../src/flags.js";
 import {
   Button,
   Icon,
   Row,
   Segmented,
-  Spinner,
   toast,
 } from "../../components/cap/index.js";
 import { api, url } from "../../lib/api.js";
-import { bytes } from "../../lib/format.js";
-import { undoable } from "../../lib/ui.svelte.js";
-import { fieldLines } from "./field.js";
-import { inkForColor, inkOver } from "./ink.js";
+import { confirm } from "../../lib/ui.svelte.js";
+import FlagSelect from "../flags/FlagSelect.svelte";
+import { inkForColor } from "./ink.js";
 import MiniLogin from "./MiniLogin.svelte";
 import { prepareImage } from "./prepareImage.js";
 
@@ -24,7 +23,14 @@ const normalize = (value) => {
     : hex;
 };
 
-let settings = $state({ mode: "default", color: null, image: null });
+let settings = $state({
+  mode: "default",
+  color: null,
+  flag: null,
+  image: null,
+});
+let Picker = $state.raw(null);
+const loadPicker = () => import("../flags/FlagDialog.svelte");
 let selected = $state("default");
 let colorDraft = $state("#16324f");
 let localSrc = $state(null);
@@ -34,12 +40,10 @@ let picker = $state(null);
 let touched = $state(false);
 let dims = $state(null);
 let colorInvalid = $state(false);
-let imageInk = $state(null);
 let focus = $state([50, 50]);
 let aiming = $state(false);
-let previewImage = null;
 let focusTimer;
-let removal = null;
+let removing = $state(false);
 
 const imageSrc = $derived(
   localSrc ??
@@ -48,27 +52,26 @@ const imageSrc = $derived(
       : null),
 );
 const shown = $derived(
-  selected === "image" && settings.image
-    ? "image"
-    : selected === "color" && HEX.test(normalize(colorDraft))
-      ? "color"
-      : selected === "image"
-        ? "empty"
-        : "default",
+  selected === "flag"
+    ? "flag"
+    : selected === "image" && settings.image
+      ? "image"
+      : selected === "color" && HEX.test(normalize(colorDraft))
+        ? "color"
+        : selected === "image"
+          ? "empty"
+          : "default",
 );
 
 const previewInk = $derived(
-  shown === "image"
-    ? imageInk
-    : shown === "color"
-      ? inkForColor(normalize(colorDraft))
-      : null,
+  shown === "color" ? inkForColor(normalize(colorDraft)) : null,
 );
 
 const apply = (next) => {
   settings = {
     mode: next.mode,
     color: next.color ?? null,
+    flag: next.flag ?? null,
     image: next.image ?? null,
   };
   selected = settings.mode;
@@ -87,14 +90,11 @@ const pointAt = (e) => {
 };
 
 const measure = (img) => {
-  previewImage = img;
   dims = [img.naturalWidth, img.naturalHeight];
-  imageInk = inkOver(img, 1440, 900, focus);
 };
 
 const saveFocus = async () => {
   clearTimeout(focusTimer);
-  if (previewImage) imageInk = inkOver(previewImage, 1440, 900, focus);
   const saved = settings.image?.focus ?? [50, 50];
   if (saved[0] === focus[0] && saved[1] === focus[1]) return;
   const res = await api("PUT", "/settings/login-background", {
@@ -141,10 +141,18 @@ const put = async (body) => {
 
 const changeMode = async (mode) => {
   touched = true;
-  const before = { mode: settings.mode, color: settings.color };
+  const before = {
+    mode: settings.mode,
+    color: settings.color,
+    flag: settings.flag,
+  };
   if (mode === "image" && !settings.image) return;
   const ok = await put(
-    mode === "color" ? { mode, color: normalize(colorDraft) } : { mode },
+    mode === "color"
+      ? { mode, color: normalize(colorDraft) }
+      : mode === "flag"
+        ? { mode, flag: settings.flag ?? "rainbow" }
+        : { mode },
   );
   if (!ok) return;
   toast.success("Sign-in background updated", {
@@ -154,8 +162,22 @@ const changeMode = async (mode) => {
         put(
           before.mode === "color"
             ? { mode: "color", color: before.color }
-            : { mode: before.mode },
+            : before.mode === "flag"
+              ? { mode: "flag", flag: before.flag }
+              : { mode: before.mode },
         ),
+    },
+  });
+};
+
+const saveFlag = async (flag) => {
+  touched = true;
+  const before = settings.flag;
+  if (flag === before || !(await put({ mode: "flag", flag }))) return;
+  toast.success("Sign-in flag updated", {
+    action: {
+      label: "Undo",
+      run: () => before && put({ mode: "flag", flag: before }),
     },
   });
 };
@@ -177,9 +199,7 @@ const saveColor = async () => {
 };
 
 const upload = async (file) => {
-  if (!file || uploading) return;
-  if (removal) toast.dismiss(removal);
-  removal = null;
+  if (!file || uploading || removing) return;
   uploading = true;
   touched = true;
   const prepared = await prepareImage(file);
@@ -208,31 +228,33 @@ const upload = async (file) => {
   toast.success("Image uploaded");
 };
 
-const remove = () => {
-  const before = $state.snapshot(settings);
-  const src = localSrc;
+const remove = async () => {
+  const ok = await confirm({
+    title: "Remove the sign-in image?",
+    message: "To use it again you have to upload it again.",
+    confirmText: "Remove image",
+    danger: true,
+  });
+  if (!ok || removing) return;
+  removing = true;
+  const res = await api(
+    "DELETE",
+    `/settings/login-background/image?etag=${encodeURIComponent(settings.image?.etag ?? "")}`,
+  );
+  removing = false;
+  if (!res?.success) {
+    toast.error(res?.error || "Couldn't remove the image");
+    return;
+  }
+  if (localSrc) URL.revokeObjectURL(localSrc);
+  localSrc = null;
   settings = {
     ...settings,
     image: null,
     mode: settings.mode === "image" ? "default" : settings.mode,
   };
   selected = settings.mode;
-  localSrc = null;
-  removal = undoable({
-    message: "Image removed",
-    commit: async () => {
-      const res = await api(
-        "DELETE",
-        `/settings/login-background/image?etag=${encodeURIComponent(before.image?.etag ?? "")}`,
-      );
-      if (!res?.success) return res?.error || "Couldn't remove the image";
-      if (src) URL.revokeObjectURL(src);
-    },
-    undo: () => {
-      localSrc = src;
-      apply(before);
-    },
-  });
+  toast.success("Image removed");
 };
 
 $effect(() => {
@@ -257,6 +279,11 @@ const drop = (e) => {
 };
 </script>
 
+{#snippet hung(flag, vw, vh)}
+  <div class="layer absolute inset-0" style:background={flagBackdrop(flag)}></div>
+  <MiniLogin {vw} {vh} solid card />
+{/snippet}
+
 {#snippet backdrop(vw, vh)}
   {#if shown === "image" && imageSrc}
     {#key imageSrc}
@@ -265,19 +292,15 @@ const drop = (e) => {
     <div class="scrim absolute inset-0"></div>
   {:else if shown === "color"}
     <div class="layer absolute inset-0" style:background-color={normalize(colorDraft)}></div>
-  {:else if shown === "default"}
-    <svg class="layer field absolute inset-0 size-full" viewBox="0 0 1600 960" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
-      {#each fieldLines as d, i}
-        <path class:strong={i % 5 === 2} {d} />
-      {/each}
-    </svg>
   {/if}
-  {#if shown !== "empty"}
-    <MiniLogin {vw} {vh} ink={previewInk} />
+  {#if shown === "flag"}
+    {@render hung(settings.flag ?? "rainbow", vw, vh)}
+  {:else if shown !== "empty"}
+    <MiniLogin {vw} {vh} ink={previewInk} solid={shown === "image"} card={shown !== "default"} />
   {/if}
 {/snippet}
 
-<Row label="Sign-in background" help="Also used on the MCP approval page." wide>
+<Row label="Sign-in background" wide>
   <Segmented
     class="self-start"
     label="Sign-in background"
@@ -287,6 +310,7 @@ const drop = (e) => {
       ["default", "Default"],
       ["color", "Color"],
       ["image", "Image"],
+      ["flag", "Pride flag"],
     ]}
   />
 
@@ -328,11 +352,7 @@ const drop = (e) => {
             onclick={() => picker?.click()}
           >
             <span class="flex flex-col items-center gap-1.5">
-              {#if uploading}
-                <Spinner class="size-4" label="Uploading" />
-              {:else}
-                <Icon name="plus" size={16} />
-              {/if}
+              <Icon name="plus" size={16} />
               Drop, paste or browse an image
             </span>
           </button>
@@ -356,8 +376,16 @@ const drop = (e) => {
       </div>
     </div>
 
+    {#if selected !== "default"}
     <div class="flex min-w-0 flex-col gap-2">
-      {#if selected === "color"}
+      {#if selected === "flag"}
+        <FlagSelect
+          label="Sign-in flag"
+          value={settings.flag ?? "rainbow"}
+          onready={loadPicker}
+          onopen={async () => (Picker = (await loadPicker()).default)}
+        />
+      {:else if selected === "color"}
         <div class="flex items-center gap-2">
           <label class="swatch relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-lg outline outline-1 -outline-offset-1 outline-foreground/15 focus-within:ring-2 focus-within:ring-ring/50" style:background-color={HEX.test(normalize(colorDraft)) ? normalize(colorDraft) : "transparent"}>
             <span class="sr-only">Pick a color</span>
@@ -383,37 +411,46 @@ const drop = (e) => {
       {:else if selected === "image"}
         <div class="flex flex-wrap items-center gap-2">
           <Button onclick={() => picker?.click()} aria-busy={uploading || undefined}>
-            {#if uploading}<Spinner class="size-3.5" label="Uploading" />{/if}
             {settings.image ? "Replace image" : "Upload image"}
           </Button>
           {#if settings.image}
-            <Button variant="danger-ghost" onclick={remove}>Remove</Button>
+            <Button variant="danger-ghost" loading={removing} onclick={remove}>Remove</Button>
           {/if}
         </div>
-        <div class="flex flex-col gap-0.5 text-sm text-pretty text-muted-foreground">
-          {#if settings.image}
+        {#if settings.image}
+          <div class="flex flex-col gap-0.5 text-sm text-pretty text-muted-foreground">
             <p>Drag the preview to choose what stays in view.<span id="login-bg-focus-help" class="sr-only"> On the focus point, arrow keys move it.</span></p>
-            {#if dims}
-              <p class="tabular-nums">{dims[0]} × {dims[1]}, {bytes(settings.image.size)}{dims[0] < 1600 ? ". May look soft on large screens." : ""}</p>
+            {#if dims && dims[0] < 1600}
+              <p class="tabular-nums">It is only {dims[0]} pixels wide, so it may look soft on large screens.</p>
             {/if}
-          {:else}
-            <p>Photos are resized and stripped of metadata before upload.</p>
-          {/if}
-        </div>
+          </div>
+        {/if}
       {/if}
-      <input
-        bind:this={picker}
-        class="hidden"
-        type="file"
-        accept="image/*"
-        onchange={(e) => {
-          upload(e.currentTarget.files?.[0]);
-          e.currentTarget.value = "";
-        }}
-      />
     </div>
+    {/if}
   </div>
+  <input
+    bind:this={picker}
+    class="hidden"
+    type="file"
+    accept="image/*"
+    onchange={(e) => {
+      upload(e.currentTarget.files?.[0]);
+      e.currentTarget.value = "";
+    }}
+  />
 </Row>
+
+{#if Picker}
+  <Picker title="Sign-in flag" value={settings.flag} onpick={saveFlag} onclose={() => (Picker = null)}>
+    {#snippet preview(id)}
+      <div class="mx-auto flex max-w-80 items-stretch gap-2">
+        <div class="relative aspect-[16/10] flex-[1.6_1_0] overflow-hidden rounded-lg [container-type:inline-size]">{@render hung(id, 1440, 900)}</div>
+        <div class="relative aspect-[390/844] flex-[0.462_1_0] overflow-hidden rounded-lg [container-type:inline-size]">{@render hung(id, 390, 844)}</div>
+      </div>
+    {/snippet}
+  </Picker>
+{/if}
 
 <style>
   .scrim {
@@ -422,20 +459,6 @@ const drop = (e) => {
       color-mix(in oklab, var(--sidebar) 60%, transparent),
       color-mix(in oklab, var(--sidebar) 16%, transparent)
     );
-  }
-
-  .field {
-    mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, #000 25%, transparent 100%);
-  }
-
-  .field path {
-    stroke: color-mix(in oklab, var(--foreground) 9%, transparent);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
-  }
-
-  .field path.strong {
-    stroke: color-mix(in oklab, var(--foreground) 15%, transparent);
   }
 
   .preview.focusable {
@@ -467,7 +490,7 @@ const drop = (e) => {
 
   @media (prefers-reduced-motion: no-preference) {
     .touched .layer {
-      animation: layer-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: layer-in 260ms var(--ease-out) both;
     }
 
     .preview {
@@ -475,7 +498,7 @@ const drop = (e) => {
     }
 
     .focus-dot {
-      transition: scale 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: scale 160ms var(--ease-out);
     }
 
     .preview :global(.mini) {

@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { resolveHost } from "#platform";
-import { ipInCidr, ipv6ToBytes, parseCidr } from "./ip.js";
+import { ipInCidr, parseCidr, parseIp } from "./ip.js";
 
 const PRIVATE_V4 = [
   "0.0.0.0/8",
@@ -48,9 +48,9 @@ export const dottedToHex = (ip) =>
 export function embeddedIpv4(raw) {
   const ip = bare(raw);
   if (isIP(ip) !== 6) return null;
-  const v6 = dottedToHex(ip);
-  if (!EMBEDS_V4.some((c) => ipInCidr(v6, c))) return null;
-  return [...ipv6ToBytes(v6).slice(12)].join(".");
+  const addr = parseIp(dottedToHex(ip));
+  if (!addr || !EMBEDS_V4.some((c) => ipInCidr(addr, c))) return null;
+  return addr.bytes.subarray(12).join(".");
 }
 
 export function unmapIpv4(raw) {
@@ -64,12 +64,12 @@ export function unmapIpv4(raw) {
 export function isPrivateAddress(raw) {
   const ip = bare(raw);
   const family = isIP(ip);
-  if (family === 4) return PRIVATE_V4.some((c) => ipInCidr(ip, c));
-  if (family !== 6) return true;
-  const v6 = dottedToHex(ip);
-  if (PRIVATE_V6.some((c) => ipInCidr(v6, c))) return true;
-  if (ipInCidr(v6, SIX_TO_FOUR))
-    return isPrivateAddress([...ipv6ToBytes(v6).slice(2, 6)].join("."));
+  if (!family) return true;
+  const addr = parseIp(family === 4 ? ip : dottedToHex(ip));
+  if (family === 4) return PRIVATE_V4.some((c) => ipInCidr(addr, c));
+  if (PRIVATE_V6.some((c) => ipInCidr(addr, c))) return true;
+  if (ipInCidr(addr, SIX_TO_FOUR))
+    return isPrivateAddress(addr.bytes.subarray(2, 6).join("."));
   const v4 = embeddedIpv4(ip);
   return v4 ? isPrivateAddress(v4) : false;
 }

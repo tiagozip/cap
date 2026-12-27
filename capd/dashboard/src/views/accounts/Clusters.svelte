@@ -1,6 +1,6 @@
 <script>
 import { untrack } from "svelte";
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   Button,
   Checkbox,
@@ -11,28 +11,32 @@ import {
   Select,
   toast,
 } from "../../components/cap/index.js";
-import Icon from "../../components/Icon.svelte";
 import {
+  Badge,
   Pagination,
   PaginationContent,
   PaginationItem,
   PaginationNext,
   PaginationPrevious,
 } from "../../components/ui/index.js";
-import { api, qs } from "../../lib/api.js";
+import { wantLabels } from "../../lib/account-labels.svelte.js";
+import { qs } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
-import { app, pageHref } from "../../lib/state.svelte.js";
+import { nf } from "../../lib/locale.js";
+import { app, go, pageHref } from "../../lib/state.svelte.js";
+import { PEOPLE_KINDS } from "../keyTabs.js";
+import PageTabs from "../PageTabs.svelte";
 import AccountListDialog from "./AccountListDialog.svelte";
-import { applyBlocks, openBlock } from "./blocking.svelte.js";
-import { clusterName, clusterTargets, linkText } from "./clusters.js";
-import EntityList from "./entity/EntityList.svelte";
-import EntityRow from "./entity/EntityRow.svelte";
-import StatStrip from "./entity/StatStrip.svelte";
-import { RANGES } from "./profile.js";
+import Avatar from "./Avatar.svelte";
+import { ask, forgetAnswers, recall, warm } from "./answers.js";
+import { applyBlocks, blockSummary, openBlock } from "./blocking.svelte.js";
+import ClusterGlyph from "./ClusterGlyph.svelte";
+import { clusterName, clusterTargets, targetSummary } from "./clusters.js";
+import { pointer } from "./directory.js";
+import { RANGES, userName } from "./profile.js";
 import { rangeIn, setAccountRange } from "./range.svelte.js";
-import Section from "./Section.svelte";
 import SelectionBar from "./SelectionBar.svelte";
-import { downloadCsv } from "./selection.js";
+import { downloadCsv, pooled } from "./selection.js";
 
 const PAGE = 50;
 const SORTS = [
@@ -40,7 +44,12 @@ const SORTS = [
   ["size", "Largest first"],
   ["recent", "Newest first"],
 ];
-const nf = new Intl.NumberFormat();
+const GHOST = {
+  id: "ghost",
+  size: 24,
+  risky: 0,
+  links: { device: 1, ip: 1, email: 1 },
+};
 const sk = app.key.siteKey;
 
 let range = $state(rangeIn(RANGES));
@@ -54,21 +63,60 @@ let busy = $state(false);
 let adding = $state(null);
 let request = 0;
 const selected = new SvelteSet();
+const details = new SvelteMap();
+const asked = new Set();
+
+const show = (r) => {
+  data = r;
+  error = null;
+  wantLabels(
+    sk,
+    r.rows.flatMap((c) => c.sample?.map((s) => s.account) ?? []),
+  );
+  const here = new Set(r.rows.map((c) => c.id));
+  for (const id of selected) if (!here.has(id)) selected.delete(id);
+};
+
+const pathOf = (at, within = range) =>
+  `/keys/${sk}/clusters${qs({ range: within, sort, limit: PAGE, offset: (at - 1) * PAGE })}`;
 
 const load = async () => {
   const current = ++request;
+  const path = pathOf(page);
+  const kept = recall(path);
+  if (kept) show(kept);
   loading = true;
-  const r = await api(
-    "GET",
-    `/keys/${sk}/clusters${qs({ range, sort, limit: PAGE, offset: (page - 1) * PAGE })}`,
-  );
+  const r = await ask(path);
   if (current !== request) return;
   loading = false;
-  if (r?.rows) {
-    data = r;
-    error = null;
-  } else error = r?.error ?? "Couldn't load clusters";
+  if (!r?.rows) {
+    error = r?.error ?? "Check your connection, then try again.";
+    return;
+  }
+  if (!r.rows.length && page > 1) {
+    page = Math.min(page - 1, Math.max(1, Math.ceil(r.total / PAGE)));
+    return;
+  }
+  details.clear();
+  asked.clear();
+  show(r);
 };
+
+const detailPath = (id) =>
+  `/keys/${sk}/clusters/${encodeURIComponent(id)}${qs({ range })}`;
+
+const pick = (list, on) => {
+  for (const { id } of list) on ? selected.add(id) : selected.delete(id);
+  if (on)
+    pooled(
+      list.map((c) => c.id),
+      need,
+    );
+};
+
+const { rest, leave } = pointer();
+const peekRange = (r) =>
+  r && r !== range ? rest(() => warm(pathOf(1, r))) : leave();
 
 $effect(() => {
   range;
@@ -88,21 +136,31 @@ const pickedName = $derived(
   `${nf.format(selected.size)} ${selected.size === 1 ? "cluster" : "clusters"}`,
 );
 
-const members = async () => {
-  busy = true;
-  const found = await Promise.all(
-    [...selected].map((id) =>
-      api(
-        "GET",
-        `/keys/${sk}/clusters/${encodeURIComponent(id)}${qs({ range })}`,
-      ),
-    ),
+const members = async (ids = [...selected], quiet = false) => {
+  busy = !quiet;
+  const found = await pooled(
+    ids,
+    (id) => details.get(id) ?? ask(detailPath(id)),
   );
   busy = false;
   const ok = found.filter((c) => c?.id);
-  if (ok.length < found.length)
-    toast.error("Couldn't load every selected cluster, try again");
+  if (ok.length < found.length && !quiet)
+    toast.error(
+      ids.length > 1
+        ? "Couldn't load every selected cluster, try again"
+        : "Couldn't load this cluster, try again",
+    );
   return ok.length < found.length ? [] : ok;
+};
+
+const need = async (id) => {
+  if (asked.has(id)) return;
+  asked.add(id);
+  const now = request;
+  const r = await ask(detailPath(id));
+  if (now !== request) return;
+  if (r?.id) details.set(id, r);
+  else asked.delete(id);
 };
 
 const targetsOf = (clusters) => [
@@ -112,21 +170,56 @@ const targetsOf = (clusters) => [
 ];
 
 const done = () => {
+  forgetAnswers();
   selected.clear();
   load();
 };
 
-const blockPicked = async (action) => {
-  const clusters = await members();
-  if (!clusters.length) return;
-  const targets = targetsOf(clusters);
-  const users = targets.filter((t) => t.kind === "user").length;
+let blocking = $state(null);
+const blockOne = async (c) => {
+  if (!c.block)
+    return openBlock({
+      siteKey: sk,
+      action: "block",
+      gather: async () => {
+        const [found] = await members([c.id], true);
+        return (
+          found && {
+            targets: clusterTargets(found),
+            summary: targetSummary(found),
+          }
+        );
+      },
+      name: `all ${nf.format(c.size)} users`,
+      onapplied: load,
+    });
+  blocking = c.id;
+  const [found] = await members([c.id]);
+  if (found)
+    await applyBlocks(
+      sk,
+      { action: "unblock", targets: clusterTargets(found) },
+      { name: `all ${nf.format(c.size)} users`, onapplied: load },
+    );
+  blocking = null;
+};
+
+const blockPicked = (action) => {
+  const ids = [...selected];
   openBlock({
     siteKey: sk,
     action,
-    targets,
+    gather: async () => {
+      const clusters = await members(ids, true);
+      if (!clusters.length) return null;
+      const targets = targetsOf(clusters);
+      const users = targets.filter((t) => t.kind === "user").length;
+      return {
+        targets,
+        summary: `This covers ${nf.format(users)} ${users === 1 ? "user" : "users"} and ${nf.format(targets.length - users)} devices and IPs.`,
+      };
+    },
     name: pickedName,
-    summary: `This covers ${nf.format(users)} ${users === 1 ? "user" : "users"} and ${nf.format(targets.length - users)} devices and IPs.`,
     onapplied: done,
   });
 };
@@ -173,47 +266,37 @@ const exportPicked = async () => {
 
 const long = $derived(RANGES.find((r) => r.id === range)?.long);
 const pages = $derived(Math.max(1, Math.ceil((data?.total ?? 0) / PAGE)));
-const varies = (pick) => new Set(rows.map(pick)).size > 1;
-const cols = $derived({
-  risky: varies((c) => c.risky),
-  fresh: varies((c) => Math.round((c.fresh / c.size) * 100)),
-  burst: varies((c) => (c.burst >= 3 ? c.burst : 0)),
-  formed: varies((c) => (c.formed ? ago(c.formed) : "")),
-  size: varies((c) => c.size),
-  risk: varies((c) => c.score),
+const excluded = $derived.by(() => {
+  const { devices = 0, ips = 0 } = data?.skipped ?? {};
+  const parts = [
+    devices && `${nf.format(devices)} ${devices === 1 ? "device" : "devices"}`,
+    ips && `${nf.format(ips)} ${ips === 1 ? "IP" : "IPs"}`,
+  ].filter(Boolean);
+  return parts.length
+    ? `${parts.join(" and ")} left out because too many users share them, like kiosks and carrier networks.`
+    : "";
 });
-const stats = $derived.by(() => {
-  if (!data) return [];
-  const s = data.skipped;
-  const left = (s?.devices ?? 0) + (s?.ips ?? 0);
-  return [
-    { label: "Clusters", value: data.total },
-    { label: "Accounts", value: data.accounts },
-    {
-      label: "Likely rings",
-      value: data.rings ?? 0,
-      tone: "text-destructive",
-    },
-    ...(left
-      ? [
-          {
-            label: "Links excluded",
-            value: left,
-            title: `${nf.format(s.devices ?? 0)} devices and ${nf.format(s.ips ?? 0)} IPs that too many accounts share, like kiosks and carrier networks`,
-          },
-        ]
-      : []),
-  ];
-});
-const head = "w-16 shrink-0 text-end text-xs text-muted-foreground";
-const cell = "w-16 shrink-0 text-end text-[13px] tabular-nums";
+const facts = (c) => [
+  ["High risk", nf.format(c.risky), c.risky ? "text-destructive" : ""],
+  ["New", nf.format(c.fresh)],
+  ["Signups in 1h", nf.format(c.burst ?? 0)],
+  [
+    "Flagged IPs",
+    nf.format(c.infra ?? 0),
+    c.infra ? "text-warning-ink" : "",
+    "Datacenter or proxy IPs",
+  ],
+  ["Last active", c.last ? ago(c.last) : "Unknown"],
+];
 </script>
 
-<PageHeader title="Clusters">
+<PageHeader title="Data">
+  {#snippet nav()}<span class="flex self-stretch max-md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" /></span>{/snippet}
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onchange={(r) => { range = r; page = 1; }} />
+    <RangePicker value={range} ranges={RANGES} onpeek={peekRange} onchange={(r) => { range = r; page = 1; }} />
   {/snippet}
 </PageHeader>
+<div class="overflow-x-auto border-b border-border px-2 md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" compact /></div>
 
 {#if adding}
   <AccountListDialog
@@ -225,84 +308,84 @@ const cell = "w-16 shrink-0 text-end text-[13px] tabular-nums";
   />
 {/if}
 
-<div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 md:px-6 {selected.size ? 'pb-28' : 'pb-16'}">
+<div class="flex w-full flex-col {error || !data?.rows.length ? 'px-4 pt-5 md:px-5' : ''} {selected.size ? 'pb-28' : 'pb-16'}">
   {#if error}
     <Empty art="offline" title="Couldn't load clusters">
       {error}
       {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
     </Empty>
   {:else if data && !data.rows.length}
-    <Empty art="people" title="No linked accounts in {long}">
-      Accounts that share a device, an IP or an email alias show up here.
+    <div class="-mb-12 flex justify-center pt-12"><div class="-ms-[118px] -me-[76px] opacity-70"><ClusterGlyph ghost cluster={GHOST} /></div></div>
+    <Empty title="No linked users in {long}">
+      Users who share a device, an IP or an email alias show up here.
       {#snippet action()}
-        {#if range !== "90d"}<Button size="sm" onclick={() => (range = "90d")}>Show the past 90 days</Button>{/if}
+        {#if range !== "all"}<Button size="sm" onclick={() => (range = "all")}>Show all time</Button>{/if}
       {/snippet}
     </Empty>
-  {:else if !data}
-    <div class="flex flex-col gap-2" aria-busy="true">
-      <div class="h-16 animate-pulse rounded-lg bg-muted motion-reduce:animate-none"></div>
-      {#each Array(6) as _, i (i)}
-        <span class="block h-11 animate-pulse rounded-md bg-muted motion-reduce:animate-none" style:opacity={1 - i * 0.12}></span>
-      {/each}
-    </div>
   {:else}
-    <StatStrip items={stats} />
-
-    <Section title="All clusters">
-      {#snippet aside()}
+    {#if data}
+      <div class="@container min-w-0 {loading ? 'pointer-events-none' : ''}" aria-busy={loading}>
+      <div class="flex items-center gap-3 border-b border-border bg-muted px-4 py-2 text-[13px] md:-mt-11 md:px-5 md:pt-13">
+        <Checkbox label="Select every cluster on this page" checked={allPicked} indeterminate={selected.size > 0 && !allPicked} onchange={(on) => pick(rows, on)} />
+        <p class="me-auto min-w-0 tabular-nums">{nf.format(data.total)} {data.total === 1 ? "cluster" : "clusters"}, {nf.format(data.accounts)} users</p>
         <Select size="sm" aria-label="Sort by" bind:value={sort} options={SORTS} onchange={() => (page = 1)} />
-      {/snippet}
-      <div class="@container min-w-0 {loading ? 'pointer-events-none opacity-60' : ''}" aria-busy={loading}>
-      <div class="flex min-h-8 items-center gap-3 border-b border-border pb-1.5">
-        <Checkbox label="Select every cluster on this page" disabled={loading} checked={allPicked} indeterminate={selected.size > 0 && !allPicked} onchange={(on) => { for (const c of rows) on ? selected.add(c.id) : selected.delete(c.id); }} />
-        <span class="me-auto text-xs text-muted-foreground">Cluster</span>
-        {#if cols.size}<span class="{head} @max-[400px]:hidden">Accounts</span>{/if}
-        {#if cols.risky}<span class="{head} @max-[520px]:hidden">Risky</span>{/if}
-        {#if cols.fresh}<span class="{head} @max-[620px]:hidden" title="Accounts that are new in this range">New</span>{/if}
-        {#if cols.burst}<span class="{head} w-24 @max-[720px]:hidden" title="Most signups within one hour">Signup burst</span>{/if}
-        {#if cols.formed}<span class="{head} @max-[860px]:hidden">First seen</span>{/if}
-        {#if cols.risk}<span class="w-8 shrink-0 text-end text-xs text-muted-foreground">Risk</span>{/if}
       </div>
-      <EntityList size={rows.length} class="[&>li>span.flex>.truncate]:whitespace-normal [&>li>span.flex>.truncate]:[overflow-wrap:anywhere] [&>li]:py-2.5 [&>li>span>a]:min-h-6 [&>li>span>a]:leading-5">
+      <ul class="flex min-w-0 flex-col divide-y divide-border/60 border-b border-border/60">
         {#each rows as c (c.id)}
           {@const name = clusterName(c)}
-          <EntityRow href={pageHref(`/keys/${sk}/clusters/${c.id}`)} primary={name} title={name}>
-            {#snippet lead()}
-              <Checkbox label="Select {name}" disabled={loading} checked={selected.has(c.id)} onchange={(on) => (on ? selected.add(c.id) : selected.delete(c.id))} />
-              <span class="grid size-6 shrink-0 place-items-center rounded-md bg-foreground/8 text-muted-foreground @max-[520px]:hidden" aria-hidden="true"><Icon name="affiliate" size={13} /></span>
-            {/snippet}
-            {#snippet sub()}{#if c.ring}<span class="text-destructive">Likely ring</span>{", "}{/if}<span title={linkText(c.links)}>{c.ring ? linkText(c.links).replace(/^./, (letter) => letter.toLowerCase()) : linkText(c.links)}</span>{#if c.infra}{", "}<span class="text-warning-ink">{nf.format(c.infra)} datacenter or proxy {c.infra === 1 ? "IP" : "IPs"}</span>{/if}{/snippet}
-            {#snippet end()}
-              {#if cols.size}<span class="{cell} @max-[400px]:hidden">{nf.format(c.size)}</span>{/if}
-              {#if cols.risky}<span class="{cell} @max-[520px]:hidden {c.risky ? 'text-destructive' : 'text-faint-foreground'}">{nf.format(c.risky)}</span>{/if}
-              {#if cols.fresh}<span class="{cell} @max-[620px]:hidden" title="{Math.round((c.fresh / c.size) * 100)}% of {nf.format(c.size)}">{nf.format(c.fresh)}</span>{/if}
-              {#if cols.burst}<span class="{cell} w-24 @max-[720px]:hidden {c.burst >= 3 ? '' : 'text-faint-foreground'}">{c.burst >= 3 ? `${nf.format(c.burst)} in 1 hour` : "None"}</span>{/if}
-              {#if cols.formed}<span class="{cell} text-muted-foreground @max-[860px]:hidden" title={c.formed ? new Date(c.formed).toLocaleString() : undefined}>{c.formed ? ago(c.formed) : ""}</span>{/if}
-              {#if cols.risk}<span class="flex w-8 shrink-0 justify-end"><ScoreRing value={c.score} label="Risk" size="xs" /></span>{/if}
-            {/snippet}
-          </EntityRow>
+          <li onpointerenter={() => rest(() => need(c.id))} onpointerleave={leave} class="group/cluster relative flex min-w-0 items-start gap-3 trail px-4 py-5 md:px-5 {selected.has(c.id) ? 'bg-brand/5 [@media(hover:hover)]:hover:bg-brand/8' : '[@media(hover:hover)]:hover:bg-foreground/[0.025]'}">
+            <span class="relative z-1 flex h-7 items-center"><Checkbox label="Select {name}" checked={selected.has(c.id)} onchange={(on) => pick([c], on)} /></span>
+            <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-8 gap-y-4 @min-[880px]:grid-cols-[minmax(0,1fr)_auto_auto]">
+              <div class="flex min-w-0 flex-col self-start">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                {#if c.sample?.length > 1}
+                  <span class="z-1 flex w-fit items-center ps-1">
+                    {#each c.sample as s (s.account)}
+                      {@const who = userName(s.label, s.account)}
+                      <a href={pageHref(`/keys/${sk}/users/${s.account}`)} class="-ms-1 rounded-full bg-background p-0.5 outline-none focus-visible:z-1 focus-visible:ring-2 focus-visible:ring-ring" title={who} aria-label={who}><Avatar text={s.label} account={s.account} /></a>
+                    {/each}
+                  </span>
+                {/if}
+                  <a href={pageHref(`/keys/${sk}/clusters/${c.id}`)} class="max-w-full rounded-sm text-[15px]/6 font-semibold text-pretty wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset [@media(hover:hover)]:hover:underline">{#each name.split("@") as part, i (i)}{#if i}<wbr />@{/if}{part}{/each}</a>
+                  {#if c.ring}<Badge variant="destructive" size="sm">Likely ring</Badge>{/if}
+                </div>
+                <dl class="mt-4 grid max-w-2xl grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-x-4 gap-y-3">
+                  {#each facts(c) as [label, value, tone, title] (label)}
+                    <div class="flex flex-col" {title}><dt class="text-xs text-muted-foreground">{label}</dt><dd class="text-sm font-medium tabular-nums {tone ?? ''}">{value}</dd></div>
+                  {/each}
+                </dl>
+              </div>
+              <div class="max-w-full @max-[480px]:overflow-hidden @max-[880px]:order-3 @max-[880px]:col-span-full"><div class="@max-[480px]:-ms-[118px]"><ClusterGlyph cluster={c} detail={details.get(c.id)} onneed={() => need(c.id)} onopen={(e, user) => {
+                if (e.metaKey || e.ctrlKey) return window.open(pageHref(`/keys/${sk}/clusters/${c.id}`), "_blank");
+                go(user ? `/keys/${sk}/users/${user.account}` : `/keys/${sk}/clusters/${c.id}`);
+              }} /></div></div>
+              <div class="flex items-center gap-5 @max-[880px]:self-start @max-[480px]:flex-col @max-[480px]:gap-3">
+                <ScoreRing value={c.score} label="Risk" size="md" />
+                <Button size="sm" class="z-1 min-w-18" disabled={blocking === c.id} onfocus={() => need(c.id)} aria-label="{c.block ? 'Unblock' : 'Block'} all {nf.format(c.size)}, {name}" title={blockSummary(c.block) || undefined} onclick={() => blockOne(c)}>{c.block ? "Unblock" : "Block"} all {nf.format(c.size)}</Button>
+              </div>
+            </div>
+          </li>
         {/each}
-      </EntityList>
+      </ul>
+      {#if excluded}<p class="px-4 pt-3 text-[13px] text-pretty text-muted-foreground">{excluded}</p>{/if}
 
       {#if data.total > PAGE}
-        <div class="flex items-center gap-3 border-t border-border pt-3 text-sm">
-          <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
-          {#if pages > 1}
+        <div class="flex items-center gap-3 px-4 pt-3 text-sm md:px-5">
+          <span role="status" class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
           <Pagination class="mx-0 w-auto">
             <PaginationContent>
               <PaginationItem>
-                <PaginationPrevious disabled={page <= 1 || loading} onclick={() => (page -= 1)} />
+                <PaginationPrevious disabled={page <= 1} onpointerenter={() => page > 1 && warm(pathOf(page - 1))} onclick={() => (page -= 1)} />
               </PaginationItem>
               <PaginationItem>
-                <PaginationNext disabled={page >= pages || loading} onclick={() => (page += 1)} />
+                <PaginationNext disabled={page >= pages} onpointerenter={() => page < pages && warm(pathOf(page + 1))} onclick={() => (page += 1)} />
               </PaginationItem>
             </PaginationContent>
           </Pagination>
-          {/if}
         </div>
       {/if}
       </div>
-    </Section>
+    {/if}
   {/if}
 </div>
 

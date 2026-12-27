@@ -1,5 +1,5 @@
 import { CONNECTOR_SIGNALS } from "../account/connector-catalog.js";
-import { SIGNAL_GROUPS } from "./signals.js";
+import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
 
 const HARDER = {
   ip_failures: "many failed logins from this IP",
@@ -9,6 +9,16 @@ const HARDER = {
   datacenter: "hosting provider",
   proxy: "proxy",
 };
+
+export const UNPROVEN_CALLS = new Set([
+  "secret_missing",
+  "secret_wrong",
+  "secret_is_site_key",
+  "secret_not_a_secret",
+  "secret_outdated",
+  "token_missing",
+  "token_other_key",
+]);
 
 export const REASONS = {
   invalid_solution: "Wrong proof-of-work answer",
@@ -45,6 +55,14 @@ export const REASONS = {
   failed_challenge: "Wrong browser check answer",
   token_not_found: "Unknown or used token",
   token_expired: "Token expired",
+  action_mismatch: "Token made for another action",
+  secret_missing: "No secret key sent",
+  secret_wrong: "Wrong secret key",
+  secret_is_site_key: "Site key sent instead of the secret key",
+  secret_not_a_secret: "Not a secret key",
+  secret_outdated: "Secret key needs a reset",
+  token_missing: "No token sent",
+  token_other_key: "Token from another site key",
   bad_password: "Wrong password",
   unknown_account: "Unknown account",
   locked: "Account locked by the site",
@@ -54,10 +72,10 @@ export const REASONS = {
   wrong_code: "Wrong code",
   too_many_attempts: "Too many wrong codes",
   site_pressure: "Harder puzzle during a site-wide attack",
-  observe_site_pressure:
-    "Would get a harder puzzle during a site-wide attack, but account checks are observing",
+  observe_site_pressure: "Would make the puzzle harder: site-wide attack",
   stale_difficulty:
     "Solved a puzzle made before its network needed a harder one",
+  harder_puzzle: "Asked to solve a harder puzzle",
   harder_skipped:
     "The network lookup was too slow, so the puzzle used the last known value",
   account_many_failures: "Many failed logins",
@@ -104,7 +122,7 @@ export const REASONS = {
 export const SIGNAL_LABELS = {
   new_device: "New device",
   new_country: "New country",
-  new_isp: "New ISP",
+  new_isp: "New network",
   new_os: "New operating system",
   new_language: "New language",
   new_device_type: "New device type",
@@ -198,12 +216,26 @@ export const FACTOR_LABELS = {
   recovery_codes: "Recovery code",
 };
 
+const AGENT_NAMES = new Map(KNOWN_AGENTS.map(([id, name]) => [id, name]));
 const DETECTOR_LABELS = new Map(
   SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id, label]) => [id, label])),
 );
 
+const DETECTION_LABELS = {
+  obvious: "Obvious bots",
+  automation: "Disguised bots",
+  scripted: "Scripted clicks",
+  behavior: "Robotic movement",
+};
+
 export function reasonLabel(r) {
   if (!r) return "";
+  if (r.startsWith("allowed:signal:"))
+    return `Allowed by ${reasonLabel(r.slice(8))}`;
+  if (r.startsWith("allowed:agent:"))
+    return `Allowed as ${AGENT_NAMES.get(r.slice(14)) ?? r.slice(14)}`;
+  if (r.startsWith("allowed:detection:"))
+    return `Allowed by ${DETECTION_LABELS[r.slice(18)] ?? r.slice(18)}`;
   if (r.startsWith("rule:")) return `Rule ${r.slice(5)}`;
   if (r.startsWith("allowed:")) return `Allowed by ${r.slice(8)}`;
   if (r.startsWith("signal:"))

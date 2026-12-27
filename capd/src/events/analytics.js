@@ -1,5 +1,6 @@
 import { ipKinds } from "../ipintel.js";
 import { getPublicSettings, getQueries, getStore } from "./index.js";
+import { summaryOf } from "./queries.js";
 import { FILTER_FIELDS, TOP_DIMENSIONS } from "./schema.js";
 
 const MIN = 60_000;
@@ -85,6 +86,9 @@ const emptyBucket = (b) => ({
   limited: 0,
   verified: 0,
   flagged: 0,
+  passed: 0,
+  rejected: 0,
+  challenged: 0,
   avg_solve: 0,
   solve_sum: 0,
   solve_n: 0,
@@ -107,6 +111,9 @@ const addRow = (buckets, row, b = row.b) => {
     bucket.failed += row.n;
   else if (row.type === "siteverify" && row.outcome === "pass")
     bucket.verified += row.n;
+  if (row.outcome === "pass") bucket.passed += row.n;
+  if (row.outcome === "fail") bucket.rejected += row.n;
+  if (row.outcome === "challenge") bucket.challenged += row.n;
   bucket.flagged += row.flagged;
   if (row.solve_n) {
     bucket.solve_sum += row.solve_sum;
@@ -124,13 +131,22 @@ export async function overview(
   const ctx = { siteKey, from: r.from, to: r.to, filters, q };
   const prevCtx = { ...ctx, from: r.from - r.span, to: r.from };
 
-  const [summary, previous, rows, prevRows, firstTs] = await Promise.all([
-    queries.summary(ctx),
-    queries.summary(prevCtx),
-    queries.series(ctx, r.bucket),
-    compare ? queries.series(prevCtx, r.bucket) : null,
-    filters.length || q ? null : queries.firstEventTs(siteKey),
-  ]);
+  const period = async (span) => {
+    if (queries.period) return queries.period(span, r.bucket);
+    const [summary, rows] = await Promise.all([
+      queries.summary(span),
+      queries.series(span, r.bucket),
+    ]);
+    return { summary, rows };
+  };
+  const first = filters.length || q ? null : queries.firstEventTs(siteKey);
+  const before = async () =>
+    !compare || (await first) >= r.from
+      ? { summary: summaryOf([]), rows: [] }
+      : period(prevCtx);
+
+  const [{ summary, rows }, { summary: previous, rows: prevRows }, firstTs] =
+    await Promise.all([period(ctx), before(), first]);
 
   const buckets = new Map();
   const prevBuckets = new Map();
@@ -142,7 +158,7 @@ export async function overview(
   const prevFrom = r.from - r.span;
   const shifted = (t) =>
     r.from + Math.floor((t - prevFrom) / r.bucket) * r.bucket;
-  for (const row of prevRows ?? []) {
+  for (const row of prevRows) {
     const b = shifted(row.b);
     if (b >= r.from && b < r.to) addRow(prevBuckets, row, b);
   }
@@ -165,18 +181,26 @@ export async function overview(
           const bucket = buckets.get(b);
           if (!bucket) continue;
           bucket.solved += row.verified;
+          bucket.passed += row.verified;
+          bucket.rejected += row.failed;
           bucket.failed += row.failed;
           bucket.limited += row.ratelimited;
           summary.solved += row.verified;
+          summary.passed = (summary.passed ?? 0) + row.verified;
+          summary.rejected = (summary.rejected ?? 0) + row.failed;
           summary.failed += row.failed;
           summary.limited += row.ratelimited;
         } else {
           previous.solved += row.verified;
+          previous.passed = (previous.passed ?? 0) + row.verified;
+          previous.rejected = (previous.rejected ?? 0) + row.failed;
           previous.failed += row.failed;
           previous.limited += row.ratelimited;
           const bucket = prevBuckets.get(shifted(row.hour));
           if (!bucket) continue;
           bucket.solved += row.verified;
+          bucket.passed += row.verified;
+          bucket.rejected += row.failed;
           bucket.failed += row.failed;
           bucket.limited += row.ratelimited;
         }
@@ -195,6 +219,21 @@ export async function overview(
   };
 }
 
+const TOGETHER = new Set([
+  "country",
+  "asn_org",
+  "agent",
+  "reason",
+  "browser",
+  "os",
+  "platform",
+  "origin",
+  "lang",
+  "action",
+  "rule",
+  "verdict",
+]);
+
 export async function topDimensions(
   siteKey,
   { range, from, to, filters = [], q, dims, limit = 10 } = {},
@@ -203,9 +242,14 @@ export async function topDimensions(
   const r = resolveRange({ range, from, to });
   const ctx = { siteKey, from: r.from, to: r.to, filters, q };
   const wanted = (dims ?? []).filter((d) => TOP_DIMENSIONS.has(d)).slice(0, 16);
+  const most = Math.min(100, Math.max(1, Math.floor(limit) || 10));
+  const shared = wanted.filter((d) => TOGETHER.has(d));
+  const together = shared.length > 1 ? queries.tops?.(ctx, shared, most) : null;
   const results = await Promise.all(
-    wanted.map((d) =>
-      queries.top(ctx, d, Math.min(100, Math.max(1, Math.floor(limit) || 10))),
+    wanted.map(async (d) =>
+      together && shared.includes(d)
+        ? ((await together)?.[d] ?? queries.top(ctx, d, most))
+        : queries.top(ctx, d, most),
     ),
   );
   return Object.fromEntries(wanted.map((d, i) => [d, results[i]]));
@@ -229,44 +273,58 @@ export async function accountOverview(
 
 export async function insights(
   siteKey,
-  { range, from, to, filters = [], q } = {},
+  { range, from, to, filters = [], q, only } = {},
 ) {
   const queries = getQueries();
   const r = resolveRange({ range, from, to });
   const ctx = { siteKey, from: r.from, to: r.to, filters, q };
+  const hourly = (rows) => {
+    const byHour = new Map();
+    for (const row of rows) {
+      const h = byHour.get(row.b) ?? { b: row.b, n: 0, bad: 0 };
+      h.n += row.n;
+      h.bad += row.flagged + (row.outcome === "block" ? row.n : 0);
+      byHour.set(row.b, h);
+    }
+    return [...byHour.values()];
+  };
+  if (only === "hours")
+    return {
+      range: { from: r.from, to: r.to },
+      hours: hourly(await queries.series(ctx, HOUR)),
+    };
+  if (only === "solve")
+    return {
+      range: { from: r.from, to: r.to },
+      solve: {
+        size: 50,
+        rows: await queries.distribution(ctx, "solve_ms", 1 / 50, 60_000),
+      },
+    };
   const prevCtx = { ...ctx, from: r.from - r.span, to: r.from };
-  const [
-    scores,
-    solve,
-    hours,
-    flow,
-    previousFlow,
-    shared,
-    countries,
-    previous,
-  ] = await Promise.all([
-    queries.distribution(ctx, "score", 100, 1),
-    queries.distribution(ctx, "solve_ms", 1 / 50, 60_000),
-    queries.series(ctx, HOUR),
-    queries.flow(ctx),
-    queries.flow(prevCtx),
-    queries.sharedClients(ctx),
-    queries.top(ctx, "country", 250),
-    queries.top(prevCtx, "country", 250),
-  ]);
-  const byHour = new Map();
-  for (const row of hours) {
-    const h = byHour.get(row.b) ?? { b: row.b, n: 0, bad: 0 };
-    h.n += row.n;
-    h.bad += row.flagged + (row.outcome === "block" ? row.n : 0);
-    byHour.set(row.b, h);
+  const [scores, solve, rows, previousFlow, shared, countries, previous] =
+    await Promise.all([
+      queries.distribution(ctx, "score", 100, 1),
+      queries.distribution(ctx, "solve_ms", 1 / 50, 60_000),
+      queries.series(ctx, HOUR),
+      queries.flow(prevCtx),
+      queries.sharedClients(ctx),
+      queries.top(ctx, "country", 250),
+      queries.top(prevCtx, "country", 250),
+    ]);
+  const flows = new Map();
+  for (const { type, outcome, n } of rows) {
+    const key = `${type}:${outcome}`;
+    const flow = flows.get(key) ?? { type, outcome, n: 0 };
+    flow.n += n;
+    flows.set(key, flow);
   }
   return {
     range: { from: r.from, to: r.to },
     scores,
     solve: { size: 50, rows: solve },
-    hours: [...byHour.values()],
-    flow,
+    hours: hourly(rows),
+    flow: [...flows.values()],
     previousFlow,
     shared,
     countries: { current: countries, previous },
@@ -288,6 +346,45 @@ export async function listEvents(
     { siteKey, from: r.from, to: r.to, filters, q },
     { cursor: c, limit: Math.min(200, Math.max(1, Math.floor(limit) || 50)) },
   );
+}
+
+const SAMPLE_WINDOWS = 12;
+const SAMPLE_BATCH = 4;
+const SAMPLE_SIZE = 100;
+
+export async function sampleEvents(siteKey, { range, from, to, filters, q }) {
+  const r = resolveRange({ range, from, to });
+  const span = (r.to - r.from) / SAMPLE_WINDOWS;
+  const windows = [];
+  while (windows.length < SAMPLE_WINDOWS) {
+    const starts = Array.from(
+      { length: SAMPLE_BATCH },
+      (_, i) => r.from + (windows.length + i) * span,
+    );
+    windows.push(
+      ...(await Promise.all(
+        starts.map(async (start) => {
+          const queries = getQueries();
+          const ctx = {
+            siteKey,
+            from: Math.round(start),
+            to: Math.round(start + span),
+            filters,
+            q,
+          };
+          const { events } = await queries.list(ctx, { limit: SAMPLE_SIZE });
+          return {
+            total:
+              events.length < SAMPLE_SIZE
+                ? events.length
+                : await queries.exploreCount(ctx),
+            events,
+          };
+        }),
+      )),
+    );
+  }
+  return { from: r.from, to: r.to, windows };
 }
 
 const CHALLENGE_WINDOW = 15 * 60_000;
@@ -403,7 +500,7 @@ export async function legacyKeyStats(siteKey, chartDuration = "today") {
     from,
     to: spec.to,
     bucket: spec.bucket,
-    compare: false,
+    compare: spec.prev,
   });
   const series = new Map();
   for (const s of o.series) {
@@ -466,7 +563,10 @@ export async function legacyGeoStats(siteKey, chartDuration) {
     countries: shape(top.country, "code"),
     totalCountry: sum(top.country),
     asns: top.asn_org.map((r) => ({
-      name: r.label ? `AS${r.label} ${r.value}` : r.value,
+      name:
+        r.label && r.value !== `AS${r.label}`
+          ? `AS${r.label} ${r.value}`
+          : r.value,
       count: r.n,
     })),
     totalAsn: sum(top.asn_org),
@@ -478,21 +578,36 @@ export async function legacyGeoStats(siteKey, chartDuration) {
   };
 }
 
-export async function solvesByKey(siteKeys) {
+export async function reliance() {
   const now = Date.now();
-  const out = {};
-  await Promise.all(
-    siteKeys.map(async (sk) => {
-      const [cur, prev] = await Promise.all([
-        getQueries().summary({ siteKey: sk, from: now - DAY, to: now + MIN }),
-        getQueries().summary({
-          siteKey: sk,
-          from: now - 2 * DAY,
-          to: now - DAY,
-        }),
-      ]);
-      out[sk] = { current: cur.solved, previous: prev.solved };
-    }),
+  try {
+    return await getQueries().reliance({ from: now - 30 * DAY, to: now + MIN });
+  } catch {
+    return { sites: 0, users: 0, logins: 0, solves: 0 };
+  }
+}
+
+export async function solvesByKey(siteKeys) {
+  if (!siteKeys.length) return {};
+  const now = Date.now();
+  const [current, previous] = await Promise.all(
+    [
+      { from: now - DAY, to: now + MIN },
+      { from: now - 2 * DAY, to: now - DAY },
+    ].map(
+      async (window) =>
+        new Map(
+          (await getQueries().bySite(window)).map((r) => [
+            r.site_key,
+            r.solved,
+          ]),
+        ),
+    ),
   );
-  return out;
+  return Object.fromEntries(
+    siteKeys.map((sk) => [
+      sk,
+      { current: current.get(sk) ?? 0, previous: previous.get(sk) ?? 0 },
+    ]),
+  );
 }

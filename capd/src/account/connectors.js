@@ -1103,41 +1103,43 @@ export async function runConnectors(scope, input) {
   }
   if (!list.length) return null;
   const replayed = new Set();
-  await Promise.all(
-    list
-      .filter((c) => input.deviceTokens?.[c.id])
-      .map(async (c) => {
-        const fresh = await db
-          .send("SET", [
-            `connfp:${scope}:${c.id}:${hash(input.deviceTokens[c.id])}`,
-            "1",
-            "EX",
-            "3600",
-            "NX",
-          ])
-          .catch(() => "OK");
-        if (fresh !== "OK") replayed.add(c.id);
+  const [results] = await Promise.all([
+    Promise.all(
+      list.map(async (c) => {
+        try {
+          const r = await runOne(scope, c, input);
+          if (r && !r.cached) await noteStatus(scope, c.id, true);
+          return r && [c.id, r];
+        } catch (e) {
+          await noteStatus(
+            scope,
+            c.id,
+            false,
+            e instanceof ConnectorError ? e.message : "Something went wrong",
+          );
+          if (!(e instanceof ConnectorError))
+            console.error(`[cap] connector ${c.id} failed:`, e);
+          return null;
+        }
       }),
-  );
-  const results = await Promise.all(
-    list.map(async (c) => {
-      try {
-        const r = await runOne(scope, c, input);
-        if (r && !r.cached) await noteStatus(scope, c.id, true);
-        return r && [c.id, r];
-      } catch (e) {
-        await noteStatus(
-          scope,
-          c.id,
-          false,
-          e instanceof ConnectorError ? e.message : "Something went wrong",
-        );
-        if (!(e instanceof ConnectorError))
-          console.error(`[cap] connector ${c.id} failed:`, e);
-        return null;
-      }
-    }),
-  );
+    ),
+    Promise.all(
+      list
+        .filter((c) => input.deviceTokens?.[c.id])
+        .map(async (c) => {
+          const fresh = await db
+            .send("SET", [
+              `connfp:${scope}:${c.id}:${hash(input.deviceTokens[c.id])}`,
+              "1",
+              "EX",
+              "3600",
+              "NX",
+            ])
+            .catch(() => "OK");
+          if (fresh !== "OK") replayed.add(c.id);
+        }),
+    ),
+  ]);
   const out = { signals: [], weights: {}, values: {}, ran: [] };
   for (const hit of results) {
     if (!hit) continue;

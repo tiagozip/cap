@@ -1,16 +1,19 @@
 <script>
 import {
   Button,
+  Checkbox,
+  CopyText,
   Dialog,
   Field,
   Group,
   Icon,
   Input,
+  LoadError,
   Select,
-  Skeleton,
   Table,
 } from "../../components/cap/index.js";
 import {
+  CopyButton,
   TableBody,
   TableCell,
   TableHead,
@@ -19,29 +22,30 @@ import {
 } from "../../components/ui/index.js";
 import { api, url } from "../../lib/api.js";
 import { ago, fullFmt, until } from "../../lib/format.js";
-import { samples } from "../../lib/samples.js";
 import { app } from "../../lib/state.svelte.js";
-import { undoable } from "../../lib/ui.svelte.js";
-import RevealedValue from "../../polish/config-misc/RevealedValue.svelte";
+import { confirm, toast } from "../../lib/ui.svelte.js";
+import { remembered } from "../../polish/config-general/remembered.js";
+import { settle } from "../../polish/settings-c/motion.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
 const sk = app.key.siteKey;
 
-let shares = $state(null);
+let shares = $state(remembered.get(`shares:${sk}`) ?? null);
 let loadError = $state("");
 let creating = $state(false);
 let label = $state("");
 let expiresIn = $state("0");
+let indexed = $state(false);
 let submitting = $state(false);
 let createError = $state("");
 let created = $state(null);
 let showCreated = $state(false);
-let stale = $state(false);
+let box = $state();
 
 async function load() {
   const data = await api("GET", `/keys/${sk}/shares`);
   if (!Array.isArray(data)) {
     loadError = data?.error || "Couldn't load share links";
-    shares = [];
     return;
   }
   loadError = "";
@@ -56,6 +60,7 @@ async function submit() {
   const res = await api("POST", `/keys/${sk}/shares`, {
     name: label.trim() || undefined,
     expiresIn: Number(expiresIn) || undefined,
+    indexed: indexed || undefined,
   });
   submitting = false;
   if (!res?.token) {
@@ -65,30 +70,33 @@ async function submit() {
   creating = false;
   label = "";
   expiresIn = "0";
-  created = `${url("share")}#${res.token}`;
+  indexed = false;
+  created = url(`share/view/${res.token}`);
   showCreated = true;
-  stale = true;
+  load();
 }
 
 $effect(() => {
-  if (showCreated || !stale) return;
-  stale = false;
-  load();
+  if (shares) remembered.set(`shares:${sk}`, $state.snapshot(shares));
 });
 
-function revoke(share) {
-  const at = shares.indexOf(share);
-  shares = shares.filter((x) => x.id !== share.id);
-  undoable({
-    message: "Share link revoked",
-    commit: async () => {
-      const res = await api("DELETE", `/keys/${sk}/shares/${share.id}`);
-      return res?.error ? res.error : null;
-    },
-    undo: () => {
-      shares = shares.toSpliced(at, 0, share);
-    },
+async function revoke(share) {
+  const ok = await confirm({
+    title: `Revoke ${share.name || "this link"}?`,
+    message: "The link stops working right away. You can't undo this.",
+    confirmText: "Revoke link",
+    danger: true,
   });
+  if (!ok) return;
+  const res = await api("DELETE", `/keys/${sk}/shares/${share.id}`);
+  if (!res || res.error) {
+    toast(res?.error || "Couldn't revoke the link", "error");
+    return;
+  }
+  settle(box, () => {
+    shares = shares.filter((x) => x.id !== share.id);
+  });
+  toast("Share link revoked");
 }
 </script>
 
@@ -109,14 +117,15 @@ function revoke(share) {
       Create link
     </Button>
   {/snippet}
-  <Skeleton data={shares} sample={samples.shares} error={loadError} empty={shares?.length === 0} label="Loading share links">
-    {#snippet errorMessage()}
-      <p class="py-4 text-sm text-destructive" role="alert">{loadError}</p>
-    {/snippet}
-    {#snippet emptyMessage()}
-      <p class="py-4 text-sm text-muted-foreground">Show this key's stats to someone without an account.</p>
-    {/snippet}
-    {#snippet children(rows)}
+  <div bind:this={box}>
+  {#if loadError}
+    <LoadError class={shares?.length ? "px-5 py-4" : "py-4"} message={loadError} onretry={load} />
+  {/if}
+  {#if !shares}
+    {#if !loadError}<div aria-busy="true"></div>{/if}
+  {:else if !shares.length}
+    <p class="py-4 text-sm text-muted-foreground">No share links yet</p>
+  {:else}
       <Table flush>
         <TableHeader>
           <TableRow>
@@ -127,10 +136,11 @@ function revoke(share) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {#each rows as share (share.id)}
-            <TableRow>
+          {#each shares as share (share.id)}
+            <TableRow data-row={share.id}>
               <TableCell class="max-w-64 truncate font-medium max-sm:max-w-40">
                 {#if share.name}{share.name}{:else}<span class="text-muted-foreground">Untitled link</span>{/if}
+                {#if share.indexed}<span class="block text-xs font-normal text-muted-foreground">In search engines</span>{/if}
               </TableCell>
               <TableCell class="whitespace-nowrap text-muted-foreground tabular-nums max-sm:hidden">
                 <span title={fullFmt.format(new Date(share.created))}>{ago(share.created)}</span>
@@ -142,10 +152,14 @@ function revoke(share) {
                   Never
                 {/if}
               </TableCell>
-              <TableCell>
+              <TableCell class="text-end whitespace-nowrap">
+                {#if share.token}
+                  <CopyButton text={url(`share/view/${share.token}`)} label="Copy the link for {share.name || 'untitled link'}" class="align-middle" />
+                {/if}
                 <Button
                   size="sm"
-                  class="text-destructive"
+                  variant="danger-ghost"
+                  class="-me-2.5"
                   aria-label="Revoke {share.name || 'untitled link'}"
                   onclick={() => revoke(share)}
                 >
@@ -156,22 +170,22 @@ function revoke(share) {
           {/each}
         </TableBody>
     </Table>
-    {/snippet}
-  </Skeleton>
+  {/if}
+  </div>
 </Group>
 
 <Dialog bind:open={creating} title="Create share link">
   <form
     id="shareForm"
-    class="flex flex-col gap-4"
+    class="flex flex-col gap-4 pb-1"
     novalidate
     onsubmit={(e) => {
       e.preventDefault();
       submit();
     }}
   >
-    <Field label="Name" for="shareName" optional>
-      <Input id="shareName" type="text" maxlength="64" autocomplete="off" placeholder="Marketing team" bind:value={label} />
+    <Field label="Page title" for="shareName" optional>
+      <Input id="shareName" type="text" maxlength="64" autocomplete="off" placeholder="Acme signup" bind:value={label} />
     </Field>
     <Field label="Expires" for="shareExpiry">
       <Select
@@ -186,10 +200,14 @@ function revoke(share) {
         bind:value={expiresIn}
       />
     </Field>
-    {#if createError}<p class="text-sm text-destructive" role="alert">{createError}</p>{/if}
+    <label class="flex w-fit cursor-pointer items-start gap-2 text-sm">
+      <span class="flex h-[1lh] items-center"><Checkbox bind:checked={indexed} label="Let search engines list the page" /></span>
+      Let search engines list the page
+    </label>
+    <Unfold open={!!createError}><p class="text-sm text-destructive" role="alert">{createError}</p></Unfold>
   </form>
   {#snippet footer()}
-    <Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
+    <Button onclick={() => (creating = false)}>Cancel</Button>
     <Button type="submit" form="shareForm" variant="primary" loading={submitting}>
       Create link
     </Button>
@@ -198,11 +216,10 @@ function revoke(share) {
 
 <Dialog
   bind:open={showCreated}
-  guard
   title="Share link created"
-  description="Copy it now, Cap won't show it again. Anyone with it can see this key's stats."
+  description="Anyone with it can see this key's totals and countries."
 >
-  <RevealedValue value={created ?? ""} label="Copy link" />
+  <CopyText fit value={created ?? ""} label="Copy link" />
   {#snippet footer()}
     <Button variant="primary" onclick={() => (showCreated = false)}>Done</Button>
   {/snippet}

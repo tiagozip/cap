@@ -1,5 +1,7 @@
+import { botId } from "../../../capd/src/policy/bots.js";
 import { SIGNED_AGENTS } from "../../../capd/src/policy/signals.js";
-import { cityFor } from "./cities.js";
+import { cityFor, zoneFor } from "./cities.js";
+import { holds, pathsFor, SCORE_CLASSES } from "./outcomes.js";
 
 export const MIN = 60_000;
 export const HOUR = 3_600_000;
@@ -103,6 +105,11 @@ export const decodeFp = (fp) => {
   if (r !== (0x6a09e667 ^ k) >>> 0) return null;
   return { k, c: (l >>> 16) & 0x3ff, idx: l & 0xffff };
 };
+
+export const fpOf = (k, cohort, idx) =>
+  cohort.owner == null
+    ? encodeFp(k, cohort.i, idx)
+    : encodeFp(k, cohort.owner, 0);
 
 const POOL = 65024;
 const STRIDE = 40503;
@@ -384,6 +391,52 @@ const DESKTOP_UAS = [
 ];
 const HEADLESS_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/{cv} Safari/537.36";
+export const PLAYWRIGHT_SHELL = [
+  "webdriver_true",
+  "headless_token",
+  "chrome_object_missing",
+  "cdp_console_trap",
+  "signals_bot",
+];
+const PLAYWRIGHT_CHROME = [
+  "webdriver_true",
+  "headless_token",
+  "cdp_console_trap",
+  "signals_bot",
+  "viewport_override",
+];
+const HEADLESS_MARKS = [
+  PLAYWRIGHT_SHELL,
+  ["headless_token"],
+  ["headless_token", "viewport_override"],
+];
+const WEBDRIVER_MARKS = [
+  ["webdriver_stripped"],
+  PLAYWRIGHT_SHELL,
+  ["webdriver_stripped", "cdp_console_trap"],
+  PLAYWRIGHT_CHROME,
+];
+const TOOLS = [
+  {
+    marks: ["webdriver_true", "automation_globals", "html_automation_attr"],
+    score: "scraperHigh",
+    verdict: "automated",
+    weights: [0.9, 0.5],
+  },
+  {
+    marks: ["document_intercepted", "viewport_override"],
+    score: "stealthHigh",
+    verdict: "automated",
+    weights: [0.5, 0.25],
+  },
+  {
+    marks: ["webdriver_true", "juggler_package"],
+    score: "scraperLow",
+    verdict: "ok",
+    weights: [0.6, 0.35],
+    ua: "Mozilla/5.0 (X11; Linux x86_64; rv:151.0) Gecko/20100101 Firefox/151.0",
+  },
+];
 const NON_BROWSER_UAS = [
   ["python-requests/2.32.3", 5],
   ["curl/8.11.1", 3],
@@ -416,17 +469,6 @@ const WEAK_FLAGS = [
   ["bh_unexplained_scroll", 0.27],
   ["bh_center_hit", 0.23],
 ];
-
-export const SCORE_CLASSES = {
-  clean: ["prod", 0, 0.32],
-  mild: ["tri", 0.12, 0.45],
-  scraperLow: ["tri", 0.1, 0.45],
-  scraperHigh: ["tri", 0.75, 1],
-  stealthMid: ["tri", 0.45, 0.745],
-  stealthHigh: ["tri", 0.75, 0.98],
-  agent: ["tri", 0.45, 0.74],
-  solver: ["tri", 0.75, 1],
-};
 
 export const sampleScore = (cls, r) => {
   const [kind, lo, hi] = SCORE_CLASSES[cls];
@@ -513,41 +555,41 @@ const lognormal = (r, sigma) =>
 export const SEED_KEYS = [
   {
     siteKey: "c4f1a9e27b",
-    name: "Account login",
+    name: "Website",
     weekend: 0.78,
-    ageDays: 412,
+    ageDays: 96,
     monthly: 15_400_000,
     origins: [
-      ["accounts.example.com", 91],
+      ["www.example.com", 91],
       ["app.example.com", 9],
     ],
     bots: { scraper: 0.028, stealth: 0.045, agent: 0.012, solver: 0.014 },
     bursts: { stealth: [0.32, 7, 14], scraper: [0.18, 4, 8] },
-    difficulty: 1_000_000,
     config: {
+      hashwxDifficulty: 3_000_000,
       behavior: "block",
       blockAutomatedBrowsers: true,
       detectAutomatedInteractions: true,
       blockAutomatedInteractions: true,
       blockAgents: "identified",
       allowVerifiedAgents: true,
-      corsOrigins: ["accounts.example.com", "app.example.com"],
+      corsOrigins: ["www.example.com", "app.example.com"],
       signalActions: { webdriver_stripped: "block" },
       requiredHeaders: ["accept-language"],
     },
-    rules: ["blocklist", "headless", "harder", "flagScore", "office"],
+    rules: ["blocklist", "headless", "harder", "flagScore", "office", "shell"],
   },
   {
     siteKey: "8d03be6f52",
     name: "Checkout",
     weekend: 1.6,
-    ageDays: 389,
+    ageDays: 210,
     monthly: 8_700_000,
     origins: [["shop.example.com", 100]],
     bots: { scraper: 0.02, stealth: 0.016, agent: 0.034, solver: 0.006 },
     bursts: { solver: [0.2, 8, 10], stealth: [0.12, 5, 6] },
-    difficulty: 800_000,
     config: {
+      hashwxDifficulty: 800_000,
       behavior: "report",
       blockAutomatedBrowsers: true,
       blockAgents: "off",
@@ -559,9 +601,9 @@ export const SEED_KEYS = [
   },
   {
     siteKey: "e7a2c90d14",
-    name: "Sign up",
+    name: "Downloads",
     weekend: 1.38,
-    ageDays: 377,
+    ageDays: 288,
     monthly: 6_100_000,
     origins: [
       ["example.com", 72],
@@ -569,7 +611,6 @@ export const SEED_KEYS = [
     ],
     bots: { scraper: 0.05, stealth: 0.02, agent: 0.006, solver: 0.04 },
     bursts: { solver: [0.28, 6, 9], scraper: [0.25, 5, 7] },
-    difficulty: 1_500_000,
     config: {
       behavior: "block",
       blockAutomatedBrowsers: true,
@@ -587,7 +628,7 @@ export const SEED_KEYS = [
     siteKey: "5b98f3a0c6",
     name: "Comments",
     weekend: 1.65,
-    ageDays: 301,
+    ageDays: 345,
     monthly: 4_100_000,
     origins: [
       ["blog.example.com", 80],
@@ -595,10 +636,10 @@ export const SEED_KEYS = [
     ],
     bots: { scraper: 0.065, stealth: 0.01, agent: 0.012, solver: 0.02 },
     bursts: { scraper: [0.26, 6, 9] },
-    difficulty: 600_000,
     config: {
+      hashwxDifficulty: 600_000,
       behavior: "report",
-      blockAutomatedBrowsers: false,
+      blockAutomatedBrowsers: true,
       blockNonBrowserUA: true,
       protocol: "sha256-pow",
       difficulty: 4,
@@ -610,12 +651,11 @@ export const SEED_KEYS = [
     siteKey: "a06d4e81f3",
     name: "Contact form",
     weekend: 0.88,
-    ageDays: 166,
-    monthly: 860_000,
+    ageDays: 412,
+    monthly: 86_000,
     origins: [["example.com", 100]],
     bots: { scraper: 0.09, stealth: 0.005, agent: 0.008, solver: 0.012 },
     bursts: { scraper: [0.15, 4, 6] },
-    difficulty: 1_000_000,
     config: {
       behavior: "off",
       blockAutomatedBrowsers: true,
@@ -627,13 +667,12 @@ export const SEED_KEYS = [
 
 export const RULE_IDS = {
   blocklist: "blocklist",
-  headless: "block-headlesschrome",
-  harder: "harder-puzzles-for-datacenter-networks",
-  flagScore: "flag-risky-interaction-scores",
-  office: "allow-the-office-network",
+  headless: "r_4be1907dc26a",
+  harder: "r_d03f58a96e17",
+  flagScore: "r_71c9e24bf085",
+  office: "r_a86d13f7509e",
+  shell: "r_2f5a8bc4e63d",
 };
-export const FLAG_SCORE = 0.45;
-
 const TZ = {
   US: -6,
   CA: -5,
@@ -744,17 +783,12 @@ function buildKey(def, k) {
       return { a, b, off: Math.floor(r() * POOL) };
     }
   };
-  const cfg = def.config;
-  const behaviorOn = cfg.behavior !== "off";
-  const blockBehavior = cfg.behavior === "block";
-  const rules = new Set(def.rules);
+  const stealthLimit = def.config.ratelimitMax ? 0.12 : 0.08;
   const shares = {
     human: 1 - Object.values(def.bots).reduce((a, b) => a + b, 0),
     ...def.bots,
   };
-  const diff = (def.difficulty / 1_000_000) ** 0.9;
   const cohorts = [];
-  const templates = [];
   const profileWeights = PROFILES.map(() => 0);
   const origin = () => pick(r, def.origins)[0];
   const cv = () => `${148 + Math.floor(r() * 3)}.0.0.0`;
@@ -771,66 +805,23 @@ function buildKey(def, k) {
       U: Math.max(1, Math.min(POOL, Math.round(U))),
       ...prefix(),
       ...cityFor(attrs.country, cohorts.length),
+      get tz() {
+        return zoneFor(this);
+      },
     };
     cohorts.push(cohort);
     return cohort;
   };
 
-  const challengePass = (cohort) =>
-    cohort.dc && rules.has("harder")
-      ? {
-          type: "challenge",
-          outcome: "pass",
-          reason: "harder_x3",
-          rule: RULE_IDS.harder,
-        }
-      : { type: "challenge", outcome: "pass" };
-  const solveFor = (cohort, base) =>
-    cohort.dc && rules.has("harder")
-      ? [Math.round(base[0] * diff * 3), base[1]]
-      : [Math.round(base[0] * diff), base[1]];
-  const redeem = (outcome, extra = {}) => ({
-    type: "redeem",
-    outcome,
-    ...extra,
-  });
-  const verify = (outcome = "pass", reason = "") => ({
-    type: "siteverify",
-    outcome,
-    reason,
-  });
-  const behaviorFields = (flags, scoreClass, verdict) =>
-    behaviorOn
-      ? { flags, score: scoreClass, verdict }
-      : {
-          flags: flags.filter((f) => !f.startsWith("bh_")),
-          score: null,
-          verdict: "",
-        };
-  const scoreRule = (f) =>
-    rules.has("flagScore") && f.score && SCORE_CLASSES[f.score][1] >= FLAG_SCORE
-      ? {
-          ...f,
-          flags: [...f.flags, `rule:${RULE_IDS.flagScore}`],
-          rule: RULE_IDS.flagScore,
-        }
-      : f;
-
-  const addTemplates = (cohort, paths, solve) => {
-    let total = 0;
-    for (const [, w] of paths) total += w;
-    for (const [events, w] of paths) {
-      const share = (cohort.weight * w) / total;
-      templates.push({
-        j: templates.length,
-        c: cohort.i,
-        p: cohort.p,
-        w: share,
-        events,
-        solve,
-      });
-      profileWeights[cohort.p] += share;
-    }
+  const act = (cohort, face, steps, pace = null) => {
+    const total = steps.reduce((sum, [, w]) => sum + w, 0);
+    Object.assign(cohort, {
+      face: { marks: [], moves: [], score: null, verdict: "", ...face },
+      steps: steps.map(([step, w]) => [step, w / total]),
+      pace,
+    });
+    cohort.bot = botId(cohort.face.marks);
+    profileWeights[cohort.p] += cohort.weight;
   };
 
   for (let n = 0; n < 230; n++) {
@@ -853,34 +844,26 @@ function buildKey(def, k) {
       weight,
       0,
     );
-    const solve = solveFor(
+    act(
       cohort,
+      { score: "clean", verdict: "ok" },
+      [
+        ["solve", 0.856],
+        ...WEAK_FLAGS.map(([flag, w]) => [`weak:${flag}`, 0.03 * w]),
+        ["unverified", 0.035],
+        ["gone", 0.045],
+        ["fail:expired", 0.006],
+        ["fail:already_redeemed", 0.003],
+        ["fail:invalid_solution", 0.003],
+        ["late", 0.004],
+        ["limit", def.config.ratelimitMax ? 0.005 : 0.002],
+      ],
       cohort.platform === "Phone"
         ? [2500, 0.5]
         : cohort.platform === "Tablet"
           ? [2000, 0.46]
           : [1450, 0.42],
     );
-    const ok = behaviorFields([], "clean", "ok");
-    const ch = challengePass(cohort);
-    const paths = [
-      [[ch, redeem("pass", ok), verify("pass")], 0.856],
-      ...WEAK_FLAGS.map(([flag, w]) => [
-        [ch, redeem("pass", behaviorFields([flag], "mild", "ok")), verify()],
-        0.03 * w,
-      ]),
-      [[ch, redeem("pass", ok)], 0.035],
-      [[ch], 0.045],
-      [[ch, redeem("fail", { reason: "expired" })], 0.006],
-      [[ch, redeem("fail", { reason: "already_redeemed" })], 0.003],
-      [[ch, redeem("fail", { reason: "invalid_solution" })], 0.003],
-      [[ch, redeem("pass", ok), verify("fail", "token_expired")], 0.004],
-      [
-        [{ type: "challenge", outcome: "limit", reason: "rate_limited" }],
-        cfg.ratelimitMax ? 0.005 : 0.002,
-      ],
-    ];
-    addTemplates(cohort, paths, solve);
   }
 
   const dcCohort = (p, kind, ua, weight, U) => {
@@ -891,7 +874,7 @@ function buildKey(def, k) {
         country: one(r, countries),
         asn,
         org,
-        lang: r() < 0.7 ? "en-US" : "",
+        lang: r() < 0.7 || !/^(nonbrowser|blocked)$/.test(kind) ? "en-US" : "",
         origin: origin(),
         ua,
         cv: cv(),
@@ -921,8 +904,11 @@ function buildKey(def, k) {
       U,
     );
   };
-  const limit = { type: "challenge", outcome: "limit", reason: "rate_limited" };
-  const scraperSolve = [900, 0.35];
+  const scraperPace = [900, 0.35];
+  const scriptSteps = [
+    ["gone", 0.75],
+    ["fail:invalid_solution", 0.25],
+  ];
 
   for (let n = 0; n < 34; n++) {
     const kind = pick(r, [
@@ -935,81 +921,26 @@ function buildKey(def, k) {
     const U = 4 + r() * 180;
     if (kind === "headless") {
       const cohort = dcCohort(1, kind, HEADLESS_UA, weight, U);
-      const flags = behaviorFields(
-        ["headless_token"],
-        "scraperHigh",
-        "automated",
-      );
-      addTemplates(
+      act(
         cohort,
-        rules.has("headless")
-          ? [
-              [
-                [
-                  {
-                    type: "challenge",
-                    outcome: "block",
-                    reason: `rule:${RULE_IDS.headless}`,
-                    rule: RULE_IDS.headless,
-                  },
-                ],
-                0.92,
-              ],
-              [[limit], 0.08],
-            ]
-          : cfg.blockAutomatedBrowsers
-            ? [
-                [
-                  [
-                    challengePass(cohort),
-                    redeem("block", {
-                      ...flags,
-                      reason: "instr_automated_browser",
-                    }),
-                  ],
-                  0.9,
-                ],
-                [[limit], 0.1],
-              ]
-            : [
-                [
-                  [challengePass(cohort), redeem("pass", flags), verify()],
-                  0.85,
-                ],
-                [[challengePass(cohort)], 0.15],
-              ],
-        solveFor(cohort, scraperSolve),
+        {
+          marks: HEADLESS_MARKS[n % HEADLESS_MARKS.length],
+          score: "scraperHigh",
+          verdict: "automated",
+        },
+        [
+          ["solve", 0.91],
+          ["limit", 0.09],
+        ],
+        scraperPace,
       );
       continue;
     }
     if (kind === "nonbrowser") {
-      const cohort = dcCohort(1, kind, pick(r, NON_BROWSER_UAS)[0], weight, U);
-      addTemplates(
-        cohort,
-        cfg.blockNonBrowserUA
-          ? [
-              [
-                [
-                  {
-                    type: "challenge",
-                    outcome: "block",
-                    reason: "non_browser_ua",
-                  },
-                ],
-                1,
-              ],
-            ]
-          : [
-              [[challengePass(cohort)], 0.75],
-              [
-                [
-                  challengePass(cohort),
-                  redeem("fail", { reason: "invalid_solutions" }),
-                ],
-                0.25,
-              ],
-            ],
-        null,
+      act(
+        dcCohort(1, kind, pick(r, NON_BROWSER_UAS)[0], weight, U),
+        {},
+        scriptSteps,
       );
       continue;
     }
@@ -1018,69 +949,37 @@ function buildKey(def, k) {
     const cohort = residentialProxy
       ? residential(1, kind, ua, weight, U * 20)
       : dcCohort(1, kind, ua, weight, U);
-    if (kind === "webdriver") {
-      const f = behaviorFields(
-        r() < 0.5
-          ? ["webdriver_stripped"]
-          : ["webdriver_stripped", "cdp_console_trap"],
-        "scraperLow",
-        "ok",
-      );
-      const blocked =
-        cfg.signalActions?.webdriver_stripped === "block"
-          ? redeem("block", { ...f, reason: "signal:webdriver_stripped" })
-          : cfg.blockAutomatedBrowsers
-            ? redeem("block", { ...f, reason: "instr_automated_browser" })
-            : null;
-      addTemplates(
+    if (kind === "webdriver")
+      act(
         cohort,
+        {
+          marks: WEBDRIVER_MARKS[Math.floor(r() * WEBDRIVER_MARKS.length)],
+          score: "scraperLow",
+          verdict: "ok",
+        },
         [
-          [
-            blocked
-              ? [challengePass(cohort), blocked]
-              : [challengePass(cohort), redeem("pass", f), verify()],
-            0.82,
-          ],
-          [
-            [
-              challengePass(cohort),
-              redeem("fail", { reason: "invalid_solution" }),
-            ],
-            0.05,
-          ],
-          [[challengePass(cohort)], 0.07],
-          [[limit], 0.06],
+          ["solve", 0.82],
+          ["fail:invalid_solution", 0.05],
+          ["gone", 0.07],
+          ["limit", 0.06],
         ],
-        solveFor(cohort, scraperSolve),
+        scraperPace,
       );
-      continue;
-    }
-    const f = behaviorFields(
-      ["native_tamper", "bh_untrusted_activation"],
-      "scraperHigh",
-      "automated",
-    );
-    addTemplates(
-      cohort,
-      [
+    else
+      act(
+        cohort,
+        {
+          marks: ["native_tamper"],
+          moves: ["bh_untrusted_activation"],
+          score: "scraperHigh",
+          verdict: "automated",
+        },
         [
-          blockBehavior
-            ? [
-                challengePass(cohort),
-                redeem("block", { ...f, reason: "behavior_automated" }),
-              ]
-            : cfg.blockAutomatedBrowsers
-              ? [
-                  challengePass(cohort),
-                  redeem("block", { ...f, reason: "instr_automated_browser" }),
-                ]
-              : [challengePass(cohort), redeem("pass", scoreRule(f)), verify()],
-          0.9,
+          ["solve", 0.9],
+          ["limit", 0.1],
         ],
-        [[limit], 0.1],
-      ],
-      solveFor(cohort, scraperSolve),
-    );
+        scraperPace,
+      );
   }
 
   const STEALTH = [
@@ -1102,37 +1001,21 @@ function buildKey(def, k) {
       lognormal(r, 0.8),
       300 + r() * 6000,
     );
-    const verdict = SCORE_CLASSES[cls][1] >= 0.75 ? "automated" : "suspicious";
-    const f = behaviorFields(flags, cls, verdict);
-    const high = verdict === "automated";
-    const blocked =
-      (high && blockBehavior) ||
-      (flags.includes("stealth_patches") && cfg.blockAutomatedBrowsers);
-    const ch = challengePass(cohort);
-    addTemplates(
+    act(
       cohort,
+      {
+        marks: flags.filter((f) => !f.startsWith("bh_")),
+        moves: flags.filter((f) => f.startsWith("bh_")),
+        score: cls,
+        verdict: SCORE_CLASSES[cls][1] >= 0.75 ? "automated" : "suspicious",
+      },
       [
-        [
-          blocked
-            ? [
-                ch,
-                redeem("block", {
-                  ...f,
-                  reason:
-                    flags.includes("stealth_patches") &&
-                    cfg.blockAutomatedBrowsers
-                      ? "instr_automated_browser"
-                      : "behavior_automated",
-                }),
-              ]
-            : [ch, redeem("pass", scoreRule(f)), verify()],
-          0.84,
-        ],
-        [[ch, redeem("fail", { reason: "invalid_solution" })], 0.04],
-        [[ch], 0.04],
-        [[limit], cfg.ratelimitMax ? 0.12 : 0.08],
+        ["solve", 0.84],
+        ["fail:invalid_solution", 0.04],
+        ["gone", 0.04],
+        ["limit", stealthLimit],
       ],
-      solveFor(cohort, [1700, 0.38]),
+      [1700, 0.38],
     );
   }
 
@@ -1158,44 +1041,25 @@ function buildKey(def, k) {
           200 + r() * 3000,
         );
     cohort.agent = agent;
-    const verified = signed && r() < 0.9;
-    const action = cfg.agentActions?.[agent];
-    const blocked =
-      action === "block" ||
-      (action !== "allow" &&
-        !(verified && cfg.allowVerifiedAgents) &&
-        (cfg.blockAgents === "all" ||
-          (cfg.blockAgents === "identified" && confidence === "high")));
-    const f = {
-      ...behaviorFields(
-        [
-          `agent:${agent}`,
-          ...(r() < 0.5
-            ? ["bh_warp_click", "bh_center_hit"]
-            : ["bh_idle_then_act", "bh_warp_click"]),
-        ],
-        "agent",
-        "agent",
-      ),
-      agent,
-      agent_confidence: confidence,
-      agent_verified: verified,
-    };
-    if (behaviorOn) f.verdict = "agent";
-    const ch = challengePass(cohort);
-    addTemplates(
+    act(
       cohort,
+      {
+        agent,
+        agent_confidence: confidence,
+        agent_verified: signed && r() < 0.9,
+        moves:
+          r() < 0.5
+            ? ["bh_warp_click", "bh_center_hit"]
+            : ["bh_idle_then_act", "bh_warp_click"],
+        score: "agent",
+        verdict: "agent",
+      },
       [
-        [
-          blocked
-            ? [ch, redeem("block", { ...f, reason: "behavior_agent" })]
-            : [ch, redeem("pass", f), verify()],
-          0.9,
-        ],
-        [[ch], 0.07],
-        [[ch, redeem("fail", { reason: "expired" })], 0.03],
+        ["solve", 0.9],
+        ["gone", 0.07],
+        ["fail:expired", 0.03],
       ],
-      solveFor(cohort, [3400, 0.5]),
+      [3400, 0.5],
     );
   }
 
@@ -1217,99 +1081,71 @@ function buildKey(def, k) {
             lognormal(r, 0.7),
             400 + r() * 4000,
           );
-    const flags = twoCaptcha
-      ? ["agent:2captcha-solver", "bh_too_fast", "bh_warp_click"]
-      : ["bh_polynomial_path", "bh_too_fast"];
-    const f = {
-      ...behaviorFields(flags, "solver", "automated"),
-      ...(twoCaptcha && {
-        agent: "2captcha-solver",
-        agent_confidence: "high",
-        agent_verified: false,
-      }),
-    };
-    const ch = challengePass(cohort);
-    addTemplates(
+    act(
       cohort,
+      {
+        moves: twoCaptcha
+          ? ["bh_too_fast", "bh_warp_click"]
+          : ["bh_polynomial_path", "bh_too_fast"],
+        score: "solver",
+        verdict: "automated",
+        ...(twoCaptcha && {
+          agent: "2captcha-solver",
+          agent_confidence: "high",
+        }),
+      },
       [
-        [
-          blockBehavior || (twoCaptcha && cfg.blockAgents !== "off")
-            ? [
-                ch,
-                redeem("block", {
-                  ...f,
-                  reason:
-                    twoCaptcha && cfg.blockAgents !== "off"
-                      ? "behavior_agent"
-                      : "behavior_automated",
-                }),
-              ]
-            : [ch, redeem("pass", scoreRule(f)), verify()],
-          0.88,
-        ],
-        [[ch, redeem("fail", { reason: "invalid_solution" })], 0.06],
-        [[limit], 0.06],
+        ["solve", 0.88],
+        ["fail:invalid_solution", 0.06],
+        ["limit", 0.06],
       ],
-      solveFor(cohort, [520, 0.3]),
+      [520, 0.3],
     );
   }
 
-  if (rules.has("blocklist")) {
-    const cohort = dcCohort(1, "blocked", pick(r, NON_BROWSER_UAS)[0], 1.4, 6);
-    addTemplates(
-      cohort,
-      [
-        [
-          [
-            {
-              type: "challenge",
-              outcome: "block",
-              reason: `rule:${RULE_IDS.blocklist}`,
-              rule: RULE_IDS.blocklist,
-            },
-          ],
+  for (const { weights, ua, ...face } of TOOLS)
+    for (const weight of weights)
+      act(
+        dcCohort(
           1,
+          "webdriver",
+          ua ?? pick(r, DESKTOP_UAS)[0],
+          weight * (0.7 + 0.6 * r()),
+          20 + r() * 160,
+        ),
+        face,
+        [
+          ["solve", 0.84],
+          ["fail:invalid_solution", 0.04],
+          ["gone", 0.07],
+          ["limit", 0.05],
         ],
-      ],
-      null,
-    );
-  }
+        scraperPace,
+      );
 
-  for (const t of templates) t.w /= profileWeights[t.p];
+  if (def.rules.includes("blocklist"))
+    act(
+      dcCohort(1, "blocked", pick(r, NON_BROWSER_UAS)[0], 1.4, 6),
+      {},
+      scriptSteps,
+    );
+
   const monthlyVisits = def.monthly;
   for (const c of cohorts) {
-    const share = shares[PROFILES[c.p]] / profileWeights[c.p];
+    c.weight /= profileWeights[c.p];
+    const share = shares[PROFILES[c.p]];
     if (c.p === 0)
       c.U = Math.min(
         POOL - 1,
         Math.max(40, Math.round((monthlyVisits * share * c.weight) / 3.2)),
       );
   }
-  for (const t of templates) {
-    t.events = t.events.map((e, i) => ({
-      i,
-      type: e.type,
-      outcome: e.outcome,
-      reason: e.reason ?? "",
-      rule: e.rule ?? "",
-      flags: e.flags ?? [],
-      score: e.score ?? null,
-      verdict: e.verdict ?? "",
-      agent: e.agent ?? "",
-      agent_confidence: e.agent_confidence ?? "",
-      agent_verified: !!e.agent_verified,
-      client: e.type !== "siteverify",
-    }));
-    const redeemEvent = t.events.find((e) => e.type === "redeem");
-    for (const e of t.events) {
-      if (e.type !== "siteverify" || !redeemEvent) continue;
-      e.flags = redeemEvent.flags;
-      e.score = redeemEvent.score;
-      e.verdict = redeemEvent.verdict;
-      e.agent = redeemEvent.agent;
-      e.agent_confidence = redeemEvent.agent_confidence;
-      e.agent_verified = redeemEvent.agent_verified;
-    }
+  for (const p of [2, 4]) {
+    const crew = cohorts
+      .filter((c) => c.p === p && !c.dc && !c.bot && !c.agent && !c.face.agent)
+      .slice(0, 9);
+    for (const [i, c] of crew.entries())
+      Object.assign(c, { owner: crew[0].i, U: 3 + ((i * 7) % 5) });
   }
 
   const base = PROFILES.map(
@@ -1319,13 +1155,129 @@ function buildKey(def, k) {
     k,
     def,
     siteKey: def.siteKey,
-    protocol: cfg.protocol ?? "hashwx",
+    protocol: def.config.protocol ?? "hashwx",
     cohorts,
-    templates,
     base,
-    hours: new Map(),
+    born: bornAt[k],
+    rates: new Map(),
+    plans: new Map(),
+    classes: [],
+    templates: [],
+    visits: new Map(),
   };
 }
+
+const STEPS_PER_COHORT = 12;
+const ALWAYS = [[0, Infinity]];
+
+const fullEvent = (e, i, solved) => {
+  const from = e.type === "siteverify" ? solved : e;
+  return {
+    i,
+    type: e.type,
+    outcome: e.outcome,
+    reason: e.reason ?? "",
+    rule: e.rule ?? "",
+    flags: from?.flags ?? [],
+    score: from?.score ?? null,
+    verdict: from?.verdict ?? "",
+    agent: from?.agent ?? "",
+    agent_confidence: from?.agent_confidence ?? "",
+    agent_verified: !!from?.agent_verified,
+    client: e.type !== "siteverify",
+  };
+};
+
+const interned = () => {
+  const known = new Map();
+  return (value) => {
+    const id = JSON.stringify(value);
+    if (!known.has(id)) known.set(id, value);
+    return known.get(id);
+  };
+};
+
+export function setTimeline(model, timeline) {
+  const classes = new Map();
+  const intern = interned();
+  const policies = timeline.map(({ at, rules, config, lists }) => ({
+    at,
+    base: intern({ rules, config }),
+    lists: Object.entries(lists).map(([id, items]) => [id, intern(items)]),
+  }));
+  model.templates = [];
+  model.visits = new Map();
+  model.plans.clear();
+  for (const cohort of model.cohorts) {
+    const versions = new Map();
+    const held = new Map();
+    const judged = new Map();
+    const inList = (items) => {
+      if (!held.has(items)) held.set(items, holds(cohort, items));
+      return held.get(items);
+    };
+    const versionOf = ({ base, lists }) => {
+      const on = lists.filter(([, items]) => inList(items)).map(([id]) => id);
+      const found = judged.get(base) ?? new Map();
+      judged.set(base, found);
+      const id = on.join();
+      if (!found.has(id)) {
+        const version = pathsFor(cohort, {
+          ...base,
+          lists: Object.fromEntries(on.map((list) => [list, true])),
+        });
+        found.set(id, [JSON.stringify(version), version]);
+      }
+      return found.get(id);
+    };
+    for (const [i, policy] of policies.entries()) {
+      const [id, version] = versionOf(policy);
+      const known = versions.get(id) ?? { ...version, spans: [] };
+      const from = i ? policy.at : 0;
+      const to = timeline[i + 1]?.at ?? Infinity;
+      const last = known.spans.at(-1);
+      if (last?.[1] === from) last[1] = to;
+      else known.spans.push([from, to]);
+      versions.set(id, known);
+    }
+    for (const { paths, solve, spans } of versions.values()) {
+      const id = `${cohort.p}|${cohort.bot ?? ""}|${spans.join()}`;
+      if (!classes.has(id))
+        classes.set(id, {
+          i: classes.size,
+          p: cohort.p,
+          rate: rateOf(model, cohort.p, cohort.bot),
+          spans: spans.join() === ALWAYS.join() ? null : spans,
+        });
+      for (const [step, path] of paths.entries()) {
+        if (!path) continue;
+        const solved = path[0].find((e) => e.type === "redeem");
+        const t = {
+          j: cohort.i * STEPS_PER_COHORT + step,
+          c: cohort.i,
+          p: classes.get(id).i,
+          w: cohort.weight * path[1],
+          events: path[0].map((e, i) => fullEvent(e, i, solved)),
+          solve,
+        };
+        model.templates.push(t);
+        model.visits.set(t.j, [...(model.visits.get(t.j) ?? []), t]);
+      }
+    }
+  }
+  model.classes = [...classes.values()];
+}
+
+const during = (spans, ts) =>
+  !spans || spans.some(([from, to]) => ts >= from && ts < to);
+
+export const overlap = (spans, from, to) => {
+  if (!spans) return to - from;
+  return spans.reduce(
+    (sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)),
+    0,
+  );
+};
 
 let built = null;
 export const models = () => {
@@ -1346,6 +1298,22 @@ export const cohortsByPrefix = () => {
 
 const BURST_PROFILE = { scraper: 1, stealth: 2, agent: 3, solver: 4 };
 const NOW_HOUR = Math.floor(Date.now() / HOUR);
+export const createdAt = ({ ageDays }, k) =>
+  (Math.floor(NOW_HOUR / 24) - ageDays) * DAY + 9 * HOUR + k * 1_234_567;
+const bornAt = SEED_KEYS.map((def, k) => Math.floor(createdAt(def, k) / HOUR));
+
+const byHour = (k, make) => {
+  const first = bornAt[k];
+  const known = new Float64Array(NOW_HOUR + 72 - first).fill(-1);
+  return (h) => {
+    if (h < first) return 0;
+    const hit = known[h - first];
+    if (hit >= 0) return hit;
+    const value = make(h);
+    known[h - first] = value;
+    return value;
+  };
+};
 
 const SPIKES = [
   [334, 2.6, 1.5],
@@ -1372,7 +1340,7 @@ const STEPS = [
   [12, 1],
 ];
 
-const growth = (k, h) => {
+const growthAt = (k, h) => {
   const age = (NOW_HOUR - h) / 24;
   if (age <= 0) return 1;
   const at = STEPS.findLastIndex(([from]) => age <= from);
@@ -1389,23 +1357,77 @@ const growth = (k, h) => {
   return g * (0.78 + 0.44 * unit(h3(k, 0x5a, d)));
 };
 
-export function hourRate(model, p, h) {
-  const key = h * 8 + p;
-  const hit = model.hours.get(key);
-  if (hit !== undefined) return hit;
+const grown = SEED_KEYS.map((_, k) => byHour(k, (h) => growthAt(k, h)));
+const growth = (k, h) => grown[k](h);
+
+const NEWCOMER = "20095";
+
+const botActive = (id, day) => {
+  const age = Math.floor(NOW_HOUR / 24) - day;
+  if (age <= 7) return true;
+  if (id === NEWCOMER) return age <= 10;
+  const seed = Number.parseInt(id, 16);
+  const kind = h3(seed, 5, 3) % 4;
+  if (kind === 0) return false;
+  if (kind === 1) return age >= 29 && age <= 47;
+  return kind === 2 || unit(h3(seed, Math.floor(age / 4), 11)) < 0.4;
+};
+
+const botPace = (k, id, h) => {
+  const seed = Number.parseInt(id, 16);
+  const day = Math.floor(h / 24);
+  return botActive(id, day)
+    ? (0.8 + 1.4 * wobble(k, seed, h / 7)) *
+        (0.75 + 0.5 * unit(h3(k, seed ^ 0x3d, day)))
+    : 0;
+};
+
+const rateOf = (model, p, bot) => {
+  const id = bot ?? p;
+  if (!model.rates.has(id))
+    model.rates.set(
+      id,
+      byHour(model.k, (h) =>
+        bot
+          ? steadyRate(model, p, h) * botPace(model.k, bot, h)
+          : profileRate(model, p, h),
+      ),
+    );
+  return model.rates.get(id);
+};
+
+export const hourRate = (model, c, h) => model.classes[c].rate(h);
+
+const outageAt = ({ k }, h) => {
+  const hod = h % 24;
+  const day = Math.floor(h / 24);
+  if (unit(h3(k, 0x0d, day)) >= 0.02) return 1;
+  const start = Math.floor(unit(h3(k, 0x0e, day)) * 24);
+  const length = 1 + Math.floor(unit(h3(k, 0x0f, day)) * 3);
+  return hod >= start && hod < start + length
+    ? 0.06 + 0.25 * unit(h3(k, 0x10, h))
+    : 1;
+};
+
+const steadyRate = (model, p, h) => {
+  const dow = (Math.floor(h / 24) + 4) % 7;
+  const human = weekShape(model.k, model.def.weekend)[dow * 24 + (h % 24)];
+  return (
+    model.base[p] *
+    (0.5 + 0.5 * human) *
+    outageAt(model, h) *
+    growth(model.k, h)
+  );
+};
+
+function profileRate(model, p, h) {
   const k = model.k;
   const hod = ((h % 24) + 24) % 24;
   const day = Math.floor(h / 24);
   const dow = (day + 4) % 7;
   const human = weekShape(k, model.def.weekend)[dow * 24 + hod];
 
-  let outage = 1;
-  if (unit(h3(k, 0x0d, day)) < 0.02) {
-    const start = Math.floor(unit(h3(k, 0x0e, day)) * 24);
-    const length = 1 + Math.floor(unit(h3(k, 0x0f, day)) * 3);
-    if (hod >= start && hod < start + length)
-      outage = 0.06 + 0.25 * unit(h3(k, 0x10, h));
-  }
+  const outage = outageAt(model, h);
 
   let rate;
   if (p === 0) {
@@ -1454,14 +1476,13 @@ export function hourRate(model, p, h) {
       }
     }
   }
-  const value = model.base[p] * rate * outage * growth(k, h);
-  model.hours.set(key, value);
-  return value;
+  return model.base[p] * rate * outage * growth(k, h);
 }
 
 export function minuteRate(model, p, m) {
   const h = Math.floor(m / 60);
   const rate = hourRate(model, p, h);
+  if (!rate) return 0;
   const start = (hourRate(model, p, h - 1) + rate) / 2;
   const end = (rate + hourRate(model, p, h + 1)) / 2;
   const peak = Math.max(0, 2 * rate - (start + end) / 2);
@@ -1478,8 +1499,8 @@ export function visitCount(model, t, m, rates) {
   return Math.floor(lambda + unit(h4(model.k, m, t.j, 0x51)));
 }
 
-export function visitAt(model, m, j, s) {
-  const t = model.templates[j];
+export function visitAt(model, m, t, s) {
+  const { j } = t;
   const cohort = model.cohorts[t.c];
   const r = prng(h4(model.k, m, j, s + 1));
   const t0 = m * MIN + Math.floor(r() * MIN);
@@ -1493,26 +1514,50 @@ export function visitAt(model, m, j, s) {
   const times = t.events.map((e) =>
     e.type === "challenge" ? t0 : e.type === "redeem" ? t0 + d1 : t0 + d1 + d2,
   );
-  return { model, m, j, s, t, cohort, idx, score, solve, times };
+  const decided = redeemEvent ? times[redeemEvent.i] : t0;
+  return {
+    model,
+    m,
+    j,
+    s,
+    t,
+    cohort,
+    idx,
+    score,
+    solve,
+    times,
+    real: during(model.classes[t.p].spans, decided),
+  };
 }
 
-export const quickIdx = (model, m, j, s) => {
-  const t = model.templates[j];
-  const r = prng(h4(model.k, m, j, s + 1));
+export const visitFor = (model, { m, j, s }) =>
+  model.visits
+    .get(j)
+    ?.map((t) => visitAt(model, m, t, s))
+    .find((v) => v.real) ?? null;
+
+export const quickIdx = (model, m, t, s) => {
+  const r = prng(h4(model.k, m, t.j, s + 1));
   r();
   return Math.floor(r() * model.cohorts[t.c].U);
 };
 
 export function materialize(v, e) {
+  const token = encodeVisit(v.model.k, v.m, v.j, v.s);
+  const row = rowOf(v, e);
+  return {
+    id: encodeEventId(row.ts, token, e),
+    ...row,
+    token_id: row.type === "challenge" ? null : token,
+  };
+}
+
+export function rowOf(v, e) {
   const { model, t, cohort } = v;
   const ev = t.events[e];
-  const token = encodeVisit(model.k, v.m, v.j, v.s);
-  const ts = v.times[e];
   const client = ev.client;
-  const hasToken = ev.type !== "challenge";
   return {
-    id: encodeEventId(ts, token, e),
-    ts,
+    ts: v.times[e],
     site_key: model.siteKey,
     type: ev.type,
     outcome: ev.outcome,
@@ -1531,7 +1576,7 @@ export function materialize(v, e) {
     origin: cohort.origin || null,
     tz: client && ev.type === "redeem" ? cohort.tz || null : null,
     lang: client ? cohort.lang || null : null,
-    fp: client ? encodeFp(model.k, cohort.i, v.idx) : null,
+    fp: client ? fpOf(model.k, cohort, v.idx) : null,
     protocol: model.protocol,
     solve_ms: ev.type === "redeem" ? v.solve : null,
     score: ev.type === "challenge" ? null : ev.score != null ? v.score : null,
@@ -1541,6 +1586,5 @@ export function materialize(v, e) {
     agent_verified: ev.agent_verified,
     flags: ev.flags,
     rule: ev.rule || null,
-    token_id: hasToken ? token : null,
   };
 }

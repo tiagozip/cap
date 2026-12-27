@@ -34,6 +34,14 @@ const STRANGER_HOLD_MS = 10_000;
 const KNOWN_CLIENT_TTL = 30 * 86_400;
 const SEEN_EVERY_MS = 60_000;
 const seenSlots = new Map();
+const keyUses = new Map();
+
+const noteKeyUse = async (id) => {
+  const now = Date.now();
+  if (now - (keyUses.get(id) ?? 0) < SEEN_EVERY_MS) return;
+  keyUses.set(id, now);
+  await db.hset("apikeys:used", id, String(now)).catch(() => {});
+};
 
 const windowId = () => Math.floor(Date.now() / LOGIN_WINDOW_MS);
 
@@ -135,21 +143,25 @@ export const auth = new Elysia({
     }
 
     const second = Math.floor(Date.now() / 1000);
-    await db.del(
-      `auth:attempts:ip:${client}:${second}`,
-      `auth:attempts:all:${second}`,
-    );
-    await db.sadd(
-      "auth:hosts",
-      (request.headers.get("host") || new URL(request.url).host).toLowerCase(),
-    );
-    if (client)
-      await db.send("SET", [
-        `auth:known:${client}`,
-        "1",
-        "EX",
-        String(KNOWN_CLIENT_TTL),
-      ]);
+    await Promise.all([
+      db.del(
+        `auth:attempts:ip:${client}:${second}`,
+        `auth:attempts:all:${second}`,
+      ),
+      db.sadd(
+        "auth:hosts",
+        (
+          request.headers.get("host") || new URL(request.url).host
+        ).toLowerCase(),
+      ),
+      client &&
+        db.send("SET", [
+          `auth:known:${client}`,
+          "1",
+          "EX",
+          String(KNOWN_CLIENT_TTL),
+        ]),
+    ]);
     return createSession(cookie, request, srv, "Admin key");
   })
   .post("/proxy", async ({ set, cookie, request, server: srv }) => {
@@ -202,6 +214,18 @@ async function signedInFrom(request, srv) {
   }
 }
 
+const keepSession = (cookie, request, token, expires) =>
+  cookie.cap_session.set({
+    value: token,
+    path: "/",
+    httpOnly: true,
+    sameSite: "strict",
+    secure:
+      request.headers.get("x-forwarded-proto") === "https" ||
+      request.url.startsWith("https:"),
+    expires: new Date(expires),
+  });
+
 async function createSession(cookie, request, srv, method, user) {
   const session_token = randomBytes(30).toString("hex");
   const created = Date.now();
@@ -210,18 +234,21 @@ async function createSession(cookie, request, srv, method, user) {
   const ttlSeconds = Math.ceil((expires - Date.now()) / 1000);
   const from = await signedInFrom(request, srv);
 
-  await db.set(
-    `session:${hashedToken}`,
-    JSON.stringify({
-      created,
-      expires,
-      ...from,
-      method,
-      ...(user && { user: user.slice(0, 120) }),
-    }),
-  );
-  await db.expire(`session:${hashedToken}`, ttlSeconds);
-  await db.sadd("sessions", hashedToken);
+  await Promise.all([
+    db.send("SET", [
+      `session:${hashedToken}`,
+      JSON.stringify({
+        created,
+        expires,
+        ...from,
+        method,
+        ...(user && { user: user.slice(0, 120) }),
+      }),
+      "EX",
+      String(ttlSeconds),
+    ]),
+    db.sadd("sessions", hashedToken),
+  ]);
   notifyInstance({
     trigger: "login",
     summary: "Someone signed in to the dashboard",
@@ -235,6 +262,7 @@ async function createSession(cookie, request, srv, method, user) {
     value: "yes",
     expires: new Date(expires),
   });
+  keepSession(cookie, request, session_token, expires);
 
   return { success: true, session_token, hashed_token: hashedToken, expires };
 }
@@ -298,6 +326,7 @@ export const authBeforeHandle = async (ctx) => {
       return { success: false, error: "Unauthorized. Invalid bot token." };
     }
 
+    await noteKeyUse(id);
     ctx.scope = await resolveAccess(
       {
         siteKeys: fields[1] ? JSON.parse(fields[1]) : null,
@@ -376,6 +405,9 @@ export const authBeforeHandle = async (ctx) => {
   }
 
   ctx.actor = { type: "dashboard", session: hash };
+  if (ctx.path === "/server/keys" && ctx.cookie?.cap_authed?.value === "yes")
+    if (ctx.cookie.cap_session?.value !== token)
+      keepSession(ctx.cookie, ctx.request, token, session.expires);
   const now = Date.now();
   const slot = Math.floor(now / SEEN_EVERY_MS);
   if (seenSlots.get(hash) !== slot) {

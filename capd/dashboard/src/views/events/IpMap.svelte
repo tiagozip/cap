@@ -1,25 +1,44 @@
 <script>
-import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
-let { lat, lon, label = "", class: klass = "", onfail } = $props();
+let { lat, lon, label = "", onfail } = $props();
 
 let node = $state();
-let failed = $state(false);
+let near = $state(false);
+let map = $state.raw(null);
+let marker = null;
+let places = $state.raw([]);
+let ready = $state(false);
 
 const styleUrl = () =>
   `https://tiles.openfreemap.org/styles/${document.documentElement.classList.contains("dark") ? "dark" : "positron"}`;
 
 $effect(() => {
-  if (!node || lat == null || lon == null) return;
-  let map;
+  const observer = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting) return;
+      near = true;
+      observer.disconnect();
+    },
+    { scrollMargin: "300px" },
+  );
+  observer.observe(node);
+  return () => observer.disconnect();
+});
+
+$effect(() => {
+  if (!near) return;
+  let made;
   let observer;
   let gone = false;
-  import("maplibre-gl")
-    .then(({ Map: MapLibre, Marker, setWorkerUrl }) => {
+  Promise.all([
+    import("maplibre-gl"),
+    import("maplibre-gl/dist/maplibre-gl.css"),
+  ])
+    .then(([{ Map: MapLibre, Marker, setWorkerUrl }]) => {
       if (gone) return;
       setWorkerUrl(workerUrl);
-      map = new MapLibre({
+      made = new MapLibre({
         container: node,
         style: styleUrl(),
         center: [lon, lat],
@@ -30,79 +49,95 @@ $effect(() => {
         touchZoomRotate: true,
         cooperativeGestures: false,
       });
-      map.touchZoomRotate.disableRotation();
+      made.touchZoomRotate.disableRotation();
       const tuck = () =>
         node
           ?.querySelector(".maplibregl-ctrl-attrib")
           ?.classList.remove("maplibregl-compact-show");
       tuck();
-      map.once("load", tuck);
-      map.on("style.load", () => {
-        if (!label) return;
-        for (const layer of map.getStyle().layers) {
-          if (layer["source-layer"] !== "place") continue;
-          map.setFilter(layer.id, [
-            "all",
-            layer.filter ?? true,
-            ...["name", "name_en", "name:en", "name:latin"].map((key) => [
-              "!=",
-              ["coalesce", ["get", key], ""],
-              label,
-            ]),
-          ]);
-        }
+      made.once("load", tuck);
+      made.on("style.load", () => {
+        ready = true;
+        places = made
+          .getStyle()
+          .layers.filter((layer) => layer["source-layer"] === "place");
       });
-      map.on("error", (ev) => {
-        if (ev?.error?.status || /style/i.test(ev?.error?.message ?? "")) {
-          failed = true;
-          onfail?.();
-        }
+      made.on("error", (ev) => {
+        if (ev?.error?.status || /style/i.test(ev?.error?.message ?? ""))
+          onfail();
       });
       const pin = document.createElement("span");
       pin.className = "ip-pin";
       const dot = document.createElement("span");
       dot.className = "ip-pin-dot";
-      pin.append(dot);
-      if (label) {
-        const text = document.createElement("span");
-        text.className = "ip-pin-label";
-        text.textContent = label;
-        pin.append(text);
-      }
-      new Marker({ element: pin, anchor: "left", offset: [-6, 0] })
+      const text = document.createElement("span");
+      text.className = "ip-pin-label";
+      pin.append(dot, text);
+      marker = new Marker({ element: pin, anchor: "left", offset: [-6, 0] })
         .setLngLat([lon, lat])
-        .addTo(map);
+        .addTo(made);
       let last = styleUrl();
       observer = new MutationObserver(() => {
         const next = styleUrl();
         if (next === last) return;
         last = next;
-        map.setStyle(next);
+        places = [];
+        made.setStyle(next);
       });
       observer.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ["class"],
       });
+      map = made;
     })
-    .catch(() => {
-      failed = true;
-      onfail?.();
-    });
+    .catch(() => gone || onfail());
   return () => {
     gone = true;
     observer?.disconnect();
-    map?.remove();
+    made?.remove();
   };
+});
+
+$effect(() => {
+  if (!map) return;
+  map.jumpTo({ center: [lon, lat], zoom: 8 });
+  marker.setLngLat([lon, lat]);
+});
+
+$effect(() => {
+  if (!map) return;
+  const text = marker.getElement().lastChild;
+  text.textContent = label;
+  text.hidden = !label;
+  for (const { id, filter } of places)
+    map.setFilter(
+      id,
+      label
+        ? [
+            "all",
+            filter ?? true,
+            ...["name", "name_en", "name:en", "name:latin"].map((key) => [
+              "!=",
+              ["coalesce", ["get", key], ""],
+              label,
+            ]),
+          ]
+        : filter,
+    );
 });
 </script>
 
-{#if failed}
-  <div class="flex size-full items-center justify-center p-3 text-center text-xs text-muted-foreground {klass}">Couldn't load the map</div>
-{:else}
-  <div bind:this={node} class="ip-map size-full {klass}" role="img" aria-label="Map around {label || 'the IP location'}"></div>
-{/if}
+<div bind:this={node} class="ip-map size-full" class:ready role="img" aria-label="Map around {label || 'the IP location'}"></div>
 
 <style>
+  .ip-map :global(.maplibregl-canvas) {
+    opacity: 0;
+  }
+
+  .ip-map.ready :global(.maplibregl-canvas) {
+    opacity: 1;
+  }
+
   .ip-map :global(.maplibregl-ctrl-attrib) {
     font-size: 10px;
   }
@@ -138,6 +173,7 @@ $effect(() => {
     width: 12px;
     height: 12px;
     border-radius: 9999px;
+    corner-shape: round;
     background: var(--foreground);
     box-shadow:
       0 0 0 3px var(--background),

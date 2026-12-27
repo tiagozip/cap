@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { createHash } from "node:crypto";
 import { RedisClient } from "bun";
 import {
@@ -32,7 +39,7 @@ import { riskScores } from "../src/account/risk.js";
 import { parseAccountInput, parseAmr } from "../src/account/routes.js";
 import { noteIntegration } from "../src/account/store.js";
 import { normalizeEntry } from "../src/policy/lists.js";
-import { validateRules } from "../src/policy/rules.js";
+import { isAccountRule, validateRules } from "../src/policy/rules.js";
 
 const quiet = {
   account_failures_24h: 0,
@@ -369,6 +376,18 @@ describe("account rules", () => {
     ).toHaveLength(1);
   });
 
+  test("a flag only account events carry makes an account rule", () => {
+    const on = (value) => [{ field: "flag", op: "has", value }];
+    expect(
+      rule("challenge", on("account:sensitive_unproven")).rules,
+    ).toHaveLength(1);
+    expect(isAccountRule({ conditions: on("signal:tor_ip") })).toBe(true);
+    expect(isAccountRule({ conditions: on("headless") })).toBe(false);
+    expect(rule("harder", on("account:password_spray")).error).toContain(
+      "can't make the puzzle harder",
+    );
+  });
+
   test("harder can't use account fields", () => {
     expect(
       rule("harder", [{ field: "account_failures_24h", op: "gte", value: 5 }])
@@ -376,15 +395,13 @@ describe("account rules", () => {
     ).toContain("can't make the puzzle harder");
   });
 
-  test("harder can't use fields Cap only knows after the solve", () => {
+  test("harder can use fields Cap only knows after the solve", () => {
     for (const condition of [
       { field: "score", op: "lt", value: 50 },
       { field: "flag", op: "has", value: "headless" },
       { field: "solve_ms", op: "lt", value: 100 },
     ])
-      expect(rule("harder", [condition]).error).toContain(
-        "can't make the puzzle harder",
-      );
+      expect(rule("harder", [condition]).rules).toHaveLength(1);
     expect(
       rule("harder", [{ field: "country", op: "eq", value: "BR" }]).rules,
     ).toHaveLength(1);
@@ -880,6 +897,12 @@ if (!redisAvailable) {
     return { ...res, ...(factor > 1 && { factor }) };
   }
 
+  const calmSite = async () => {
+    const keys = await db.send("KEYS", [`acs:${SK}:*`]);
+    if (keys?.length) await db.send("DEL", keys);
+    clearSiteCache(SK);
+  };
+
   const verify = async (response, account) =>
     (
       await post("siteverify", {
@@ -1235,6 +1258,22 @@ if (!redisAvailable) {
       expect(coverage.title).toBe("100% of logins and signups were reported");
     });
 
+    test("the integration check names the fields siteverify refused", async () => {
+      const t = await token(visitor("192.0.2.43"));
+      const r = await verify(t.token, {
+        identifier: "typo@example.net",
+        event: "sign-in",
+      });
+      expect(r.account.verdict).toBe("challenge");
+      const status = await integrationStatus(SK, {});
+      const refused = status.checks.find((c) => c.id === "refused");
+      expect(refused.status).toBe("warning");
+      expect(refused.fix).toContain("Event must be one of login");
+      expect(Object.keys(status.counts).some((k) => k.includes(" "))).toBe(
+        false,
+      );
+    });
+
     test("email codes back off when they go unused", async () => {
       const account = { identifier: "spammed@example.com" };
       const codes = [];
@@ -1539,6 +1578,27 @@ if (!redisAvailable) {
       await db.send("DEL", [`acl:${sk}:${short}`, `acct:${sk}:${account}`]);
     });
 
+    test("a successful login report names an account siteverify never saw", async () => {
+      const { people } = await import("../src/account/profiles.js");
+      const { resolveIdentity } = await import("../src/account/identity.js");
+      const { scopeOf } = await import("../src/account/scope.js");
+      const sk = await scopeOf(SK);
+      const nameAfter = async (identifier, status) => {
+        await post(`${SK}/report`, {
+          secret: SECRET,
+          status,
+          account: { event: "login", identifier },
+        });
+        const { account } = await resolveIdentity(sk, { identifier });
+        const short = account.slice(0, 16);
+        return (await people(sk, [short]))[short]?.label ?? null;
+      };
+      expect(await nameAfter("reported@example.com", "failed")).toBeNull();
+      expect(await nameAfter("reported@example.com", "succeeded")).toBe(
+        "reported@example.com",
+      );
+    });
+
     test("masked labels keep only the first character and the domain or calling code", async () => {
       const { maskLabel } = await import("../src/account/profiles.js");
       expect(maskLabel("jane@example.com")).toBe("j•••@example.com");
@@ -1603,6 +1663,33 @@ if (!redisAvailable) {
       const v = await verify(t.token, { identifier: "x@blocked.test" });
       expect(v.account.verdict).toBe("deny");
       expect(v.account.rules).toEqual(["deny-example-org"]);
+      await saveRules(SK, []);
+    });
+
+    test("flag rules see the reasons and method of the account event", async () => {
+      const on = (id, value) => ({
+        id,
+        name: id,
+        enabled: true,
+        match: "all",
+        conditions: [{ field: "flag", op: "has", value }],
+        action: "flag",
+      });
+      await saveRules(SK, [
+        on("unproven", "account:sensitive_unproven"),
+        on("password", "method:password"),
+        on("spray", "account:password_spray"),
+      ]);
+      const t = await token(visitor("192.0.2.31"));
+      const v = await verify(t.token, {
+        identifier: "flagged@example.com",
+        event: "password_change",
+        method: "password",
+      });
+      expect(v.account.reasons.map((r) => r.id)).toContain(
+        "sensitive_unproven",
+      );
+      expect(v.account.rules.toSorted()).toEqual(["password", "unproven"]);
       await saveRules(SK, []);
     });
   });
@@ -1765,6 +1852,8 @@ if (!redisAvailable) {
   });
 
   describe("login methods, factors and sends", () => {
+    beforeEach(calmSite);
+
     const report = async (body) =>
       (await post(`${SK}/report`, { secret: SECRET, ...body })).json();
     const stepup = (body) => post(`${SK}/stepup`, { secret: SECRET, ...body });
@@ -2166,6 +2255,43 @@ if (!redisAvailable) {
       expect(r2.status).toBe(400);
     });
 
+    test("a login IP keeps its network number, and the same network isn't a mismatch", async () => {
+      const { loadIPDB } = await import("../src/ipdb.js");
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) =>
+        String(input?.url ?? input).startsWith("https://ipinfo.io/")
+          ? Response.json({ country: "GB", org: "AS3352 Example Networks" })
+          : realFetch(input, init);
+      await db.set(
+        "settings:ipdb",
+        JSON.stringify({ mode: "ipinfo", ipinfoToken: "test" }),
+      );
+      try {
+        await loadIPDB();
+        const login = async (asn) => {
+          const t = await token(visitor("81.2.69.42", "GB", asn));
+          const v = await (
+            await post("siteverify", {
+              secret: SECRET,
+              response: t.token,
+              remoteip: "203.0.113.90",
+              account: { identifier: "network.number@example.com" },
+            })
+          ).json();
+          const saved = JSON.parse(
+            await db.get(`acctx:${SK}:${t.token.split(":")[1]}`),
+          );
+          return [v.account.metrics.login_ip_mismatch, saved.c.asn];
+        };
+        expect(await login(3352)).toEqual([false, 3352]);
+        expect(await login(64999)).toEqual([true, 3352]);
+      } finally {
+        globalThis.fetch = realFetch;
+        await db.del("settings:ipdb");
+        await loadIPDB();
+      }
+    });
+
     test("a login sent from another network than the solve scores the login IP", async () => {
       const email = "split.login@example.com";
       const t = await token(visitor("81.2.69.40", "GB", 3352), email);
@@ -2410,6 +2536,8 @@ if (!redisAvailable) {
         channel: "sms",
       });
       expect(results[6].error).toBe("too_many_codes");
+      expect(results[6].retryAfter).toBeGreaterThan(0);
+      expect(results[6].retryAfter).toBeLessThanOrEqual(3600);
     });
 
     test("a code asked for without a visitor never spends the owner's budget", async () => {
@@ -2445,15 +2573,15 @@ if (!redisAvailable) {
       ).toBe(true);
     });
 
-    test("a password tag that fails on 30 accounts flags the next login with it", async () => {
+    test("a password tag that fails on many accounts flags the next login with it", async () => {
       const tag = "9f3a";
-      for (let i = 0; i < 28; i++)
+      for (let i = 0; i < 34; i++)
         await report({
           status: "failed",
           reason: "bad_password",
           account: { identifier: `spray${i}@example.com`, password_tag: tag },
         });
-      for (let i = 28; i < 30; i++) {
+      for (let i = 34; i < 36; i++) {
         const t = await token(visitor(`81.2.80.${i}`, "PT", 64540));
         await verify(t.token, {
           identifier: `spray${i}@example.com`,
@@ -2682,6 +2810,8 @@ if (!redisAvailable) {
   });
 
   describe("account hardening", () => {
+    beforeEach(calmSite);
+
     const report = async (body) =>
       (await post(`${SK}/report`, { secret: SECRET, ...body })).json();
 
@@ -2955,6 +3085,80 @@ if (!redisAvailable) {
       expect(
         (await resolveIdentity(sk, { identifier: email })).account,
       ).not.toBe(victim);
+    });
+
+    test("an old owner's sync or deletion leaves a taken over email alone", async () => {
+      const { syncProfile } = await import("../src/account/profiles.js");
+      const sk = `${SK}moved`;
+      const emails = ["one@example.com", "two@example.com"];
+      await syncProfile(sk, { id: "old", emails });
+      await syncProfile(sk, { id: "new", emails, emailVerified: true });
+      const { account } = await resolveIdentity(sk, { id: "new" });
+      const { bindingOf, accountHash } = await import(
+        "../src/account/identity.js"
+      );
+      const held = await accountHash(sk, bindingOf(emails[1]));
+      const failures = `acf:${sk}:${held}:${Math.floor(Date.now() / 3_600_000)}`;
+      await db.send("SET", [failures, "3"]);
+      await syncProfile(sk, { id: "old", emails: [emails[1]] });
+      await syncProfile(sk, { id: "old", deleted: true });
+      expect(await db.get(failures)).toBe("3");
+      for (const identifier of emails)
+        expect((await resolveIdentity(sk, { identifier })).account).toBe(
+          account,
+        );
+    });
+
+    test("an active account keeps its emails and label", async () => {
+      const { syncProfile } = await import("../src/account/profiles.js");
+      const { bindingOf, accountHash } = await import(
+        "../src/account/identity.js"
+      );
+      const { trustNetwork } = await import("../src/account/store.js");
+      const sk = `${SK}active`;
+      const email = "active@example.com";
+      await syncProfile(sk, { id: "active", emails: [email] });
+      const { account } = await resolveIdentity(sk, { id: "active" });
+      const keys = [
+        `acl:${sk}:${account.slice(0, 16)}`,
+        `acmap:${sk}:${await accountHash(sk, bindingOf(email))}`,
+      ];
+      for (const renew of [
+        () => trustNetwork(sk, account, "1:PT"),
+        () => syncProfile(sk, { id: "active", lastActive: Date.now() }),
+      ]) {
+        for (const key of keys) await db.send("EXPIRE", [key, "100"]);
+        await renew();
+        for (const key of keys)
+          expect(Number(await db.send("TTL", [key]))).toBeGreaterThan(100);
+      }
+    });
+
+    test("account.user names the account in a report and a step-up", async () => {
+      const user = { id: "user-only", email: "user.only@example.com" };
+      const direct = await post(`${SK}/report`, {
+        secret: SECRET,
+        status: "succeeded",
+        account: { event: "login", user },
+      });
+      expect(direct.status).toBe(200);
+      const code = await post(`${SK}/stepup`, {
+        secret: SECRET,
+        account: { user },
+      });
+      expect(code.status).toBe(200);
+      const t = await token(visitor("100.66.9.1", "PT", 64570));
+      await verify(t.token, { id: "someone-else" });
+      const foreign = await (
+        await post(`${SK}/report`, {
+          secret: SECRET,
+          response: t.token,
+          status: "succeeded",
+          factor: "totp",
+          account: { user },
+        })
+      ).json();
+      expect(foreign.trusted).toBe(false);
     });
   });
 }

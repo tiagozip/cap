@@ -1,33 +1,57 @@
 <script>
-import Odometer from "../../components/cap/Odometer.svelte";
+import { untrack } from "svelte";
+import { api } from "../../lib/api.js";
 import { catalog } from "../../lib/catalog.svelte.js";
 import { compact } from "../../lib/format.js";
+import { locale } from "../../lib/locale.js";
 import { accountsOn } from "../../views/keyTabs.js";
 import AccountImpact from "./AccountImpact.svelte";
 import {
+  botOfRule,
   compileRule,
   estimate,
   isListField,
   listIdsOf,
+  loadBotSample,
   loadLists,
   loadSample,
+  passesOf,
   stageOf,
 } from "./impact.js";
 
-let { rule, siteKey, ready = true, ahead = [], behind = [] } = $props();
+let {
+  rule,
+  from = null,
+  siteKey,
+  ready = true,
+  ahead = [],
+  behind = [],
+} = $props();
 
 const VERBS = {
   block: "Would have blocked",
-  allow: "Would have let in",
+  allow: "Would have allowed",
   flag: "Would have flagged",
   harder: "Would have slowed down",
 };
-const TONES = {
-  block: "var(--destructive)",
-  allow: "var(--success)",
-  flag: "var(--warning)",
-  harder: "var(--info)",
-};
+const RANGES = [
+  ["24h", "24 hours"],
+  ["7d", "7 days"],
+];
+const DAYS = { "24h": 1, "7d": 7 };
+const QUIET = 50;
+const custom = untrack(() => from?.custom ?? null);
+const BOT_RANGES = [
+  ...RANGES,
+  ["30d", "30 days"],
+  ["90d", "90 days"],
+  ...(custom ? [["custom", custom.label]] : []),
+];
+
+const wide = untrack(() => (custom ? "custom" : (from?.range ?? "7d")));
+let short = $state("24h");
+const bot = $derived(ready && !rule.unless?.length ? botOfRule(rule) : null);
+const range = $derived(bot ? wide : short);
 
 const stage = $derived(stageOf(rule));
 const listIds = $derived(
@@ -36,20 +60,55 @@ const listIds = $derived(
 
 let samples = $state({});
 let lists = $state({});
+let edits = $state(0);
+export const relist = (id) => {
+  delete lists[id];
+  answers.clear();
+  edits++;
+};
 let failed = $state(false);
 
+const sampleId = (type) => (bot ? `${bot.id}:${wide}` : `${type}:${range}`);
+
 $effect(() => {
-  const type = stage;
-  if (type === "account" || samples[type]) return;
-  failed = false;
-  loadSample(siteKey, type).then(
-    (s) => {
-      samples = { ...samples, [type]: s };
-    },
-    () => {
-      failed = true;
-    },
+  if (stage === "account") return;
+  const wanted = [...new Set([stage, "redeem"])].filter(
+    (type) => !samples[sampleId(type)],
   );
+  if (!wanted.length) return;
+  failed = false;
+  if (bot) {
+    const id = sampleId(stage);
+    loadBotSample(
+      siteKey,
+      bot.id,
+      wide === "custom"
+        ? { from: custom.from, to: custom.to }
+        : { range: wide },
+    ).then(
+      (s) => {
+        samples = { ...samples, [id]: s };
+      },
+      () => {
+        if (id === sampleId(stage)) failed = true;
+      },
+    );
+    return;
+  }
+  const days = DAYS[range];
+  for (const type of wanted) {
+    const id = sampleId(type);
+    loadSample(siteKey, type, days).then(
+      (s) => {
+        samples = { ...samples, [id]: s };
+        const total = s.windows.reduce((n, w) => n + w.total, 0);
+        if (days === 1 && type === stage && total < QUIET) short = "7d";
+      },
+      () => {
+        if (id === sampleId(stage)) failed = true;
+      },
+    );
+  }
 });
 
 $effect(() => {
@@ -61,7 +120,8 @@ $effect(() => {
   });
 });
 
-const sample = $derived(samples[stage]);
+const sample = $derived(samples[sampleId(stage)]);
+const solves = $derived(samples[sampleId("redeem")]);
 const listsReady = $derived(
   !listIds || listIds.split("\n").every((id) => id in lists),
 );
@@ -81,6 +141,18 @@ const blockers = $derived(
         .filter((r) => r.test)
     : [],
 );
+const fresh = $derived(
+  sample && compiled?.test ? estimate(sample, compiled.test) : null,
+);
+let kept = $state.raw(null);
+let started = $state(false);
+$effect.pre(() => {
+  if (ready) started = true;
+  if (fresh?.total) kept = { stage, range, result: fresh, sample };
+});
+const result = $derived(fresh ?? (kept?.stage === stage ? kept.result : null));
+const shown = $derived(sample ?? kept?.sample);
+
 const caught = $derived.by(() => {
   if (!result?.hits || !blockers.length) return null;
   const by = new Map();
@@ -93,25 +165,74 @@ const caught = $derived.by(() => {
   }
   if (!n) return null;
   const [name] = [...by].sort((a, b) => b[1] - a[1])[0];
-  return { share: n / result.hits, name, more: by.size - 1 };
+  return { share: n / result.hits, name };
 });
-const result = $derived(
-  sample && compiled?.test ? estimate(sample, compiled.test) : null,
+const passed = $derived(
+  !bot && rule.action === "block" && solves && compiled?.test
+    ? passesOf(solves, compiled.test)
+    : 0,
 );
-const peak = $derived(
-  Math.max(0, ...(result?.bars ?? []).map((b) => b.matched)),
+const answers = new Map();
+let answer = $state.raw(null);
+let asking = $state(false);
+const question = $derived(
+  passed
+    ? JSON.stringify({
+        range,
+        rules: [
+          {
+            name: "This rule",
+            action: "block",
+            ...compiled.replayed,
+          },
+        ],
+      })
+    : "",
 );
-const pinned = $derived(
-  new Set(
-    rule.match === "all"
-      ? rule.conditions
-          .filter((c) => c.op === "eq" || c.op === "in")
-          .map((c) => c.field)
-      : [],
-  ),
+$effect(() => {
+  const body = question;
+  edits;
+  if (!body) {
+    asking = false;
+    if (ready) answer = null;
+    return;
+  }
+  if (answers.has(body)) {
+    asking = false;
+    answer = answers.get(body);
+    return;
+  }
+  asking = true;
+  let gone = false;
+  const timer = setTimeout(async () => {
+    const res = await api(
+      "POST",
+      `/keys/${siteKey}/rules/preview`,
+      JSON.parse(body),
+    );
+    if (gone) return;
+    asking = false;
+    if (!Array.isArray(res?.rules)) {
+      answer = null;
+      return;
+    }
+    answer = { body, verified: res.rules[0]?.verified ?? null };
+    answers.set(body, answer);
+  }, 150);
+  return () => {
+    gone = true;
+    clearTimeout(timer);
+  };
+});
+
+const verified = $derived(
+  answer?.body === question && answer.verified?.checked
+    ? Math.round((passed * answer.verified.accepted) / answer.verified.checked)
+    : 0,
 );
 const risky = $derived(
-  (rule.action === "block" || rule.action === "allow") &&
+  !bot &&
+    (rule.action === "block" || rule.action === "allow") &&
     (result?.share ?? 0) >= 0.1,
 );
 const unit = $derived(stage === "challenge" ? "challenges" : "solves");
@@ -134,92 +255,41 @@ const pct = (share) =>
     : share < 0.001 && share > 0
       ? "<0.1%"
       : `${share >= 0.1 ? Math.round(share * 100) : (share * 100).toFixed(1)}%`;
-const shortHour = (ms) =>
-  new Date(ms).toLocaleTimeString([], { hour: "numeric" });
+const periodText = $derived(
+  range === "custom"
+    ? custom.label
+    : `the last ${BOT_RANGES.find(([id]) => id === range)[1]}`,
+);
+const basis = $derived(
+  bot || !result || result.exact || !result.total
+    ? undefined
+    : `Estimated from ${result.hits.toLocaleString(locale)} ${result.hits === 1 ? "match" : "matches"} in ${result.sampled.toLocaleString(locale)} sampled ${unit}`,
+);
 </script>
 
-{#if !ready}
+{#if !ready && !started}
 {:else if stage === "account"}
   {#if accountsOn(siteKey)}
-    <AccountImpact {rule} {siteKey} {ready} {ahead} {behind} />
+    <AccountImpact {edits} {rule} {siteKey} {ready} {ahead} {behind} />
   {/if}
 {:else}
-<section class="flex flex-col gap-2.5 rounded-xl bg-muted/60 p-3.5 shadow-[inset_0_0_0_1px_var(--border)]" aria-labelledby="ruleImpactTitle" aria-live="polite" aria-busy={!sample && !failed}>
-  <div class="flex items-baseline justify-between gap-3">
-    <h3 id="ruleImpactTitle" class="text-xs text-muted-foreground">Last 24 hours</h3>
-    {#if result && !result.exact && result.total}
-      <span class="text-xs text-faint-foreground tabular-nums">Estimated from {compact(result.sampled)} of {compact(result.total)}</span>
+<section aria-label="What this rule would have done" aria-live="polite" aria-busy={(!sample && !failed) || !ready || asking}>
+  <p class="rounded-lg border border-border bg-foreground/[0.03] px-3.5 py-2.5 text-sm text-pretty {ready ? '' : 'invisible'}" title={basis}>
+    {#if failed}
+      <span class="text-muted-foreground">Couldn't load recent traffic.</span>
+    {:else if compiled && !compiled.test}
+      <span class="text-muted-foreground">Events don't record {skippedText}.</span>
+    {:else if !result}
+      &nbsp;
+    {:else if !result.total}
+      <span class="text-muted-foreground">{bot ? `${bot.name} made no attempts` : `No ${unit}`} in {periodText}.</span>
+    {:else if bot}
+      {VERBS[rule.action]} {shown.total === 1 ? "" : "all "}<span class="font-medium tabular-nums">{shown.total.toLocaleString(locale)}</span> {shown.total === 1 ? "attempt" : "attempts"} in {periodText}
+    {:else}
+      {VERBS[rule.action]}{result.exact || !result.matched ? "" : " about"}
+      <span class={risky ? "text-warning-ink" : ""}><span class="font-medium tabular-nums">{result.exact ? result.matched.toLocaleString(locale) : compact(result.matched)}</span></span>
+      of {compact(result.total)} {unit} in {periodText}{#if verified}, <span class="text-warning-ink">about <span class="font-medium tabular-nums">{compact(verified)}</span> verified by your server</span>{/if}{#if caught?.share >= 0.995}, but "{caught.name}" decides first{/if}{#if skippedText}, leaving out {skippedText}{/if}
     {/if}
-  </div>
-
-  {#if failed}
-    <p class="text-sm text-muted-foreground">Couldn't load recent traffic.</p>
-  {:else if compiled && !compiled.test}
-    <p class="text-sm text-pretty text-muted-foreground">Events don't record {skippedText}, so there's nothing to preview.</p>
-  {:else}
-    <p class="min-h-5 text-sm text-pretty">
-      {#if result}
-        {#if !result.total}
-          <span class="text-muted-foreground">No {unit} in the last 24 hours.</span>
-        {:else}
-          {VERBS[rule.action]}
-          <Odometer class="font-medium" value={result.matched} format={(v) => (result.exact ? v.toLocaleString() : compact(v))} />
-          of {compact(result.total)} {unit}
-          <span class="tabular-nums {risky ? 'text-warning-ink' : 'text-muted-foreground'}">({pct(result.share)})</span>
-        {/if}
-      {:else}
-        <span class="text-muted-foreground">Checking recent traffic</span>
-      {/if}
-    </p>
-
-    <div class="flex h-10 items-end gap-[3px]" aria-hidden="true">
-      {#each sample?.windows ?? Array(12).fill(null) as _, i (i)}
-        {@const bar = result?.bars[i]}
-        <span class="relative h-full flex-1 overflow-hidden rounded-[3px] bg-muted-foreground/10">
-          <span
-            class="absolute inset-0 origin-bottom motion-safe:transition-[scale] motion-safe:duration-300 motion-safe:ease-(--ease-out)"
-            style:background={TONES[rule.action]}
-            style:scale="1 {bar?.matched && peak ? Math.max(0.06, bar.matched / peak) : 0}"
-          ></span>
-        </span>
-      {/each}
-    </div>
-    {#if sample}
-      <div class="-mt-1 flex justify-between text-[11px] text-faint-foreground tabular-nums" aria-hidden="true">
-        <span>{shortHour(sample.from)}</span>
-        <span>Now</span>
-      </div>
-    {/if}
-
-    {#if result?.hits}
-      <dl class="flex flex-wrap gap-x-5 gap-y-1 text-xs">
-        {#each [["Countries", result.countries, "country"], ["Networks", result.networks, "asn_org"], ["IPs", result.ips, "ip"]].filter(([, , f]) => !pinned.has(f)) as [label, items] (label)}
-          {#if items.length}
-            <div class="flex min-w-0 items-baseline gap-1.5">
-              <dt class="text-muted-foreground">{label}</dt>
-              <dd class="min-w-0 truncate">
-                {#each items as it, j (it.value)}{j ? ", " : ""}<span class={label === "IPs" ? "font-mono text-[11px]" : ""}>{it.value}</span> <span class="text-muted-foreground tabular-nums">{pct(it.share)}</span>{/each}
-              </dd>
-            </div>
-          {/if}
-        {/each}
-      </dl>
-    {/if}
-    {#if caught}
-      <p class="text-xs text-pretty text-muted-foreground">
-        {caught.share >= 0.995 ? "All" : pct(caught.share)} of these are caught first by "{caught.name}"{caught.more ? ` or ${caught.more} other rule${caught.more > 1 ? "s" : ""}` : ""}, {caught.more ? "which run" : "which runs"} earlier.
-      </p>
-    {/if}
-    {#if risky}
-      <p class="text-xs text-pretty text-warning-ink">
-        {rule.action === "allow"
-          ? "That's a big share of your traffic skipping every later rule and automatic block."
-          : "That's a big share of your traffic. Check who it catches before you save."}
-      </p>
-    {/if}
-    {#if skippedText}
-      <p class="text-xs text-pretty text-muted-foreground">Leaves out {skippedText}, which events don't record.</p>
-    {/if}
-  {/if}
+  </p>
 </section>
 {/if}

@@ -5,24 +5,11 @@ import {
   warmth,
 } from "../../../polish/overlays/warmth.svelte.js";
 
-let {
-  open = $bindable(false),
-  delayDuration,
-  onOpenChange,
-  children,
-  ...rest
-} = $props();
+let { open = $bindable(false), children, ...rest } = $props();
 </script>
 
-<Tooltip.Provider delayDuration={delayDuration ?? (warmth.on ? 0 : 320)}>
-  <Tooltip.Root
-    bind:open
-    onOpenChange={(v) => {
-      tooltipOpened(v);
-      onOpenChange?.(v);
-    }}
-    {...rest}
-  >
+<Tooltip.Provider delayDuration={warmth.on ? 0 : 120}>
+  <Tooltip.Root bind:open onOpenChange={tooltipOpened} {...rest}>
     {@render children?.()}
   </Tooltip.Root>
 </Tooltip.Provider>

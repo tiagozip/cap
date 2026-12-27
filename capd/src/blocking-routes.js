@@ -5,13 +5,13 @@ import {
   applyBlocks,
   BLOCK_ACTIONS,
   blockedEntries,
+  ENTRY_KINDS,
   SYNC_ACTIONS,
-  TARGET_KINDS,
 } from "./account/blocking.js";
 import { ACCOUNTS_OFF, accountConfig } from "./account/policy.js";
 import { labels } from "./account/profiles.js";
 import { checkSecret } from "./account/routes.js";
-import { accountsGate, scopeOf } from "./account/scope.js";
+import { accountsGate, readableKeys, scopeOf } from "./account/scope.js";
 import { record } from "./audit.js";
 import { authBeforeHandle } from "./auth.js";
 import { getQueries } from "./events/index.js";
@@ -52,7 +52,7 @@ export const blockRoutes = new Elysia({
   .onBeforeHandle(accountsGate)
   .post(
     "/keys/:siteKey/blocks",
-    async ({ params, body, set, actor }) => {
+    async ({ params, body, set, actor, scope }) => {
       const sk = params.siteKey;
       if (!(await db.exists(`key:${sk}`)))
         return fail(set, 404, "Key not found");
@@ -67,7 +67,7 @@ export const blockRoutes = new Elysia({
         try {
           const r = await resolveExploreRange(sk, body.range);
           matched = await getQueries().exploreDistinct(
-            { siteKey: sk, from: r.from, to: r.to },
+            { siteKey: await readableKeys(scope, sk), from: r.from, to: r.to },
             body.filter ?? null,
             await filterLists(sk, body.filter),
             COLUMN[body.entity],
@@ -122,7 +122,7 @@ export const blockRoutes = new Elysia({
         targets: t.Optional(
           t.Array(
             t.Object({
-              kind: t.Union(TARGET_KINDS.map((k) => t.Literal(k))),
+              kind: t.Union(ENTRY_KINDS.map((k) => t.Literal(k))),
               value: t.String({ minLength: 1, maxLength: 512 }),
             }),
             { maxItems: MASS_CAP },
@@ -150,7 +150,7 @@ export const blockRoutes = new Elysia({
         tags: ["Lists"],
         summary: "Block, challenge or unblock users, devices and IPs",
         description:
-          "action is block, challenge, allow or unblock. targets is a list of { kind, value } where kind is user (account hash or the site's user id), email, device (pawprint), ip or cidr. Instead of, or with, targets, pass an Explore filter tree in filter with entity user, device or ip and a range, which picks every distinct one that matched, up to 10,000. Blocked entries go on the key's block list and the siteverify account verdict denies them. Challenged entries go on the key's challenge list and siteverify asks the site to step up. Allowed entries go on the key's allow list, whose rule sits above every other account rule, so siteverify lets them through. Unblock removes an entry from all three. expires is seconds, or null for forever. dryRun returns count and a sample without changing anything.",
+          "action is block, challenge, allow or unblock. targets is a list of { kind, value } where kind is user (account hash or the site's user id), email, device (pawprint), ip or cidr. Instead of, or with, targets, pass a filter tree in filter with entity user, device or ip and a range, which picks every distinct one that matched, up to 10,000. Blocked entries go on the key's block list and the siteverify account verdict denies them. Challenged entries go on the key's challenge list and siteverify asks the site to step up. Allowed entries go on the key's allow list, whose rule sits above every other account rule, so siteverify lets them through. Unblock removes an entry from all three. expires is seconds, or null for forever. dryRun returns count and a sample without changing anything.",
       },
     },
   )

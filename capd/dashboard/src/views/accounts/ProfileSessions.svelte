@@ -1,25 +1,33 @@
 <script>
 import { pawName } from "../../../../src/policy/pawname.js";
+import { More } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { accountLabels } from "../../lib/account-labels.svelte.js";
+import { ruleLabel } from "../../lib/catalog.svelte.js";
 import { compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { pageHref } from "../../lib/state.svelte.js";
+import { readyOnRest } from "../../polish/event-detail/known.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
+import NetworkLogo from "../events/NetworkLogo.svelte";
 import {
+  ANSWERS,
   CHANGE_FLAGS,
   eventName,
   isSignal,
-  lowerLabel,
-  POLICY,
   signalName,
 } from "../explore/fields.js";
 import Avatar from "./Avatar.svelte";
+import { entityHover } from "./entity/hover.svelte.js";
+import { rowPress } from "./entity/row-press.js";
 import Pawprint from "./Pawprint.svelte";
 import {
   clock,
   describeEvents,
   deviceName,
+  foldAt,
   lengthText,
+  scoresVary,
   sessionsOf,
   shortWhen,
   userDetail,
@@ -31,9 +39,10 @@ let {
   rows,
   by = "fp",
   siteKey,
-  rules = {},
   onopen,
-  collapsed = $bindable(false),
+  ruled = true,
+  onolder = null,
+  busy = false,
 } = $props();
 
 let opened = $state(new Set());
@@ -77,42 +86,31 @@ const sessions = $derived(
   }),
 );
 
-const shown = $derived(everything ? sessions : sessions.slice(0, LIMIT));
-$effect(() => {
-  collapsed = !everything && sessions.length > LIMIT;
-});
-const constant = (fn) => shown.length > 1 && new Set(shown.map(fn)).size === 1;
-const keep = $derived({
-  where: !constant(
-    (s) => `${s.first.country}|${s.first.city}|${s.first.asn_org}`,
-  ),
-  signals: !constant((s) => [...s.changes, ...s.signals].join()),
-  risk: !constant((s) => `${s.ato}|${s.abuse}|${s.bot}`),
-  who: by !== "fp" || shown.some((s) => s.first.fp),
-});
-const sameWhere = $derived(
-  !keep.where &&
-    shown.length > 1 &&
-    (shown[0].first.country || shown[0].first.asn_org)
-    ? shown[0].first
-    : null,
+const shown = $derived(
+  everything ? sessions : sessions.slice(0, foldAt(sessions.length, LIMIT)),
 );
-const sameSignals = $derived.by(() => {
-  if (keep.signals || shown.length < 2) return null;
-  const names = [...shown[0].changes, ...shown[0].signals].map(signalName);
-  return names.length ? names : null;
+const folded = $derived(shown.length < sessions.length);
+const more = () => {
+  const wasFolded = folded;
+  everything = true;
+  if (!wasFolded) onolder();
+};
+const keep = $derived({
+  where: new Set(shown.flatMap((s) => s.ips)).size > 1,
+  signals: shown.some((s) => s.changes.length + s.signals.length),
+  risk: scoresVary(shown),
+  who: by !== "fp" || shown.some((s) => s.first.fp),
 });
 
 const cols = $derived(
   [
     "1.5rem",
-    "8.5rem",
+    "10.5rem",
     "minmax(0,15rem)",
     keep.who && "minmax(0,1fr)",
     keep.where && "minmax(0,1fr)",
     keep.signals && "minmax(0,1fr)",
     keep.risk && "auto",
-    !keep.where && !keep.signals && "minmax(0,2fr)",
   ]
     .filter(Boolean)
     .join(" "),
@@ -120,8 +118,8 @@ const cols = $derived(
 const midCols = $derived(
   [
     "1.5rem",
-    "8.5rem",
-    "minmax(0,12rem)",
+    "8rem",
+    "minmax(0,1fr)",
     keep.who && "minmax(0,1fr)",
     keep.where && "minmax(0,1fr)",
     keep.risk && "auto",
@@ -130,7 +128,7 @@ const midCols = $derived(
     .join(" "),
 );
 const tightCols = $derived(
-  ["1.5rem", "7.5rem", "minmax(0,1fr)", keep.risk && "auto"]
+  ["1.5rem", "7rem", "minmax(0,1fr)", "minmax(0,1.3fr)", keep.risk && "auto"]
     .filter(Boolean)
     .join(" "),
 );
@@ -152,76 +150,66 @@ const labelOf = (e) => e.label ?? accountLabels[e.account];
 
 {#snippet ipText(ips)}
   {#if ips.length === 1}
-    <a href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(ips[0])}`)} class="shrink-0 rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline">{ips[0]}</a>
+    <a href={pageHref(`/keys/${siteKey}/ips/${encodeURIComponent(ips[0])}`)} class="shrink-0 rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline" {@attach entityHover("ip", ips[0], { siteKey })}>{ips[0]}</a>
   {:else}
     <span class="shrink-0 tabular-nums" title={ips.join(", ")}>{ips.length} IPs</span>
   {/if}
 {/snippet}
 
 {#snippet connection(e, ips)}
-  <span class="flex min-w-0 flex-col">
-    {#if e.country || e.asn_org}
-    <span class="flex min-w-0 items-center gap-1.5 text-[13px]">
-      {#if e.country && flagUrl(e.country)}<img src={flagUrl(e.country)} alt="" class="h-3 w-4 shrink-0 rounded-[2px]" />{/if}
-      <span class="truncate" title={place(e)}>{place(e)}</span>
-    </span>
-    <span class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-      {#if e.asn_org}<span class="truncate">{e.asn_org},</span>{/if}
+  <span class="flex min-w-0 flex-col @max-3xl:flex-row @max-3xl:flex-wrap @max-3xl:items-center @max-3xl:gap-x-3">
+    {#if e.country}
+      <span class="flex min-w-0 items-center gap-1.5 text-[13px]">
+        {#if flagUrl(e.country)}<img src={flagUrl(e.country)} alt="" class="h-3 w-4 shrink-0 rounded-[2px]" />{/if}
+        <span class="truncate" title={place(e)}>{place(e)}</span>
+      </span>
+    {/if}
+    <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      {#if e.asn}<NetworkLogo asn={e.asn} />{/if}
+      {#if e.asn_org}<span class="truncate @max-4xl:hidden" {@attach entityHover("network", e.asn, { siteKey, known: { org: e.asn_org, country: e.country } })}>{e.asn_org}</span>{/if}
       {@render ipText(ips)}
     </span>
-    {/if}
-    {#if !e.country && !e.asn_org}
-      <span class="flex min-w-0 items-center text-[13px]">{@render ipText(ips)}</span>
-    {/if}
   </span>
 {/snippet}
 
 {#snippet who(e)}
   {#if by === "fp"}
     <Pawprint device={e} href={pageHref(`/keys/${siteKey}/devices/${e.fp}`)} />
+  {:else if !e.account}
+    <span class="text-[13px] text-muted-foreground">No account</span>
   {:else}
     <a href={pageHref(`/keys/${siteKey}/users/${e.account}`)} class="flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:[&_.name]:underline">
       <Avatar text={labelOf(e)} account={e.account} />
       <span class="flex min-w-0 flex-col">
-        <span class="name truncate text-[13px]">{userName(labelOf(e), e.account)}</span>
-        {#if userDetail(labelOf(e), e.account)}<span class="truncate text-xs text-muted-foreground" title={userDetail(labelOf(e), e.account)}>{userDetail(labelOf(e), e.account)}</span>{/if}
+        <span class="name truncate text-[13px]" {@attach entityHover("user", e.account, { siteKey })}>{userName(labelOf(e), e.account)}</span>
+        {#if userDetail(labelOf(e), e.account)}<span class="truncate text-xs text-muted-foreground @max-3xl:hidden">{userDetail(labelOf(e), e.account)}</span>{/if}
       </span>
     </a>
   {/if}
 {/snippet}
 
-{#if sameWhere || sameSignals}
-  <p class="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-    {#if sameWhere}
-      {#if sameWhere.country && flagUrl(sameWhere.country)}<img src={flagUrl(sameWhere.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px]" />{/if}
-      <span class="min-w-0 text-pretty">All from {place(sameWhere)}{sameWhere.asn_org ? ` on ${sameWhere.asn_org}` : ""}</span>
-    {/if}
-    {#if sameSignals}
-      <span class="min-w-0 text-pretty">{sameWhere ? "with" : "All with"} {sameSignals.slice(0, 3).map((n, i) => (i ? lowerLabel(n) : n)).join(", ")}{sameSignals.length > 3 ? ` and ${sameSignals.length - 3} more` : ""}</span>
-    {/if}
-  </p>
-{/if}
+<More more={folded || !!onolder} label={folded ? `Show all ${sessions.length} sessions` : "Load older events"} {busy} roll={folded} onmore={more}>
 <ol class="@container flex flex-col" aria-label="Sessions, newest first">
   {#each shown as s (s.id)}
     {@const open = opened.has(s.id)}
     {@const names = [...s.changes, ...s.signals].map(signalName)}
-    <li class="border-t border-border/60 first:border-border">
-      <div class="grid grid-cols-(--cols) items-center gap-x-4 py-2.5 @max-4xl:grid-cols-(--mid) @max-3xl:grid-cols-(--tight) @max-md:grid-cols-[1.5rem_minmax(0,1fr)] @max-md:items-start @max-md:gap-y-0.5" style:--cols={cols} style:--mid={midCols} style:--tight={tightCols}>
-        <button type="button" class="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" aria-expanded={open} aria-controls="session-{s.id}" aria-label="{open ? 'Hide' : 'Show'} the {s.events.length} events in this session" onclick={() => toggle(s.id)}>
-          <Icon name="right" size={14} class="transition-[rotate] duration-150 ease-out {open ? 'rotate-90' : ''}" />
+    <li class="border-t border-border/60 {ruled ? 'first:border-border' : 'first:border-t-0'}">
+      <div {@attach rowPress} class="session grid cursor-pointer grid-cols-(--cols) items-center gap-x-4 py-2.5 @max-3xl:items-start @max-3xl:gap-y-1 @max-4xl:grid-cols-(--mid) @max-3xl:grid-cols-(--tight) @max-md:grid-cols-[1.5rem_minmax(0,1fr)] @max-md:items-start @max-md:gap-y-0.5" style:--cols={cols} style:--mid={midCols} style:--tight={tightCols}>
+        <button type="button" data-open class="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" aria-expanded={open} aria-controls="session-{s.id}" aria-label="{open ? 'Hide' : 'Show'} the {s.events.length} events in this session" onclick={() => toggle(s.id)}>
+          <Icon name="right" size={14} class="chevron {open ? 'rotate-90' : ''}" />
         </button>
-        <span class="flex min-w-0 flex-col @max-md:col-start-2 @max-md:flex-row @max-md:gap-1.5">
+        <span class="flex min-w-0 flex-col @max-3xl:row-span-2 @max-md:row-span-1 @max-md:col-start-2 @max-md:flex-row @max-md:gap-1.5">
           <span class="text-[13px] tabular-nums">{shortWhen.format(s.from)}</span>
-          <span class="text-xs text-muted-foreground tabular-nums">{s.to - s.from < 60_000 ? "" : `${lengthText(s.to - s.from)}, until ${clock.format(s.to)}`}</span>
+          <span class="text-xs text-muted-foreground tabular-nums">{s.to - s.from < 60_000 ? "" : `${lengthText(s.to - s.from)}`}</span>
         </span>
-        <button type="button" class="flex min-w-0 cursor-pointer flex-col rounded-sm text-start outline-none @max-md:col-start-2 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:[&>span:first-child]:underline" aria-expanded={open} aria-controls="session-{s.id}" onclick={() => toggle(s.id)}>
+        <button type="button" class="flex min-w-0 cursor-pointer flex-col rounded-sm text-start outline-none @max-3xl:row-span-2 @max-md:row-span-1 @max-md:col-start-2 focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={open} aria-controls="session-{s.id}" onclick={() => toggle(s.id)}>
           <span class="truncate text-[13px] first-letter:uppercase">{s.what}</span>
           <span class="line-clamp-2 text-xs text-pretty text-muted-foreground tabular-nums">
-            {#if s.denied}<span class="text-destructive">{compact(s.denied)} of {compact(s.events.length)} {s.events.length === 1 ? "event" : "events"} denied</span>{/if}{#if s.denied && s.challenged}{", "}{/if}{#if s.challenged}<span class="text-warning-ink">{compact(s.challenged)} asked for a code</span>{/if}{#if !s.denied && !s.challenged}All allowed{/if}{#if s.succeeded && (s.denied || s.challenged)}{`, ${compact(s.succeeded)} got through`}{/if}
+            {#if s.denied}<span class="text-destructive">{compact(s.denied)} of {compact(s.events.length)} {s.events.length === 1 ? "event" : "events"} blocked</span>{/if}{#if s.denied && s.challenged}{", "}{/if}{#if s.challenged}<span class="text-warning-ink">{compact(s.challenged)} asked for a code</span>{/if}{#if !s.denied && !s.challenged}All allowed{/if}{#if s.succeeded && (s.denied || s.challenged)}{`, ${compact(s.succeeded)} allowed`}{/if}
           </span>
         </button>
-        {#if keep.who}<span class="min-w-0 text-sm @max-3xl:col-start-3 @max-3xl:row-start-2 @max-3xl:pb-1 @max-md:col-start-2 @max-md:row-start-auto">{@render who(s.first)}</span>{/if}
-        {#if keep.where}<span class="min-w-0 @max-3xl:hidden">{@render connection(s.first, s.ips)}</span>{/if}
+        {#if keep.who}<span class="min-w-0 text-sm @max-3xl:col-start-4 @max-3xl:row-start-1 @max-md:col-start-2 @max-md:row-start-auto">{@render who(s.first)}</span>{/if}
+        {#if keep.where}<span class="min-w-0 @max-3xl:col-start-4 @max-3xl:row-start-2 @max-md:col-start-2 @max-md:row-start-auto">{@render connection(s.first, s.ips)}</span>{/if}
         {#if keep.signals}<span class="flex min-w-0 flex-col text-xs text-muted-foreground @max-4xl:hidden" title={names.join(", ")}>
           {#if names.length}
             <span class="truncate {s.changes.length ? 'text-warning-ink' : 'text-foreground'}">{names[0]}</span>
@@ -229,29 +217,52 @@ const labelOf = (e) => e.label ?? accountLabels[e.account];
             {:else if names.length > 2}<span class="tabular-nums">and {names.length - 1} more</span>{/if}
           {:else}<span class="text-faint-foreground">No signals</span>{/if}
         </span>{/if}
-        {#if keep.risk}<span class="flex items-center justify-end @max-3xl:col-start-4 @max-3xl:row-start-1 @max-md:hidden">
-          <TopRisk scores={{ ato: s.ato, abuse: s.abuse, bot: s.bot }} />
+        {#if keep.risk}<span class="flex items-center justify-end @max-3xl:row-span-2 @max-3xl:col-start-5 @max-3xl:row-start-1 @max-md:hidden">
+          <TopRisk scores={{ ato: s.ato, abuse: s.abuse, bot: s.bot }} class="@max-3xl:w-auto" label="@max-3xl:sr-only" />
         </span>{/if}
       </div>
-      {#if open}
-        <ul id="session-{s.id}" class="mb-2 ms-10 flex flex-col border-s border-border ps-3 max-sm:ms-3">
+      <Unfold {open} id="session-{s.id}">
+        <ul class="mb-2 ms-10 flex flex-col border-s border-border ps-3 max-sm:ms-3">
           {#each s.events as e (e.id)}
-            {@const [word, tone] = POLICY[e.outcome] ?? ["", ""]}
+            {@const [word, tone] = ANSWERS[e.outcome] ?? ["", ""]}
             <li>
-              <button type="button" class="trail -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[3.5rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-4 rounded-md px-2 py-1.5 text-start text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring @max-2xl:grid-cols-[3.5rem_minmax(0,1fr)_auto] [@media(hover:hover)]:hover:bg-nav-hover" title="Open this event" onclick={() => onopen(e.id)}>
-                <span class="text-muted-foreground tabular-nums">{clock.format(e.ts)}</span>
+              <button type="button" class="trail -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[4.25rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-4 rounded-md px-2 py-1.5 text-start text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring @max-2xl:grid-cols-[4.25rem_minmax(0,1fr)_auto] [@media(hover:hover)]:hover:bg-nav-hover" title="Open this event" {@attach readyOnRest(siteKey, e.id)} onclick={() => onopen(e.id)}>
+                <span class="whitespace-nowrap text-muted-foreground tabular-nums">{clock.format(e.ts)}</span>
                 <span class="truncate">{eventName(e)}</span>
-                <span class="truncate text-xs @max-2xl:hidden" title={e.rule ? `${word} by ${rules[e.rule] ?? e.rule}` : word}><span class={tone}>{word}</span>{#if e.rule}<span class="text-muted-foreground">{" "}by {rules[e.rule] ?? e.rule}</span>{/if}</span>
+                <span class="truncate text-xs @max-2xl:hidden" title={e.rule ? `${word} by ${ruleLabel(e.rule)}` : word}><span class={tone}>{word}</span>{#if e.rule}<span class="text-muted-foreground">{" "}by {ruleLabel(e.rule)}</span>{/if}</span>
                 <span class="truncate text-xs text-muted-foreground tabular-nums @max-2xl:hidden">{by === "fp" ? e.ip : `${e.fp ? pawName(e.fp) : deviceName(e)}, ${e.ip}`}</span>
                 <TopRisk scores={{ ato: e.risk_ato, abuse: e.risk_abuse, bot: e.score == null ? null : Math.round(e.score * 100) }} class="max-sm:w-auto" label="max-sm:hidden" />
               </button>
             </li>
           {/each}
         </ul>
-      {/if}
+      </Unfold>
     </li>
   {/each}
 </ol>
-{#if !everything && sessions.length > LIMIT}
-  <button type="button" class="mt-2 flex h-7 items-center self-start rounded-sm text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" onclick={() => (everything = true)}>Show all {sessions.length} sessions</button>
-{/if}
+</More>
+
+<style>
+  .session {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .session::before {
+    position: absolute;
+    inset: 0 -0.5rem;
+    z-index: -1;
+    border-radius: 0.375rem;
+    background: var(--nav-hover);
+    opacity: 0;
+    content: "";
+    transition: opacity var(--speed-highlight-out) var(--ease-out-quad);
+  }
+
+  @media (hover: hover) {
+    .session:hover::before {
+      opacity: 1;
+      transition-duration: var(--speed-highlight-in);
+    }
+  }
+</style>

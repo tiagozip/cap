@@ -4,7 +4,6 @@ const key = Symbol("sidebar");
 
 export const createSidebar = (props) => {
   let openMobile = $state(false);
-  let inset = $state(false);
   let isMobile = $state(
     typeof window !== "undefined" &&
       window.matchMedia("(max-width: 767px)").matches,
@@ -19,12 +18,6 @@ export const createSidebar = (props) => {
     },
     set openMobile(value) {
       openMobile = value;
-    },
-    get inset() {
-      return inset;
-    },
-    set inset(value) {
-      inset = value;
     },
     get isMobile() {
       return isMobile;

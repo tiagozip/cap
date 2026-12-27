@@ -1,18 +1,17 @@
 <script>
 import {
   Button,
-  CopyButton,
+  CopyText,
   Dialog,
   Group,
   Input,
   Row,
-  Spinner,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { app, loadKeys, navigate } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
-import RevealedValue from "../../polish/config-misc/RevealedValue.svelte";
 import { setSecret } from "./secret.svelte.js";
+import TransferKey from "./TransferKey.svelte";
 
 let rotating = $state(false);
 let step = $state("confirm");
@@ -68,11 +67,12 @@ async function remove() {
 </script>
 
 <Group id="cfgDanger" title="Danger zone">
+  <TransferKey />
   <Row
     label="Reset secret key"
     help={app.key?.secretOutdated
       ? "This secret is from an older Cap release and /siteverify rejects it."
-      : "Your server can't verify tokens until it has the new one."}
+      : ""}
   >
     <Button
       size="sm"
@@ -83,7 +83,7 @@ async function remove() {
       Reset secret key
     </Button>
   </Row>
-  <Row label="Delete key" help="Sites using this key stop working.">
+  <Row label="Delete key">
     <Button
       size="sm"
       class="self-start text-destructive @2xl/row:self-auto"
@@ -97,34 +97,25 @@ async function remove() {
   </Row>
 </Group>
 
+{#snippet newSecret()}
+  <CopyText fit value={secret} label="Copy secret key" />
+{/snippet}
+
 <Dialog
   bind:open={rotating}
+  size="md"
   title={step === "done" ? "New secret key" : "Reset the secret key?"}
   description={step === "done"
     ? "The old secret stopped working. Put this one on your server."
     : "The current secret stops working right away, so /siteverify fails until your server has the new one."}
+  children={step === "done" ? newSecret : undefined}
 >
-  {#if step === "done"}
-    <div class="flex flex-col gap-3">
-      <RevealedValue value={secret} label="Copy secret key" />
-      <div class="ks-swap flex items-center justify-between gap-3 rounded-[10px] border border-border py-1 ps-3 pe-1">
-        <code class="min-w-0 truncate font-mono text-sm text-muted-foreground">CAP_SECRET={secret.slice(0, 6)}…</code>
-        <CopyButton text={`CAP_SECRET=${secret}`} label="Copy as .env line" copiedLabel=".env line copied" />
-      </div>
-    </div>
-  {:else}
-    <ul class="flex flex-col gap-2 text-sm text-pretty text-muted-foreground">
-      <li class="flex gap-2.5"><span class="ks-step">1</span>Reset, then copy the new secret.</li>
-      <li class="flex gap-2.5"><span class="ks-step">2</span>Replace CAP_SECRET on your server and redeploy.</li>
-    </ul>
-  {/if}
   {#snippet footer()}
     {#if step === "done"}
       <Button variant="primary" onclick={() => (rotating = false)}>Done</Button>
     {:else}
       <Button disabled={step === "busy"} onclick={() => (rotating = false)}>Cancel</Button>
-      <Button variant="danger" disabled={step === "busy"} aria-busy={step === "busy"} onclick={rotate}>
-        {#if step === "busy"}<Spinner class="size-3.5" label="Resetting" />{/if}
+      <Button variant="danger" loading={step === "busy"} onclick={rotate}>
         Reset secret key
       </Button>
     {/if}
@@ -134,7 +125,7 @@ async function remove() {
 <Dialog
   bind:open={deleting}
   title="Delete {keyName}?"
-  description="This deletes the key with its stats, rules, lists and share links. Sites using it stop working. You can't undo this."
+  description="This deletes the key with its stats, rules and share links. Sites using it stop working. You can't undo this."
 >
   <form
     class="flex flex-col gap-1.5"
@@ -148,26 +139,8 @@ async function remove() {
   </form>
   {#snippet footer()}
     <Button disabled={busy} onclick={() => (deleting = false)}>Cancel</Button>
-    <Button variant="danger" disabled={!matches} aria-busy={busy} onclick={remove}>
-      {#if busy}<Spinner class="size-3.5" label="Deleting" />{/if}
+    <Button variant="danger" disabled={!matches} loading={busy} onclick={remove}>
       Delete key
     </Button>
   {/snippet}
 </Dialog>
-
-<style>
-  .ks-step {
-    display: grid;
-    flex-shrink: 0;
-    place-items: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 999px;
-    background: var(--muted);
-    color: var(--foreground);
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-
-</style>

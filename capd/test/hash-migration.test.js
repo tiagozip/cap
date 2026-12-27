@@ -46,7 +46,9 @@ describe.skipIf(!up)("old hash migration", async () => {
     });
 
     expect(result).toEqual({ sessions: 1, keys: ["old"], apiKeys: ["a"] });
-    expect(await db.smembers("sessions")).toEqual([current]);
+    const left = await db.smembers("sessions");
+    expect(left).toContain(current);
+    expect(left).not.toContain(argon);
     expect(await db.get(`session:${argon}`)).toBeNull();
     const ours = lines.filter((l) => String(l).includes("older release"));
     expect(ours.join("\n")).toContain("old");

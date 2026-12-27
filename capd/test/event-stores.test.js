@@ -266,6 +266,8 @@ const list = {
     asn: [3320],
     org: ["orange s.a."],
     ua: ["firefox"],
+    origin: ["shop.example"],
+    lang: ["pt"],
   },
 };
 const lists = { [list.name]: list.items };
@@ -277,6 +279,7 @@ const explore =
 const leaf = (field, op, value) => ({ field, op, value });
 
 const ACCOUNT_CASES = {
+  accountTotals: ({ p }) => p.accountTotals(WEEK, 100),
   "entity account": ({ p }) =>
     p.entity({ ...WEEK, field: "account", value: ACCOUNTS[1] }),
   "entity fp": ({ p }) => p.entity({ ...WEEK, field: "fp", value: FPS[2] }),
@@ -316,10 +319,16 @@ const ACCOUNT_CASES = {
   flagCounts: ({ p }) => p.flagCounts(WEEK),
   "flagCounts ip": ({ p }) =>
     p.flagCounts({ ...WEEK, field: "ip", value: "203.0.113.4" }),
-  botScores: ({ p }) => p.botScores({ ...WEEK, field: "fp", value: FPS[3] }),
-  tokenScores: ({ p }) => p.tokenScores(SK, ["tok1", "tok2", "tok40"]),
+  tokenScores: ({ p }) => p.tokenScores(SK, ["tok1", "tok2", "tok40"], 0),
   signalDetail: ({ p }) =>
     p.signalDetail?.(WEEK, "signal:new_device", 6 * HOUR) ?? null,
+  placeBefore: ({ p }) =>
+    p.placeBefore?.(SK, {
+      account: ACCOUNTS[4],
+      ts: WEEK.to,
+      city: "Nowhere",
+      country: "ZZ",
+    }) ?? null,
   "scoreMoments account": ({ p }) =>
     p.scoreMoments?.(
       { ...WEEK, field: "account", value: ACCOUNTS[4] },
@@ -494,6 +503,285 @@ describe.each(["d1", "clickhouse"])("%s event store", (name) => {
   }
 });
 
+describe.each(["duckdb", "clickhouse", "d1"])("%s totals", (name) => {
+  const has = name === "duckdb" || AVAILABLE[name];
+  test.skipIf(!has)(
+    "the summary doesn't count events without a pawprint as a visitor",
+    async () => {
+      const q = createQueries(stores[name]);
+      const seen = (col) =>
+        new Set(ROWS.map((r) => r[col]).filter(Boolean)).size;
+      const summary = await q.summary({ siteKey: SK, from: 0, to: NOW + DAY });
+      expect(ROWS.some((r) => !r.fp)).toBe(true);
+      expect(summary.clients).toBe(seen("fp"));
+      expect(summary.ips).toBe(seen("ip"));
+    },
+  );
+
+  test.skipIf(!has)(
+    "a login that failed counts as failed, even though Cap let it through",
+    async () => {
+      const siteKey = "failedlogins";
+      const event = (id, action, outcome) =>
+        normalizeEvent({
+          id,
+          ts: NOW - HOUR,
+          site_key: siteKey,
+          type: "account",
+          outcome,
+          action,
+          account: "a1b2c3d4e5",
+        });
+      await stores[name].insert([
+        event("fl-tried", "login:attempt", "pass"),
+        event("fl-wrong", "login:failed:bad_password", "pass"),
+        event("fl-plain", "signup:failed", "pass"),
+        event("fl-in", "login:succeeded", "pass"),
+        event("fl-blocked", "login:attempt", "block"),
+        event("fl-stopped", "login:failed", "block"),
+      ]);
+      const q = createQueries(stores[name]);
+      const ctx = { siteKey, from: NOW - DAY, to: NOW };
+      expect(await q.summary(ctx)).toMatchObject({
+        total: 6,
+        passed: 2,
+        rejected: 2,
+        blocked: 2,
+        failed: 0,
+      });
+      const series = await q.series(ctx, DAY);
+      expect(Object.fromEntries(series.map((r) => [r.outcome, r.n]))).toEqual({
+        pass: 2,
+        fail: 2,
+        block: 2,
+      });
+
+      const found = async (value, neg = false) => {
+        const { events } = await q.list({
+          ...ctx,
+          filters: [{ field: "outcome", value, neg }],
+          limit: 20,
+        });
+        return events.map((e) => e.id).toSorted();
+      };
+      expect(await found("fail")).toEqual(["fl-plain", "fl-wrong"]);
+      expect(await found("pass")).toEqual(["fl-in", "fl-tried"]);
+      expect(await found("allowed")).toEqual(["fl-in", "fl-tried"]);
+      expect(await found("fail", true)).toHaveLength(4);
+      expect((await q.get(siteKey, "fl-wrong")).outcome).toBe("fail");
+      expect((await q.get(siteKey, "fl-stopped")).outcome).toBe("block");
+
+      const tree = { $and: [{ field: "outcome", op: "in", value: ["fail"] }] };
+      expect(await q.exploreCount(ctx, tree)).toBe(2);
+      const top = await q.top(ctx, "outcome");
+      expect(top.find((r) => r.value === "fail").n).toBe(2);
+      const grouped = await q.explore(ctx, {
+        filter: null,
+        groupBy: "outcome",
+        page: 0,
+        pageSize: 10,
+        sort: "events",
+      });
+      expect(
+        Object.fromEntries(grouped.rows.map((r) => [r.value, r.events])),
+      ).toEqual({ pass: 2, fail: 2, block: 2 });
+      expect(grouped.total).toBe(3);
+    },
+  );
+
+  test.skipIf(!has)("one query counts every site by the hour", async () => {
+    const q = createQueries(stores[name]);
+    const from = NOW - 3 * DAY;
+    const rows = await q.bySite({ from, to: NOW, bucketMs: HOUR });
+    const count = (siteKey, match) =>
+      ROWS.filter(
+        (r) => r.site_key === siteKey && r.ts >= from && r.ts < NOW && match(r),
+      ).length;
+    for (const siteKey of [SK, "otherkey01"]) {
+      const mine = rows.filter((r) => r.site_key === siteKey);
+      expect(mine.every((r) => r.b % HOUR === 0)).toBe(true);
+      expect(mine.reduce((n, r) => n + r.solved, 0)).toBe(
+        count(siteKey, (r) => r.type === "redeem" && r.outcome === "pass"),
+      );
+    }
+    const totals = await q.bySite({ from, to: NOW });
+    expect(totals.find((r) => r.site_key === SK).solved).toBe(
+      count(SK, (r) => r.type === "redeem" && r.outcome === "pass"),
+    );
+  });
+
+  test.skipIf(!has)(
+    "sites whose solves never reach siteverify are listed",
+    async () => {
+      const siteKey = "uncheckedsites";
+      const event = (origin, type, i, ago) =>
+        normalizeEvent({
+          id: `us-${origin}-${type}-${i}`,
+          ts: NOW - ago,
+          site_key: siteKey,
+          type,
+          outcome: "pass",
+          origin: type === "redeem" ? origin : "",
+          token_id: `${origin}-${i}`,
+        });
+      const solves = (origin, n, ago = 5 * HOUR) =>
+        Array.from({ length: n }, (_, i) => event(origin, "redeem", i, ago));
+      await stores[name].insert([
+        ...solves("forgotten.example", 30),
+        ...solves("checked.example", 40),
+        event("checked.example", "siteverify", 3, 4 * HOUR),
+        ...solves("small.example", 19),
+        ...solves("fresh.example", 50, HOUR),
+        ...solves("old.example", 50, 3 * DAY),
+      ]);
+      const q = createQueries(stores[name]);
+      expect(await q.uncheckedSites({ siteKey, now: NOW })).toEqual([
+        { origin: "forgotten.example", solved: 30 },
+      ]);
+    },
+  );
+});
+
+describe.each(["duckdb", "clickhouse", "d1"])("bots on %s", (name) => {
+  test.skipIf(name === "clickhouse" && !CLICKHOUSE_URL)(
+    "tells tools apart by their marks and ignores weak ones",
+    async () => {
+      const siteKey = `bots${name}`;
+      const solve = (flags, extra, ago = HOUR) =>
+        normalizeEvent({
+          id: `${siteKey}-${Math.round(rand() * 1e12)}`,
+          ts: NOW - ago,
+          site_key: siteKey,
+          type: "redeem",
+          outcome: "block",
+          asn: 14618,
+          asn_org: "Amazon.com, Inc.",
+          browser: "Chrome",
+          os: "Windows",
+          flags,
+          ...extra,
+        });
+      await stores[name].insert([
+        solve(["webdriver_true", "headless_token"], { ip: "1.1.1.1" }),
+        solve(["headless_token", "os_mismatch", "webdriver_true"], {
+          ip: "1.1.1.2",
+          os: "Linux",
+          outcome: "pass",
+        }),
+        solve(["webdriver_true", "headless_token"], {}, 40 * DAY),
+        solve(["headless_token"], { asn: 24940, asn_org: "Hetzner" }),
+        solve(["cdp_console_trap", "software_renderer"], {}),
+        solve([], { outcome: "pass" }),
+      ]);
+      const q = createQueries(stores[name]);
+      const ctx = { siteKey, from: NOW - 7 * DAY, to: NOW };
+      const r = await q.bots(ctx, NOW - 90 * DAY);
+      expect(
+        r.totals.map(({ id, n, passed, ips }) => [id, n, passed, ips]),
+      ).toEqual([
+        ["5", 2, 1, 2],
+        ["4", 1, 0, 0],
+      ]);
+      expect(r.guises.filter((g) => g.id === "5")).toHaveLength(2);
+      expect(r.days.filter((d) => d.id === "5")).toHaveLength(2);
+      expect(r.seen.find((s) => s.id === "5").before).toBe(NOW - 40 * DAY);
+      expect(r.seen.find((s) => s.id === "4").before).toBeNull();
+      expect(r.seen.find((s) => s.id === "5")).toMatchObject({
+        n: 3,
+        passed: 1,
+      });
+      const filtered = await q.list({
+        ...ctx,
+        filters: [{ field: "bot", value: "5" }],
+      });
+      expect(filtered.events).toHaveLength(2);
+      const none = await q.list({
+        ...ctx,
+        filters: [{ field: "bot", value: "10" }],
+      });
+      expect(none.events).toHaveLength(0);
+    },
+  );
+
+  test.skipIf(name === "clickhouse" && !CLICKHOUSE_URL)(
+    "counts what a block rule stopped and compares both sides of it",
+    async () => {
+      const siteKey = `blocks${name}`;
+      const tried = (flags, daysAgo, extra) =>
+        normalizeEvent({
+          id: `${siteKey}-${Math.round(rand() * 1e12)}`,
+          ts: NOW - daysAgo * DAY,
+          site_key: siteKey,
+          type: "redeem",
+          outcome: "pass",
+          asn: 14618,
+          flags,
+          ...extra,
+        });
+      const bot = ["webdriver_true", "headless_token"];
+      const other = ["webdriver_stripped"];
+      const stopped = { outcome: "block", rule: "stop-it" };
+      await stores[name].insert([
+        tried(bot, 9),
+        tried(bot, 6),
+        tried(bot, 5.5, { outcome: "block", rule: "older-rule" }),
+        tried(bot, 4.5, stopped),
+        tried(bot, 3, stopped),
+        tried(bot, 2, { ...stopped, rule: "another" }),
+        tried(bot, 1, { rule: "stop-it" }),
+        tried(other, 2, stopped),
+        tried(other, 40, stopped),
+        tried(["headless_token"], 1, stopped),
+      ]);
+      const q = createQueries(stores[name]);
+      const ctx = { siteKey, from: NOW - 90 * DAY, to: NOW };
+      const rows = await q.botBlocks(ctx, [
+        { id: "5", rule: "stop-it", from: NOW - 5 * DAY, days: 3 },
+        { id: "2", rule: "stop-it", from: NOW - 90 * DAY, days: 0 },
+      ]);
+      expect(rows.sort((a, b) => b.id - a.id)).toEqual([
+        {
+          id: "5",
+          stopped: 2,
+          last: NOW - DAY,
+          before: { n: 2, passed: 1 },
+          after: { n: 2, passed: 0 },
+        },
+        {
+          id: "2",
+          stopped: 2,
+          last: NOW - 2 * DAY,
+          before: { n: 0, passed: 0 },
+          after: { n: 0, passed: 0 },
+        },
+      ]);
+      const many = Array.from({ length: 40 }, (_, i) => ({
+        id: ((i << 5) | 5).toString(16),
+        rule: `rule-${i}`,
+        from: NOW - 5 * DAY,
+        days: 3,
+      }));
+      expect(await q.botBlocks(ctx, many)).toHaveLength(1);
+      expect(await q.botNetworks(ctx, ["5", "2", "4"])).toHaveLength(3);
+      expect(await q.botBlocks(ctx, [])).toEqual([]);
+    },
+  );
+});
+
+test("an insight reads the events table 3 times", async () => {
+  const { duckdb } = stores;
+  let reads = 0;
+  const counted = {
+    dialect: duckdb.dialect,
+    query: (sql, ...rest) => {
+      reads += sql.match(/FROM events\b/g)?.length ?? 0;
+      return duckdb.query(sql, ...rest);
+    },
+  };
+  await profileQueries(counted).insight(WEEK, "login", 6 * HOUR);
+  expect(reads).toBe(3);
+});
+
 test("the seeded data reaches every query", async () => {
   const p = profileQueries(stores.duckdb);
   const users = await p.entities(WEEK, { preset: "risky", threshold: 40 });
@@ -505,4 +793,62 @@ test("the seeded data reaches every query", async () => {
   expect(users.rows.length).toBeGreaterThan(0);
   expect(entity.locations.length).toBeGreaterThan(0);
   expect(entity.proofs.length).toBeGreaterThan(0);
+});
+
+describe.each(["duckdb", "d1"])("%s across every site", (name) => {
+  test.skipIf(name !== "duckdb" && !AVAILABLE[name])(
+    "masks addresses, counts solves and prunes on all sites",
+    async () => {
+      const store = stores[name];
+      const start = 1_000_000_000_000;
+      const event = (id, site_key, ts, ip) =>
+        normalizeEvent({
+          id,
+          ts: start + ts,
+          site_key,
+          type: "redeem",
+          outcome: "pass",
+          ip,
+        });
+      await store.insert([
+        event("old1", "aa-old", 50, "192.0.2.7"),
+        event("old2", "zz-old", 20, "2001:db8:1:2::9"),
+        event("old3", "zz-old", 10, ""),
+        event("old4", "zz-old", 900, "192.0.2.7"),
+      ]);
+      if (store.firstIpTs) {
+        expect(await store.firstIpTs(start, start + 100)).toBe(start + 20);
+        expect(await store.firstIpTs(start - 9, start)).toBeNull();
+      }
+      await store.replaceIps(
+        [
+          ["192.0.2.7", "192.0.2.0"],
+          ["2001:db8:1:2::9", "2001:db8:1::"],
+        ],
+        start,
+        start + 100,
+      );
+      const q = createQueries(store);
+      const ctx = {
+        siteKey: ["aa-old", "zz-old"],
+        from: start,
+        to: start + 999,
+      };
+      const { events } = await q.list(ctx);
+      expect(events.map((e) => [e.id, e.ip])).toEqual([
+        ["old4", "192.0.2.7"],
+        ["old1", "192.0.2.0"],
+        ["old2", "2001:db8:1::"],
+        ["old3", null],
+      ]);
+      expect(canon(await q.bySite({ from: start, to: start + 999 }))).toEqual(
+        canon([
+          { site_key: "aa-old", solved: 1 },
+          { site_key: "zz-old", solved: 3 },
+        ]),
+      );
+      expect(await store.prune(5_000)).toBe(4);
+      expect((await q.list(ctx)).events).toEqual([]);
+    },
+  );
 });

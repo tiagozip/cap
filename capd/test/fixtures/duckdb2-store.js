@@ -13,7 +13,10 @@ writeFileSync(
       '"@duckdb/node-api"',
       JSON.stringify(Bun.resolveSync("duckdb-v2", src)),
     )
-    .replace('"./schema.js"', JSON.stringify(join(src, "schema.js"))),
+    .replace(/storage_compatibility_version: .*/, "")
+    .replace(/"(\.\/[\w-]+\.js)"/g, (_, file) =>
+      JSON.stringify(join(src, file)),
+    ),
 );
 const { createDuckdbStore } = await import(copy);
 const store = await createDuckdbStore({ path });

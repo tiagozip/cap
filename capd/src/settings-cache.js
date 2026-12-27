@@ -1,8 +1,25 @@
 import { db } from "#db";
 import { deprecated } from "./config.js";
+import { flagBackdrop, isFlag } from "./flags.js";
+import { headerNames } from "./policy/header-names.js";
 
 let _headers = null;
 let _ratelimit = null;
+
+const cleanHeaders = (settings) =>
+  settings &&
+  Object.fromEntries(
+    Object.entries(settings).map(([key, name]) => [
+      key,
+      headerNames([name])[0] ?? "",
+    ]),
+  );
+
+const cleanFiltering = (settings) =>
+  settings && {
+    ...settings,
+    requiredHeaders: headerNames(settings.requiredHeaders),
+  };
 
 const seedFromEnv = async (key, name, place, value) => {
   const raw = await db.get(key);
@@ -27,7 +44,7 @@ export async function loadHeaders() {
     (v) => ({ ipHeader: v.trim(), countryHeader: "", asnHeader: "" }),
   );
   _headers = raw
-    ? JSON.parse(raw)
+    ? cleanHeaders(JSON.parse(raw))
     : { ipHeader: "", countryHeader: "", asnHeader: "" };
   return _headers;
 }
@@ -37,7 +54,7 @@ export function getHeaders() {
 }
 
 export function setHeaders(settings) {
-  _headers = settings;
+  _headers = cleanHeaders(settings);
 }
 
 export async function loadRatelimit() {
@@ -86,7 +103,7 @@ let _filtering = null;
 export async function loadFiltering() {
   const raw = await db.get("settings:filtering");
   _filtering = raw
-    ? JSON.parse(raw)
+    ? cleanFiltering(JSON.parse(raw))
     : { blockNonBrowserUA: false, requiredHeaders: [] };
   return _filtering;
 }
@@ -96,7 +113,7 @@ export function getFiltering() {
 }
 
 export function setFiltering(settings) {
-  _filtering = settings;
+  _filtering = cleanFiltering(settings);
 }
 
 const corsCache = new Map();
@@ -227,6 +244,7 @@ const LOGIN_BACKGROUND_KEY = "settings:login-background";
 const defaultLoginBackground = () => ({
   mode: "default",
   color: null,
+  flag: null,
   image: null,
 });
 
@@ -255,7 +273,9 @@ export async function saveLoginBackground(settings) {
 }
 
 export const publicLoginBackground = () => {
-  const { mode, color, image } = getLoginBackground();
+  const { mode, color, flag, image } = getLoginBackground();
+  if (mode === "flag" && isFlag(flag))
+    return { mode, flag, picture: flagBackdrop(flag) };
   if (mode === "color" && color) return { mode, color };
   if (mode === "image" && image)
     return { mode, version: image.etag, focus: image.focus ?? [50, 50] };

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Elysia, t } from "elysia";
 import { db, incrWithTtl } from "#db";
 import { authBeforeHandle } from "./auth.js";
+import { noticePage } from "./notice-page.js";
 import {
   ACCESS_TTL,
   GRANT_TTL,
@@ -70,10 +71,16 @@ const withParams = (uri, params) => {
   return u.toString();
 };
 
-const errorPage = (set, message) => {
+const errorPage = (set, headers, message) => {
   set.status = 400;
+  if (headers.accept?.includes("text/html"))
+    return noticePage(set, {
+      title: "Couldn't connect",
+      text: message,
+      path: "/oauth/authorize",
+    });
   set.headers["content-type"] = "text/plain; charset=utf-8";
-  return `capd couldn't start this sign-in: ${message}`;
+  return `capd couldn't start this sign-in. ${message}`;
 };
 
 const issueTokens = async (grant, clientId, fresh = false) => {
@@ -85,12 +92,14 @@ const issueTokens = async (grant, clientId, fresh = false) => {
     GRANT_TTL,
   );
   if (kept !== "OK") return null;
-  await writeJson(`oauth:at:${sha(access)}`, { grant: grant.id }, ACCESS_TTL);
-  await writeJson(
-    `oauth:rt:${sha(refresh)}`,
-    { grant: grant.id, clientId },
-    GRANT_TTL,
-  );
+  await Promise.all([
+    writeJson(`oauth:at:${sha(access)}`, { grant: grant.id }, ACCESS_TTL),
+    writeJson(
+      `oauth:rt:${sha(refresh)}`,
+      { grant: grant.id, clientId },
+      GRANT_TTL,
+    ),
+  ]);
   return {
     access_token: access,
     token_type: "Bearer",
@@ -234,9 +243,14 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       response_types: ["code"],
     };
   })
-  .get("/oauth/authorize", async ({ query, set, redirect }) => {
+  .get("/oauth/authorize", async ({ query, headers, set }) => {
     const client = await readJson(`oauth:client:${query.client_id ?? ""}`);
-    if (!client) return errorPage(set, "this app isn't registered.");
+    if (!client)
+      return errorPage(
+        set,
+        headers,
+        "This server doesn't know the app anymore. Remove Cap from the app, then add it again.",
+      );
     const redirectUri = client.redirect_uris.find((u) =>
       sameRedirect(u, query.redirect_uri),
     )
@@ -245,18 +259,28 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         ? client.redirect_uris[0]
         : null;
     if (!redirectUri)
-      return errorPage(set, "the redirect address doesn't match the app.");
+      return errorPage(
+        set,
+        headers,
+        "The redirect address doesn't match the app.",
+      );
     if (query.response_type !== "code")
       return errorPage(
         set,
-        "the app asked for a sign-in type Cap doesn't support.",
+        headers,
+        "The app asked for a sign-in type Cap doesn't support.",
       );
     if (!query.code_challenge || query.code_challenge_method !== "S256")
-      return errorPage(set, "the app didn't send a PKCE S256 challenge.");
+      return errorPage(
+        set,
+        headers,
+        "The app didn't send a PKCE S256 challenge.",
+      );
     if (String(query.state ?? "").length > 4096)
       return errorPage(
         set,
-        "the app sent a state longer than 4096 characters.",
+        headers,
+        "The app sent a state longer than 4096 characters.",
       );
     const id = randomToken(18);
     await writeJson(
@@ -272,7 +296,9 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       },
       REQUEST_TTL,
     );
-    return redirect(`/oauth/${id}`, 302);
+    set.status = 302;
+    set.headers.location = `/oauth/${id}`;
+    return "";
   })
   .post("/oauth/token", async ({ body, set }) => {
     Object.assign(set.headers, cors, { "cache-control": "no-store" });
@@ -348,9 +374,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         return {
           clientName: req.clientName,
           redirectTo: u.protocol.startsWith("http") ? u.host : u.protocol,
-          local:
-            !u.protocol.startsWith("http") ||
-            ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname),
+          local: !u.protocol.startsWith("http") || LOOPBACK.has(u.hostname),
           readOnly: req.readOnly,
           project: req.project ?? null,
         };
@@ -473,6 +497,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
             for (const { id } of made) {
               await db.del(`apikey:${id}`);
               await db.srem("apikeys", id);
+              await db.hdel("apikeys:used", id);
             }
           return {
             success: true,

@@ -28,6 +28,7 @@ if (!redisAvailable) {
   const { saveServerSettings } = await import("../src/server-settings.js");
   const { auth } = await import("../src/auth.js");
   const { server } = await import("../src/server.js");
+  const { projectRoutes } = await import("../src/project-routes.js");
   const { policyRoutes } = await import("../src/policy-routes.js");
   const { insightRoutes } = await import("../src/insight-routes.js");
   const { blockRoutes, syncRoutes } = await import("../src/blocking-routes.js");
@@ -38,11 +39,15 @@ if (!redisAvailable) {
   const { resolveIdentity } = await import("../src/account/identity.js");
   const { getRules } = await import("../src/policy/rules.js");
   const webhooks = await import("../src/policy/webhooks.js");
+  const { saveCustomSignals } = await import(
+    "../src/account/custom-signals.js"
+  );
   const { db } = await import("../src/db.js");
 
   const app = new Elysia()
     .use(auth)
     .use(server)
+    .use(projectRoutes)
     .use(policyRoutes)
     .use(insightRoutes)
     .use(blockRoutes)
@@ -120,6 +125,88 @@ if (!redisAvailable) {
     if (keys.length) await db.send("DEL", keys);
   });
 
+  describe("a project with two keys", () => {
+    let one;
+    let two;
+
+    test("bulk blocks reach events on every key", async () => {
+      one = (await send("POST", "/keys", { name: "One" })).json.siteKey;
+      two = (await send("POST", "/keys", { name: "Two", project: one })).json
+        .siteKey;
+      await send("PATCH", `/projects/${one}`, { account: { enabled: true } });
+      for (const [site_key, ip] of [
+        [one, "192.0.2.61"],
+        [two, "192.0.2.62"],
+      ])
+        events.recordEvent({ site_key, type: "challenge", outcome: "ok", ip });
+      await events.flush();
+      const r = await send("POST", `/keys/${two}/blocks`, {
+        action: "block",
+        entity: "ip",
+        filter: { field: "type", op: "eq", value: "challenge" },
+        range: "24h",
+        dryRun: true,
+      });
+      expect(r.json.count).toBe(2);
+    });
+
+    test("Explore names the project's custom signals on every key", async () => {
+      await saveCustomSignals(one, [
+        {
+          id: "vip",
+          name: "Vip",
+          conditions: [{ field: "country", op: "eq", value: "PT" }],
+        },
+      ]);
+      const { json } = await send("GET", `/keys/${two}/explore/schema`);
+      expect(json.fields.find((f) => f.id === "signal").labels).toEqual({
+        custom_vip: "Vip",
+      });
+    });
+
+    test("a list a custom signal uses can't be deleted", async () => {
+      const list = await send("POST", "/lists", {
+        name: "Signal list",
+        project: one,
+        items: [
+          { kind: "ip", value: "192.0.2.70" },
+          { kind: "ip", value: "not-an-ip" },
+        ],
+      });
+      expect(list.json).toMatchObject({
+        success: true,
+        added: 1,
+        rejected: ["not-an-ip"],
+      });
+      const { id } = list.json;
+      await saveCustomSignals(one, [
+        {
+          id: "vip",
+          name: "Vip",
+          conditions: [{ field: "list", op: "in_list", value: id }],
+        },
+      ]);
+      expect((await send("DELETE", `/lists/${id}`)).status).toBe(409);
+      await saveCustomSignals(one, []);
+      expect((await send("DELETE", `/lists/${id}`)).status).toBe(200);
+    });
+
+    test("erasing an account by identifier takes it off the block list", async () => {
+      await send("POST", `/keys/${two}/blocks`, {
+        action: "block",
+        targets: [{ kind: "email", value: "erase@example.com" }],
+        note: "private",
+      });
+      const blocked = async () =>
+        (await send("GET", `/keys/${two}/blocks`)).json.total;
+      expect(await blocked()).toBe(1);
+      await send("DELETE", `/keys/${two}/accounts`, {
+        identifier: "erase@example.com",
+      });
+      expect(await blocked()).toBe(0);
+    });
+  });
+
   describe("applyBlocks", () => {
     test("blocks users, emails, devices, IPs and ranges and adds the rules", async () => {
       const res = await applyBlocks(SK, {
@@ -159,12 +246,12 @@ if (!redisAvailable) {
       expect(state[`account:${OTHER}`]).toBeUndefined();
       const rules = await getRules(SK);
       expect(rules.slice(0, 3).map((r) => r.id)).toEqual([
-        "challengelist",
         "blocklist-account",
         "blocklist",
+        "challengelist",
       ]);
-      expect(rules[0].action).toBe("challenge");
-      expect(rules[0].accountStage).toBe(true);
+      expect(rules[2].action).toBe("challenge");
+      expect(rules[2].accountStage).toBe(true);
     });
 
     test("an email resolves to its own account and never to a matching label", async () => {
@@ -616,12 +703,21 @@ if (!redisAvailable) {
   });
 
   describe("list names", () => {
-    test("are unique per instance, ignoring case", async () => {
-      const first = await send("POST", "/lists", { name: "Chargebacks" });
+    test("are unique per project, ignoring case", async () => {
+      const first = await send("POST", "/lists", {
+        name: "Chargebacks",
+        project: SK,
+      });
       expect(first.status).toBe(200);
-      const dupe = await send("POST", "/lists", { name: " chargebacks " });
+      const dupe = await send("POST", "/lists", {
+        name: " chargebacks ",
+        project: SK,
+      });
       expect(dupe.status).toBe(409);
-      const other = await send("POST", "/lists", { name: "Refunds" });
+      const other = await send("POST", "/lists", {
+        name: "Refunds",
+        project: SK,
+      });
       const rename = await send("PUT", `/lists/${other.json.id}`, {
         name: "CHARGEBACKS",
       });
@@ -630,6 +726,56 @@ if (!redisAvailable) {
         name: "chargebacks",
       });
       expect(same.status).toBe(200);
+      const elsewhere = await send("POST", "/lists", {
+        name: "Chargebacks",
+        project: (await send("POST", "/keys", { name: "Another project" })).json
+          .siteKey,
+      });
+      expect(elsewhere.status).toBe(200);
     });
+  });
+
+  test("a cluster reads as blocked once every account in it is", async () => {
+    const { listClusters } = await import("../src/account/clusters.js");
+    const { accountRisk } = await import("../src/account/admin.js");
+    const site = "c1057e4b10";
+    const fp = "fedcba9876543210";
+    const accounts = ["a", "b", "c"].map((d) => d.repeat(16));
+    const now = Date.now();
+    for (const [i, account] of accounts.entries())
+      events.recordEvent({
+        site_key: site,
+        type: "account",
+        account,
+        action: "login:success:password",
+        outcome: "pass",
+        ip: `198.51.100.${i + 40}`,
+        fp,
+        risk_ato: 90,
+        ts: now - (i + 1) * 60_000,
+      });
+    await events.flush();
+    const cluster = async () =>
+      (
+        await listClusters(site, {
+          siteKey: site,
+          from: now - 86_400_000,
+          to: Date.now() + 1000,
+        })
+      ).rows[0];
+    const block = (action, targets) => applyBlocks(site, { action, targets });
+    const users = accounts.map((value) => ({ kind: "user", value }));
+    const device = async () =>
+      (await accountRisk(site)).devices.find((d) => d.fp === fp);
+
+    expect((await cluster()).block).toBeNull();
+    expect((await device()).block).toBeNull();
+    await block("block", users.slice(0, 2));
+    expect((await cluster()).block).toBeNull();
+    await block("block", [...users.slice(2), { kind: "device", value: fp }]);
+    expect((await cluster()).block).toMatchObject({ action: "block" });
+    expect((await device()).block).toMatchObject({ action: "block" });
+    await block("unblock", users.slice(0, 1));
+    expect((await cluster()).block).toBeNull();
   });
 }

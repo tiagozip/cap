@@ -42,20 +42,28 @@ const minuteOf = (t) => Math.floor(t / MINUTE);
 export const networkOf = (ctx) =>
   ctx?.asn || ctx?.country ? `${ctx.asn || 0}:${ctx.country || ""}` : "";
 
-async function addMember(key, member, ttl, cap) {
-  if (!member) return 0;
+async function addMember(key, member, ttl, cap, atMost = cap) {
+  if (!member) return;
   const [, size] = await Promise.all([
     db.send("HSET", [key, member, "1"]),
-    db.send("HLEN", [key]),
+    atMost >= cap / 2 && db.send("HLEN", [key]),
     db.send("EXPIRE", [key, String(ttl)]),
   ]);
-  const n = Number(size) || 0;
-  if (n > cap) {
-    await db.send("HDEL", [key, member]);
-    return cap;
-  }
-  return n;
+  if (Number(size) > cap) await db.send("HDEL", [key, member]);
 }
+
+const readStrings = async (groups) => {
+  const keys = Object.values(groups).flat();
+  const values = (keys.length ? await db.mget(...keys) : []).values();
+  return Object.fromEntries(
+    Object.entries(groups).map(([name, list]) => [
+      name,
+      list.map(() => values.next().value),
+    ]),
+  );
+};
+
+const lengthOf = (key) => db.send("HLEN", [key]).then((n) => Number(n) || 0);
 
 const members = async (...keys) => {
   const all = await Promise.all(keys.map((k) => hgetall(k)));
@@ -175,20 +183,22 @@ export async function recordPhoneBlock(sk, block, phone, now = Date.now()) {
 
 export async function smsCounts(sk, ctx, now = Date.now(), block = null) {
   const hour = hourOf(now);
-  const len = (key) => db.send("HLEN", [key]).then((n) => Number(n) || 0);
+  const pair = async (accounts, countries) => {
+    const n = await lengthOf(accounts);
+    return [n, n ? await lengthOf(countries) : 0];
+  };
   const count = (key) => db.send("PFCOUNT", [key]).then((n) => Number(n) || 0);
+  const ip = netIp(ctx);
   const [
-    ipAccounts,
-    ipCountries,
-    asnAccounts,
-    asnCountries,
+    [ipAccounts, ipCountries],
+    [asnAccounts, asnCountries],
     blockNow,
     blockPrev,
   ] = await Promise.all([
-    netIp(ctx) ? len(`acpi:${sk}:${netIp(ctx)}:${hour}`) : 0,
-    netIp(ctx) ? len(`acpc:${sk}:${netIp(ctx)}:${hour}`) : 0,
-    ctx?.asn ? len(`acpa:${sk}:${ctx.asn}:${hour}`) : 0,
-    ctx?.asn ? len(`acpk:${sk}:${ctx.asn}:${hour}`) : 0,
+    ip ? pair(`acpi:${sk}:${ip}:${hour}`, `acpc:${sk}:${ip}:${hour}`) : [0, 0],
+    ctx?.asn
+      ? pair(`acpa:${sk}:${ctx.asn}:${hour}`, `acpk:${sk}:${ctx.asn}:${hour}`)
+      : [0, 0],
     block ? count(blockKey(sk, block, hour)) : 0,
     block ? count(blockKey(sk, block, hour - 1)) : 0,
   ]);
@@ -249,7 +259,7 @@ export async function recordAttempt(
   sk,
   identity,
   ctx,
-  { event, method, sent = true },
+  { event, method, sent = true, signals = {}, known = null },
   now = Date.now(),
 ) {
   const hour = hourOf(now);
@@ -273,6 +283,7 @@ export async function recordAttempt(
           identity.ident,
           2 * 86_400,
           CAPS.device,
+          signals.device_accounts_24h,
         ),
       );
   if (login && !dks.length && ctx?.nb)
@@ -282,6 +293,7 @@ export async function recordAttempt(
         identity.ident,
         2 * 86_400,
         CAPS.device,
+        signals.network_browser_accounts_24h,
       ),
     );
   if (SEND_EVENTS.includes(event) && sent)
@@ -292,7 +304,13 @@ export async function recordAttempt(
     for (const h of counted)
       tasks.push(
         incrWithTtl(`aca:${sk}:${h}:${hour}`, 26 * 3600),
-        addMember(`acn:${sk}:${h}:${hour}`, net, 2 * 3600, CAPS.nets),
+        addMember(
+          `acn:${sk}:${h}:${hour}`,
+          net,
+          2 * 3600,
+          CAPS.nets,
+          h === identity.account ? signals.account_networks_1h : undefined,
+        ),
       );
     if (netIp(ctx))
       tasks.push(
@@ -301,6 +319,7 @@ export async function recordAttempt(
           identity.ident,
           2 * 3600,
           CAPS.ip,
+          signals.ip_accounts_1h,
         ),
       );
     if (netIp(ctx) && event === "signup")
@@ -310,6 +329,7 @@ export async function recordAttempt(
           identity.ident,
           2 * 3600,
           CAPS.ip,
+          signals.ip_accounts_1h,
         ),
       );
     if (ctx?.asn) {
@@ -319,6 +339,7 @@ export async function recordAttempt(
           identity.ident,
           2 * 3600,
           CAPS.asn,
+          signals.asn_accounts_1h,
         ),
         addMember(
           `acd:${sk}:${ctx.asn}:${day}`,
@@ -340,28 +361,74 @@ export async function recordAttempt(
       );
   }
   const account = `acct:${sk}:${identity.account}`;
+  const touch = (n) =>
+    Number(n) && db.send("HSET", [account, "last", String(now)]);
   tasks.push(
-    db
-      .send("EXISTS", [account])
-      .then(
-        (n) => Number(n) && db.send("HSET", [account, "last", String(now)]),
-      ),
+    known == null ? db.send("EXISTS", [account]).then(touch) : touch(known),
   );
   await Promise.all(tasks);
 }
 
-const keepAccount = (sk, account, now = Date.now()) =>
-  Promise.all([
-    db.send("HSETNX", [`acct:${sk}:${account}`, "first", String(now)]),
-    db.send("HSET", [`acct:${sk}:${account}`, "last", String(now)]),
-    db.send("EXPIRE", [`acct:${sk}:${account}`, String(ACCOUNT_TTL)]),
+const aliasesOf = (record) =>
+  Object.keys(record)
+    .filter((f) => f.startsWith("al:"))
+    .map((f) => f.slice(3));
+
+export async function ownedAliases(sk, account, hashes) {
+  if (!hashes.length) return [];
+  const keys = hashes.map((h) => `acmap:${sk}:${h}`);
+  const owners = await db.mget(...keys);
+  return keys.filter((_, i) => owners[i] === account);
+}
+
+export async function keepNames(sk, account, record = null) {
+  const aliases = aliasesOf(record ?? (await hgetall(`acct:${sk}:${account}`)));
+  const keys = [
+    `acl:${sk}:${account.slice(0, 16)}`,
+    ...(await ownedAliases(sk, account, aliases)),
+  ];
+  await Promise.all(
+    keys.map((key) => db.send("EXPIRE", [key, String(ACCOUNT_TTL)])),
+  );
+}
+
+const beyond = (record, prefix, max) =>
+  Object.entries(record)
+    .filter(([f]) => f.startsWith(prefix))
+    .sort((a, b) => Number(b[1].split("|")[0]) - Number(a[1].split("|")[0]))
+    .slice(max)
+    .map(([f]) => f);
+
+async function updateAccount(
+  sk,
+  account,
+  now,
+  fields,
+  { more = [], surplus = () => [] } = {},
+) {
+  const key = `acct:${sk}:${account}`;
+  const writes = [
+    ["HSET", ...fields, "last", String(now)],
+    ["HSETNX", "first", String(now)],
+    ...more,
+    ["EXPIRE", String(ACCOUNT_TTL)],
+  ].map(([command, ...args]) => db.send(command, [key, ...args]));
+  const [record] = await Promise.all([
+    hgetall(key),
     db.send("SET", [
       `ach:${sk}:${account.slice(0, 16)}`,
       account,
       "EX",
       String(SUMMARY_TTL),
     ]),
+    ...writes,
   ]);
+  const extra = surplus(record);
+  await Promise.all([
+    extra.length && db.send("HDEL", [key, ...extra]),
+    keepNames(sk, account, record),
+  ]);
+}
 
 export async function recordOutcome(
   sk,
@@ -402,33 +469,8 @@ export async function recordOutcome(
       await hgetall(`acct:${sk}:${identity.account}`).catch(() => ({ ok: 1 })),
     ).some((f) => f === "ok" || f.startsWith("d:") || f.startsWith("ds:"));
   if (status === "succeeded" && seen && SIGN_INS.includes(event) && fresh) {
-    tasks.push(rememberHistory(sk, identity.account, ctx, now));
-    if (ctx)
-      tasks.push(
-        seeBrowser(
-          sk,
-          identity.account,
-          seenField(ctx),
-          deviceFamily(ctx),
-          now,
-          browserPrint(ctx),
-        ),
-      );
-    if (ctx?.fpr && !ctx.device)
-      tasks.push(
-        seeBrowser(
-          sk,
-          identity.account,
-          rangeField(ctx),
-          deviceFamily(ctx),
-          now,
-        ),
-      );
-    if (ctx?.device)
-      tasks.push(
-        db.send("HDEL", [`acct:${sk}:${identity.account}`, `fd:${ctx.device}`]),
-      );
-    if (net) {
+    tasks.push(rememberSuccess(sk, identity.account, ctx, now));
+    if (net)
       tasks.push(
         addMember(
           `acs:${sk}:${identity.account}:${day}`,
@@ -437,14 +479,6 @@ export async function recordOutcome(
           CAPS.success,
         ),
       );
-    }
-    tasks.push(
-      db
-        .send("HSET", [`acct:${sk}:${identity.account}`, "ok", String(now)])
-        .then(() => keepAccount(sk, identity.account)),
-      db.send("HSET", [summaryOf(sk, identity.account), "ok", String(now)]),
-      db.send("EXPIRE", [summaryOf(sk, identity.account), String(SUMMARY_TTL)]),
-    );
   }
   if (leaked) tasks.push(bumpSite(sk, "leak", now));
   await Promise.all(tasks);
@@ -458,37 +492,57 @@ const HISTORY = [
   ["ha:", (ctx) => (ctx?.asn ? String(ctx.asn) : null)],
 ];
 
-export async function rememberHistory(sk, account, ctx, now = Date.now()) {
-  if (!ctx) return;
-  const fields = HISTORY.map(([prefix, pick]) => [prefix, pick(ctx)]).filter(
-    ([, v]) => v,
-  );
-  const located = ctx.lat != null && ctx.lon != null;
-  if (!fields.length && !located) return;
-  const pairs = fields.flatMap(([prefix, v]) => [`${prefix}${v}`, String(now)]);
+const historySurplus = (record) =>
+  HISTORY.flatMap(([prefix]) => beyond(record, prefix, MAX_HISTORY));
+
+async function rememberSuccess(sk, account, ctx, now) {
+  const at = String(now);
+  const history = HISTORY.map(([prefix, pick]) => [prefix, pick(ctx)])
+    .filter(([, v]) => v)
+    .flatMap(([prefix, v]) => [`${prefix}${v}`, at]);
+  const seen = [
+    [seenField(ctx), browserPrint(ctx)],
+    [ctx?.fpr && !ctx.device && rangeField(ctx), ""],
+  ]
+    .filter(([field]) => field)
+    .flatMap(([field, print]) => [
+      field,
+      seenEntry(deviceFamily(ctx), now, print),
+    ]);
+  const located = ctx?.lat != null && ctx?.lon != null;
   const summary = summaryOf(sk, account);
+  const summarize = async () => {
+    const [, , record] = await Promise.all([
+      db.send("HSET", [summary, ...history, "ok", at]),
+      db.send("EXPIRE", [summary, String(SUMMARY_TTL)]),
+      hgetall(summary),
+    ]);
+    const extra = historySurplus(record);
+    if (extra.length) await db.send("HDEL", [summary, ...extra]);
+  };
   await Promise.all([
-    db.send("HSET", [
-      `acct:${sk}:${account}`,
-      ...pairs,
-      ...(located ? ["ll", `${ctx.lat},${ctx.lon},${now}`] : []),
-    ]),
-    pairs.length && db.send("HSET", [summary, ...pairs]),
-    pairs.length && db.send("EXPIRE", [summary, String(SUMMARY_TTL)]),
+    updateAccount(
+      sk,
+      account,
+      now,
+      [
+        ...history,
+        ...(located ? ["ll", `${ctx.lat},${ctx.lon},${now}`] : []),
+        ...seen,
+        "ok",
+        at,
+      ],
+      {
+        more: ctx?.device ? [["HDEL", `fd:${ctx.device}`]] : [],
+        surplus: (record) => [
+          ...historySurplus(record),
+          ...beyond(record, "ds:", MAX_DEVICES),
+          ...beyond(record, "dn:", MAX_DEVICES),
+        ],
+      },
+    ),
+    summarize(),
   ]);
-  await Promise.all(
-    [`acct:${sk}:${account}`, summary].map(async (key) => {
-      const record = await hgetall(key);
-      const stale = HISTORY.flatMap(([prefix]) =>
-        Object.entries(record)
-          .filter(([f]) => f.startsWith(prefix))
-          .sort((a, b) => Number(b[1]) - Number(a[1]))
-          .slice(MAX_HISTORY)
-          .map(([f]) => f),
-      );
-      if (stale.length) await db.send("HDEL", [key, ...stale]);
-    }),
-  );
 }
 
 const RADIUS_KM = 6371;
@@ -590,6 +644,9 @@ const nearPrint = (value, ctx) => {
   return misses <= TRAIT_SLACK;
 };
 
+const seenEntry = (family, now, print) =>
+  `${now}|${family}${print ? `|${print}` : ""}`;
+
 export async function seeBrowser(
   sk,
   account,
@@ -599,19 +656,13 @@ export async function seeBrowser(
   print = "",
 ) {
   if (!field) return;
-  const key = `acct:${sk}:${account}`;
-  const prefix = field.slice(0, 3);
-  await db.send("HSET", [
-    key,
-    field,
-    `${now}|${family}${print ? `|${print}` : ""}`,
-  ]);
-  await keepAccount(sk, account, now);
-  const seen = Object.entries(await hgetall(key))
-    .filter(([f]) => f.startsWith(prefix))
-    .sort((a, b) => Number(b[1].split("|")[0]) - Number(a[1].split("|")[0]));
-  if (seen.length > MAX_DEVICES)
-    await db.send("HDEL", [key, ...seen.slice(MAX_DEVICES).map(([f]) => f)]);
+  await updateAccount(
+    sk,
+    account,
+    now,
+    [field, seenEntry(family, now, print)],
+    { surplus: (record) => beyond(record, field.slice(0, 3), MAX_DEVICES) },
+  );
 }
 
 export async function trustDevice(
@@ -622,29 +673,18 @@ export async function trustDevice(
   now = Date.now(),
 ) {
   if (!device) return;
-  const key = `acct:${sk}:${account}`;
-  await Promise.all([
-    db.send("HSET", [key, `d:${device}`, String(now)]),
-    db.send("HSETNX", [key, `df:${device}`, String(now)]),
-    db.send("HSETNX", [key, `dk:${device}`, family]),
-    db.send("HDEL", [key, `fd:${device}`]),
-  ]);
-  await keepAccount(sk, account);
-  const devices = Object.entries(await hgetall(key))
-    .filter(([f]) => f.startsWith("d:"))
-    .sort((a, b) => Number(b[1]) - Number(a[1]));
-  if (devices.length > MAX_DEVICES)
-    await db.send("HDEL", [
-      key,
-      ...devices
-        .slice(MAX_DEVICES)
-        .flatMap(([f]) => [
-          f,
-          `df:${f.slice(2)}`,
-          `dk:${f.slice(2)}`,
-          `fd:${f.slice(2)}`,
-        ]),
-    ]);
+  await updateAccount(sk, account, now, [`d:${device}`, String(now)], {
+    more: [
+      ["HSETNX", `df:${device}`, String(now)],
+      ["HSETNX", `dk:${device}`, family],
+      ["HDEL", `fd:${device}`],
+    ],
+    surplus: (record) =>
+      beyond(record, "d:", MAX_DEVICES).flatMap((f) => {
+        const id = f.slice(2);
+        return [f, `df:${id}`, `dk:${id}`, `fd:${id}`];
+      }),
+  });
 }
 
 export async function provenVisitor(sk, account, ctx) {
@@ -714,8 +754,7 @@ export function profileFields(profile) {
 export async function recordProfile(sk, identity, profile) {
   const fields = profileFields(profile);
   if (!fields.length) return;
-  await db.send("HSET", [`acct:${sk}:${identity.account}`, ...fields]);
-  await keepAccount(sk, identity.account);
+  await updateAccount(sk, identity.account, Date.now(), fields);
 }
 
 const factorsOf = (record, profile) =>
@@ -733,21 +772,14 @@ const inactiveDays = (record, profile, now) => {
 
 export async function trustNetwork(sk, account, net, now = Date.now()) {
   if (!net) return;
-  const key = `acct:${sk}:${account}`;
-  await Promise.all([
-    db.send("HSET", [key, `n:${net}`, String(now)]),
-    db.send("HSETNX", [key, `nf:${net}`, String(now)]),
-  ]);
-  const record = await hgetall(key);
-  const nets = Object.entries(record)
-    .filter(([f]) => f.startsWith("n:"))
-    .sort((a, b) => Number(b[1]) - Number(a[1]));
-  if (nets.length > MAX_KNOWN_NETS)
-    await db.send("HDEL", [
-      key,
-      ...nets.slice(MAX_KNOWN_NETS).flatMap(([f]) => [f, `nf:${f.slice(2)}`]),
-    ]);
-  await keepAccount(sk, account);
+  await updateAccount(sk, account, now, [`n:${net}`, String(now)], {
+    more: [["HSETNX", `nf:${net}`, String(now)]],
+    surplus: (record) =>
+      beyond(record, "n:", MAX_KNOWN_NETS).flatMap((f) => [
+        f,
+        `nf:${f.slice(2)}`,
+      ]),
+  });
 }
 
 const siteCache = new Map();
@@ -798,6 +830,7 @@ export async function siteStats(sk, now = Date.now()) {
 }
 
 export function clearSiteCache(sk) {
+  asnUsual.clear();
   if (sk) siteCache.delete(sk);
   else siteCache.clear();
 }
@@ -809,6 +842,24 @@ const median = (values) => {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
+const asnUsual = new Map();
+
+async function usualAsnAccounts(sk, asn, day, now) {
+  const key = `${sk}:${asn}:${day}`;
+  const hit = asnUsual.get(key);
+  if (hit && now - hit.at < BASELINE_CACHE_MS) return hit.accounts;
+  const accounts = median(
+    await Promise.all(
+      Array.from({ length: 7 }, (_, i) =>
+        lengthOf(`acd:${sk}:${asn}:${day - 1 - i}`),
+      ),
+    ),
+  );
+  if (asnUsual.size > 10_000) asnUsual.clear();
+  asnUsual.set(key, { at: now, accounts });
+  return accounts;
+}
+
 export async function accountSignals(
   sk,
   identity,
@@ -819,121 +870,100 @@ export async function accountSignals(
   const hour = hourOf(now);
   const day = dayOf(now);
   const net = networkOf(ctx);
+  const ip = netIp(ctx);
   const id = identity.ident;
   const counter = identity.account ?? id;
-  const failKeys = Array.from(
-    { length: 25 },
-    (_, i) => `acf:${sk}:${counter}:${hour - i}`,
-  );
-  const sendKeys = Array.from(
-    { length: 24 },
-    (_, i) => `acr:${sk}:${id}:${hour - i}`,
-  );
   const sendNet = sendNetwork(ctx);
-  const netSendKeys = sendNet
-    ? Array.from(
-        { length: 24 },
-        (_, i) => `acrn:${sk}:${id}:${sendNet}:${hour - i}`,
-      )
-    : [];
   const dks = deviceKeys(ctx);
+  const hourly = (prefix, length) =>
+    Array.from({ length }, (_, i) => `${prefix}:${hour - i}`);
+  const reading = readStrings({
+    fails: id ? hourly(`acf:${sk}:${counter}`, 25) : [],
+    attempts: id ? hourly(`aca:${sk}:${counter}`, 2) : [],
+    sends: id ? hourly(`acr:${sk}:${id}`, 24) : [],
+    netSends: id && sendNet ? hourly(`acrn:${sk}:${id}:${sendNet}`, 24) : [],
+    lastSend: id ? [`acrl:${sk}:${id}`] : [],
+    ipSends: ip ? [`acri:${sk}:${ip}:${hour}`] : [],
+    domain: identity.email?.domain
+      ? hourly(`acm:${sk}:${identity.email.domain}`, 2)
+      : [],
+    canon: identity.canonical
+      ? [
+          `acc:${sk}:${identity.canonical}:${day}`,
+          `acc:${sk}:${identity.canonical}:${day - 1}`,
+        ]
+      : [],
+    phoneSms: identity.phone ? hourly(`acph:${sk}:${identity.phone}`, 2) : [],
+    ring: [ringKey(sk, identity.account.slice(0, 16))],
+    deviceAttempts: dks.flatMap((dk) => hourly(`acfa:${sk}:${dk}`, 2)),
+  });
+  const reloading = Promise.all([
+    hgetall(summaryOf(sk, identity.account)),
+    hgetall(`acct:${sk}:${identity.account}`),
+  ]).then(([summary, live]) => ({ ...summary, ...live }));
   const [
-    fails,
+    {
+      fails,
+      attempts,
+      sends,
+      netSends,
+      lastSend: [lastSend],
+      ipSends: [ipSends],
+      domain,
+      canon,
+      phoneSms,
+      ring: [ring],
+      deviceAttempts,
+    },
     nets,
+    ipSendAccounts,
     record,
     successNets,
-    ipSize,
-    ipSignups,
+    [ipSize, ipSignupsNow],
+    ipSignupsBefore,
     asnSize,
     asnPrev,
     site,
-    domain,
-    canon,
-    sends,
-    ipSends,
-    ipSendAccounts,
     sms,
-    phoneSms,
-    attempts,
     deviceAccounts,
-    deviceAttempts,
     mailClass,
     reachable,
     fraudulent,
     mailboxes,
-    ring,
     reputation,
-    netSends,
-    lastSend,
     browserAccounts,
   ] = await Promise.all([
-    id ? db.mget(...failKeys) : [],
-    id
-      ? members(
-          `acn:${sk}:${counter}:${hour}`,
-          `acn:${sk}:${counter}:${hour - 1}`,
-        )
-      : new Set(),
-    Promise.all([
-      hgetall(summaryOf(sk, identity.account)),
-      hgetall(`acct:${sk}:${identity.account}`),
-    ]).then(([summary, live]) => ({ ...summary, ...live })),
-    members(
-      `acs:${sk}:${identity.account}:${day}`,
-      `acs:${sk}:${identity.account}:${day - 1}`,
+    reading,
+    reading.then((r) =>
+      members(
+        ...hourly(`acn:${sk}:${counter}`, 2).filter((_, i) => r.attempts[i]),
+      ),
     ),
-    netIp(ctx) ? db.send("HLEN", [`aci:${sk}:${netIp(ctx)}:${hour}`]) : 0,
-    netIp(ctx)
-      ? Promise.all([
-          db.send("HLEN", [`acsi:${sk}:${netIp(ctx)}:${hour}`]),
-          db.send("HLEN", [`acsi:${sk}:${netIp(ctx)}:${hour - 1}`]),
+    reading.then((r) =>
+      r.ipSends[0] ? lengthOf(`acrj:${sk}:${ip}:${hour}`) : 0,
+    ),
+    reloading,
+    reloading.then((r) =>
+      members(
+        ...[day, day - 1]
+          .filter((d) => r.ok && dayOf(Number(r.ok)) >= d)
+          .map((d) => `acs:${sk}:${identity.account}:${d}`),
+      ),
+    ),
+    ip
+      ? lengthOf(`aci:${sk}:${ip}:${hour}`).then(async (n) => [
+          n,
+          n ? await lengthOf(`acsi:${sk}:${ip}:${hour}`) : 0,
         ])
       : [0, 0],
-    ctx?.asn ? db.send("HLEN", [`acx:${sk}:${ctx.asn}:${hour}`]) : 0,
-    ctx?.asn
-      ? Promise.all(
-          Array.from({ length: 7 }, (_, i) =>
-            db.send("HLEN", [`acd:${sk}:${ctx.asn}:${day - 1 - i}`]),
-          ),
-        ).then(median)
-      : 0,
+    ip ? lengthOf(`acsi:${sk}:${ip}:${hour - 1}`) : 0,
+    ctx?.asn ? lengthOf(`acx:${sk}:${ctx.asn}:${hour}`) : 0,
+    ctx?.asn ? usualAsnAccounts(sk, ctx.asn, day, now) : 0,
     siteStats(sk, now),
-    identity.email?.domain
-      ? db.mget(
-          `acm:${sk}:${identity.email.domain}:${hour}`,
-          `acm:${sk}:${identity.email.domain}:${hour - 1}`,
-        )
-      : [0, 0],
-    identity.canonical
-      ? db.mget(
-          `acc:${sk}:${identity.canonical}:${day}`,
-          `acc:${sk}:${identity.canonical}:${day - 1}`,
-        )
-      : [0, 0],
-    id ? db.mget(...sendKeys) : [],
-    netIp(ctx) ? db.get(`acri:${sk}:${netIp(ctx)}:${hour}`) : 0,
-    netIp(ctx) ? db.send("HLEN", [`acrj:${sk}:${netIp(ctx)}:${hour}`]) : 0,
     smsCounts(sk, ctx, now, identity.phoneBlock),
-    identity.phone
-      ? db.mget(
-          `acph:${sk}:${identity.phone}:${hour}`,
-          `acph:${sk}:${identity.phone}:${hour - 1}`,
-        )
-      : [0, 0],
-    id
-      ? db.mget(
-          `aca:${sk}:${counter}:${hour}`,
-          `aca:${sk}:${counter}:${hour - 1}`,
-        )
-      : [0, 0],
     Promise.all(
       dks.map((dk) =>
         members(`acfp:${sk}:${dk}:${day}`, `acfp:${sk}:${dk}:${day - 1}`),
-      ),
-    ),
-    Promise.all(
-      dks.map((dk) =>
-        db.mget(`acfa:${sk}:${dk}:${hour}`, `acfa:${sk}:${dk}:${hour - 1}`),
       ),
     ),
     domainClass(identity.email?.domain),
@@ -942,10 +972,7 @@ export async function accountSignals(
     identity.canonical && identity.email
       ? hgetall(`acca:${sk}:${identity.canonical}`)
       : {},
-    db.get(ringKey(sk, identity.account.slice(0, 16))),
     networkStats(sk, ctx, now).catch(() => ({})),
-    id && netSendKeys.length ? db.mget(...netSendKeys) : [],
-    id ? db.get(`acrl:${sk}:${id}`) : null,
     !dks.length && ctx?.nb
       ? members(
           `acnb:${sk}:${ctx.nb}:${day}`,
@@ -981,7 +1008,7 @@ export async function accountSignals(
   const countries = new Set(known.map((f) => f.split(":")[2]).filter(Boolean));
   const first =
     profile?.createdAt || Number(record.ca) || Number(record.first) || now;
-  const asnBaseline = Math.max(5, (Number(asnPrev) || 0) / 24);
+  const asnBaseline = Math.max(5, asnPrev / 24);
   const trips = travel(record, ctx, now);
   const otherAccounts = Math.max(
     0,
@@ -1030,7 +1057,9 @@ export async function accountSignals(
     device_accounts_24h: otherAccounts + (dks.length ? 1 : 0),
     device_attempts_1h: Math.max(
       0,
-      ...deviceAttempts.map(([cur, prev]) => slide(cur, prev, now, HOUR)),
+      ...dks.map((_, i) =>
+        slide(deviceAttempts[i * 2], deviceAttempts[i * 2 + 1], now, HOUR),
+      ),
     ),
     network_browser_accounts_24h:
       [...browserAccounts].filter((h) => h !== id).length +
@@ -1050,13 +1079,13 @@ export async function accountSignals(
       ? Math.floor((now - Number(lastSend)) / MINUTE)
       : null,
     ip_sends_1h: Number(ipSends) || 0,
-    ip_send_accounts_1h: Number(ipSendAccounts) || 0,
+    ip_send_accounts_1h: ipSendAccounts,
     ...sms,
     phone_calling_code: identity.callingCode ?? null,
     phone_paid: paidNumber(identity.phoneType),
     phone_sms_1h: slide(phoneSms[0], phoneSms[1], now, HOUR),
-    ip_accounts_1h: Number(ipSize) || 0,
-    ip_signups_1h: slide(ipSignups[0], ipSignups[1], now, HOUR),
+    ip_accounts_1h: ipSize,
+    ip_signups_1h: slide(ipSignupsNow, ipSignupsBefore, now, HOUR),
     ip_failures_1h: Math.round(reputation.ip?.failures ?? 0),
     ip_unknown_accounts_1h: Math.round(reputation.ip?.unknown ?? 0),
     range_unknown_accounts_1h: Math.round(reputation.range?.unknown ?? 0),
@@ -1069,9 +1098,8 @@ export async function accountSignals(
       ? Math.round((reputation.ip.failures / reputation.ip.attempts) * 100) /
         100
       : 0,
-    asn_accounts_1h: Number(asnSize) || 0,
-    asn_accounts_ratio:
-      Math.round(((Number(asnSize) || 0) / asnBaseline) * 100) / 100,
+    asn_accounts_1h: asnSize,
+    asn_accounts_ratio: Math.round((asnSize / asnBaseline) * 100) / 100,
     site_fail_ratio_5m: site.fail_ratio_5m,
     site_fail_ratio_1d: site.fail_ratio_1d,
     site_unknown_ratio_5m: site.unknown_ratio_5m,
@@ -1141,12 +1169,30 @@ export async function forgetAccount(sk, identity) {
   const now = Date.now();
   const hour = hourOf(now);
   const day = dayOf(now);
-  const keys = [
-    `acct:${sk}:${identity.account}`,
-    summaryOf(sk, identity.account),
-    `ach:${sk}:${identity.account.slice(0, 16)}`,
+  const names = aliasesOf(await hgetall(`acct:${sk}:${identity.account}`));
+  const holders = names.length
+    ? await db.mget(...names.map((h) => `acmap:${sk}:${h}`))
+    : [];
+  const aliases = names.filter(
+    (_, i) => !holders[i] || holders[i] === identity.account,
+  );
+  const owners = [
+    ...new Set([
+      identity.account,
+      ...(identity.ident && !identity.mapped ? [identity.ident] : []),
+      ...aliases,
+    ]),
   ];
-  for (const h of [identity.ident, identity.account, identity.canonical]) {
+  const keys = [
+    ...aliases.map((h) => `acmap:${sk}:${h}`),
+    ...owners.flatMap((h) => [
+      `acct:${sk}:${h}`,
+      summaryOf(sk, h),
+      `ach:${sk}:${h.slice(0, 16)}`,
+      `acl:${sk}:${h.slice(0, 16)}`,
+    ]),
+  ];
+  for (const h of new Set([...owners, identity.canonical])) {
     if (!h) continue;
     for (let i = 0; i < 26; i++) {
       keys.push(
@@ -1167,6 +1213,7 @@ export async function forgetAccount(sk, identity) {
     );
   }
   await db.send("DEL", keys);
+  return owners.map((h) => h.slice(0, 16));
 }
 
 export async function pressureSignals(sk, ident, now = Date.now()) {
@@ -1185,14 +1232,37 @@ export async function pressureSignals(sk, ident, now = Date.now()) {
 
 const INTEGRATION_TTL = 8 * 86_400;
 
+export const REFUSED = "refused:";
+
+let waitingNotes = new Map();
+let sendingNotes = Promise.resolve();
+let nextNotes = null;
+
+const sendNotes = (notes) =>
+  Promise.all(
+    [...notes].flatMap(([key, counts]) => [
+      ...[...counts].map(([f, n]) => db.send("HINCRBY", [key, f, String(n)])),
+      db.send("EXPIRE", [key, String(INTEGRATION_TTL)]),
+    ]),
+  );
+
 export async function noteIntegration(sk, fields, now = Date.now()) {
   const list = fields.filter(Boolean);
   if (!list.length) return;
   const key = `acig:${sk}:${dayOf(now)}`;
-  await Promise.all([
-    ...list.map((f) => db.send("HINCRBY", [key, f, "1"])),
-    db.send("EXPIRE", [key, String(INTEGRATION_TTL)]),
-  ]);
+  const counts = waitingNotes.get(key) ?? new Map();
+  for (const f of list) counts.set(f, (counts.get(f) ?? 0) + 1);
+  waitingNotes.set(key, counts);
+  nextNotes ??= sendingNotes
+    .catch(() => {})
+    .then(() => {
+      const notes = waitingNotes;
+      waitingNotes = new Map();
+      nextNotes = null;
+      sendingNotes = sendNotes(notes);
+      return sendingNotes;
+    });
+  await nextNotes;
 }
 
 export async function integrationCounts(sk, days = 7, now = Date.now()) {
@@ -1232,16 +1302,16 @@ export async function accountDetail(sk, short, now = Date.now()) {
     null,
     now,
   );
-  const idents = Object.keys(record)
-    .filter((f) => f.startsWith("al:"))
-    .map((f) => f.slice(3))
-    .filter((h) => h !== account);
+  const idents = aliasesOf(record).filter((h) => h !== account);
   if (idents.length) {
     const more = await Promise.all(
       idents.map((h) => pressureSignals(sk, h, now)),
     );
     for (const m of more) {
-      signals.account_failures_24h += m.account_failures_24h;
+      signals.account_failures_24h = Math.max(
+        signals.account_failures_24h,
+        m.account_failures_24h,
+      );
       signals.account_networks_1h = Math.max(
         signals.account_networks_1h,
         m.account_networks_1h,
@@ -1259,7 +1329,7 @@ export async function accountDetail(sk, short, now = Date.now()) {
     mfa: record.mfa ? record.mfa === "1" : null,
     factors: factorsOf(record, null),
     emailVerified: record.evf ? record.evf === "1" : null,
-    aliases: Object.keys(record).filter((f) => f.startsWith("al:")).length,
+    aliases: aliasesOf(record).length,
     trusted: nets("n:"),
     devices: Object.keys(record).filter((f) => f.startsWith("d:")).length,
     signals,

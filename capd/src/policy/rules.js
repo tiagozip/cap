@@ -1,7 +1,8 @@
+import { randomBytes } from "node:crypto";
 import { RE2JS } from "re2js";
-import { db, hgetall } from "#db";
-import { scopeOf } from "../account/scope.js";
-import { recordRuleChange } from "../audit.js";
+import { db, hgetall, swapValues } from "#db";
+import { scopeOf, storeOf } from "../account/scope.js";
+import { recordRuleChanges } from "../audit.js";
 import { unmapIpv4 } from "./address.js";
 import {
   canonicalCidr,
@@ -17,7 +18,13 @@ import {
   legacyEntry,
   matchList,
 } from "./lists.js";
-import { addRevision, CAP_ACTOR, currentRevision } from "./revisions.js";
+import { addRevision, currentRevision, diffRules } from "./revisions.js";
+import {
+  isAccountFlag,
+  listOf,
+  orderRules,
+  ruleConditions,
+} from "./rule-order.js";
 
 export const RULE_FIELDS = {
   ip: { type: "string", stage: "request", label: "IP address" },
@@ -392,10 +399,12 @@ const IP_SET_OPS = ["eq", "neq", "in", "not_in"];
 
 export const ACTIONS = ["block", "allow", "flag", "harder", "challenge"];
 
-const MAX_RULES = 100;
+export const MAX_RULES = 1000;
+const MAX_EXCEPTIONS = 100;
+const MAX_SAVE_TRIES = 50;
 const MAX_CONDITIONS = 12;
 const MAX_PATTERN_LENGTH = 200;
-const MAX_REGEX_CONDITIONS = 10;
+const MAX_REGEX_CONDITIONS = 100;
 export const REGEX_INPUT_LIMIT = 512;
 const MAX_PROGRAM_SIZE = 500;
 
@@ -430,20 +439,128 @@ export function compileRegex(pattern) {
 
 export const unsafeRegex = (pattern) => compileRegex(pattern).error ?? null;
 
-const slug = (s) =>
-  String(s)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "rule";
+const RULE_ID = /^[a-z0-9_-]{1,48}$/;
+const newRuleId = () => `r_${randomBytes(6).toString("hex")}`;
 
-export function validateRules(input) {
+function cleanConditions(name, input, patterns) {
+  const conditions = Array.isArray(input) ? input : [];
+  if (!conditions.length)
+    return { error: `Rule "${name}" needs at least one condition` };
+  if (conditions.length > MAX_CONDITIONS)
+    return { error: `Rule "${name}" has too many conditions` };
+  const clean = [];
+  for (const c of conditions) {
+    const spec = fieldSpec(c?.field);
+    if (!spec) return { error: `Rule "${name}" uses an unknown field` };
+    if (!OPS[spec.type].includes(c.op))
+      return {
+        error: `Rule "${name}": "${c.op}" doesn't work with ${spec.label}`,
+      };
+    const cond = { field: c.field, op: c.op };
+    if (spec.type === "header") {
+      const header = String(c.header ?? "")
+        .trim()
+        .toLowerCase();
+      const pattern =
+        c.field === "account_property"
+          ? /^[a-z0-9_.-]{1,64}$/
+          : /^[a-z0-9-]{1,64}$/;
+      if (!pattern.test(header))
+        return {
+          error:
+            c.field === "account_property"
+              ? `Rule "${name}" needs a property name`
+              : `Rule "${name}" needs a header name`,
+        };
+      cond.header = header;
+    }
+    if (spec.type === "keyed") {
+      const key = String(c.header ?? "")
+        .trim()
+        .toLowerCase();
+      if (!/^[a-z0-9_]{1,32}\.[a-z0-9_]{1,32}$/.test(key))
+        return {
+          error: `Rule "${name}" needs a connector value, such as ipqs.fraud_score`,
+        };
+      cond.header = key;
+    }
+    if (!["exists", "not_exists", "is_true", "is_false"].includes(c.op)) {
+      if (c.op === "in" || c.op === "not_in") {
+        const values = (
+          Array.isArray(c.value) ? c.value : String(c.value ?? "").split(",")
+        )
+          .map((v) => String(v).trim().slice(0, 300))
+          .filter(Boolean)
+          .slice(0, 500);
+        if (!values.length)
+          return { error: `Rule "${name}" has an empty value list` };
+        const bad =
+          c.field === "ip" &&
+          values.find((v) => !canonicalIp(unmapIpv4(v)) && !canonicalCidr(v));
+        if (bad)
+          return {
+            error: `Rule "${name}": "${bad.slice(0, 64)}" isn't an IP address or a range such as 203.0.113.0/24`,
+          };
+        cond.value =
+          c.field === "ip"
+            ? values.map((v) => canonicalIp(unmapIpv4(v)) ?? canonicalCidr(v))
+            : values;
+      } else if (
+        spec.type === "number" ||
+        (spec.type === "keyed" && ["gt", "gte", "lt", "lte"].includes(c.op))
+      ) {
+        const n = Number(c.value);
+        if (!Number.isFinite(n))
+          return { error: `Rule "${name}": ${spec.label} needs a number` };
+        cond.value = n;
+      } else {
+        const v = String(c.value ?? "");
+        if (!v) return { error: `Rule "${name}" has an empty value` };
+        if (v.length > 300)
+          return { error: `Rule "${name}" has a value over 300 characters` };
+        const ip =
+          c.field === "ip" && IP_SET_OPS.includes(c.op)
+            ? canonicalIp(unmapIpv4(v))
+            : v;
+        if (!ip)
+          return {
+            error: `Rule "${name}": "${v.slice(0, 64)}" isn't an IP address. Use "is one of" to match a range`,
+          };
+        if (c.op === "matches") {
+          const { error: problem } = compileRegex(v);
+          if (problem)
+            return {
+              error: `Rule "${name}": the regular expression ${problem}`,
+            };
+          patterns.add(v);
+        }
+        cond.value = ip;
+      }
+    }
+    clean.push(cond);
+  }
+  return { clean };
+}
+
+const isExpired = (r) => !!r?.expires && r.expires <= Date.now();
+
+export function validateRules(input, { taken = [], known = [] } = {}) {
   if (!Array.isArray(input)) return { error: "Rules must be an array" };
-  if (input.length > MAX_RULES)
-    return { error: `At most ${MAX_RULES} rules per key` };
-  const ids = new Set();
+  if (input.length > MAX_RULES * 2)
+    return {
+      error: `At most ${MAX_RULES} rules per key and ${MAX_RULES} account rules per project`,
+    };
+  const ids = new Set(taken);
+  const sent = new Set(input.map((r) => r?.id));
   const rules = [];
-  let regexConditions = 0;
+  const counts = {
+    key: { rules: 0, patterns: new Set(), of: "rules per key" },
+    project: {
+      rules: 0,
+      patterns: new Set(),
+      of: "account rules per project",
+    },
+  };
   for (const [i, r] of input.entries()) {
     const name = String(r?.name ?? "")
       .trim()
@@ -451,117 +568,60 @@ export function validateRules(input) {
     if (!name) return { error: `Rule ${i + 1} needs a name` };
     if (!ACTIONS.includes(r.action))
       return { error: `Rule "${name}" has an unknown action` };
-    let id = r.id && /^[a-z0-9-]{1,48}$/.test(r.id) ? r.id : slug(name);
-    for (let n = 2; ids.has(id); n++) id = `${slug(name)}-${n}`;
+    if (r.expires != null && !(Number.isInteger(r.expires) && r.expires > 0))
+      return {
+        error: `Rule "${name}": expires needs a time in milliseconds since 1970`,
+      };
+    if (isExpired(r)) continue;
+    const shared = Array.isArray(r.conditions) && isAccountRule(r);
+    const same =
+      !r.id &&
+      known.find(
+        (k) =>
+          k.name === name &&
+          isAccountRule(k) === shared &&
+          !ids.has(k.id) &&
+          !sent.has(k.id),
+      );
+    const id =
+      RULE_ID.test(r.id ?? "") && !ids.has(r.id)
+        ? r.id
+        : same?.id || newRuleId();
     ids.add(id);
-    const conditions = Array.isArray(r.conditions) ? r.conditions : [];
-    if (!conditions.length)
-      return { error: `Rule "${name}" needs at least one condition` };
-    if (conditions.length > MAX_CONDITIONS)
-      return { error: `Rule "${name}" has too many conditions` };
-    const clean = [];
-    for (const c of conditions) {
-      const spec = fieldSpec(c?.field);
-      if (!spec) return { error: `Rule "${name}" uses an unknown field` };
-      if (!OPS[spec.type].includes(c.op))
-        return {
-          error: `Rule "${name}": "${c.op}" doesn't work with ${spec.label}`,
-        };
-      const cond = { field: c.field, op: c.op };
-      if (spec.type === "header") {
-        const header = String(c.header ?? "")
-          .trim()
-          .toLowerCase();
-        const pattern =
-          c.field === "account_property"
-            ? /^[a-z0-9_.-]{1,64}$/
-            : /^[a-z0-9-]{1,64}$/;
-        if (!pattern.test(header))
-          return {
-            error:
-              c.field === "account_property"
-                ? `Rule "${name}" needs a property name`
-                : `Rule "${name}" needs a header name`,
-          };
-        cond.header = header;
-      }
-      if (spec.type === "keyed") {
-        const key = String(c.header ?? "")
-          .trim()
-          .toLowerCase();
-        if (!/^[a-z0-9_]{1,32}\.[a-z0-9_]{1,32}$/.test(key))
-          return {
-            error: `Rule "${name}" needs a connector value, such as ipqs.fraud_score`,
-          };
-        cond.header = key;
-      }
-      if (!["exists", "not_exists", "is_true", "is_false"].includes(c.op)) {
-        if (c.op === "in" || c.op === "not_in") {
-          const values = (
-            Array.isArray(c.value) ? c.value : String(c.value ?? "").split(",")
-          )
-            .map((v) => String(v).trim().slice(0, 300))
-            .filter(Boolean)
-            .slice(0, 500);
-          if (!values.length)
-            return { error: `Rule "${name}" has an empty value list` };
-          const bad =
-            c.field === "ip" &&
-            values.find((v) => !canonicalIp(unmapIpv4(v)) && !canonicalCidr(v));
-          if (bad)
-            return {
-              error: `Rule "${name}": "${bad.slice(0, 64)}" isn't an IP address or a range such as 203.0.113.0/24`,
-            };
-          cond.value =
-            c.field === "ip"
-              ? values.map((v) => canonicalIp(unmapIpv4(v)) ?? canonicalCidr(v))
-              : values;
-        } else if (
-          spec.type === "number" ||
-          (spec.type === "keyed" && ["gt", "gte", "lt", "lte"].includes(c.op))
-        ) {
-          const n = Number(c.value);
-          if (!Number.isFinite(n))
-            return { error: `Rule "${name}": ${spec.label} needs a number` };
-          cond.value = n;
-        } else {
-          const v = String(c.value ?? "");
-          if (!v) return { error: `Rule "${name}" has an empty value` };
-          if (v.length > 300)
-            return { error: `Rule "${name}" has a value over 300 characters` };
-          const ip =
-            c.field === "ip" && IP_SET_OPS.includes(c.op)
-              ? canonicalIp(unmapIpv4(v))
-              : v;
-          if (!ip)
-            return {
-              error: `Rule "${name}": "${v.slice(0, 64)}" isn't an IP address. Use "is one of" to match a range`,
-            };
-          if (c.op === "matches") {
-            const { error: problem } = compileRegex(v);
-            if (problem)
-              return {
-                error: `Rule "${name}": the regular expression ${problem}`,
-              };
-            regexConditions++;
-            if (regexConditions > MAX_REGEX_CONDITIONS)
-              return {
-                error: `At most ${MAX_REGEX_CONDITIONS} regular expression conditions per key`,
-              };
-          }
-          cond.value = ip;
-        }
-      }
-      clean.push(cond);
+    const count = counts[shared ? "project" : "key"];
+    const { patterns } = count;
+    if (++count.rules > MAX_RULES)
+      return { error: `At most ${MAX_RULES} ${count.of}` };
+    const { clean, error } = cleanConditions(name, r.conditions, patterns);
+    if (error) return { error };
+    if (r.unless != null && !Array.isArray(r.unless))
+      return { error: `Rule "${name}": unless must be a list` };
+    if (r.unless?.length > MAX_EXCEPTIONS)
+      return { error: `Rule "${name}" has too many exceptions` };
+    const unless = [];
+    for (const group of r.unless ?? []) {
+      const exception = cleanConditions(name, group?.conditions, patterns);
+      if (exception.error) return { error: exception.error };
+      unless.push({
+        match: group.match === "any" ? "any" : "all",
+        conditions: exception.clean,
+      });
     }
-    const accountRule = clean.some(
-      (c) => fieldSpec(c.field).stage === "account",
-    );
+    if (patterns.size > MAX_REGEX_CONDITIONS)
+      return {
+        error: `At most ${MAX_REGEX_CONDITIONS} regular expressions ${count === counts.key ? "per key" : "in a project's account rules"}`,
+      };
+    const accountRule = clean.some(isAccountCondition);
+    const checked = [...clean, ...unless.flatMap((group) => group.conditions)];
     const blind =
-      accountRule && clean.find((c) => ACCOUNT_BLIND.includes(c.field));
+      accountRule && checked.find((c) => ACCOUNT_BLIND.includes(c.field));
     if (blind)
       return {
         error: `Rule "${name}" checks an account field, so it runs when your server reports the account, and Cap doesn't know ${fieldSpec(blind.field).label} then. Move that condition to its own rule`,
+      };
+    if (!accountRule && checked.some(isAccountCondition))
+      return {
+        error: `Rule "${name}" doesn't check an account field, so its exceptions can't either`,
       };
     if (r.action === "challenge" && !accountRule)
       return {
@@ -571,13 +631,6 @@ export function validateRules(input) {
       return {
         error: `Rule "${name}" checks an account field, which Cap only knows after the puzzle is solved, so it can't make the puzzle harder`,
       };
-    const late =
-      r.action === "harder" &&
-      clean.find((c) => fieldSpec(c.field).stage !== "request");
-    if (late)
-      return {
-        error: `Rule "${name}" checks ${fieldSpec(late.field).label ?? late.field}, which Cap only knows after the puzzle is solved, so it can't make the puzzle harder`,
-      };
     const factor = Math.min(10, Math.max(1.5, Number(r.factor) || 2));
     rules.push({
       id,
@@ -585,65 +638,147 @@ export function validateRules(input) {
       enabled: r.enabled !== false,
       match: r.match === "any" ? "any" : "all",
       conditions: clean,
+      ...(unless.length && { unless }),
       action: r.action,
       ...(r.action === "harder" && { factor }),
       ...(r.note && { note: String(r.note).slice(0, 300) }),
+      ...(r.expires && { expires: r.expires }),
     });
   }
-  return { rules };
+  return { rules: orderRules(rules, isAccountRule) };
 }
 
 const cache = new Map();
 const CACHE_TTL = 5_000;
 
-export async function rawRules(siteKey) {
+const isAccountCondition = (c) =>
+  fieldSpec(c?.field)?.stage === "account" || isAccountFlag(c);
+
+export const isAccountRule = (r) => !!r.conditions?.some(isAccountCondition);
+
+const storedRules = (siteKey) => db.get(`rules:${siteKey}`);
+
+const parseRules = (raw) => {
   try {
-    return JSON.parse((await db.get(`rules:${siteKey}`)) || "[]");
+    const live = JSON.parse(raw || "[]").filter((r) => !isExpired(r));
+    return orderRules(live, isAccountRule);
   } catch {
     return [];
   }
+};
+
+async function readRules(siteKey) {
+  const raw = await storedRules(siteKey);
+  return { raw, rules: parseRules(raw) };
 }
 
-export const isAccountRule = (r) =>
-  !!r.conditions?.some((c) => fieldSpec(c.field)?.stage === "account");
+export const rawRules = async (siteKey) => (await readRules(siteKey)).rules;
+
+export const RULE_SCOPES = ["key", "project"];
+
+export const rulesIn = (rules, scope) =>
+  rules.filter((r) => isAccountRule(r) === (scope === "project"));
+
+const sameRules = (rules) =>
+  JSON.stringify(rules, [
+    "id",
+    "name",
+    "enabled",
+    "match",
+    "conditions",
+    "unless",
+    "field",
+    "op",
+    "header",
+    "value",
+    "action",
+    "factor",
+    "note",
+    "expires",
+  ]);
+
+const mergeRules = ([own, shared]) =>
+  shared === undefined
+    ? parseRules(own)
+    : orderRules(
+        [
+          ...rulesIn(parseRules(own), "key"),
+          ...rulesIn(parseRules(shared), "project"),
+        ],
+        isAccountRule,
+      );
+
+export async function keyRules(siteKey) {
+  const store = await storeOf(await scopeOf(siteKey));
+  return mergeRules(
+    await Promise.all([...new Set([siteKey, store])].map(storedRules)),
+  );
+}
+
+export const presentRules = (rules) =>
+  rules
+    .filter((r) => Array.isArray(r?.conditions))
+    .map((r) => ({
+      ...r,
+      scope: isAccountRule(r) ? "project" : "key",
+      stage: isAccountRule(r)
+        ? "account"
+        : r.conditions.every((c) => fieldSpec(c?.field)?.stage === "request")
+          ? "challenge"
+          : "redeem",
+    }));
+
+async function loadRules(siteKey, last) {
+  const store = await storeOf(await scopeOf(siteKey));
+  const [revision, ...raws] = await Promise.all([
+    currentRevision(store),
+    ...[...new Set([siteKey, store])].map(storedRules),
+  ]);
+  const same =
+    last?.raws.length === raws.length &&
+    raws.every((raw, i) => raw === last.raws[i]) &&
+    !last.compiled.some(isExpired);
+  const compiled = same ? last.compiled : compileRules(mergeRules(raws));
+  compiled.revision = revision;
+  return { compiled, raws };
+}
 
 export async function getRules(siteKey) {
   const hit = cache.get(siteKey);
-  if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.compiled;
-  const pid = await scopeOf(siteKey);
-  const rules =
-    pid === siteKey
-      ? await rawRules(siteKey)
-      : [
-          ...(await rawRules(siteKey)).filter((r) => !isAccountRule(r)),
-          ...(await rawRules(pid)).filter(isAccountRule),
-        ];
-  const compiled = compileRules(rules);
-  compiled.revision = await currentRevision(siteKey);
-  cache.set(siteKey, { compiled, ts: Date.now() });
-  return compiled;
+  if (hit && Date.now() - hit.ts < CACHE_TTL) return hit.rules;
+  const next = { ts: Date.now(), last: hit?.last };
+  next.rules = loadRules(siteKey, hit?.last).then(
+    (last) => {
+      next.last = last;
+      return last.compiled;
+    },
+    () => {
+      if (cache.get(siteKey) === next) {
+        if (hit?.last) cache.set(siteKey, hit);
+        else cache.delete(siteKey);
+      }
+      return hit?.last?.compiled ?? compileRules([]);
+    },
+  );
+  cache.set(siteKey, next);
+  return next.rules;
 }
 
 export function compileRules(rules) {
   const usable = (Array.isArray(rules) ? rules : []).filter((r) =>
     Array.isArray(r?.conditions),
   );
-  const compiled = usable.map((r) => {
-    const accountStage = r.conditions.some(
-      (c) => fieldSpec(c?.field)?.stage === "account",
-    );
-    return {
-      ...r,
-      requestOnly: r.conditions.every(
-        (c) => fieldSpec(c?.field)?.stage === "request",
-      ),
-      accountStage,
-      conditions: r.conditions.map((c) => {
+  const requestOnly = (conditions) =>
+    conditions.every((c) => fieldSpec(c?.field)?.stage === "request");
+  const compiled = orderRules(usable, isAccountRule).map((r) => {
+    const accountStage = isAccountRule(r);
+    const compile = (conditions, strict) =>
+      conditions.map((c) => {
         const values = [c?.value].flat().map((v) => String(v ?? ""));
         return {
           ...c,
           field: String(c?.field ?? ""),
-          ...(r.action === "allow" && { strict: true }),
+          ...(strict && { strict: true }),
           ...(accountStage &&
             ACCOUNT_BLIND.includes(c?.field) && { blind: true }),
           ...(c?.op === "matches" && {
@@ -656,68 +791,199 @@ export function compileRules(rules) {
               ),
               cidrs: values.map(parseCidr).filter(Boolean),
             }),
+          ...(["in", "not_in"].includes(c?.op) && {
+            values: new Set(values.map((v) => v.toLowerCase())),
+          }),
         };
+      });
+    return {
+      ...r,
+      requestOnly: requestOnly(r.conditions),
+      accountStage,
+      conditions: compile(r.conditions, r.action === "allow"),
+      ...(r.unless?.length && {
+        unless: r.unless.map((group) => ({
+          ...group,
+          requestOnly: requestOnly(group.conditions),
+          conditions: compile(group.conditions, r.action !== "allow"),
+        })),
       }),
     };
   });
   compiled.needsVelocity = compiled.some(
-    (r) => r.enabled && r.conditions.some((c) => c.field.endsWith("_velocity")),
+    (r) =>
+      r.enabled && ruleConditions(r).some((c) => c.field.endsWith("_velocity")),
   );
   compiled.needsSite = compiled.some(
     (r) =>
       r.enabled &&
       !r.accountStage &&
-      r.conditions.some((c) => c.field.startsWith("site_")),
+      ruleConditions(r).some((c) => c.field.startsWith("site_")),
   );
   compiled.hasAccountRules = compiled.some((r) => r.enabled && r.accountStage);
   compiled.metricIds = new Set(
     compiled
       .filter((r) => r.enabled)
-      .flatMap((r) => r.conditions)
+      .flatMap(ruleConditions)
       .filter((c) => METRIC_FIELD.test(c.field))
       .map((c) => c.field.slice(7)),
   );
   return compiled;
 }
 
-export async function saveRules(siteKey, rules, by) {
-  let previous = [];
-  try {
-    previous = JSON.parse((await db.get(`rules:${siteKey}`)) || "[]");
-  } catch {}
-  await db.set(`rules:${siteKey}`, JSON.stringify(rules));
-  cache.clear();
-  const revision = await addRevision(siteKey, previous, rules, by).catch(
-    () => null,
+async function commitRules(writes, by) {
+  const changed = writes
+    .map(({ siteKey, stored, input }) => {
+      const rules = orderRules(input, isAccountRule);
+      const edited = RULE_SCOPES.filter(
+        (scope) =>
+          JSON.stringify(rulesIn(stored.rules, scope)) !==
+          JSON.stringify(rulesIn(rules, scope)),
+      );
+      return { siteKey, stored, rules, edited };
+    })
+    .filter(({ edited }) => edited.length);
+  if (!changed.length) return [];
+  const written = await swapValues(
+    changed.map(({ siteKey, stored, rules }) => [
+      `rules:${siteKey}`,
+      stored.raw ?? null,
+      JSON.stringify(rules),
+    ]),
   );
+  if (!written) return null;
+  cache.clear();
+  const saved = [];
+  for (const { siteKey, stored, rules, edited } of changed) {
+    const previous = stored.rules;
+    for (const [i, scope] of edited.entries()) {
+      const last = i === edited.length - 1;
+      const from = i ? saved.at(-1).rules : previous;
+      const to = last
+        ? rules
+        : [...rulesIn(rules, scope), ...rulesIn(previous, "project")];
+      const changes = diffRules(rulesIn(from, scope), rulesIn(to, scope));
+      const revision = await addRevision(siteKey, {
+        previous: from,
+        rules: to,
+        by,
+        scope,
+        changes,
+      }).catch(() => null);
+      saved.push({ siteKey, scope, revision, changes, rules: to });
+    }
+  }
   if (!by)
-    recordRuleChange(siteKey, previous, rules, revision, CAP_ACTOR).catch(
-      () => {},
+    await recordRuleChanges(saved).catch((e) =>
+      console.warn("[cap] audit:", e.message),
     );
-  return revision;
+  return saved.map(({ rules: after, ...change }) => change);
 }
 
-export async function saveKeyRules(siteKey, rules, by) {
-  const pid = await scopeOf(siteKey);
-  if (pid === siteKey) return saveRules(siteKey, rules, by);
-  const shared = await rawRules(pid);
-  const at = shared.findIndex(isAccountRule);
-  const rest = shared.filter((r) => !isAccountRule(r));
-  const account = rules.filter(isAccountRule);
-  const own = rules.filter((r) => !isAccountRule(r));
-  const before = JSON.stringify(shared.filter(isAccountRule));
-  const [revision] = await Promise.all([
-    saveRules(siteKey, own, by),
-    before !== JSON.stringify(account) &&
-      saveRules(
-        pid,
-        at < 0
-          ? [...rest, ...account]
-          : [...rest.slice(0, at), ...account, ...rest.slice(at)],
-        by,
-      ),
-  ]);
-  return revision;
+async function untilSaved(attempt) {
+  for (let i = 0; i < MAX_SAVE_TRIES; i++) {
+    const done = await attempt();
+    if (done) return done;
+  }
+  throw new Error("The rules kept changing while Cap saved them. Try again.");
+}
+
+export const editRules = (siteKey, edit, by) =>
+  untilSaved(async () => {
+    const stored = await readRules(siteKey);
+    return commitRules([{ siteKey, stored, input: edit(stored.rules) }], by);
+  });
+
+export const saveRules = (siteKey, rules, by) =>
+  editRules(siteKey, () => rules, by);
+
+export async function dropListRules(scopes, listId) {
+  for (const scope of scopes)
+    await editRules(scope, (rules) =>
+      rules.filter((r) => listOf(r) !== listId),
+    );
+}
+
+async function trySaveKeyRules(
+  siteKey,
+  rules,
+  by,
+  { base, clearAccountRules = false } = {},
+) {
+  const store = await storeOf(await scopeOf(siteKey));
+  const shared = await readRules(store);
+  const own = store === siteKey ? shared : await readRules(siteKey);
+  const live = {
+    key: rulesIn(own.rules, "key"),
+    project: rulesIn(shared.rules, "project"),
+  };
+  const next = {};
+  for (const scope of RULE_SCOPES) {
+    const sent = rulesIn(rules, scope);
+    const seen =
+      base &&
+      sameRules(
+        rulesIn(
+          base.filter((r) => Array.isArray(r?.conditions) && !isExpired(r)),
+          scope,
+        ),
+      );
+    const keep =
+      (scope === "project" && !sent.length && !clearAccountRules) ||
+      seen === sameRules(sent);
+    if (
+      !keep &&
+      base &&
+      ![seen, sameRules(sent)].includes(sameRules(live[scope]))
+    )
+      return { conflict: scope };
+    next[scope] = keep ? live[scope] : sent;
+  }
+  const edited = RULE_SCOPES.filter(
+    (scope) => sameRules(next[scope]) !== sameRules(live[scope]),
+  );
+  const writes = !edited.length
+    ? []
+    : store === siteKey
+      ? [
+          {
+            siteKey: store,
+            stored: shared,
+            input: [...next.key, ...next.project],
+          },
+        ]
+      : [
+          edited.includes("key") && { siteKey, stored: own, input: next.key },
+          edited.includes("project") && {
+            siteKey: store,
+            stored: shared,
+            input: [...rulesIn(shared.rules, "key"), ...next.project],
+          },
+        ].filter(Boolean);
+  const saved = await commitRules(writes, by);
+  if (!saved) return null;
+  return {
+    rules: orderRules([...next.key, ...next.project], isAccountRule),
+    saved,
+    kept:
+      rules.some(isAccountRule) || clearAccountRules ? 0 : live.project.length,
+  };
+}
+
+export const saveKeyRules = (...args) =>
+  untilSaved(() => trySaveKeyRules(...args));
+
+export async function restoreRules(siteKey, scope, rules, by) {
+  const target =
+    scope === "project" ? await storeOf(await scopeOf(siteKey)) : siteKey;
+  return editRules(
+    target,
+    (live) =>
+      scope === "project"
+        ? [...rulesIn(live, "key"), ...rules]
+        : [...rules, ...rulesIn(live, "project")],
+    by,
+  );
 }
 
 export const isListField = (field) => RULE_FIELDS[field]?.type === "list";
@@ -737,7 +1003,17 @@ const fieldValue = (c, ctx) => {
   return ctx[c.field];
 };
 
-export async function testCondition(c, ctx) {
+let lastAddress = {};
+
+const addressOf = (raw) => {
+  if (lastAddress.raw !== raw) {
+    const ip = canonicalIp(unmapIpv4(raw)) ?? raw.toLowerCase();
+    lastAddress = { raw, ip, parsed: parseIp(ip) };
+  }
+  return lastAddress;
+};
+
+export function testCondition(c, ctx) {
   if (c.blind) return false;
   const v = fieldValue(c, ctx);
   switch (c.op) {
@@ -750,9 +1026,9 @@ export async function testCondition(c, ctx) {
     case "is_false":
       return c.strict ? v != null && v !== true : v !== true;
     case "in_list":
-      return !!(await matchList(c.value, ctx));
+      return matchList(c.value, ctx).then(Boolean);
     case "not_in_list":
-      return !(await matchList(c.value, ctx));
+      return matchList(c.value, ctx).then((found) => !found);
     case "has":
     case "not_has": {
       const flags = v ?? [];
@@ -781,14 +1057,15 @@ export async function testCondition(c, ctx) {
     return false;
   }
   const s = String(v);
-  const lower = s.toLowerCase();
   if (c.ips) {
-    const ip = canonicalIp(unmapIpv4(s)) ?? lower;
-    const addr = c.cidrs.length ? parseIp(ip) : null;
+    const { ip, parsed } = addressOf(s);
     const found =
-      c.ips.has(ip) || (!!addr && c.cidrs.some((p) => ipInCidr(addr, p)));
+      c.ips.has(ip) || (!!parsed && c.cidrs.some((p) => ipInCidr(parsed, p)));
     return c.op === "eq" || c.op === "in" ? found : !found;
   }
+  if (c.op === "matches")
+    return c.re?.test(s.slice(0, REGEX_INPUT_LIMIT)) ?? false;
+  const lower = s.toLowerCase();
   if (c.op === "eq") return lower === String(c.value).toLowerCase();
   if (c.op === "neq") return lower !== String(c.value).toLowerCase();
   if (c.op === "contains") return lower.includes(String(c.value).toLowerCase());
@@ -796,24 +1073,39 @@ export async function testCondition(c, ctx) {
     return !lower.includes(String(c.value).toLowerCase());
   if (c.op === "starts_with")
     return lower.startsWith(String(c.value).toLowerCase());
-  if (c.op === "matches")
-    return c.re?.test(s.slice(0, REGEX_INPUT_LIMIT)) ?? false;
-  if (c.op === "in" || c.op === "not_in") {
-    const found = [c.value]
-      .flat()
-      .some((x) => String(x).toLowerCase() === lower);
-    return c.op === "in" ? found : !found;
-  }
+  if (c.op === "in") return c.values.has(lower);
+  if (c.op === "not_in") return !c.values.has(lower);
   return false;
 }
 
-export async function ruleHits(rule, ctx) {
-  for (const c of rule.conditions) {
-    const ok = await testCondition(c, ctx);
-    if (rule.match === "all" && !ok) return false;
-    if (rule.match === "any" && ok) return true;
+function groupHits(group, ctx, from = 0) {
+  const { match, conditions } = group;
+  for (let i = from; i < conditions.length; i++) {
+    const ok = testCondition(conditions[i], ctx);
+    if (typeof ok !== "boolean")
+      return ok.then((found) => {
+        if (match === "all" && !found) return false;
+        if (match === "any" && found) return true;
+        return groupHits(group, ctx, i + 1);
+      });
+    if (match === "all" && !ok) return false;
+    if (match === "any" && ok) return true;
   }
-  return rule.match === "all";
+  return match === "all";
+}
+
+async function unlessExcused(rule, ctx, stage, hit) {
+  if (!(await hit)) return false;
+  for (const group of rule.unless) {
+    if (stage === "challenge" && !group.requestOnly) continue;
+    if (await groupHits(group, ctx)) return false;
+  }
+  return true;
+}
+
+export function ruleHits(rule, ctx, stage) {
+  const hit = groupHits(rule, ctx);
+  return hit && rule.unless ? unlessExcused(rule, ctx, stage, hit) : hit;
 }
 
 export async function evaluateRules(rules, ctx, stage) {
@@ -826,10 +1118,11 @@ export async function evaluateRules(rules, ctx, stage) {
     challenge: false,
   };
   for (const rule of rules) {
-    if (!rule.enabled) continue;
+    if (!rule.enabled || isExpired(rule)) continue;
     if (stage === "challenge" && !rule.requestOnly) continue;
     if ((stage === "account") !== !!rule.accountStage) continue;
-    if (!(await ruleHits(rule, ctx))) continue;
+    const hit = ruleHits(rule, ctx, stage);
+    if (!(typeof hit === "boolean" ? hit : await hit)) continue;
     out.matched.push(rule.id);
     if (rule.action === "flag") {
       out.flags.push(`rule:${rule.id}`);
@@ -901,53 +1194,49 @@ export async function migrateLegacyBlocks() {
   }
 }
 
-export async function ensureBlocklistRule(
+export const ensureBlocklistRule = (
   siteKey,
   listId = keyBlocklistId(siteKey),
-) {
-  const rules = await rawRules(siteKey);
-  if (
+) =>
+  editRules(siteKey, (rules) =>
     rules.some((r) =>
       r.conditions?.some((c) => c.field === "list" && c.value === listId),
     )
-  )
-    return;
-  rules.unshift({
-    id: "blocklist",
-    name: "Block visitors and IPs on the block list",
-    enabled: true,
-    match: "all",
-    conditions: [{ field: "list", op: "in_list", value: listId }],
-    action: "block",
-  });
-  await saveRules(siteKey, rules);
-}
+      ? rules
+      : [
+          {
+            id: "blocklist",
+            name: "Block visitors and IPs on the block list",
+            enabled: true,
+            match: "all",
+            conditions: [{ field: "list", op: "in_list", value: listId }],
+            action: "block",
+          },
+          ...rules,
+        ],
+  );
 
-export async function ensureAccountListRule(
-  siteKey,
-  { id, name, listId, action },
-) {
-  let rules = [];
-  try {
-    rules = JSON.parse((await db.get(`rules:${siteKey}`)) || "[]");
-  } catch {}
-  if (
+export const ensureAccountListRule = (siteKey, { id, name, listId, action }) =>
+  editRules(siteKey, (rules) =>
     rules.some(
       (r) =>
-        r.action === action &&
+        (r.action === action || r.id === id) &&
         r.conditions?.some(
           (c) => c.field === "account_list" && c.value === listId,
         ),
     )
-  )
-    return;
-  rules.unshift({
-    id,
-    name,
-    enabled: true,
-    match: "all",
-    conditions: [{ field: "account_list", op: "in_list", value: listId }],
-    action,
-  });
-  await saveRules(siteKey, rules);
-}
+      ? rules
+      : [
+          {
+            id,
+            name,
+            enabled: true,
+            match: "all",
+            conditions: [
+              { field: "account_list", op: "in_list", value: listId },
+            ],
+            action,
+          },
+          ...rules,
+        ],
+  );

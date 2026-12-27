@@ -73,7 +73,7 @@ export async function recoverWal(path) {
   if (!existsSync(`${path}.wal`)) return false;
   const backup = `${path}.walfail`;
   console.log(
-    "[cap] DuckDB 1.4 couldn't replay the event store's write-ahead log, so Cap is replaying it with DuckDB 2 and rewriting the store.",
+    "[cap] DuckDB couldn't replay the event store's write-ahead log, so Cap is replaying it with DuckDB 2 and rewriting the store.",
   );
   if (!(await rewriteWithDuckdb2(path, backup))) {
     moveWithWal(backup, path);

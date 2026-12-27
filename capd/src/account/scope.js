@@ -5,6 +5,15 @@ const TTL = 5_000;
 const MAX = 5_000;
 const scopes = new Map();
 const members = new Map();
+const stores = new Map();
+
+const parse = (raw) => {
+  try {
+    return JSON.parse(raw || "{}");
+  } catch {
+    return {};
+  }
+};
 
 const remember = (map, key, v) => {
   if (map.size >= MAX) map.clear();
@@ -31,6 +40,26 @@ export async function keysOf(pid) {
   return remember(members, pid, keys.length ? keys.sort() : [pid]);
 }
 
+const OWN = "own:";
+
+export const ownStore = (pid) => `${OWN}${pid}`;
+
+export const projectOfStore = (store) =>
+  store.startsWith(OWN) ? store.slice(OWN.length) : store;
+
+export async function storeOf(pid) {
+  const hit = cached(stores, pid);
+  if (hit) return hit.v;
+  const store = (await db.hget(`project:${pid}`, "store")) || pid;
+  return remember(stores, pid, store);
+}
+
+export async function projectAccount(pid) {
+  if ((await storeOf(pid)) !== pid)
+    return parse(await db.hget(`project:${pid}`, "account"));
+  return parse(await db.hget(`key:${pid}`, "config")).account;
+}
+
 export async function readableKeys(scope, siteKey) {
   const keys = await keysOf(await scopeOf(siteKey));
   return scope?.siteKeys
@@ -41,28 +70,17 @@ export async function readableKeys(scope, siteKey) {
 export function bustScope() {
   scopes.clear();
   members.clear();
+  stores.clear();
 }
 
 export async function projectConfig(siteKey, keyConfig) {
   const pid = await scopeOf(siteKey);
-  if (pid === siteKey) return keyConfig;
-  let account;
-  try {
-    account = JSON.parse(
-      (await db.hget(`key:${pid}`, "config")) || "{}",
-    ).account;
-  } catch {}
-  return { ...keyConfig, account };
+  if (pid === siteKey && (await storeOf(pid)) === siteKey) return keyConfig;
+  return { ...keyConfig, account: await projectAccount(pid) };
 }
 
 export async function projectSettings(pid) {
-  try {
-    return accountConfig(
-      JSON.parse((await db.hget(`key:${pid}`, "config")) || "{}"),
-    );
-  } catch {
-    return accountConfig();
-  }
+  return accountConfig({ account: await projectAccount(pid) });
 }
 
 async function projectKeys(pid) {
@@ -91,14 +109,14 @@ export async function accountsOff(siteKey) {
 }
 
 const ACCOUNT_ROUTE =
-  /^\/server\/keys\/:siteKey\/(review|clusters|connectors|custom-signals|signal-weights|signals|blocks|accounts|users|devices|entities|entity-lists)(\/|$)/;
+  /^\/server\/keys\/:siteKey\/(review|clusters|email-domains|user-groups|connectors|panels|custom-signals|signal-weights|signals|blocks|accounts|users|devices|entities|entity-lists)(\/|$)/;
 
 export async function accountsGate({ params, route, request, set }) {
   if (!params?.siteKey || !ACCOUNT_ROUTE.test(route ?? "")) return;
   if (request.method === "DELETE" && route === "/server/keys/:siteKey/accounts")
     return;
-  if (!(await db.exists(`key:${params.siteKey}`))) return;
   if (!(await accountsOff(params.siteKey))) return;
+  if (!(await db.exists(`key:${params.siteKey}`))) return;
   set.status = 403;
   return { success: false, error: ACCOUNTS_OFF };
 }

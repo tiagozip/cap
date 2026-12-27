@@ -5,14 +5,14 @@ import { D1_KEYS, profileQueries } from "../events/profile-queries.js";
 import {
   ensureKeyFraudList,
   getList,
-  isKeyList,
   keyAllowListId,
   keyBlocklistId,
   keyChallengeListId,
   keyFraudListId,
-  listLists,
-  liveEntries,
+  liveMetas,
+  projectLists,
 } from "../policy/lists.js";
+import { ruleConditions } from "../policy/rule-order.js";
 import { getRules, isListField } from "../policy/rules.js";
 import { labels } from "./profiles.js";
 import { keysOf } from "./scope.js";
@@ -21,13 +21,7 @@ const ENTITY_OF = { account: "user", visitor: "device", ip: "ip" };
 const LABEL_CHUNK = 500;
 const LABEL_CAP = 5_000;
 const PAGE_MAX = 100;
-
-const visible = (sk, id) =>
-  !isKeyList(id) ||
-  id === keyBlocklistId(sk) ||
-  id === keyChallengeListId(sk) ||
-  id === keyAllowListId(sk) ||
-  id === keyFraudListId(sk);
+const LATEST_SHOWN = 3;
 
 const countKinds = (entries) => {
   const counts = {};
@@ -38,6 +32,20 @@ const countKinds = (entries) => {
   return counts;
 };
 
+const newest = (metas) => {
+  const top = [];
+  for (const [entry, { a = 0 }] of metas) {
+    if (top.length === LATEST_SHOWN && a <= top.at(-1).a) continue;
+    top.push({ entry, a });
+    top.sort((x, y) => y.a - x.a);
+    top.length = Math.min(top.length, LATEST_SHOWN);
+  }
+  return top.map(({ entry }) => {
+    const i = entry.indexOf(":");
+    return { kind: entry.slice(0, i), value: entry.slice(i + 1) };
+  });
+};
+
 const holdsOf = (list, counts) => {
   if (list.kind) return list.kind;
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
@@ -46,12 +54,12 @@ const holdsOf = (list, counts) => {
 };
 
 async function rulesUsing(sk) {
-  const keys = await db.smembers("keys");
+  const keys = await keysOf(sk);
   const used = {};
   await Promise.all(
     keys.map(async (key) => {
       for (const r of await getRules(key))
-        for (const c of r.conditions ?? []) {
+        for (const c of ruleConditions(r)) {
           if (!isListField(c.field) || !c.value) continue;
           used[c.value] ??= { rules: [], keys: new Set() };
           used[c.value].keys.add(key);
@@ -74,43 +82,53 @@ async function rulesUsing(sk) {
 
 export async function keyListIndex(sk) {
   await ensureKeyFraudList(sk);
-  const [lists, usage] = await Promise.all([listLists(), rulesUsing(sk)]);
+  const [lists, usage] = await Promise.all([projectLists(sk), rulesUsing(sk)]);
   const rows = await Promise.all(
-    lists
-      .filter((l) => visible(sk, l.id))
-      .map(async (l) => {
-        const counts = countKinds(await liveEntries(l.id));
-        return {
-          id: l.id,
-          name: l.name,
-          description: l.description,
-          created: l.created,
-          ...(l.kind && { kind: l.kind }),
-          ...(l.source && { source: l.source, refreshed: l.refreshed }),
-          ...(l.id === keyBlocklistId(sk) && { blocklist: true }),
-          ...(l.id === keyChallengeListId(sk) && { challengelist: true }),
-          ...(l.id === keyAllowListId(sk) && { allowlist: true }),
-          holds: holdsOf(l, counts),
-          count: Object.values(counts).reduce((a, b) => a + b, 0),
-          counts,
-          ...usage(l.id),
-        };
-      }),
+    lists.map(async (l) => {
+      const metas = await liveMetas(l.id);
+      const counts = countKinds(metas.map(([entry]) => entry));
+      return {
+        id: l.id,
+        name: l.name,
+        description: l.description,
+        created: l.created,
+        project: l.project,
+        latest: newest(metas),
+        ...(l.kind && { kind: l.kind }),
+        ...(l.source && { source: l.source, refreshed: l.refreshed }),
+        ...(l.id === keyBlocklistId(sk) && { blocklist: true }),
+        ...(l.id === keyChallengeListId(sk) && { challengelist: true }),
+        ...(l.id === keyAllowListId(sk) && { allowlist: true }),
+        holds: holdsOf(l, counts),
+        count: Object.values(counts).reduce((a, b) => a + b, 0),
+        counts,
+        ...usage(l.id),
+      };
+    }),
   );
+  const shown = rows.flatMap((l) => l.latest);
+  const names = await labels(
+    sk,
+    shown.filter((e) => e.kind === "account").map((e) => e.value),
+  );
+  for (const e of shown) if (names[e.value]) e.label = names[e.value];
   return {
-    keys: (await db.scard("keys")) || 1,
+    keys: (await keysOf(sk)).length,
     lists: rows.sort(
       (a, b) => a.name.localeCompare(b.name) || a.created - b.created,
     ),
   };
 }
 
+const accountsIn = (items) =>
+  items.filter((i) => i.kind === "account").map((i) => i.value);
+
 async function allLabels(sk, hashes) {
-  const out = {};
   const list = hashes.slice(0, LABEL_CAP);
+  const chunks = [];
   for (let i = 0; i < list.length; i += LABEL_CHUNK)
-    Object.assign(out, await labels(sk, list.slice(i, i + LABEL_CHUNK)));
-  return out;
+    chunks.push(labels(sk, list.slice(i, i + LABEL_CHUNK)));
+  return Object.assign({}, ...(await Promise.all(chunks)));
 }
 
 async function profilesOf(sk, r, items) {
@@ -125,7 +143,7 @@ async function profilesOf(sk, r, items) {
       for (let i = 0; i < values.length; i += size) {
         const keys = values.slice(i, i + size);
         const data = await pq
-          .entities(ctx, { kind, keys, limit: keys.length })
+          .entities(ctx, { kind, keys, limit: keys.length, brief: true })
           .catch(() => null);
         for (const row of data?.rows ?? [])
           out[`${entry}:${row.v}`] = {
@@ -168,6 +186,7 @@ const byOf = (by, names) => {
   if (!by) return null;
   if (by === "dashboard") return { type: "dashboard", name: "Dashboard" };
   if (by === "mcp") return { type: "mcp", name: "MCP" };
+  if (by === "agent") return { type: "cap", name: "Review agent" };
   if (by.startsWith("api:"))
     return { type: "api", name: names[by] || "Deleted API key" };
   return { type: "other", name: by };
@@ -178,43 +197,40 @@ export async function keyListEntries(
   id,
   { range = "7d", from, to, search, kind, page = 1, limit = 50 } = {},
 ) {
-  if (!visible(sk, id)) return null;
   if (id === keyFraudListId(sk)) await ensureKeyFraudList(sk);
-  const list = await getList(id);
-  if (!list) return null;
+  const [list, usage] = await Promise.all([getList(id), rulesUsing(sk)]);
+  if (!list || !(list.source || list.project === sk)) return null;
   const r = resolveRange({ range, from, to });
-  const usage = await rulesUsing(sk);
   const counts = {};
   for (const i of list.items) counts[i.kind] = (counts[i.kind] ?? 0) + 1;
-  const accounts = list.items
-    .filter((i) => i.kind === "account")
-    .map((i) => i.value);
-  const names = await allLabels(sk, accounts);
   const needle = search?.trim().toLowerCase();
-  const matching = list.items.filter(
-    (i) =>
-      (!kind || i.kind === kind) &&
-      (!needle ||
-        `${i.value} ${i.note} ${names[i.value] ?? ""}`
+  const ofKind = kind ? list.items.filter((i) => i.kind === kind) : list.items;
+  const found = needle ? await allLabels(sk, accountsIn(ofKind)) : {};
+  const matching = needle
+    ? ofKind.filter((i) =>
+        `${i.value} ${i.note} ${found[i.value] ?? ""}`
           .toLowerCase()
-          .includes(needle)),
-  );
+          .includes(needle),
+      )
+    : ofKind;
   const size = Math.min(Math.max(Number(limit) || 50, 1), PAGE_MAX);
   const current = Math.max(Number(page) || 1, 1);
   const slice = matching.slice((current - 1) * size, current * size);
-  const [profiles, byNames] = await Promise.all([
+  const [profiles, byNames, names] = await Promise.all([
     profilesOf(sk, r, slice),
     addedByNames(slice),
+    labels(sk, accountsIn(slice)),
   ]);
-  const people = [
-    ...new Set(Object.values(profiles).flatMap((p) => p.people ?? [])),
-  ].filter((h) => !names[h]);
-  Object.assign(names, await labels(sk, people));
+  const people = await labels(
+    sk,
+    Object.values(profiles).flatMap((p) => p.people),
+  );
   return {
     id: list.id,
     name: list.name,
     description: list.description,
     created: list.created,
+    project: list.project,
     ...(list.kind && { kind: list.kind }),
     ...(list.source && { source: list.source, refreshed: list.refreshed }),
     ...(list.id === keyBlocklistId(sk) && { blocklist: true }),
@@ -244,8 +260,6 @@ export async function keyListEntries(
         ...(p && { profile: p }),
       };
     }),
-    labels: Object.fromEntries(
-      people.filter((h) => names[h]).map((h) => [h, names[h]]),
-    ),
+    labels: people,
   };
 }

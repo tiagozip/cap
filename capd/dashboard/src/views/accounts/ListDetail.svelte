@@ -1,7 +1,6 @@
 <script>
-import { untrack } from "svelte";
+import { onMount, untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
-import { pawName } from "../../../../src/policy/pawname.js";
 import {
   Button,
   Checkbox,
@@ -12,100 +11,128 @@ import {
   MenuItem,
   MenuSeparator,
   PageHeader,
-  RangePicker,
   Select,
+  Table,
+  Tag,
 } from "../../components/cap/index.js";
+import LoadBar from "../../components/cap/LoadBar.svelte";
 import {
   Pagination,
   PaginationContent,
   PaginationItem,
   PaginationNext,
   PaginationPrevious,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { ago, compact, fullFmt, until } from "../../lib/format.js";
-import { countryName } from "../../lib/geo.js";
+import { nf } from "../../lib/locale.js";
 import { app, go, navigate, pageHref } from "../../lib/state.svelte.js";
-import { confirm, toast, undoable } from "../../lib/ui.svelte.js";
+import { toast, undoable } from "../../lib/ui.svelte.js";
 import { KIND_LABELS } from "../../polish/lists-hooks/entries.js";
+import ChoiceHint from "../protection/ChoiceHint.svelte";
+import ActionBadge from "../rules/ActionBadge.svelte";
 import { ruleDraft } from "../rules/draft.svelte.js";
+import { ACCOUNT_KINDS, rulesOf } from "../rules/list-actions.js";
+import { ACTION_LABELS } from "../rules/rules.js";
+import { createRules } from "../rules/store.svelte.js";
 import AccountListDialog from "./AccountListDialog.svelte";
 import Avatar from "./Avatar.svelte";
+import { ask, forgetAnswers, recall, warm } from "./answers.js";
 import { applyBlocks, openBlock } from "./blocking.svelte.js";
-import EntityHeader from "./entity/EntityHeader.svelte";
-import EntityList from "./entity/EntityList.svelte";
-import EntityRow from "./entity/EntityRow.svelte";
-import StatStrip from "./entity/StatStrip.svelte";
+import { deleteList, refreshDisposable } from "./delete-list.js";
+import { entityHover } from "./entity/hover.svelte.js";
 import ListAddDialog from "./ListAddDialog.svelte";
+import ListChoice from "./ListChoice.svelte";
 import ListEntryDialog from "./ListEntryDialog.svelte";
 import ListFormDialog from "./ListFormDialog.svelte";
+import ListRowMenu from "./ListRowMenu.svelte";
+import { lazy } from "./lazy.js";
 import {
   count,
   ENTRY_NOUNS,
+  entryName,
   HOLDS,
   holdsLabel,
   holdsNoun,
-  ruleEffect,
 } from "./list-kinds.js";
-import { LIST_KINDS, loadEntityLists } from "./lists.svelte.js";
 import {
-  deviceName,
-  RANGES,
-  topScore,
-  userDetail,
-  userName,
-} from "./profile.js";
-import { rangeIn, setAccountRange } from "./range.svelte.js";
-import Section from "./Section.svelte";
+  LIST_KINDS,
+  LIST_RANGE,
+  listPath,
+  refreshEntityLists,
+} from "./lists.svelte.js";
+import { deviceName, topScore, userDetail } from "./profile.js";
 import SelectionBar from "./SelectionBar.svelte";
 import { downloadCsv } from "./selection.js";
+import TopRisk from "./TopRisk.svelte";
 
 const PAGE = 50;
 const sk = app.key.siteKey;
 const id = app.route.id;
-const nf = new Intl.NumberFormat();
-
-let range = $state(rangeIn(RANGES));
-$effect(() => setAccountRange(range));
+const listed = recall(`/keys/${sk}/lists`)?.lists.find(
+  (l) => l.id === id,
+)?.name;
 let query = $state("");
 let search = $state("");
 let kind = $state("");
 let page = $state(1);
-let data = $state(null);
+let data = $state.raw(null);
 let loading = $state(true);
 let error = $state(null);
 let missing = $state(false);
 let adding = $state(false);
 let editingList = $state(false);
 let editing = $state(null);
-let bulk = $state(null);
+let bulk = $state.raw(null);
 let copying = $state(false);
 let busy = $state(false);
-let hits = $state(null);
+let hits = $state.raw({});
 let seq = 0;
+let shownPath = null;
+let early = null;
+let settled = $state("");
+const searching = $derived(loading && search !== settled);
 const selected = new SvelteSet();
 const removing = new SvelteSet();
 
+const pathOf = (at) =>
+  listPath(sk, id, { range: LIST_RANGE, search, kind, page: at });
+
 async function load() {
   const my = ++seq;
+  early = null;
+  const path = pathOf(page);
+  const kept = recall(path);
+  if (kept) {
+    data = kept;
+    shownPath = path;
+  }
   loading = true;
-  const res = await api(
-    "GET",
-    `/keys/${sk}/lists/${encodeURIComponent(id)}${qs({ range, search, kind, page, limit: PAGE })}`,
-  );
+  const res = await ask(path);
   if (my !== seq) return;
   loading = false;
+  settled = search;
   if (!res || res.error) {
     missing = res?.error === "List not found";
     error = res?.error ?? "Couldn't load this list";
+    if (path !== shownPath) data = null;
     return;
   }
   error = null;
+  if (!res.rows.length && page > 1) {
+    page = Math.min(page - 1, Math.max(1, Math.ceil(res.total / PAGE)));
+    return;
+  }
   data = res;
+  shownPath = path;
 }
 
 $effect(() => {
-  range;
   search;
   kind;
   page;
@@ -122,14 +149,22 @@ const onSearch = (value) => {
   typing = setTimeout(() => {
     page = 1;
     search = value.trim();
-  }, 250);
+  }, 150);
 };
 
 const changed = () => {
+  forgetAnswers();
   selected.clear();
   load();
-  loadEntityLists(sk);
+  refreshEntityLists(sk);
 };
+
+const store = createRules(sk, { rulesOnly: true });
+const others = $derived.by(() => {
+  if (!store.ready) return [];
+  const own = new Set(rulesOf(store.rules, id).map((r) => r.id));
+  return (data?.rules ?? []).filter((r) => !own.has(r.id));
+});
 
 const entity = $derived(!!data && !!HOLDS[data.holds]);
 const noun = $derived(holdsNoun(data?.holds));
@@ -137,33 +172,29 @@ const kinds = $derived(
   Object.entries(data?.counts ?? {}).sort((a, b) => b[1] - a[1]),
 );
 const pages = $derived(data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1);
-const rangeInfo = $derived(RANGES.find((r) => r.id === range) ?? RANGES[1]);
 const filtered = $derived(!!search || !!kind);
 const otherKeys = $derived(data?.otherKeys ?? 0);
 
+const openRule = (r) => {
+  ruleDraft.edit = r.id;
+  go(`/keys/${sk}/protection`);
+};
+
 const addRule = () => {
   ruleDraft.rule = {
-    name: `Match ${data.name}`.slice(0, 80),
+    name: data.name.slice(0, 80),
     enabled: true,
     match: "all",
     action: "flag",
     conditions: [
       {
-        field: data.holds === "user" ? "account_list" : "list",
+        field: ACCOUNT_KINDS.has(data.holds) ? "account_list" : "list",
         op: "in_list",
         value: data.id,
       },
     ],
   };
   go(`/keys/${sk}/protection`);
-};
-
-const nameOf = (row) => {
-  if (row.entity === "user") return userName(row.label, row.value);
-  if (row.entity === "device") return pawName(row.value);
-  if (row.kind === "asn") return `AS${row.value}`;
-  if (row.kind === "country") return countryName(row.value) ?? row.value;
-  return row.value;
 };
 
 const href = (row) =>
@@ -175,17 +206,17 @@ const href = (row) =>
         ? pageHref(`/keys/${sk}/ips/${encodeURIComponent(row.value)}`)
         : null;
 
+const typeOf = (row) => {
+  const [one] = ENTRY_NOUNS[row.kind] ?? [KIND_LABELS[row.kind] ?? row.kind];
+  return one.replace(/^./, (c) => c.toUpperCase());
+};
+
 const detailOf = (row) => {
   const l = row.profile?.latest ?? {};
-  if (row.entity === "user")
-    return (
-      userDetail(row.label, row.value) ??
-      (row.label ? "User" : "No email synced")
-    );
-  if (row.entity === "device")
-    return row.profile ? deviceName(row.profile.latest) : null;
+  if (row.entity === "user") return userDetail(row.label, row.value);
+  if (row.entity === "device") return row.profile && deviceName(l);
   if (row.entity === "ip") return l.org || (l.asn ? `AS${l.asn}` : null);
-  return KIND_LABELS[row.kind] ?? row.kind;
+  return null;
 };
 
 const removeRows = (list, name) => {
@@ -202,9 +233,11 @@ const removeRows = (list, name) => {
         `/lists/${encodeURIComponent(id)}/items`,
         { items: list.map(({ kind, value }) => ({ kind, value })) },
       );
+      forgetAnswers();
       if (!res?.success) return res?.error || `Couldn't remove ${name}`;
-      load();
-      loadEntityLists(sk);
+      await load();
+      for (const k of keys) removing.delete(k);
+      refreshEntityLists(sk);
     },
     undo: () => {
       for (const k of keys) removing.delete(k);
@@ -212,53 +245,75 @@ const removeRows = (list, name) => {
   });
 };
 
-const remove = (row) => removeRows([row], nameOf(row));
+const remove = (row) => removeRows([row], entryName(row));
 
 async function clearExpiry(row) {
   const res = await api("PATCH", `/lists/${encodeURIComponent(id)}/items`, {
     items: [{ kind: row.kind, value: row.value, ttl: 0 }],
   });
   if (!res?.updated) {
-    toast(res?.error || `Couldn't change ${nameOf(row)}`, "error");
+    toast(res?.error || `Couldn't change ${entryName(row)}`, "error");
     return;
   }
-  toast(`${nameOf(row)} stays on ${data.name} until you remove it`);
+  toast(`${entryName(row)} stays on ${data.name} until you remove it`);
   load();
 }
 
-async function deleteList() {
-  const ok = await confirm({
-    title: `Delete ${data.name}?`,
-    message: `This removes the list and its ${count(data.count, ["entry", "entries"])} from every key. You can't undo it.`,
-    confirmText: "Delete list",
-    danger: true,
-  });
-  if (!ok) return;
-  const res = await api("DELETE", `/lists/${encodeURIComponent(id)}`);
-  if (!res?.success) {
-    toast(res?.error || "Couldn't delete the list", "error");
-    return;
-  }
-  toast(`Deleted ${data.name}`);
-  loadEntityLists(sk);
-  navigate({ view: "key", siteKey: sk, tab: "lists" });
-}
+const refresh = async () => {
+  busy = true;
+  if (await refreshDisposable()) changed();
+  busy = false;
+};
 
+const leave = () => {
+  forgetAnswers();
+  refreshEntityLists(sk);
+  navigate({ view: "key", siteKey: sk, tab: "lists" });
+};
+
+const deleteThis = async () => {
+  if (
+    !(await deleteList({ ...data, ruled: rulesOf(store.rules, id).length > 0 }))
+  )
+    return;
+  leave();
+};
+
+const loadEditor = lazy(() => import("../lists/ListEditor.svelte"));
+onMount(() => {
+  const idle = setTimeout(() => loadEditor().catch(() => {}), 800);
+  return () => clearTimeout(idle);
+});
+const fetchEarly = () => {
+  if (simple || data.count > 5000 || Date.now() - early?.at < 10_000) return;
+  early = { at: Date.now(), detail: api("GET", `/lists/${id}`) };
+};
 const openBulk = async () => {
-  bulk = (await import("../lists/ListEditor.svelte")).default;
+  try {
+    const Editor = await loadEditor();
+    const fresh = Date.now() - early?.at < 10_000;
+    bulk = { Editor, early: fresh ? early.detail : null };
+    early = null;
+  } catch {
+    toast("Couldn't open the list editor, try again", "error");
+  }
 };
 
 const keyOf = (row) => `${row.kind}:${row.value}`;
-const rows = $derived(
-  (data?.rows ?? []).filter((r) => !removing.has(keyOf(r))),
-);
+const rows = $derived.by(() => {
+  const kept = (data?.rows ?? []).filter((r) => !removing.has(keyOf(r)));
+  if (entity || data?.total > PAGE) return kept;
+  return kept.toSorted((a, b) => (hitOf(b)?.n ?? 0) - (hitOf(a)?.n ?? 0));
+});
 const picked = $derived(rows.filter((r) => selected.has(keyOf(r))));
 const allPicked = $derived(
   rows.length > 0 && rows.every((r) => selected.has(keyOf(r))),
 );
+const mixed = $derived(entity && kinds.length > 1);
+const simple = $derived(entity && !mixed);
 const pickedName = $derived(
   picked.length === 1
-    ? nameOf(picked[0])
+    ? entryName(picked[0])
     : count(picked.length, mixed ? ["entry", "entries"] : noun),
 );
 const pickedTargets = () =>
@@ -304,151 +359,117 @@ const exportPicked = () =>
     ]),
   );
 
-$effect(() => {
-  const r = range;
-  if (!data || entity) return;
-  untrack(() =>
-    api("GET", `/lists/${encodeURIComponent(id)}/hits${qs({ range: r })}`).then(
-      (res) => {
-        if (res?.hits && r === range) hits = res;
-      },
-    ),
-  );
-});
+const UNCOUNTED = new Set(["cidr", "ua", "email_domain"]);
+const countable = $derived(
+  !!data && !entity && kinds.some(([k]) => !UNCOUNTED.has(k)),
+);
 
-const hitOf = (row) => {
-  if (!hits || row.kind === "cidr" || row.kind === "ua") return null;
-  const key =
-    row.kind === "org"
-      ? `org:${String(row.value).toLowerCase()}`
-      : `${row.kind}:${row.value}`;
-  return hits.hits[key] ?? { n: 0, blocked: 0 };
+const asked = new Set();
+const URL_ROOM = 6000;
+
+async function countHits(entries) {
+  const res = await api(
+    "GET",
+    `/lists/${encodeURIComponent(id)}/hits${qs({ range: LIST_RANGE, entries: entries.join("\n") })}`,
+  );
+  if (!res?.hits) {
+    for (const key of entries) asked.delete(key);
+    return;
+  }
+  const found = entries.map((key) => [
+    key,
+    res.hits[key] ??
+      res.hits[key.toLowerCase()] ?? {
+        n: 0,
+        blocked: 0,
+      },
+  ]);
+  hits = { ...hits, ...Object.fromEntries(found) };
+}
+
+const loadHits = () => {
+  let batch = [];
+  let room = URL_ROOM;
+  for (const row of data.rows) {
+    const key = keyOf(row);
+    if (UNCOUNTED.has(row.kind) || asked.has(key)) continue;
+    const size = encodeURIComponent(key).length + 3;
+    if (batch.length && size > room) {
+      countHits(batch);
+      batch = [];
+      room = URL_ROOM;
+    }
+    asked.add(key);
+    batch.push(key);
+    room -= size;
+  }
+  if (batch.length) countHits(batch);
 };
 
-const addedText = (row) =>
-  row.by
-    ? `by ${row.by.name === "Dashboard" ? "the dashboard" : row.by.name}`
-    : "";
+$effect(() => {
+  if (data && countable) untrack(loadHits);
+});
+
+const hitOf = (row) => hits[keyOf(row)] ?? null;
+
+const seen = $derived(entity && rows.some((r) => r.profile));
+const scored = $derived(
+  entity && rows.some((r) => topScore(r.profile?.scores)[1] > 0),
+);
+const noted = $derived(rows.some((r) => r.note));
+const expiring = $derived(rows.some((r) => r.expires));
+
+const addedBy = (row) =>
+  [
+    fullFmt.format(row.added),
+    row.by &&
+      `by ${row.by.name === "Dashboard" ? "the dashboard" : row.by.name}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
 const subOf = (row) =>
   [
-    (entity || kinds.length > 1) && detailOf(row),
+    kinds.length > 1 && typeOf(row),
     row.note,
-    row.added && `added ${ago(row.added)} ${addedText(row)}`.trim(),
+    row.added && `added ${ago(row.added)}`,
     row.expires && `expires in ${until(row.expires)}`,
   ]
     .filter(Boolean)
     .join(", ")
     .replace(/^./, (c) => c.toUpperCase());
 
-const sameEffect = $derived(
-  !!data &&
-    data.rules.length > 1 &&
-    new Set(data.rules.map((r) => ruleEffect(r))).size === 1,
-);
-
-const seenAny = $derived(rows.some((r) => r.profile));
-
-const rawMetaOf = (row) => {
-  if (entity) {
-    const p = row.profile;
-    if (p) return `${count(p.events, ["event", "events"])}, ${ago(p.last)}`;
-    return row.entity && seenAny ? "Not seen" : null;
-  }
-  const h = hitOf(row);
-  if (!h) return hits ? "Not counted" : null;
-  if (!h.n) return null;
-  return `${compact(h.n)} ${h.n === 1 ? "request" : "requests"}${h.blocked ? `, ${compact(h.blocked)} blocked` : ""}`;
+const effectOf = (r) =>
+  `${ACTION_LABELS[r.action] ?? "Matches"}${r.op === "not_in_list" ? " others" : ""}`;
+const add = () => {
+  if (!simple) return openBulk();
+  adding = true;
 };
-
-const metaValues = $derived(rows.map(rawMetaOf));
-const sameMeta = $derived(
-  metaValues.every((v) => v == null) ||
-    (metaValues.length > 1 &&
-      metaValues.every((v) => v != null) &&
-      new Set(metaValues).size === 1),
-);
-const metaOf = (row) => (sameMeta ? null : rawMetaOf(row));
-const mixed = $derived(!entity ? false : kinds.length > 1);
-
-const blurb = $derived(
-  data?.description ||
-    (data?.blocklist ? "Created from this key's IP blocking rules." : ""),
-);
-
-const scored = $derived(
-  entity && rows.some((r) => topScore(r.profile?.scores)[1] > 0),
-);
-
-const totals = $derived(
-  Object.values(hits?.hits ?? {}).reduce(
-    (t, h) => ({ n: t.n + h.n, blocked: t.blocked + h.blocked }),
-    { n: 0, blocked: 0 },
-  ),
-);
-
-const stats = $derived.by(() => {
-  if (!data) return [];
-  const items = [
-    { label: "Holds", value: mixed ? "Mixed" : holdsLabel(data.holds) },
-    {
-      label: "Entries",
-      value: data.count,
-      title: "Live entries, counted across every key",
-    },
-  ];
-  const used = data.rules?.length > 0 || otherKeys > 0;
-  if (!entity && hits && (used || totals.n > 0))
-    items.push(
-      {
-        label: "Requests",
-        value: totals.n,
-        title: `Requests that matched an entry on every key in ${rangeInfo.long}`,
-      },
-      {
-        label: "Blocked by any rule",
-        value: totals.blocked,
-        tone: "text-destructive",
-      },
-    );
-  if (otherKeys > 0)
-    items.push({
-      label: "Other keys using it",
-      value: otherKeys,
-      title: "Other keys with a rule that uses this list",
-    });
-  items.push({
-    label: "Created",
-    value: data.created
-      ? new Date(data.created).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-          year:
-            new Date(data.created).getFullYear() === new Date().getFullYear()
-              ? undefined
-              : "numeric",
-        })
-      : "Unknown",
-    title: data.created ? fullFmt.format(data.created) : undefined,
-  });
-  return items;
-});
+const clearFilters = () => {
+  clearTimeout(typing);
+  query = "";
+  search = "";
+  kind = "";
+  page = 1;
+};
 </script>
 
-<PageHeader title={data?.name ?? "List"} back={{ href: pageHref(`/keys/${sk}/lists`), label: "All lists" }}>
+<PageHeader title={data?.name ?? listed ?? "List"} back={{ href: pageHref(`/keys/${sk}/lists`), label: "All lists" }}>
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onchange={(r) => { range = r; page = 1; }} />
     {#if data}
-      <Button size="md" variant="primary" class="ps-3 max-sm:px-2.5 @max-2xl/header:px-2.5" aria-label={entity ? `Add ${noun[1]}` : "Add entries"} onclick={() => (entity ? (adding = true) : openBulk())}><Icon name="plus" size={14} /><span class="max-sm:sr-only @max-2xl/header:sr-only">{entity ? `Add ${noun[1]}` : "Add entries"}</span></Button>
+      {#if data.source}
+        <Button size="md" title={data.refreshed ? `Updated ${ago(data.refreshed)}` : undefined} disabled={busy} onclick={refresh}>Refresh domains</Button>
+      {:else}<Button size="md" variant="primary" class="ps-3 max-sm:px-2.5 @max-2xl/header:px-2.5" aria-label="Add entries" onpointerenter={fetchEarly} onclick={add}><Icon name="plus" size={14} /><span class="max-sm:sr-only @max-2xl/header:sr-only">Add entries</span></Button>{/if}
       <Menu>
         {#snippet trigger(props)}
           <Button size="md" icon aria-label="More list actions" {...props}><Icon name="more" size={16} /></Button>
         {/snippet}
-        <MenuItem icon="edit" onselect={() => (editingList = true)}>Edit name and description</MenuItem>
-        {#if entity}<MenuItem icon="list" onselect={openBulk}>Paste many entries</MenuItem>{/if}
+        {#if !data.source}<MenuItem icon="edit" onselect={() => (editingList = true)}>Edit name and description</MenuItem>{/if}
+        {#if simple}<MenuItem icon="paste" onselect={openBulk}>Paste many entries</MenuItem>{/if}
+        <MenuItem icon="rules" onselect={addRule}>Create a rule</MenuItem>
         <MenuItem icon="search" href={pageHref(`/keys/${sk}/${entity ? `${data.holds === 'user' ? 'users' : data.holds === 'device' ? 'devices' : 'ips'}?list=${encodeURIComponent(id)}` : 'events'}`)}>{entity ? `Show in ${holdsLabel(data.holds)}` : "Open events"}</MenuItem>
         <MenuSeparator />
-        <MenuItem icon="trash" danger onselect={deleteList}>Delete list</MenuItem>
+        <MenuItem icon="trash" danger onselect={deleteThis}>Delete list</MenuItem>
       </Menu>
     {/if}
   {/snippet}
@@ -461,7 +482,7 @@ const stats = $derived.by(() => {
   <ListFormDialog list={data} onclose={() => (editingList = false)} onsaved={changed} />
 {/if}
 {#if editing && data}
-  <ListEntryDialog list={data} entry={editing} name={nameOf(editing)} onclose={() => (editing = null)} onsaved={load} />
+  <ListEntryDialog list={data} entry={editing} name={entryName(editing)} onclose={() => (editing = null)} onsaved={load} />
 {/if}
 {#if copying && data}
   <AccountListDialog
@@ -473,149 +494,155 @@ const stats = $derived.by(() => {
     onadded={changed}
   />
 {/if}
+<ChoiceHint />
 {#if bulk}
-  {@const Editor = bulk}
-  <Editor {id} onchange={changed} onclose={() => (bulk = null)} />
+  <bulk.Editor {id} early={bulk.early} onchange={(l) => (l ? changed() : leave())} onclose={() => (bulk = null)} />
 {/if}
 
-<div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-16 md:px-8">
-  {#if missing}
+{#if missing}
+  <div class="flex flex-1 items-center justify-center p-6">
     <Empty art="lists" title="This list doesn't exist">
-      Someone may have deleted it, or it belongs to another key.
+      Someone may have deleted it, or it belongs to another project.
       {#snippet action()}<Button size="sm" href={pageHref(`/keys/${sk}/lists`)}>Show all lists</Button>{/snippet}
     </Empty>
-  {:else if error && !data}
+  </div>
+{:else if error && !data}
+  <div class="flex flex-1 items-center justify-center p-6">
     <Empty art="offline" title="Couldn't load this list">
       {error}
       {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
     </Empty>
-  {:else}
-    <header class="flex flex-col gap-4">
-      {#if data}
-        <EntityHeader title={data.name} icon="list" rings={[]} meta={blurb ? about : undefined} />
-        <StatStrip items={stats} />
+  </div>
+{:else if data}
+  <div class="flex min-h-12 flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-4 py-2 text-[13px] md:px-5">
+    {#if data.description && !data.blocklist}<p class="basis-full pt-1 text-pretty text-muted-foreground">{data.description}</p>{/if}
+    {#if data.source}<Tag>Every project</Tag>{/if}
+    <ListChoice list={data} {store} />
+    {#if others.length}
+      <ul class="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2" aria-label="Other rules that use this list">
+        {#each others as r (r.id)}
+          <li class="flex min-w-0 items-center gap-2">
+            <ActionBadge action={r.action}>{effectOf(r)}</ActionBadge>
+            <button type="button" class="cursor-pointer truncate rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" {@attach entityHover("rule", r.id)} onclick={() => openRule(r)}>{r.name}</button>
+            {#if !r.enabled}<span class="shrink-0 text-muted-foreground">Turned off</span>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if data.otherKeys}<span class="text-muted-foreground">Used by {count(data.otherKeys, ["other key", "other keys"])}</span>{/if}
+    {#if data.count}
+      <span class="ms-auto flex items-center gap-2 max-sm:w-full">
+        {#if kinds.length > 1}
+          <Select size="sm" aria-label="Entry type" bind:value={kind} onchange={() => (page = 1)} options={[["", "Every type"], ...kinds.map(([k, n]) => [k, `${(ENTRY_NOUNS[k]?.[1] ?? k).replace(/^./, (c) => c.toUpperCase())}, ${nf.format(n)}`])]} />
+        {/if}
+        <label class="relative block w-52 max-sm:w-auto max-sm:flex-1">
+          <span class="sr-only">Search this list</span>
+          <Input type="search" size="sm" icon="search" placeholder="Search entries" title={data.holds === "user" ? "Matches emails, hashes and reasons" : "Matches values and reasons"} autocomplete="off" data-page-search value={query} oninput={(e) => onSearch(e.currentTarget.value)} />
+          <LoadBar on={searching} />
+        </label>
+      </span>
+    {/if}
+  </div>
+
+  {#if !data.rows.length}
+    <div class="flex flex-1 items-center justify-center p-6">
+      {#if filtered}
+        <Empty art="search" variant="filtered">
+          Nothing on {data.name} matches{search ? ` "${search}"` : " that type"}.
+          {#snippet action()}<Button size="sm" onclick={clearFilters}>Clear filters</Button>{/snippet}
+        </Empty>
       {:else}
-        <div class="h-28 animate-pulse rounded-md bg-muted motion-reduce:animate-none"></div>
+        <Empty art="lists" title="{data.name} is empty">
+          {simple ? `Add ${noun[1]} here, or select them in ${holdsLabel(data.holds)} and use Add to list.` : "Add entries to start matching them in rules."}
+          {#snippet action()}<Button size="sm" onclick={add}>Add entries</Button>{/snippet}
+        </Empty>
       {/if}
-    </header>
-
-    {#if data}
-      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <Section title={entity && !mixed ? holdsLabel(data.holds) : "Entries"} count={filtered ? data.total : null}>
-          {#snippet aside()}
-            <span class="flex items-center gap-2">
-              {#if kinds.length > 1}
-                <Select size="sm" aria-label="Entry kind" bind:value={kind} onchange={() => (page = 1)} options={[["", "Every kind"], ...kinds.map(([k, n]) => [k, `${(ENTRY_NOUNS[k]?.[1] ?? k).replace(/^./, (c) => c.toUpperCase())}, ${nf.format(n)}`])]} />
-              {/if}
-              <label class="block w-48">
-                <span class="sr-only">Search this list</span>
-                <Input type="search" size="sm" icon="search" class="text-sm" placeholder="Search" title={data.holds === "user" ? "Matches emails, hashes and notes" : "Matches values and notes"} autocomplete="off" data-page-search value={query} oninput={(e) => onSearch(e.currentTarget.value)} />
-              </label>
-            </span>
-          {/snippet}
-          {#if !data.rows.length}
-            {#if filtered}
-              <Empty art="search" variant="filtered">
-                Nothing on {data.name} matches{search ? ` "${search}"` : " that kind"}.
-                {#snippet action()}<Button size="sm" onclick={() => { query = ""; search = ""; kind = ""; page = 1; }}>Clear filters</Button>{/snippet}
-              </Empty>
-            {:else}
-              <Empty art="lists" title="{data.name} is empty">
-                {entity ? `Add ${noun[1]} here, or select them in ${holdsLabel(data.holds)} and use Add to list.` : "Add entries to start matching them in rules."}
-                {#snippet action()}<Button size="sm" variant="primary" onclick={() => (entity ? (adding = true) : openBulk())}>{entity ? `Add ${noun[1]}` : "Add entries"}</Button>{/snippet}
-              </Empty>
-            {/if}
-          {:else}
-            <div class="flex flex-col transition-opacity duration-200 {loading ? 'opacity-60' : ''}" aria-busy={loading}>
-              <div class="flex h-8 items-center gap-3 border-b border-border text-xs text-muted-foreground">
-                <Checkbox label="Select every entry on this page" disabled={!rows.length} checked={allPicked} onchange={(on) => { for (const r of rows) { if (on) selected.add(keyOf(r)); else selected.delete(keyOf(r)); } }} />
-                <span class="flex-1">{entity && !mixed ? holdsNoun(data.holds)[0].replace(/^./, (c) => c.toUpperCase()) : "Entry"}</span>
-                {#if !sameMeta}<span title={entity ? `Account events on ${app.key.name} in ${rangeInfo.long}` : `Requests on every key in ${rangeInfo.long}`}>{entity ? "Activity" : "Requests"}</span>{/if}
-                {#if scored}<span class="w-24 text-end">Risk</span>{/if}
-                <span class="w-6" aria-hidden="true"></span>
-              </div>
-              <EntityList size={rows.length}>
-                {#each rows as row (keyOf(row))}
-                  {@const link = href(row)}
-                  {@const name = nameOf(row)}
-                  <EntityRow href={link} primary={name} title={row.entity === "user" ? (row.label ? `${row.label}, ${row.value}` : row.value) : row.value} secondary={subOf(row)} meta={metaOf(row)} scores={scored ? (row.profile?.scores ?? {}) : null}>
-                    {#snippet sub()}
-                      <span class="max-sm:hidden">{subOf(row)}</span>
-                      <span class="block whitespace-normal text-pretty sm:hidden">{subOf(row)}</span>
-                    {/snippet}
-                    {#snippet lead()}
-                      <Checkbox label="Select {name}" checked={selected.has(keyOf(row))} onchange={(on) => { if (on) selected.add(keyOf(row)); else selected.delete(keyOf(row)); }} />
-                      {#if row.entity === "user"}
-                        <Avatar text={row.label} account={row.value} />
-                      {:else if row.entity === "device"}
-                        <span class="grid size-6 shrink-0 place-items-center rounded-md bg-foreground/8 text-muted-foreground" aria-hidden="true"><Icon name="monitor" size={13} /></span>
-                      {/if}
-                    {/snippet}
-                    {#snippet end()}
-                      <Menu width="w-56">
-                        {#snippet trigger(props)}
-                          <button {...props} type="button" class="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" aria-label="Actions for {name}">
-                            <Icon name="more" size={14} />
-                          </button>
-                        {/snippet}
-                        <MenuItem icon="edit" onselect={() => (editing = row)}>Edit note and expiry</MenuItem>
-                        {#if row.expires}<MenuItem icon="clock" onselect={() => clearExpiry(row)}>Keep it until removed</MenuItem>{/if}
-                        {#if link}<MenuItem icon="user" href={link}>Open profile</MenuItem>{/if}
-                        <MenuSeparator />
-                        <MenuItem icon="trash" danger onselect={() => remove(row)}>Remove from list</MenuItem>
-                      </Menu>
-                    {/snippet}
-                  </EntityRow>
-                {/each}
-              </EntityList>
-              {#if data.total > PAGE}
-                <div class="flex items-center gap-3 border-t border-border pt-3 text-[13px]">
-                  <span class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
-                  {#if pages > 1}
-                  <Pagination class="mx-0 w-auto">
-                    <PaginationContent>
-                      <PaginationItem>
-                        <PaginationPrevious disabled={page <= 1 || loading} onclick={() => (page -= 1)} />
-                      </PaginationItem>
-                      <PaginationItem>
-                        <PaginationNext disabled={page >= pages || loading} onclick={() => (page += 1)} />
-                      </PaginationItem>
-                    </PaginationContent>
-                  </Pagination>
-                  {/if}
-                </div>
-              {/if}
-            </div>
+    </div>
+  {:else}
+    <Table flush class="[&_table]:table-fixed [&_td]:h-11! [&_td]:py-1! [&_td:first-child]:border-e-0 [&_td:first-child]:ps-4! [&_td:first-child]:pe-0! [&_th:first-child]:border-e-0 [&_th:first-child]:ps-4! [&_th:first-child]:pe-0! md:[&_td:first-child]:ps-5! md:[&_th:first-child]:ps-5!" aria-busy={loading}>
+      <TableHeader>
+        <TableRow>
+          {#if !data.source}<TableHead class="w-9 md:w-10"><Checkbox label="Select every entry on this page" checked={allPicked} onchange={(on) => { for (const r of rows) { if (on) selected.add(keyOf(r)); else selected.delete(keyOf(r)); } }} /></TableHead>{/if}
+          <TableHead>Entry</TableHead>
+          {#if kinds.length > 1}<TableHead class="w-32 max-lg:hidden">Type</TableHead>{/if}
+          {#if noted}<TableHead class="w-[24%] max-md:hidden">Reason</TableHead>{/if}
+          <TableHead class="w-28 max-md:hidden">Added</TableHead>
+          {#if expiring}<TableHead class="w-28 max-md:hidden">Expires</TableHead>{/if}
+          {#if countable}
+            <TableHead class="w-36 text-end max-sm:w-24" title="Requests on this project's keys in the last 7 days">Requests<span class="max-sm:hidden">{" "}in 7d</span></TableHead>
+            <TableHead class="w-36 text-end max-lg:hidden" title="Requests from the entry that any rule blocked in the last 7 days">Blocked in 7d</TableHead>
           {/if}
-        </Section>
-
-        <aside class="flex min-w-0 flex-col" aria-label="Rules that use this list">
-          <Section title="Rules on {app.key.name}" count={data.rules.length}>
-            {#snippet aside()}
-              <Button size="sm" variant="ghost" onclick={addRule}>Add a rule</Button>
-            {/snippet}
-            {#if sameEffect}
-              <p class="-mt-1 text-[13px] text-muted-foreground">{ruleEffect(data.rules[0]).replace(/^./, (c) => c.toUpperCase())}.</p>
+          {#if seen}<TableHead class="w-32 text-end max-sm:hidden" title="Account events on {app.key.name} in the last 7 days">Events in 7d</TableHead>{/if}
+          {#if scored}<TableHead class="w-32 max-lg:hidden">Risk</TableHead>{/if}
+          {#if !data.source}<TableHead class="w-12"><span class="sr-only">Actions</span></TableHead>{/if}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {#each rows as row (keyOf(row))}
+          {@const link = href(row)}
+          {@const name = entryName(row)}
+          {@const detail = detailOf(row)}
+          {@const h = countable ? hitOf(row) : null}
+          <TableRow data-state={selected.has(keyOf(row)) ? "selected" : undefined}>
+            {#if !data.source}<TableCell><Checkbox label="Select {name}" checked={selected.has(keyOf(row))} onchange={(on) => { if (on) selected.add(keyOf(row)); else selected.delete(keyOf(row)); }} /></TableCell>{/if}
+            <TableCell>
+              <span class="flex min-w-0 items-center gap-2.5" title={link || row.kind === "asn" ? undefined : row.value}>
+                {#if row.entity === "user"}<Avatar text={row.label} account={row.value} />{/if}
+                <span class="flex min-w-0 flex-col">
+                  <span class="flex min-w-0 items-baseline gap-2">
+                    {#if link}
+                      <a href={link} class="truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" {@attach entityHover(row.entity, row.value, { known: { label: row.label, ...row.profile?.latest } })}>{name}</a>
+                    {:else}
+                      <span class="truncate font-medium" {@attach row.kind === "asn" && entityHover("network", row.value)}>{name}</span>
+                    {/if}
+                    {#if detail}<span class="truncate text-[13px] text-muted-foreground max-lg:hidden">{detail}</span>{/if}
+                  </span>
+                  <span class="truncate text-xs text-muted-foreground md:hidden">{subOf(row)}</span>
+                </span>
+              </span>
+            </TableCell>
+            {#if kinds.length > 1}<TableCell class="text-muted-foreground max-lg:hidden">{typeOf(row)}</TableCell>{/if}
+            {#if noted}<TableCell class="truncate max-md:hidden" title={row.note || undefined}>{row.note}</TableCell>{/if}
+            <TableCell class="text-muted-foreground max-md:hidden" title={row.added ? addedBy(row) : undefined}>{row.added ? ago(row.added) : ""}</TableCell>
+            {#if expiring}<TableCell class="text-muted-foreground max-md:hidden" title={row.expires ? fullFmt.format(row.expires) : undefined}>{row.expires ? `in ${until(row.expires)}` : "Never"}</TableCell>{/if}
+            {#if countable}
+              <TableCell class="text-end {h?.n ? '' : 'text-faint-foreground'}" title={h ? nf.format(h.n) : undefined}>{h ? compact(h.n) : UNCOUNTED.has(row.kind) ? "Not counted" : ""}</TableCell>
+              <TableCell class="text-end max-lg:hidden {h?.blocked ? '' : 'text-faint-foreground'}" title={h ? nf.format(h.blocked) : undefined}>{h ? compact(h.blocked) : ""}</TableCell>
             {/if}
-            <EntityList size={data.rules.length} empty="No rule on this key uses it yet." class={sameEffect ? "-mt-2" : ""}>
-              {#each data.rules as r (r.id)}
-                <EntityRow href={pageHref(`/keys/${sk}/protection`)} primary={r.name} title={r.name} secondary={[sameEffect ? "" : ruleEffect(r).replace(/^./, (c) => c.toUpperCase()), r.enabled ? "" : "turned off"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} />
-              {/each}
-            </EntityList>
-          </Section>
-        </aside>
+            {#if seen}<TableCell class="text-end max-sm:hidden {row.profile ? '' : 'text-faint-foreground'}" title={row.profile ? `Last seen ${ago(row.profile.last)}` : undefined}>{compact(row.profile?.events ?? 0)}</TableCell>{/if}
+            {#if scored}<TableCell class="max-lg:hidden"><TopRisk scores={row.profile?.scores ?? {}} /></TableCell>{/if}
+            {#if !data.source}<TableCell class="px-0! text-center">
+              <ListRowMenu {name} {link} onedit={() => (editing = row)} onkeep={row.expires && (() => clearExpiry(row))} onremove={() => remove(row)} />
+            </TableCell>{/if}
+          </TableRow>
+        {/each}
+      </TableBody>
+    </Table>
+    {#if data.total > PAGE}
+      <div class="flex items-center gap-3 border-t border-border px-4 py-3 text-[13px] md:px-5">
+        <span role="status" class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
+        <Pagination class="mx-0 w-auto">
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationPrevious disabled={page <= 1} onpointerenter={() => page > 1 && warm(pathOf(page - 1))} onclick={() => (page -= 1)} />
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationNext disabled={page >= pages} onpointerenter={() => page < pages && warm(pathOf(page + 1))} onclick={() => (page += 1)} />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
       </div>
     {/if}
   {/if}
-</div>
+{:else}
+  <div class="min-h-12 border-b border-border" aria-busy="true"></div>
+{/if}
 
 {#if selected.size && !entity}
-  <div class="sticky bottom-0 flex items-center gap-2 border-t border-border bg-background px-4 py-2 text-[13px] md:px-5" role="region" aria-label="Selected entries">
-    <span class="me-auto font-medium tabular-nums">{pickedName} selected</span>
+  <SelectionBar label="{pickedName} selected" region="Selected entries" onclear={() => selected.clear()}>
     <Button size="sm" variant="danger-ghost" class="ps-2" onclick={removePicked}><Icon name="trash" size={14} />Remove</Button>
     <Button size="sm" variant="ghost" onclick={exportPicked}>Export</Button>
-    <Button size="sm" variant="ghost" onclick={() => selected.clear()}>Clear</Button>
-  </div>
+  </SelectionBar>
 {:else if selected.size}
   <SelectionBar
     label="{pickedName} selected"
@@ -629,10 +656,6 @@ const stats = $derived.by(() => {
     more={removeMenu}
   />
 {/if}
-
-{#snippet about()}
-  <p class="text-[13px] text-pretty text-muted-foreground">{blurb}</p>
-{/snippet}
 
 {#snippet removeMenu()}
   <MenuItem icon="trash" danger onselect={removePicked}>Remove from {data.name}</MenuItem>

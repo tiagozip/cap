@@ -1,5 +1,5 @@
 <script>
-import { tick } from "svelte";
+import { tick, untrack } from "svelte";
 import {
   Button,
   Checkbox,
@@ -10,31 +10,60 @@ import {
   Switch,
   Tag,
 } from "../../components/cap/index.js";
+import { writeClipboard } from "../../components/ui/copy-check/clipboard.js";
 import { CopyCheck } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
 import { app } from "../../lib/state.svelte.js";
+import Swap from "../../polish/settings-c/Swap.svelte";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
-let { onclose } = $props();
+let { open = $bindable(false), oncreated } = $props();
 
-let open = $state(true);
 let name = $state("");
 let access = $state("all");
 let projects = $state([]);
 let readonly = $state(false);
 let error = $state("");
 let invalid = $state("");
+let problem = $state("");
 let busy = $state(false);
 let created = $state(null);
 let copied = $state(false);
 let copyButton = $state(null);
+let warned = $state(false);
+
+$effect(() => {
+  if (!open) {
+    if (untrack(() => created)) oncreated();
+    return;
+  }
+  name = "";
+  access = "all";
+  projects = [];
+  readonly = false;
+  error = "";
+  invalid = "";
+  created = null;
+  copied = false;
+  warned = false;
+});
+
+const setOpen = (next) => {
+  if (!next && created && !copied) {
+    warned = true;
+    copyButton?.focus();
+    return;
+  }
+  open = next;
+};
 
 const copyOrClose = async () => {
   if (copied) {
-    onclose();
+    open = false;
     return;
   }
   try {
-    await navigator.clipboard.writeText(created);
+    await writeClipboard(created);
     copied = true;
   } catch {
     const node = document.getElementById("apikey-value");
@@ -47,13 +76,13 @@ const submit = async (e) => {
   error = "";
   invalid = "";
   if (!name.trim()) {
-    error = "Give this API key a name so you can recognize it later.";
+    problem = "Give this API key a name so you can recognize it later.";
     invalid = "name";
     document.getElementById("apikey-name")?.focus();
     return;
   }
   if (access === "scoped" && !projects.length) {
-    error = "Pick at least one project, or allow all projects.";
+    problem = "Pick at least one project, or allow all projects.";
     invalid = "scope";
     return;
   }
@@ -75,12 +104,12 @@ const submit = async (e) => {
 </script>
 
 <Dialog
-  bind:open
+  bind:open={() => open, setOpen}
   title={created ? "API key created" : "Create API key"}
   guard={!!created}
-  description={created ? "Copy it now. Cap won't show this key again." : "Your scripts send this key to manage Cap without signing in."}
-  {onclose}
+  description={created ? "Copy it now. Cap won't show this key again." : undefined}
 >
+  <Swap key={!!created}>
   {#if created}
     <div class="flex flex-col gap-2">
       <div class="flex min-w-0 items-center gap-2">
@@ -90,18 +119,20 @@ const submit = async (e) => {
       </div>
       <code
         id="apikey-value"
-        class="block rounded-[10px] bg-muted px-3 py-2.5 font-mono text-sm leading-relaxed break-all select-all"
+        oncopy={() => (copied = true)}
+        class="block rounded-lg bg-muted px-3 py-2.5 font-mono text-sm leading-relaxed break-all select-all"
       >{created}</code>
       <span class="sr-only" role="status">{copied ? "API key copied" : ""}</span>
     </div>
   {:else}
-    <form id="apikey-form" class="flex flex-col gap-5" onsubmit={submit} novalidate>
-      <Field label="Name" for="apikey-name" error={invalid === "name" ? error : ""}>
+    <form id="apikey-form" class="flex flex-col gap-5 pb-2" onsubmit={submit} novalidate>
+      <Field label="Name" for="apikey-name" error={invalid === "name" ? problem : ""}>
         <Input
           id="apikey-name"
           placeholder="Deploy script"
           bind:value={name}
           invalid={invalid === "name"}
+          oninput={() => invalid === "name" && (invalid = "")}
           aria-describedby={invalid === "name" ? "apikey-name-error" : undefined}
         />
       </Field>
@@ -116,12 +147,12 @@ const submit = async (e) => {
             ["scoped", "Only some"],
           ]}
         />
+        <Swap key={access}>
         {#if access === "all"}
           <p class="text-sm text-muted-foreground">Includes projects you create later.</p>
-        {/if}
-        {#if access === "scoped"}
+        {:else}
           <div
-            class="mt-1 flex max-h-48 flex-col gap-0.5 overflow-y-auto"
+            class="flex max-h-48 flex-col gap-0.5 overflow-y-auto"
             role="group"
             aria-label="Projects"
             aria-describedby={invalid === "scope" ? "apikey-scope-error" : undefined}
@@ -144,31 +175,33 @@ const submit = async (e) => {
               <p class="text-sm text-muted-foreground">You don't have any projects yet.</p>
             {/each}
           </div>
-          {#if invalid === "scope"}
-            <p id="apikey-scope-error" class="text-sm text-destructive" role="alert">{error}</p>
-          {/if}
+          <Unfold open={invalid === "scope" && !projects.length}>
+            <p id="apikey-scope-error" class="pt-2 text-sm text-destructive" role="alert">{problem}</p>
+          </Unfold>
         {/if}
+        </Swap>
       </div>
       <div class="flex items-start justify-between gap-4">
-        <div class="flex flex-col gap-0.5">
-          <label for="apikey-readonly" class="text-sm font-medium">Read-only</label>
-          <p class="text-sm text-muted-foreground">It can read keys and stats, but can't change anything.</p>
-        </div>
+        <label for="apikey-readonly" class="text-sm font-medium">Read-only</label>
         <Switch id="apikey-readonly" bind:checked={readonly} />
       </div>
-      {#if error && !invalid}
+      <Unfold open={!!error}>
         <p class="text-sm text-destructive" role="alert">{error}</p>
-      {/if}
+      </Unfold>
     </form>
   {/if}
+  </Swap>
   {#snippet footer()}
     {#if created}
+      {#if warned && !copied}
+        <Button variant="ghost" onclick={() => (open = false)}>Close without copying</Button>
+      {/if}
       <Button variant="primary" class="min-w-34 ps-3.5" bind:ref={copyButton} onclick={copyOrClose}>
         <CopyCheck {copied} />
         {copied ? "Done" : "Copy API key"}
       </Button>
     {:else}
-      <Button variant="ghost" onclick={onclose}>Cancel</Button>
+      <Button onclick={() => (open = false)}>Cancel</Button>
       <Button type="submit" variant="primary" form="apikey-form" loading={busy}>Create API key</Button>
     {/if}
   {/snippet}

@@ -24,6 +24,7 @@ if (!redisAvailable) {
   process.env.REDIS_URL = REDIS_URL;
 
   const { capServer, invalidateKeyCache } = await import("../src/cap.js");
+  const { keepsEvents } = await import("../src/events/index.js");
   const { db } = await import("../src/db.js");
   const { generateChallenge: cgChallenge } = await import("capjs-core");
   const { createHash } = await import("node:crypto");
@@ -180,6 +181,7 @@ if (!redisAvailable) {
         }),
       );
       expect(r.status).toBe(403);
+      expect("reference" in (await r.json())).toBe(keepsEvents());
     });
 
     test("accepts valid solutions and returns a redeem token", async () => {

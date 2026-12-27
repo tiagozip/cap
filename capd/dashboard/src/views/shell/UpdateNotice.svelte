@@ -1,13 +1,14 @@
 <script>
-import { cubicOut } from "svelte/easing";
-import { Icon } from "../../components/cap/index.js";
+import { Button, Icon } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { app } from "../../lib/state.svelte.js";
+import { toast } from "../../lib/ui.svelte.js";
 import { pendingSetup } from "../../polish/first-run/setup.svelte.js";
+import { remember } from "../../polish/settings-c/seen.js";
 
-let notices = $state(null);
+const notices = $derived(app.updates?.sidebar === false ? null : app.updates);
+let busy = $state(false);
 let dismissed = $state(null);
-
 let starSeen = $state(true);
 
 try {
@@ -28,8 +29,35 @@ const hideStar = () => {
 };
 
 api("GET", "/settings/updates").then((r) => {
-  if (r && "advisories" in r && r.sidebar !== false) notices = r;
+  if (r && "advisories" in r) app.updates = r;
 });
+
+const unwatched = $derived(
+  notices && !notices.enabled && !notices.pausedUntil && !notices.lockedByEnv,
+);
+const since = $derived.by(() => {
+  if (!notices?.off?.at) return "";
+  const minutes = Math.floor((Date.now() - notices.off.at) / 60_000);
+  const [n, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 1440
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / 1440), "day"];
+  return n ? ` for ${n} ${unit}${n === 1 ? "" : "s"}` : "";
+});
+
+const turnOn = async () => {
+  busy = true;
+  const r = await api("PUT", "/settings/update-check", { enabled: true });
+  busy = false;
+  if (!r?.success) {
+    toast(r?.error || "Couldn't turn checks on", "error");
+    return;
+  }
+  remember("/settings/update-check", r);
+  app.updates = { ...app.updates, enabled: true, pausedUntil: null, off: null };
+};
 
 const advisory = $derived(notices?.advisories?.[0] ?? null);
 const update = $derived(
@@ -40,20 +68,11 @@ const update = $derived(
 const star = $derived(
   !advisory &&
     !update &&
+    !unwatched &&
     !starSeen &&
     app.keys.length > 0 &&
     !pendingSetup(app.key?.siteKey),
 );
-
-const settle = (_node, { out = false } = {}) =>
-  matchMedia("(prefers-reduced-motion: no-preference)").matches
-    ? {
-        duration: out ? 160 : 320,
-        easing: cubicOut,
-        css: (t, u) =>
-          `opacity: ${t}; transform: translateY(${u * (out ? 2 : 6)}px); filter: blur(${u * 4}px)`,
-      }
-    : { duration: 0 };
 
 const dismiss = () => {
   dismissed = update.version;
@@ -63,7 +82,15 @@ const dismiss = () => {
 };
 </script>
 
-{#if advisory}
+{#if unwatched}
+  <div class="mb-2 flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[13px]" role="status">
+    <div>
+      <p class="font-medium text-pretty text-destructive tabular-nums">No security checks{since}</p>
+      {#if notices.off?.by && notices.off.by !== "Dashboard"}<p class="truncate text-muted-foreground">Turned off by {notices.off.by}</p>{/if}
+    </div>
+    <Button size="sm" class="w-full" disabled={busy} onclick={turnOn}>Turn checks on</Button>
+  </div>
+{:else if advisory}
   <div class="mb-2 flex flex-col gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[13px]" role="status">
     <p class="flex items-center gap-1.5 font-medium text-destructive">
       <Icon name="shield" size={14} />
@@ -88,7 +115,7 @@ const dismiss = () => {
 {:else if star}
   <div class="star relative mb-2">
     <a
-      class="flex h-10 w-full items-center gap-2.5 rounded-lg border border-border ps-2.5 pe-9 text-[14px] outline-none transition-[scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] [@media(hover:hover)]:hover:bg-nav-hover"
+      class="trail touch flex h-10 w-full items-center gap-2.5 rounded-lg border border-border ps-2.5 pe-9 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover"
       href="https://github.com/tiagozip/cap"
       target="_blank"
       rel="noopener"

@@ -32,10 +32,6 @@ export async function getPepper() {
   return pepper;
 }
 
-export function resetPepperCache() {
-  pepper = null;
-}
-
 export function normalizeIdentifier(raw) {
   if (typeof raw !== "string") return null;
   const value = raw.normalize("NFKC").trim().toLowerCase();

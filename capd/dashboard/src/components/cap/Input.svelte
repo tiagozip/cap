@@ -34,13 +34,13 @@ const clear = () => {
     bind:value
     {type}
     aria-invalid={invalid || undefined}
-    class="{size === 'sm' ? 'h-8' : 'h-9'} {icon ? 'ps-9' : 'ps-3'} {suffix ? 'pe-10' : clearable ? 'pe-9' : 'pe-3'} {mono ? 'font-mono' : ''} [&::-webkit-search-cancel-button]:hidden"
+    class="{size === 'sm' ? 'h-8' : 'h-9'} {icon ? 'ps-9' : size === 'sm' ? 'ps-2.5' : 'ps-3'} {suffix ? 'pe-10' : clearable ? 'pe-9' : 'pe-3'} {mono ? 'font-mono' : ''} [&::-webkit-search-cancel-button]:hidden"
     {...rest}
   />
   {#if clearable}
     <button
       type="button"
-      class="in-clear absolute end-1.5 z-10 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-foreground/7 [@media(hover:hover)]:hover:text-foreground"
+      class="in-clear absolute end-1.5 z-10 grid size-6 pointer-coarse:end-0 pointer-coarse:size-9 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-foreground/7 [@media(hover:hover)]:hover:text-foreground"
       class:shown={!!value}
       tabindex={value ? 0 : -1}
       aria-hidden={!value}

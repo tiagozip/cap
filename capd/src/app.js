@@ -1,13 +1,15 @@
-import { swagger } from "@elysiajs/swagger";
+import { randomBytes } from "node:crypto";
+import { openapi } from "@elysiajs/openapi";
 import { Elysia } from "elysia";
 import { db } from "#db";
 import { loadIPDB } from "#ipdb";
 import { liveServer, startLive } from "#live";
-import { uuidv7 } from "#platform";
+import { every, uuidv7 } from "#platform";
 import { publicStatic, servePage } from "#static";
 import pkg from "../package.json";
 import { startClusterSweep } from "./account/clusters.js";
 import { privacyRoutes } from "./account/privacy-routes.js";
+import { startReviewAgents } from "./account/review-agent.js";
 import { accountServer } from "./account/routes.js";
 import { assetsServer, startAssets } from "./assets.js";
 import { auditHook } from "./audit.js";
@@ -16,11 +18,13 @@ import { auth } from "./auth.js";
 import { blockRoutes, syncRoutes } from "./blocking-routes.js";
 import { capServer } from "./cap.js";
 import { clusterRoutes } from "./cluster-routes.js";
+import { compressAnswers } from "./compress.js";
 import { connectorRoutes } from "./connector-routes.js";
 import { customSignalRoutes } from "./custom-signal-routes.js";
 import { reportError } from "./error-reports.js";
 import { initEvents } from "./events/index.js";
 import { feedRoutes } from "./feed-routes.js";
+import { withFirstData } from "./first-data.js";
 import { gateEventsServer } from "./gate-events.js";
 import { migrateOldHashes } from "./hash-migration.js";
 import { healthServer } from "./health.js";
@@ -32,8 +36,11 @@ import {
 import { instanceEvents } from "./instance-events.js";
 import { mcpServer } from "./mcp.js";
 import { metricRoutes } from "./metric-routes.js";
+import { noticePage } from "./notice-page.js";
 import { oauthServer } from "./oauth.js";
+import { panelRoutes } from "./panel-routes.js";
 import { startFeeds } from "./policy/feeds.js";
+import { startListMigration } from "./policy/list-migration.js";
 import { startDisposableRefresh } from "./policy/lists.js";
 import { migrateLegacyBlocks } from "./policy/rules.js";
 import { startWebhooks } from "./policy/webhooks.js";
@@ -42,6 +49,10 @@ import { projectRoutes } from "./project-routes.js";
 import { queryRoutes } from "./query-routes.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { endSessionsOnKeyChange, resealStored } from "./reseal.js";
+import {
+  reviewAgentRoutes,
+  reviewWorkerRoutes,
+} from "./review-agent-routes.js";
 import { reviewRoutes } from "./review-routes.js";
 import { server } from "./server.js";
 import { loadServerSettings } from "./server-settings.js";
@@ -68,6 +79,7 @@ export async function startup() {
   await migrateLegacyBlocks().catch((e) =>
     console.warn("[cap] blocklist migration:", e.message),
   );
+  await startListMigration();
   await migrateOldHashes().catch((e) =>
     console.warn("[cap] hash migration:", e.message),
   );
@@ -81,11 +93,13 @@ export async function startup() {
   await startLive();
   startAssets();
   await loadSettingsCaches();
+  every(() => loadSettingsCaches().catch(() => {}), 10_000);
   await applySettingsFile();
   loadIPDB().catch((e) => console.warn("[cap] IP DB load:", e.message));
   startUpdateCheck();
   startFeeds();
   startClusterSweep();
+  startReviewAgents();
   startDisposableRefresh();
 }
 
@@ -97,6 +111,7 @@ export async function loadSettingsCaches() {
     loadFiltering(),
     loadLoginBackground(),
   ]);
+  await loadServerSettings();
 }
 
 const loginBackgroundServer = new Elysia({ name: "cap-login-background" })
@@ -136,10 +151,27 @@ const loginBackgroundServer = new Elysia({ name: "cap-login-background" })
   });
 
 export function createApp(options = {}, { docs = true } = {}) {
-  const dashboardPage = async ({ cookie, set, path }) => {
+  const dashboardPage = async ({ cookie, set, path, request, server: srv }) => {
     const base = "../".repeat(path.split("/").length - 2) || "./";
-    if (cookie.cap_authed?.value === "yes")
-      return servePage("index.html", set, undefined, base);
+    if (cookie.cap_authed?.value === "yes") {
+      const nonce = randomBytes(16).toString("base64");
+      const html = await servePage(
+        "index.html",
+        set,
+        undefined,
+        base,
+        nonce,
+        path,
+      );
+      return withFirstData(html, {
+        app,
+        request,
+        server: srv,
+        cookie,
+        set,
+        nonce,
+      });
+    }
     await loadLoginBackground().catch(() => {});
     const loginBackground = publicLoginBackground();
     return servePage(
@@ -158,18 +190,27 @@ export function createApp(options = {}, { docs = true } = {}) {
   const app = new Elysia(options);
   if (docs)
     app.use(
-      swagger({
-        scalarVersion: "1.86.2",
-        scalarConfig: {
+      openapi({
+        path: "/swagger",
+        scalar: {
+          version: "1.89.0",
+          showDeveloperTools: "never",
+          agent: { disabled: true },
+          hideClientButton: true,
+          hideOpenInAiLinks: true,
           customCss: `.section-header-wrapper .section-header.tight { margin-top: 10px; }`,
         },
-        exclude: [
-          "/",
-          "/auth/login",
-          "/share",
-          "/login-background",
-          "/login-background.json",
-        ],
+        exclude: {
+          paths: [
+            "/",
+            "/auth/login",
+            "/share",
+            "/login-background",
+            "/login-background.json",
+            "/server/live",
+            /\/\*$/,
+          ],
+        },
         documentation: {
           tags: [
             {
@@ -213,7 +254,7 @@ export function createApp(options = {}, { docs = true } = {}) {
             {
               name: "Lists",
               description:
-                "Instance-wide lists of IPs, ranges, networks, countries, user agents and visitors that rules can reference",
+                "A project's lists of IPs, ranges, networks, countries, user agents, visitors and accounts that its rules can reference",
             },
             {
               name: "Webhooks",
@@ -244,7 +285,7 @@ export function createApp(options = {}, { docs = true } = {}) {
     .onBeforeHandle(({ set }) => {
       set.headers["X-Powered-By"] = "capd";
     })
-    .onError(({ error, code }) => {
+    .onError(({ error, code, request, set, path }) => {
       const serializeError = (err) =>
         err instanceof Error
           ? {
@@ -259,6 +300,20 @@ export function createApp(options = {}, { docs = true } = {}) {
       if (error?.status === 503)
         return { success: false, error: error.message };
 
+      if (
+        code === "NOT_FOUND" &&
+        request.method === "GET" &&
+        request.headers.get("sec-fetch-dest") === "document"
+      ) {
+        set.status = 404;
+        return noticePage(set, {
+          title: "This page doesn't exist",
+          text: "The address may be incomplete.",
+          path,
+          home: true,
+        });
+      }
+
       if (["VALIDATION", "NOT_FOUND"].includes(code)) {
         return {
           success: false,
@@ -269,6 +324,15 @@ export function createApp(options = {}, { docs = true } = {}) {
               message: e.summary ?? e.message,
             })),
           }),
+        };
+      }
+
+      if (error?.message === "ValueClone: Unable to clone value") {
+        set.status = 400;
+        return {
+          success: false,
+          error: "VALIDATION",
+          detail: [{ path: "/", message: "Send a JSON object as the body" }],
         };
       }
 
@@ -311,6 +375,7 @@ export function createApp(options = {}, { docs = true } = {}) {
       set.headers["access-control-max-age"] = "600";
       return new Response(null, { status: 204, headers: set.headers });
     })
+    .use(compressAnswers)
     .use(publicStatic)
     .use(healthServer)
     .use(loginBackgroundServer)
@@ -338,10 +403,13 @@ export function createApp(options = {}, { docs = true } = {}) {
     .use(metricRoutes)
     .use(blockRoutes)
     .use(clusterRoutes)
+    .use(reviewAgentRoutes)
+    .use(reviewWorkerRoutes)
     .use(reviewRoutes)
     .use(queryRoutes)
     .use(customSignalRoutes)
     .use(connectorRoutes)
+    .use(panelRoutes)
     .use(feedRoutes)
     .use(shareServer)
     .use(assetsServer)

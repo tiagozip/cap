@@ -12,16 +12,13 @@ let {
   sideOffset = 8,
   collisionPadding = 12,
   arrow = true,
-  portalProps,
-  ref = $bindable(null),
   children,
   ...rest
 } = $props();
 </script>
 
-<Popover.Portal {...portalProps}>
+<Popover.Portal>
   <Popover.Content
-    bind:ref
     {align}
     {alignOffset}
     {side}
@@ -29,8 +26,9 @@ let {
     {collisionPadding}
     arrowPadding={14}
     data-slot="popover-content"
+    data-popup
     class={cn(
-      "z-50 flex w-72 flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground outline-hidden",
+      "z-50 flex w-72 flex-col gap-3 rounded-xl bg-popover p-3 text-sm text-popover-foreground outline-none",
       className,
     )}
     {...rest}

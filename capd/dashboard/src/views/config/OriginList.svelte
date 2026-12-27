@@ -24,5 +24,5 @@ $effect.pre(() => {
     duplicateMessage="That website is already on the list."
     onchange={() => (bad = {})}
   />
-  <p id="{id}-hint" class="text-xs text-pretty text-muted-foreground">*.example.com allows every subdomain. app*.example.com allows app1, app-eu and so on.</p>
+  <p id="{id}-hint" class="text-xs text-pretty text-muted-foreground">Use * as a wildcard, like *.example.com or app*.example.com.</p>
 </div>

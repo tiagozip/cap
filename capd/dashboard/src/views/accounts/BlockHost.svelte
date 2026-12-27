@@ -1,15 +1,43 @@
 <script>
-import { untrack } from "svelte";
+import { onMount, untrack } from "svelte";
+import { toast } from "../../components/ui/toast.svelte.js";
 import { app } from "../../lib/state.svelte.js";
-import { blocker } from "./blocking.svelte.js";
+import { blocker, openBlock } from "./blocking.svelte.js";
+import { lazy } from "./lazy.js";
+
+const loadDialog = lazy(() => import("./BlockDialog.svelte"));
 
 let View = $state(null);
 
+onMount(() => {
+  const idle = setTimeout(
+    () =>
+      loadDialog()
+        .then((dialog) => {
+          View = dialog;
+        })
+        .catch(() => {}),
+    800,
+  );
+  return () => clearTimeout(idle);
+});
+
 $effect(() => {
-  if (!blocker.request || View) return;
-  import("./BlockDialog.svelte").then((m) => {
-    View = m.default;
-  });
+  const { request } = blocker;
+  if (!request || View) return;
+  loadDialog()
+    .then((dialog) => {
+      View = dialog;
+    })
+    .catch(() => {
+      if (blocker.request !== request) return;
+      blocker.request = null;
+      toast.error("Couldn't open the block dialog", {
+        id: "block-dialog",
+        lifetime: 12_000,
+        action: { label: "Try again", run: () => openBlock(request) },
+      });
+    });
 });
 
 $effect(() => {

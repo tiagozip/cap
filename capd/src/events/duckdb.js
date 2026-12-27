@@ -12,11 +12,16 @@ const dialect = {
   flagHas: (p) => `list_contains(flags, ${p})`,
   flagged: "len(flags) > 0",
   explodeSelect: "events.fv",
-  explode: (where, keep) =>
-    `(SELECT *, unnest(${keep ? `list_filter(flags, lambda x: ${keep("x")})` : "flags"}) AS fv FROM events ${where}) AS events`,
+  explode: (where, keep) => {
+    const each = `SELECT *, unnest(flags) AS fv FROM events ${where ? `${where} AND` : "WHERE"} len(flags) > 0`;
+    return keep
+      ? `(SELECT * FROM (${each}) AS each WHERE ${keep("fv")}) AS events`
+      : `(${each}) AS events`;
+  },
   startsWith: (col, p) => `starts_with(${col}, ${p})`,
   greatest: (xs) => `greatest(${xs.join(", ")})`,
   final: "",
+  once: "MATERIALIZED",
 };
 
 const TYPES = {
@@ -27,6 +32,32 @@ const TYPES = {
   array: "VARCHAR[] NOT NULL DEFAULT []",
 };
 const FLAGS = LIST(VARCHAR);
+const READS_AT_ONCE = 4;
+const TOP_ROWS = 1000;
+
+const createSlots = (total) => {
+  let free = total;
+  const waiting = [];
+  const pump = () => {
+    while (waiting.length && waiting[0].size <= free) {
+      const { size, start } = waiting.shift();
+      free -= size;
+      start();
+    }
+  };
+  return async (size, fn) => {
+    await new Promise((start) => {
+      waiting.push({ size, start });
+      pump();
+    });
+    try {
+      return await fn();
+    } finally {
+      free += size;
+      pump();
+    }
+  };
+};
 
 const toJs = (v) =>
   typeof v === "bigint" ? Number(v) : Array.isArray(v) ? v.map(toJs) : v;
@@ -48,20 +79,42 @@ export async function createDuckdbStore({
     autoinstall_known_extensions: "false",
     autoload_known_extensions: "false",
     enable_external_access: "false",
+    storage_compatibility_version: "v1.4.0",
+    late_materialization_max_rows: String(TOP_ROWS),
   });
   const writer = await instance.connect();
+  const slots = createSlots(READS_AT_ONCE);
+  const outOfMemory = (err) =>
+    /out of memory|(failed to|could not) (pin|allocate)/i.test(err?.message);
+  const aloneIfFull = (fn) => (err) => {
+    if (!outOfMemory(err)) throw err;
+    return slots(READS_AT_ONCE, fn);
+  };
   let writes = Promise.resolve();
   const serial = (fn) => {
-    const run = writes.then(fn);
+    const run = writes.then(() => fn().catch(aloneIfFull(fn)));
     writes = run.catch(() => {});
     return run;
   };
-  const read = async (fn) => {
-    const conn = await instance.connect();
+  const idle = [];
+  const connected = async (fn) => {
+    const conn = idle.pop() ?? (await instance.connect());
     try {
-      return await fn(conn);
+      const out = await fn(conn);
+      idle.push(conn);
+      return out;
     } catch (err) {
-      if (!/out of memory/i.test(err?.message)) throw err;
+      conn.closeSync();
+      throw err;
+    }
+  };
+  const read = async (fn) => {
+    try {
+      return await slots(1, () => connected(fn)).catch(
+        aloneIfFull(() => connected(fn)),
+      );
+    } catch (err) {
+      if (!outOfMemory(err)) throw err;
       throw Object.assign(
         new Error(
           "This query needs more memory than Cap has. Pick a shorter range.",
@@ -69,8 +122,6 @@ export async function createDuckdbStore({
         ),
         { status: 503 },
       );
-    } finally {
-      conn.closeSync();
     }
   };
 
@@ -96,21 +147,28 @@ export async function createDuckdbStore({
     PRIMARY KEY (site_key, hour)
   )`);
 
+  const changed = async (sql, params) =>
+    Number((await writer.run(sql, params)).rowsChanged);
+
+  let appender = null;
   const append = async (rows) => {
-    const appender = await writer.createAppender("events");
+    const open = appender ?? (await writer.createAppender("events"));
+    appender = null;
     for (const row of rows) {
       for (const [name, kind] of COLUMNS) {
         const v = row[name];
-        if (kind === "string") appender.appendVarchar(v);
-        else if (kind === "int") appender.appendBigInt(BigInt(v));
-        else if (v == null && kind !== "array") appender.appendNull();
-        else if (kind === "nint") appender.appendBigInt(BigInt(v));
-        else if (kind === "nfloat") appender.appendDouble(v);
-        else appender.appendList(listValue(v), FLAGS);
+        if (kind === "string") open.appendVarchar(v);
+        else if (kind === "int") open.appendBigInt(BigInt(v));
+        else if (v == null && kind !== "array") open.appendNull();
+        else if (kind === "nint") open.appendBigInt(BigInt(v));
+        else if (kind === "nfloat") open.appendDouble(v);
+        else if (!v.length) open.appendDefault();
+        else open.appendList(listValue(v), FLAGS);
       }
-      appender.endRow();
+      open.endRow();
     }
-    appender.closeSync();
+    open.flushSync();
+    appender = open;
   };
 
   const upsertRollups = async (rows) => {
@@ -183,58 +241,50 @@ export async function createDuckdbStore({
     },
     deleteSite(siteKey) {
       return serial(async () => {
-        await writer.run("DELETE FROM events WHERE site_key = $s", {
-          s: siteKey,
-        });
-        await writer.run("DELETE FROM rollup WHERE site_key = $s", {
-          s: siteKey,
-        });
+        const params = { s: siteKey };
+        await writer.run("DELETE FROM events WHERE site_key = $s", params);
+        await writer.run("DELETE FROM rollup WHERE site_key = $s", params);
       });
     },
     prune(retentionDays) {
       return serial(async () => {
-        const cutoff = BigInt(Date.now() - retentionDays * 86_400_000);
-        const result = await writer.run("DELETE FROM events WHERE ts < $t", {
-          t: cutoff,
+        const changes = await changed("DELETE FROM events WHERE ts < $t", {
+          t: BigInt(Date.now() - retentionDays * 86_400_000),
         });
-        const changes = Number(result.rowsChanged);
         if (changes > 50_000) await writer.run("CHECKPOINT");
         return changes;
       });
     },
     async setRetention() {},
     replaceIps(pairs, from, to) {
-      return serial(async () => {
+      return serial(() => {
         const params = { f: BigInt(from), t: BigInt(to) };
         const values = pairs.map(([a, b], i) => {
           params[`a${i}`] = a;
           params[`b${i}`] = b;
           return `($a${i}, $b${i})`;
         });
-        const result = await writer.run(
+        return changed(
           `UPDATE events SET ip = m.b FROM (VALUES ${values.join(", ")}) AS m(a, b) WHERE events.ip = m.a AND ts >= $f AND ts < $t`,
           params,
         );
-        return Number(result.rowsChanged);
       });
     },
     deleteAccounts(siteKey) {
-      return serial(async () => {
-        const result = await writer.run(
+      return serial(() =>
+        changed(
           "DELETE FROM events WHERE site_key = $s AND coalesce(account, '') <> ''",
           { s: siteKey },
-        );
-        return Number(result.rowsChanged);
-      });
+        ),
+      );
     },
     deleteAccount(siteKey, account) {
-      return serial(async () => {
-        const result = await writer.run(
-          "DELETE FROM events WHERE site_key = $s AND account = $a",
-          { s: siteKey, a: account },
-        );
-        return Number(result.rowsChanged);
-      });
+      return serial(() =>
+        changed("DELETE FROM events WHERE site_key = $s AND account = $a", {
+          s: siteKey,
+          a: account,
+        }),
+      );
     },
     async info() {
       const result = await read((conn) =>
@@ -248,11 +298,16 @@ export async function createDuckdbStore({
       };
     },
     async ping() {
-      await read((conn) => conn.run("SELECT 1"));
+      await connected((conn) => conn.run("SELECT 1"));
       return true;
     },
     async close() {
-      await serial(() => writer.run("CHECKPOINT")).catch(() => {});
+      await serial(async () => {
+        appender?.closeSync();
+        appender = null;
+        await writer.run("CHECKPOINT");
+      }).catch(() => {});
+      for (const conn of idle.splice(0)) conn.closeSync();
       writer.closeSync();
       instance.closeSync();
     },

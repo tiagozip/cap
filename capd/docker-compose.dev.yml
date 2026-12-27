@@ -37,7 +37,7 @@ services:
     image: valkey/valkey:9-alpine
     ports:
       - "127.0.0.1:6379:6379"
-    command: valkey-server --save 60 1 --loglevel notice --maxmemory-policy noeviction
+    command: valkey-server --save 60 1 --loglevel notice --maxmemory-policy noeviction --hash-max-listpack-value 128
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -46,7 +46,7 @@ services:
     restart: unless-stopped
 
   clickhouse:
-    image: clickhouse/clickhouse-server:25.8-alpine
+    image: clickhouse/clickhouse-server:26.8-alpine
     profiles: ["clickhouse"]
     environment:
       ADMIN_KEY: test_admin_key_local_dev

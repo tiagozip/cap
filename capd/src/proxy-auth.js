@@ -81,7 +81,3 @@ export async function rotateProxySecret() {
   await store({ ...current, secretHash: tokenId(secret) });
   return secret;
 }
-
-export const resetProxyAuthCache = () => {
-  cached = null;
-};

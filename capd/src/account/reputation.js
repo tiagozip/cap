@@ -4,6 +4,7 @@ import { isPrivateAddress, unmapIpv4 } from "../policy/address.js";
 
 const HOUR = 3_600_000;
 const TTL = 3 * 3600;
+const EXACT_MAX = 16;
 const LOOKUP_MS = 50;
 
 const LIMITS = {
@@ -53,6 +54,19 @@ const unknownKey = (sk, kind, value, hour) =>
 const successKey = (sk, kind, value, hour) =>
   `reps:${sk}:${kind}:${value}:${hour}`;
 
+const isFirst = async (k, s, account) => {
+  const id = Buffer.from(account.slice(0, 16), "hex").toString("base64url");
+  const [seen, attempts] = await db.send("HMGET", [k, id, "a"]);
+  if (seen != null) return false;
+  if ((Number(attempts) || 0) < EXACT_MAX)
+    return Number(await db.send("HSETNX", [k, id, ""])) === 1;
+  const [added] = await Promise.all([
+    db.send("PFADD", [s, account]),
+    db.send("EXPIRE", [s, String(TTL)]),
+  ]);
+  return Number(added) === 1;
+};
+
 export async function noteNetworkOutcome(
   sk,
   ctx,
@@ -69,12 +83,9 @@ export async function noteNetworkOutcome(
       return [
         failed || !account
           ? db.send("HINCRBY", [k, "a", "1"])
-          : db
-              .send("PFADD", [s, account])
-              .then(
-                (added) => Number(added) && db.send("HINCRBY", [k, "a", "1"]),
-              ),
-        !failed && account && db.send("EXPIRE", [s, String(TTL)]),
+          : isFirst(k, s, account).then(
+              (first) => first && db.send("HINCRBY", [k, "a", "1"]),
+            ),
         failed && db.send("HINCRBY", [k, "f", "1"]),
         db.send("EXPIRE", [k, String(TTL)]),
         failed && unknown && db.send("PFADD", [u, unknown]),
@@ -89,20 +100,30 @@ const sliding = (cur, prev, now) => {
   return (Number(cur) || 0) + (Number(prev) || 0) * (1 - elapsed);
 };
 
-export async function networkStats(sk, ctx, now = Date.now()) {
+export async function networkStats(
+  sk,
+  ctx,
+  now = Date.now(),
+  { unknown = true } = {},
+) {
   const hour = Math.floor(now / HOUR);
   const nets = networksOf(ctx);
+  const read = async (kind, value, at) => {
+    const row = await db.send("HMGET", [key(sk, kind, value, at), "a", "f"]);
+    const seen =
+      unknown && Number(row?.[1]) > 0
+        ? await db.send("PFCOUNT", [unknownKey(sk, kind, value, at)])
+        : 0;
+    return [row, seen];
+  };
   const rows = await Promise.all(
-    nets.flatMap(([kind, value]) => [
-      db.send("HMGET", [key(sk, kind, value, hour), "a", "f"]),
-      db.send("HMGET", [key(sk, kind, value, hour - 1), "a", "f"]),
-      db.send("PFCOUNT", [unknownKey(sk, kind, value, hour)]),
-      db.send("PFCOUNT", [unknownKey(sk, kind, value, hour - 1)]),
-    ]),
+    nets.map(([kind, value]) =>
+      Promise.all([read(kind, value, hour), read(kind, value, hour - 1)]),
+    ),
   );
   return Object.fromEntries(
     nets.map(([kind], i) => {
-      const [cur, prev, unow, uprev] = rows.slice(i * 4, i * 4 + 4);
+      const [[cur, unow], [prev, uprev]] = rows[i];
       return [
         kind,
         {
@@ -166,7 +187,7 @@ export async function networkPressure(sk, ctx, kinds, maxFactor, now) {
   const at = now ?? Date.now();
   let timer;
   const stats = await Promise.race([
-    networkStats(sk, ctx, at).catch(() => null),
+    networkStats(sk, ctx, at, { unknown: false }).catch(() => null),
     new Promise((resolve) => {
       timer = setTimeout(() => resolve(null), LOOKUP_MS);
     }),

@@ -86,6 +86,17 @@ if (!redisAvailable) {
     rmSync(`${path}.wal`, { force: true });
   });
 
+  test("a list where the api wants an object answers 400", async () => {
+    const res = await send(
+      "POST",
+      `/server/keys/${siteKey}/explore`,
+      [],
+      admin,
+    );
+    expect(res.status).toBe(400);
+    expect(res.json.detail[0].message).toBe("Send a JSON object as the body");
+  });
+
   describe("duckdb out of memory", () => {
     test("the store rejects with a 503 error", async () => {
       await store.query("SET memory_limit = '4MB'");

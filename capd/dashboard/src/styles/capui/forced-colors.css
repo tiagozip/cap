@@ -1,0 +1,98 @@
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+
+  [data-highlighted],
+  [role="option"][aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .t-toggle {
+    border-color: ButtonText;
+  }
+
+  .t-toggle[data-on="true"] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
+  .t-toggle-thumb {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
+
+  .t-toggle[data-on="true"] .t-toggle-thumb {
+    background-color: HighlightText;
+  }
+
+  .t-toggle:disabled {
+    border-color: GrayText;
+    opacity: 1;
+  }
+
+  .t-check:is([aria-checked="true"], [aria-checked="mixed"]) {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  .t-check [data-slot="checkbox-indicator"] {
+    color: HighlightText;
+  }
+
+  [data-slot="slider-track"] {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    background-color: Canvas;
+  }
+
+  [data-slot="slider-range"] {
+    background-color: Highlight;
+  }
+
+  .slider-thumb {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background-color: ButtonFace;
+  }
+
+  .sliding-tab-face,
+  [data-slot="sliding-tabs-indicator"] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  [data-slot="sliding-tabs-item"][data-current] {
+    forced-color-adjust: none;
+    color: HighlightText;
+  }
+
+  [data-slot="sliding-tabs-item"][data-current][data-underline] {
+    color: CanvasText;
+  }
+
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  [data-slot="dialog-content"],
+  [data-slot="sheet-content"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="hover-card-content"],
+  [data-slot="tooltip-content"] {
+    outline: 1px solid CanvasText;
+  }
+
+  .swatch,
+  [style*="background"]:empty,
+  [class*="bg-(--chart"] {
+    forced-color-adjust: none;
+  }
+}

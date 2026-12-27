@@ -172,6 +172,13 @@ if (!redisAvailable) {
   });
 
   describe("signal detail", () => {
+    test("names that aren't signals answer 404", async () => {
+      for (const name of ["__proto__", "constructor", "nope"])
+        expect((await call(`/keys/${siteKey}/signals/${name}`)).status).toBe(
+          404,
+        );
+    });
+
     test("counts, scores and the people it fired for", async () => {
       const r = await call(`/keys/${siteKey}/signals/datacenter_ip`);
       expect(r.status).toBe(200);

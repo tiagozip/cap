@@ -62,7 +62,7 @@ const card = $derived.by(() => {
   <p class="mt-1.5 text-muted-foreground">{card.before ? `No events now, ${compact(card.before)} in the previous period` : "No events in this period"}</p>
 {:else}
   <div class="mt-2 flex items-baseline gap-1">
-    <span class="text-base leading-none font-medium tabular-nums">{compact(card.n)}</span>
+    <span class="font-medium tabular-nums">{compact(card.n)}</span>
     <span class="text-muted-foreground">events</span>
     <span class="ms-auto text-muted-foreground tabular-nums">{pct(card.share)} of all</span>
   </div>

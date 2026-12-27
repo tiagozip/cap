@@ -2,13 +2,18 @@
 import Icon from "../Icon.svelte";
 
 const { id, size = 16, class: className = "" } = $props();
-const uid = $props.id();
 
-const svgs = import.meta.glob("../../assets/agents/*.svg", {
-  eager: true,
-  query: "?raw",
-  import: "default",
-});
+const svgs = import.meta.glob(
+  [
+    "../../assets/agents/*.svg",
+    "!../../assets/agents/{antigravity,brave,gemini,meta,monica,nova,puppeteer}.svg",
+  ],
+  { eager: true, query: "?raw", import: "default" },
+);
+const drawings = import.meta.glob(
+  "../../assets/agents/{antigravity,brave,gemini,meta,monica,nova,puppeteer}.svg",
+  { eager: true, import: "default" },
+);
 const pngs = import.meta.glob("../../assets/agents/*.png", {
   eager: true,
   import: "default",
@@ -59,17 +64,15 @@ const TILES = new Set([
 ]);
 
 const name = $derived(BRANDS[id] ?? id);
-const svg = $derived(
-  svgs[`../../assets/agents/${name}.svg`]?.replace(
-    /(id="|url\(#)([^")]+)/g,
-    `$1$2-${uid}`,
-  ),
-);
+const svg = $derived(svgs[`../../assets/agents/${name}.svg`]);
+const drawing = $derived(drawings[`../../assets/agents/${name}.svg`]);
 const png = $derived(pngs[`../../assets/agents/${name}.png`]);
 </script>
 
 {#if svg}
   <span class="inline-flex shrink-0 [&>svg]:size-full {className}" style:width="{size}px" style:height="{size}px" aria-hidden="true">{@html svg}</span>
+{:else if drawing}
+  <img src={drawing} alt="" class="shrink-0 {className}" style:width="{size}px" style:height="{size}px" />
 {:else if png}
   <img src={png} alt="" width={size} height={size} class={["shrink-0", ROUND.has(name) ? "rounded-full" : "rounded-[4px]", MONO.has(name) && "dark:invert", TILES.has(name) && "outline -outline-offset-1 outline-black/8 dark:outline-white/12", className]} />
 {:else}

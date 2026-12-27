@@ -148,7 +148,7 @@ const COVERS = {
   dormant_new_network: ["new_isp"],
 };
 
-const covered = (names, weighted) => {
+export const covered = (names, weighted) => {
   const out = new Set();
   for (const n of names) {
     if (!weighted(n)) continue;
@@ -290,6 +290,19 @@ export function riskScores(
     ato: proof ? Math.round(raw * PROOF_DISCOUNT) : raw,
     abuse: Math.round((1 - abuse) * 100),
   };
+}
+
+export function splitScore(weights, limit = 100) {
+  const left = (list) => list.reduce((k, w) => k * (1 - w / 100), 1);
+  const raw = Math.round((1 - left(weights)) * 100);
+  const scale = raw > limit ? limit / raw : 1;
+  let before = 0;
+  return weights.map((_, i) => {
+    const now = Math.round((1 - left(weights.slice(0, i + 1))) * 100 * scale);
+    const points = now - before;
+    before = now;
+    return points;
+  });
 }
 
 const SOLVE_BOT_DEFAULTS = { fast_solve: 30, agent: 60, verified_agent: 30 };

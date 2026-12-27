@@ -1,4 +1,5 @@
 import { db, hgetall } from "#db";
+import { ownStore } from "./account/scope.js";
 import { opensWithCurrentKey, resealSecret, sealSecret } from "./secret-box.js";
 
 const resealItems = async (key, scope) => {
@@ -18,6 +19,38 @@ const resealItems = async (key, scope) => {
   });
   if (changed) await db.set(key, JSON.stringify(next));
   return changed;
+};
+
+const resealHash = async (key, scope, field) => {
+  let changed = 0;
+  for (const [id, raw] of Object.entries((await hgetall(key)) ?? {})) {
+    let item;
+    try {
+      item = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    const sealed = resealSecret(scope, item?.[field]);
+    if (!sealed) continue;
+    await db.send("HSET", [
+      key,
+      id,
+      JSON.stringify({ ...item, [field]: sealed }),
+    ]);
+    changed++;
+  }
+  return changed;
+};
+
+const resealAgent = async (scope) => {
+  const raw = await db.get(`ragent:${scope}`);
+  const sealed = raw && resealSecret(scope, JSON.parse(raw).sealed);
+  if (!sealed) return 0;
+  await db.set(
+    `ragent:${scope}`,
+    JSON.stringify({ ...JSON.parse(raw), sealed }),
+  );
+  return 1;
 };
 
 export async function endSessionsOnKeyChange() {
@@ -42,7 +75,14 @@ export async function endSessionsOnKeyChange() {
 export async function resealStored() {
   if (!process.env.ADMIN_KEY_PREVIOUS) return;
   let changed = 0;
-  for (const scope of ["@instance", ...(await db.smembers("keys"))]) {
+  const projects = await db.smembers("projects");
+  const scopes = new Set([
+    "@instance",
+    ...(await db.smembers("keys")),
+    ...projects,
+    ...projects.map(ownStore),
+  ]);
+  for (const scope of scopes) {
     const secret = resealSecret(
       scope,
       await db.hget(`key:${scope}`, "secretEnc"),
@@ -51,26 +91,18 @@ export async function resealStored() {
       await db.send("HSET", [`key:${scope}`, "secretEnc", secret]);
       changed++;
     }
-    changed += await resealItems(`webhooks:${scope}`, scope);
-    changed += await resealItems(`feeds:${scope}`, scope);
-    for (const [id, raw] of Object.entries(
-      (await hgetall(`conn:${scope}`)) ?? {},
-    )) {
-      let connector;
-      try {
-        connector = JSON.parse(raw);
-      } catch {
-        continue;
-      }
-      const sealed = resealSecret(scope, connector?.secret);
+    for (const id of await db.smembers(`shares:${scope}`)) {
+      const share = `share:${id}`;
+      const sealed = resealSecret(share, await db.hget(share, "sealed"));
       if (!sealed) continue;
-      await db.send("HSET", [
-        `conn:${scope}`,
-        id,
-        JSON.stringify({ ...connector, secret: sealed }),
-      ]);
+      await db.send("HSET", [share, "sealed", sealed]);
       changed++;
     }
+    changed += await resealAgent(scope);
+    changed += await resealItems(`webhooks:${scope}`, scope);
+    changed += await resealItems(`feeds:${scope}`, scope);
+    changed += await resealHash(`conn:${scope}`, scope, "secret");
+    changed += await resealHash(`panels:${scope}`, scope, "sealed");
   }
   console.log(
     changed

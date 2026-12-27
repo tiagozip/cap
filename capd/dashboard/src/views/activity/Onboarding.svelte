@@ -16,8 +16,10 @@ if (!skipped)
   import("../../polish/first-run/Checklist.svelte").then((m) => {
     Checklist = m.default;
   });
+const busy = app.keys.find((k) => k.siteKey === siteKey)?.solvesLast24h > 0;
 const reserve = $derived(
-  !setup[siteKey]?.hidden &&
+  !busy &&
+    !setup[siteKey]?.hidden &&
     (Checklist
       ? (setup[siteKey]?.startedDone ?? null) === null
       : setup[siteKey]?.startedDone !== true),
@@ -26,7 +28,7 @@ const reserve = $derived(
 
 {#if !skipped}
   {#if reserve}
-    <Card variant="layered" class="h-155 sm:h-112 lg:h-100" aria-hidden="true" />
+    <Card variant="layered" class="h-132 sm:h-97 xl:h-76" aria-hidden="true" />
   {/if}
   {#if Checklist}<Checklist />{/if}
 {/if}

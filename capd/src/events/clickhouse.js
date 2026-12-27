@@ -16,7 +16,12 @@ const dialect = {
   startsWith: (col, p) => `startsWith(${col}, ${p})`,
   greatest: (xs) => `greatest(${xs.join(", ")})`,
   final: " FINAL",
+  once: "",
 };
+
+const LOOKUPS = ["account", "fp", "token_id"];
+const lookupIndex = (col) =>
+  `INDEX ${col}_idx ${col} TYPE bloom_filter GRANULARITY 1`;
 
 const ident = (s) => {
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(s)) {
@@ -144,13 +149,21 @@ export function createClickhouseStore({
         path String,
         tz LowCardinality(String),
         INDEX ip_idx ip TYPE bloom_filter GRANULARITY 4,
-        INDEX id_idx id TYPE bloom_filter GRANULARITY 4
+        INDEX id_idx id TYPE bloom_filter GRANULARITY 4,
+        ${LOOKUPS.map(lookupIndex).join(",\n        ")}
       ) ENGINE = MergeTree
       PARTITION BY toYYYYMM(toDateTime(intDiv(ts, 1000)))
       ORDER BY (site_key, ts)
       ${ttl(retentionDays)}`);
       await request(
         "ALTER TABLE events ADD COLUMN IF NOT EXISTS city LowCardinality(String), ADD COLUMN IF NOT EXISTS lat Nullable(Float32), ADD COLUMN IF NOT EXISTS lon Nullable(Float32), ADD COLUMN IF NOT EXISTS account String, ADD COLUMN IF NOT EXISTS action LowCardinality(String), ADD COLUMN IF NOT EXISTS risk_ato Nullable(UInt8), ADD COLUMN IF NOT EXISTS risk_abuse Nullable(UInt8), ADD COLUMN IF NOT EXISTS path String, ADD COLUMN IF NOT EXISTS tz LowCardinality(String)",
+      );
+      await request(
+        `ALTER TABLE events ${LOOKUPS.map((col) => `ADD ${lookupIndex(col).replace("INDEX", "INDEX IF NOT EXISTS")}`).join(", ")}`,
+      ).catch((e) =>
+        console.warn(
+          `[cap] Couldn't add the ClickHouse lookup indexes: ${e.message}`,
+        ),
       );
       await request(`CREATE TABLE IF NOT EXISTS rollup (
         site_key LowCardinality(String),

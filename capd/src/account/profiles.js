@@ -7,8 +7,11 @@ import {
   phoneOf,
   resolveIdentity,
 } from "./identity.js";
+import { keepUserId } from "./panels.js";
 import {
   forgetAccount,
+  keepNames,
+  ownedAliases,
   parseFactors,
   parseProfile,
   profileFields,
@@ -120,7 +123,6 @@ export async function syncProfile(sk, input, { merge = false } = {}) {
   const identity = await resolveIdentity(sk, { id });
   const key = `acct:${sk}:${identity.account}`;
   if (input.deleted === true) {
-    await forgetProfile(sk, identity.account);
     await forgetAccount(sk, identity);
     return { deleted: true };
   }
@@ -185,13 +187,13 @@ export async function syncProfile(sk, input, { merge = false } = {}) {
       db.send("HSET", [key, ...idents.flatMap((h) => [`al:${h}`, "1"])]),
     stale.length && db.send("HDEL", [key, ...stale.map((h) => `al:${h}`)]),
     stale.length &&
-      db.send(
-        "DEL",
-        stale.map((h) => `acmap:${sk}:${h}`),
+      ownedAliases(sk, identity.account, stale).then(
+        (keys) => keys.length && db.send("DEL", keys),
       ),
     ...idents.map((h) =>
       db.send("SET", [`acmap:${sk}:${h}`, identity.account, "EX", ttl]),
     ),
+    keepUserId(sk, identity.account, id),
     saveLabel(sk, identity.account, labelOf(input.label), { name, avatar }),
     !labelOf(input.label) &&
       saveFallbackLabel(
@@ -208,17 +210,9 @@ export async function syncProfile(sk, input, { merge = false } = {}) {
     ]),
     db.send("HSETNX", [key, "first", String(Date.now())]),
     db.send("EXPIRE", [key, ttl]),
+    keepNames(sk, identity.account),
   ]);
   return { aliases: idents.length };
-}
-
-export async function forgetProfile(sk, account) {
-  const record = await hgetall(`acct:${sk}:${account}`);
-  const keys = Object.keys(record)
-    .filter((f) => f.startsWith("al:"))
-    .map((f) => `acmap:${sk}:${f.slice(3)}`);
-  keys.push(`acl:${sk}:${account.slice(0, 16)}`);
-  await db.send("DEL", keys);
 }
 
 export async function labels(sk, hashes) {

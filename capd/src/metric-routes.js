@@ -14,6 +14,7 @@ import {
 import { scopeOf } from "./account/scope.js";
 import { authBeforeHandle } from "./auth.js";
 import { scopeGuard } from "./guards.js";
+import { ruleConditions } from "./policy/rule-order.js";
 import { getRules } from "./policy/rules.js";
 import valkeyRateLimit from "./ratelimit.js";
 
@@ -28,7 +29,7 @@ const customOf = (metrics) => metrics.filter((m) => !m.builtin);
 
 const usedBy = (rules, id) =>
   rules
-    .filter((r) => r.conditions.some((c) => c.field === `metric:${id}`))
+    .filter((r) => ruleConditions(r).some((c) => c.field === `metric:${id}`))
     .map((r) => ({ id: r.id, name: r.name, enabled: r.enabled }));
 
 const present = (m, rules) => ({

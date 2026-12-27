@@ -33,7 +33,7 @@ mock.module("cloudflare:workers", () => ({
   },
   waitUntil: () => {},
 }));
-const { db, sweep } = await import("../src/workers/db.js");
+const { db, swapValues, sweep } = await import("../src/workers/db.js");
 
 const expOf = (k) =>
   sqlite.query("SELECT exp FROM kv WHERE k = ? AND f = ''").get(k)?.exp;
@@ -65,6 +65,31 @@ test("SET rejects NX together with XX", async () => {
   await expect(db.send("SET", ["grant", "v", "NX", "XX"])).rejects.toThrow();
 });
 
+test("swapValues writes every key or none", async () => {
+  await db.set("a", "1");
+  expect(
+    await swapValues([
+      ["a", "1", "2"],
+      ["b", null, "x"],
+    ]),
+  ).toBe(true);
+  expect(await db.mget("a", "b")).toEqual(["2", "x"]);
+  for (const changes of [
+    [
+      ["a", "2", "3"],
+      ["b", null, "y"],
+    ],
+    [
+      ["a", "1", "3"],
+      ["b", "x", "y"],
+    ],
+    [["a", null, "3"]],
+    [["c", "1", "3"]],
+  ])
+    expect(await swapValues(changes)).toBe(false);
+  expect(await db.mget("a", "b", "c")).toEqual(["2", "x", null]);
+});
+
 test("SISMEMBER answers 1 for members and 0 otherwise", async () => {
   await db.sadd("projects:empty", "p_a");
   expect(await db.send("SISMEMBER", ["projects:empty", "p_a"])).toBe(1);
@@ -90,4 +115,128 @@ test("sweep deletes expired rows in bounded batches", async () => {
   expect(await db.get("live")).toBe("v");
   expect(await db.get("forever")).toBe("v");
   expect(await sweep()).toBe(0);
+});
+
+test("HSET writes several fields", async () => {
+  await db.hset("used", "a", "1", "b", "2");
+  expect(await db.send("HGETALL", ["used"])).toEqual({ a: "1", b: "2" });
+});
+
+test("D1 has every database call the server makes", async () => {
+  const root = join(import.meta.dir, "../src");
+  const missing = new Set();
+  for await (const file of new Bun.Glob("**/*.js").scan(root)) {
+    if (file.startsWith("workers/") || file === "db.js") continue;
+    const source = await Bun.file(join(root, file)).text();
+    for (const [, name] of source.matchAll(/\bdb\.(\w+)\(/g))
+      if (typeof db[name] !== "function") missing.add(`${name} in ${file}`);
+  }
+  expect([...missing]).toEqual([]);
+});
+
+const written = async (fn) => {
+  const total = () => sqlite.query("SELECT total_changes() AS n").get().n;
+  const before = total();
+  await fn();
+  return total() - before;
+};
+
+test("renewing a long ttl only writes once the expiry has moved", async () => {
+  const day = 86_400;
+  await db.send("HSET", ["acct", "a", "1", "b", "2"]);
+  expect(await written(() => db.send("EXPIRE", ["acct", 180 * day]))).toBe(2);
+  expect(await written(() => db.send("EXPIRE", ["acct", 180 * day]))).toBe(0);
+  sqlite.query("UPDATE kv SET exp = exp - ?").run(3 * day * 1000);
+  expect(await written(() => db.send("EXPIRE", ["acct", 180 * day]))).toBe(2);
+  expect(await written(() => db.send("EXPIRE", ["acct", 60]))).toBe(2);
+});
+
+test("writing the same value again writes nothing, unless it had expired", async () => {
+  const add = () => db.send("HSET", ["seen", "x", "1"]);
+  await add();
+  expect(await written(add)).toBe(0);
+  expect(await written(() => db.send("HSET", ["seen", "x", "2"]))).toBe(1);
+  sqlite.exec("UPDATE kv SET exp = 1");
+  expect(await db.send("HGETALL", ["seen"])).toEqual({});
+  await db.send("HSET", ["seen", "x", "2"]);
+  expect(await db.send("HGETALL", ["seen"])).toEqual({ x: "2" });
+
+  const set = () => db.send("SET", ["name", "v", "EX", "86400"]);
+  await set();
+  expect(await written(set)).toBe(0);
+  await db.set("name", "v");
+  expect(expOf("name")).toBeNull();
+});
+
+test("D1 has every Valkey command the server sends", async () => {
+  const root = join(import.meta.dir, "../src");
+  const onlyValkey = new Set(["ROLE", "SENTINEL"]);
+  const names = new Set();
+  for await (const file of new Bun.Glob("**/*.js").scan(root)) {
+    if (file.startsWith("workers/") || file === "db.js") continue;
+    const source = await Bun.file(join(root, file)).text();
+    for (const [, name] of source.matchAll(/\bdb\s*\.send\(\s*"([A-Z]+)"/g))
+      if (!onlyValkey.has(name)) names.add(name);
+  }
+  const missing = [];
+  for (const name of names)
+    await db.send(name, ["none", "1", "1"]).catch((e) => {
+      if (e.message.startsWith(`${name} isn't supported`)) missing.push(name);
+    });
+  expect(names.size).toBeGreaterThan(20);
+  expect(missing).toEqual([]);
+});
+
+test("counts step-up tries on D1 with the script the server sends", async () => {
+  const source = await Bun.file(
+    join(import.meta.dir, "../src/account/stepup.js"),
+  ).text();
+  const script = JSON.parse(source.match(/BUMP_TRIES =\s*("[^\n]+");/)[1]);
+  const bump = (key) => db.send("EVAL", [script, "1", key]);
+  await db.hset("code", "h", "x");
+  await db.send("EXPIRE", ["code", "600"]);
+  expect(await bump("code")).toBe(1);
+  expect(await bump("code")).toBe(2);
+  expect(await db.send("HGETALL", ["code"])).toEqual({ h: "x", t: "2" });
+  expect(await db.send("TTL", ["code"])).toBe(600);
+  expect(await bump("gone")).toBe(-1);
+  sqlite.exec("UPDATE kv SET exp = 1");
+  expect(await bump("code")).toBe(-1);
+  expect(await db.send("TTL", ["code"])).toBe(-2);
+  await expect(db.send("EVAL", ["return 1", "1", "code"])).rejects.toThrow();
+});
+
+test("lists keep their order from both ends", async () => {
+  await db.send("RPUSH", ["jobs", "a", "b"]);
+  await db.send("LPUSH", ["jobs", "first"]);
+  expect(await db.send("LRANGE", ["jobs", "0", "-1"])).toEqual([
+    "first",
+    "a",
+    "b",
+  ]);
+  expect(await db.send("LPOP", ["jobs"])).toBe("first");
+  await db.send("LTRIM", ["jobs", "0", "0"]);
+  expect(await db.send("LPOP", ["jobs"])).toBe("a");
+  expect(await db.send("LPOP", ["jobs"])).toBeNull();
+});
+
+test("ZPOPMIN drops the lowest scores", async () => {
+  await db.send("ZADD", ["z", "3", "c", "1", "a", "2", "b"]);
+  expect(await db.send("ZMSCORE", ["z", "c", "none"])).toEqual(["3", null]);
+  expect(await db.send("ZPOPMIN", ["z", "2"])).toEqual(["a", "1", "b", "2"]);
+  expect(await db.send("ZCARD", ["z"])).toBe(1);
+});
+
+test("MGET takes more keys than one D1 statement can bind", async () => {
+  await db.set("k149", "v");
+  const values = await db.mget(
+    ...Array.from({ length: 150 }, (_, i) => `k${i}`),
+  );
+  expect(values.length).toBe(150);
+  expect(values.filter(Boolean)).toEqual(["v"]);
+});
+
+test("set keeps its expiry", async () => {
+  await db.set("cached", "v", "EX", 60);
+  expect(await db.send("TTL", ["cached"])).toBe(60);
 });

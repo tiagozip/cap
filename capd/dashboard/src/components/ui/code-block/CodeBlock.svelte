@@ -2,6 +2,7 @@
 import { highlight } from "../../../lib/highlight.js";
 import { cn } from "../../../lib/utils.js";
 import CopyCheck from "../copy-check/CopyCheck.svelte";
+import { writeClipboard } from "../copy-check/clipboard.js";
 import { createReceipt } from "../copy-check/receipt.svelte.js";
 import Icon from "../icon/Icon.svelte";
 import Tooltip from "../tooltip/Tooltip.svelte";
@@ -14,17 +15,15 @@ let {
   filename,
   language = "ts",
   lineNumbers = true,
+  wrap = false,
   copyText,
-  download = true,
   actions,
   class: className,
-  ...rest
 } = $props();
 
 const action =
-  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-ring outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-ring outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 const copied = createReceipt();
-const downloaded = createReceipt();
 const source = $derived(code.replace(/\n$/, ""));
 const shown = $derived(html ?? highlight(source));
 const lineCount = $derived(
@@ -35,48 +34,20 @@ const copy = async () => {
   const text = typeof copyText === "function" ? await copyText() : copyText;
   if (text === null) return;
   try {
-    await navigator.clipboard.writeText(text ?? code);
+    await writeClipboard(text ?? code);
   } catch {
     return;
   }
   copied.mark();
 };
-
-const save = () => {
-  const text = typeof copyText === "string" ? copyText : code;
-  const blob = new Blob([text.endsWith("\n") ? text : `${text}\n`], {
-    type: "text/plain;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  const base = filename?.split("/").at(-1)?.trim();
-  link.download =
-    typeof download === "string"
-      ? download
-      : base && /\.[^.\s]+$/.test(base)
-        ? base
-        : `${base || "code"}.${language}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url));
-  downloaded.mark();
-};
 </script>
 
-<figure data-slot="code-block" class={cn("overflow-hidden rounded-xl border bg-card text-card-foreground", className)} {...rest}>
+<figure data-slot="code-block" class={cn("overflow-hidden rounded-xl border bg-card text-card-foreground", className)}>
   <figcaption class="flex items-center gap-2 border-b px-3 py-1.5">
     <Icon name={language === "sh" || language === "bash" ? "terminal" : "code"} size={15} stroke={1.8} class="shrink-0 text-muted-foreground" />
-    <span dir="auto" class="truncate font-mono text-xs text-foreground">{filename}</span>
+    <span dir="auto" class="truncate text-xs font-medium text-foreground">{filename}</span>
     <div class="ms-auto flex shrink-0 items-center gap-0.5">
       {@render actions?.(action)}
-      {#if download !== false}
-        <Tooltip>
-          <TooltipTrigger class={action} aria-label={filename ? `Download ${filename}` : "Download this code"} onclick={save}>
-            <Icon name="download" data-slot="download-icon" size={16} stroke={1.8} />
-          </TooltipTrigger>
-          <TooltipContent>{downloaded.copied ? "Downloaded" : "Download"}</TooltipContent>
-        </Tooltip>
-      {/if}
       <Tooltip>
         <TooltipTrigger class={action} aria-label={filename ? `Copy ${filename}` : "Copy this code"} onclick={copy}>
           <CopyCheck copied={copied.copied} size={16} />
@@ -86,17 +57,13 @@ const save = () => {
     </div>
   </figcaption>
   <div dir="ltr" class="flex">
-    {#if lineNumbers}
+    {#if lineNumbers && lineCount > 1}
       <div
         aria-hidden="true"
-        class="box-content min-w-[2ch] shrink-0 border-r py-2.5 pr-2 pl-2.5 text-right font-code text-[13px] leading-6 text-muted-foreground/70 select-none"
-      >
-        {#each Array.from({ length: lineCount }, (_, index) => index + 1) as line (line)}
-          <div>{line}</div>
-        {/each}
-      </div>
+        class="box-content min-w-[2ch] shrink-0 py-2.5 pr-3 pl-3 text-right font-code text-[13px] leading-6 text-faint-foreground whitespace-pre select-none"
+      >{Array.from({ length: lineCount }, (_, index) => index + 1).join("\n")}</div>
     {/if}
-    <pre data-code-scroll class="min-w-0 flex-1 overflow-x-auto py-2.5 pr-4 pl-2.5 font-code text-[13px] leading-6"><code class="block w-max font-code"
+    <pre data-code-scroll={wrap ? undefined : ""} class="min-w-0 flex-1 {wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'overflow-x-auto'} py-2.5 pr-4 font-code text-[13px] leading-6 {lineNumbers && lineCount > 1 ? 'pl-1' : 'pl-3'}"><code class="block font-code {wrap ? '' : 'w-max'}"
         >{@html shown}</code
       ></pre>
   </div>

@@ -1,7 +1,7 @@
 <script>
 import { LinkPreview } from "bits-ui";
 
-let { ref = $bindable(null), ...rest } = $props();
+let { ...rest } = $props();
 </script>
 
-<LinkPreview.Trigger bind:ref data-slot="hover-card-trigger" {...rest} />
+<LinkPreview.Trigger data-slot="hover-card-trigger" {...rest} />

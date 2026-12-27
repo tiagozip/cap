@@ -12,7 +12,6 @@ let {
   align = "center",
   alignOffset = 0,
   arrow = true,
-  ref = $bindable(null),
   children,
   ...rest
 } = $props();
@@ -20,7 +19,6 @@ let {
 
 <LinkPreview.Portal>
   <LinkPreview.Content
-    bind:ref
     {side}
     {sideOffset}
     {collisionPadding}
@@ -28,8 +26,9 @@ let {
     {alignOffset}
     arrowPadding={22}
     data-slot="hover-card-content"
+    data-popup
     class={cn(
-      "z-50 w-64 rounded-2xl bg-popover p-2.5 text-sm text-popover-foreground outline-hidden",
+      "z-50 w-64 rounded-xl bg-popover p-3 text-sm text-popover-foreground outline-none",
       className,
     )}
     {...rest}

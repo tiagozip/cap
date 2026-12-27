@@ -14,7 +14,7 @@ const PKG = /node_modules\/((?:@[\w.-]+\/)?[\w.-]+)\//;
 
 const falsy = (v) => /^(0|false|off|no)$/i.test(String(v ?? "").trim());
 export const errorReportsEnvDisabled = () =>
-  falsy(process.env.CAP_UPDATE_CHECK);
+  falsy(process.env.CAP_UPDATE_CHECK) || falsy(process.env.CAP_ERROR_REPORTS);
 
 export const redact = (message) =>
   String(message ?? "")
@@ -68,7 +68,11 @@ const enabled = async () => {
       .catch(() => ({}));
   }
   const s = await settings;
-  return s.enabled !== false && s.errorReports !== false;
+  return (
+    s.enabled !== false &&
+    !(s.pausedUntil > Date.now()) &&
+    s.errorReports !== false
+  );
 };
 export const forgetErrorSettings = () => {
   settings = null;

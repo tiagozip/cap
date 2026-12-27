@@ -1,3 +1,12 @@
+import { countryNames } from "../../lib/geo.js";
+
+const codeOf = new Map(
+  Object.entries(countryNames).map(([code, name]) => [
+    name.toLowerCase(),
+    code,
+  ]),
+);
+
 export const KIND_LABELS = {
   ip: "IP",
   cidr: "IP range",
@@ -5,9 +14,11 @@ export const KIND_LABELS = {
   org: "Network name",
   country: "Country",
   ua: "User agent",
-  visitor: "Visitor",
-  account: "Account",
+  visitor: "Device",
+  account: "User",
   email_domain: "Email domain",
+  origin: "Website",
+  lang: "Language",
 };
 
 export const COUNT_LABELS = {
@@ -17,9 +28,11 @@ export const COUNT_LABELS = {
   org: ["network name", "network names"],
   country: ["country", "countries"],
   ua: ["user agent", "user agents"],
-  visitor: ["visitor", "visitors"],
-  account: ["account", "accounts"],
+  visitor: ["device", "devices"],
+  account: ["user", "users"],
   email_domain: ["email domain", "email domains"],
+  origin: ["website", "websites"],
+  lang: ["language", "languages"],
 };
 
 export const KIND_ORDER = [
@@ -32,10 +45,29 @@ export const KIND_ORDER = [
   "visitor",
   "account",
   "email_domain",
+  "origin",
+  "lang",
 ];
 
 const DOMAIN =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
+
+const languages = new Intl.DisplayNames(["en"], { type: "language" });
+
+export const languageName = (tag) => {
+  try {
+    const name = languages.of(tag);
+    return name && name.toLowerCase() !== tag.toLowerCase() ? name : "";
+  } catch {
+    return "";
+  }
+};
+
+const tagOf = new Map(
+  "ar bg bn ca cs da de el en es et fa fi fil fr he hi hr hu id it ja ko lt lv ms nl no pl pt ro ru sk sl sr sv ta th tr uk ur vi zh"
+    .split(" ")
+    .map((tag) => [languageName(tag).toLowerCase(), tag]),
+);
 
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 
@@ -109,7 +141,7 @@ function check(kind, raw) {
   if (kind === "visitor")
     return /^[0-9a-f]{16}$/.test(v)
       ? { value: v }
-      : { error: "Pawprints are 16 hex characters" };
+      : { error: "Device IDs are 16 hex characters" };
   if (kind === "account") {
     const id = v.toLowerCase();
     return /^[0-9a-f]{16}$/.test(id)
@@ -122,23 +154,64 @@ function check(kind, raw) {
       ? { value: d }
       : { error: "Use a domain like example.com" };
   }
+  if (kind === "origin") {
+    try {
+      const raw = v.toLowerCase().replace(/^\*\./, "");
+      const host = new URL(raw.includes("://") ? raw : `http://${raw}`)
+        .hostname;
+      if (DOMAIN.test(host) || host === "localhost" || isV4(host))
+        return { value: host };
+    } catch {}
+    return { error: "Use a website like example.com" };
+  }
+  if (kind === "lang") {
+    const tag =
+      tagOf.get(v.toLowerCase()) ?? v.toLowerCase().replaceAll("_", "-");
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(tag) || tag.length > 16)
+      return { error: "Use a language like pt or pt-BR" };
+    return languageName(tag)
+      ? { value: tag }
+      : { value: tag, warning: "Unknown language" };
+  }
   return { error: "Unknown type" };
 }
 
-function guess(v) {
+const ALIASES = {
+  domain: "email_domain",
+  website: "origin",
+  site: "origin",
+  language: "lang",
+};
+
+const PREFERRED = {
+  user: (v) => [/^[0-9a-f]{16}$/i.test(v) ? "account" : "", v],
+  device: (v) => [/^[0-9a-f]{16}$/.test(v) ? "visitor" : "", v],
+  asn: (v) => [/^(AS)?\d+$/i.test(v) ? "asn" : "org", v],
+  country: (v) => ["country", codeOf.get(v.toLowerCase()) ?? v],
+  ua: (v) => ["ua", v],
+  email_domain: (v) => ["email_domain", v],
+  origin: (v) => ["origin", v],
+  lang: (v) => ["lang", v],
+};
+
+function guess(v, holds) {
   const m = v.match(
-    /^(ip|cidr|asn|org|country|ua|visitor|account|email_domain|domain):(.+)$/i,
+    /^(ip|cidr|asn|org|country|ua|visitor|account|email_domain|domain|origin|website|site|lang|language):(.+)$/i,
   );
   if (m) {
     const kind = m[1].toLowerCase();
-    return [kind === "domain" ? "email_domain" : kind, m[2]];
+    return [ALIASES[kind] ?? kind, m[2]];
   }
+  const preferred = PREFERRED[holds]?.(v);
+  if (preferred?.[0]) return preferred;
   if (v.startsWith("@")) return ["email_domain", v];
   if (/^[0-9a-f:.]+\/\d+$/i.test(v)) return ["cidr", v];
   if (/^[\d.]+$/.test(v) && v.includes(".")) return ["ip", v];
   if (/^[0-9a-f:.]+$/i.test(v) && v.split(":").length > 2) return ["ip", v];
   if (/^(AS)?\d+$/i.test(v)) return ["asn", v];
   if (/^[A-Za-z]{2}$/.test(v)) return ["country", v];
+  const code = codeOf.get(v.toLowerCase());
+  if (code) return ["country", code];
   if (/^[0-9a-f]{16}$/.test(v)) return ["visitor", v];
   if (/^[^\s/@]+\.[a-z][a-z0-9-]+$/i.test(v)) return ["email_domain", v];
   return ["ua", v];
@@ -152,7 +225,7 @@ const splitLine = (line) => {
 
 export const keyOf = (i) => `${i.kind}:${i.value}`;
 
-export function parseEntries(text, existing) {
+export function parseEntries(text, existing, holds) {
   const out = [];
   const seen = new Set();
   const lines = text.split("\n");
@@ -175,7 +248,7 @@ export function parseEntries(text, existing) {
     if (!body) continue;
     for (const raw of splitLine(body)) {
       if (!raw) continue;
-      const [kind, value] = guess(raw);
+      const [kind, value] = guess(raw, holds);
       const res = check(kind, value);
       const entry = {
         line: n + 1,
@@ -209,20 +282,22 @@ export function parseEntries(text, existing) {
 }
 
 export function stripLines(text, bad) {
-  const lines = new Set(bad.map((e) => e.line));
   const raws = new Map();
-  for (const e of bad) raws.set(e.line, [...(raws.get(e.line) ?? []), e.raw]);
+  for (const e of bad) {
+    if (raws.has(e.line)) raws.get(e.line).push(e.raw);
+    else raws.set(e.line, [e.raw]);
+  }
   return text
     .split("\n")
     .flatMap((l, i) => {
-      if (!lines.has(i + 1)) return [l];
+      const drop = raws.get(i + 1);
+      if (!drop) return [l];
       const parts = splitLine(l.split(" #")[0].trim());
       if (parts.length < 2) return [];
-      const drop = raws.get(i + 1);
+      let at = 0;
       const keep = parts.filter((p) => {
-        const at = drop.indexOf(p);
-        if (at < 0) return true;
-        drop.splice(at, 1);
+        if (p !== drop[at]) return true;
+        at++;
         return false;
       });
       return keep.length ? [keep.join(", ")] : [];
@@ -270,40 +345,4 @@ export function ipProbe(q) {
     const shift = width - BigInt(bits);
     return net[1] >> shift === big[1] >> shift;
   };
-}
-
-export function entryMatcher(query) {
-  const q = query.trim();
-  if (!q) return null;
-  const ip = ipProbe(q);
-  if (ip) return ip;
-  const [kind, value] = guess(q);
-  const res = check(kind, value);
-  if (kind === "visitor" && res.value) {
-    const keys = [`visitor:${res.value}`, `account:${res.value}`];
-    return (item) => keys.includes(keyOf(item));
-  }
-  if (kind !== "ua" && res.value) {
-    const k = `${kind}:${res.value}`;
-    return (item) => keyOf(item) === k;
-  }
-  const needle = q.toLowerCase();
-  return (item) =>
-    `${entryLabel(item)} ${item.note ?? ""}`.toLowerCase().includes(needle) ||
-    (item.kind === "ua" && needle.includes(item.value.toLowerCase()));
-}
-
-export const entryLabel = (item) =>
-  item.kind === "asn" ? `AS${item.value}` : item.value;
-
-export function kindSummary(items) {
-  const byKind = {};
-  for (const i of items) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
-  const nf = new Intl.NumberFormat();
-  return KIND_ORDER.filter((k) => byKind[k])
-    .map((k) => {
-      const [one, many] = COUNT_LABELS[k];
-      return `${nf.format(byKind[k])} ${byKind[k] === 1 ? one : many}`;
-    })
-    .join(", ");
 }

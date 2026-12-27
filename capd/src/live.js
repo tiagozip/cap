@@ -1,6 +1,7 @@
 import { RedisClient } from "bun";
 import { Elysia } from "elysia";
 import { db } from "#db";
+import { readableKeys } from "./account/scope.js";
 import { authBeforeHandle } from "./auth.js";
 import { valkeyOptions, valkeyUrl } from "./config.js";
 import { getClientIp } from "./events/context.js";
@@ -23,9 +24,8 @@ let pendingTotal = 0;
 let subscriber = null;
 
 const notify = (keys) => {
-  for (const key of keys) {
-    for (const ws of watchers.get(key) ?? []) ws.send('{"type":"events"}');
-  }
+  const told = new Set(keys.flatMap((key) => [...(watchers.get(key) ?? [])]));
+  for (const ws of told) ws.send('{"type":"events"}');
 };
 
 export async function startLive() {
@@ -60,7 +60,7 @@ export function stopLive() {
   subscriber = null;
 }
 
-const authorize = async (authorization, siteKey, request) => {
+const allowedKeys = async ({ authorization, siteKey, project }, request) => {
   const ctx = {
     headers: { authorization },
     set: { headers: {} },
@@ -68,8 +68,8 @@ const authorize = async (authorization, siteKey, request) => {
     params: { siteKey },
   };
   const denied = await authBeforeHandle(ctx);
-  if (denied) return false;
-  return !(await scopeGuard({ ...ctx, scope: ctx.scope }));
+  if (denied || (await scopeGuard({ ...ctx, scope: ctx.scope }))) return null;
+  return project ? readableKeys(ctx.scope, siteKey) : [siteKey];
 };
 
 const release = (live) => {
@@ -82,11 +82,20 @@ const release = (live) => {
 };
 
 const unwatch = (ws) => {
-  const key = ws.data.live?.siteKey;
-  if (!key) return;
-  const set = watchers.get(key);
-  set?.delete(ws);
-  if (!set?.size) watchers.delete(key);
+  for (const key of ws.data.live?.keys ?? []) {
+    const set = watchers.get(key);
+    set?.delete(ws.raw);
+    if (!set?.size) watchers.delete(key);
+  }
+};
+
+const watch = (ws, keys) => {
+  unwatch(ws);
+  ws.data.live.keys = keys;
+  for (const key of keys) {
+    if (!watchers.has(key)) watchers.set(key, new Set());
+    watchers.get(key).add(ws.raw);
+  }
 };
 
 export const liveServer = new Elysia().ws("/server/live", {
@@ -100,7 +109,7 @@ export const liveServer = new Elysia().ws("/server/live", {
       return ws.close(1013, "Too many live connections");
     pendingTotal++;
     pendingByIp.set(ip, (pendingByIp.get(ip) ?? 0) + 1);
-    sockets.add(ws);
+    sockets.add(ws.raw);
     ws.data.live = {
       ip,
       pending: true,
@@ -109,7 +118,7 @@ export const liveServer = new Elysia().ws("/server/live", {
   },
   async message(ws, message) {
     const live = ws.data.live;
-    if (!live || live.siteKey || live.checking) return;
+    if (!live || live.keys || live.checking) return;
     let data = message;
     if (typeof data === "string") {
       try {
@@ -118,8 +127,8 @@ export const liveServer = new Elysia().ws("/server/live", {
         data = null;
       }
     }
-    const { authorization, siteKey } =
-      typeof data === "object" && data ? data : {};
+    const hello = typeof data === "object" && data ? data : {};
+    const { authorization, siteKey } = hello;
     if (
       typeof authorization !== "string" ||
       authorization.length > 2048 ||
@@ -128,27 +137,22 @@ export const liveServer = new Elysia().ws("/server/live", {
     )
       return ws.close(4001, "Unauthorized");
     live.checking = true;
-    if (!(await authorize(authorization, siteKey, ws.data.request)))
-      return ws.close(4001, "Unauthorized");
+    const allowed = await allowedKeys(hello, ws.data.request);
+    if (!allowed) return ws.close(4001, "Unauthorized");
     if (!(await db.sismember("keys", siteKey)))
       return ws.close(4004, "Site key not found");
     if (live.closed) return;
     if (authed.size >= MAX_SOCKETS)
       return ws.close(1013, "Too many live connections");
     release(live);
-    authed.add(ws);
+    authed.add(ws.raw);
     clearTimeout(live.timer);
-    live.siteKey = siteKey;
+    watch(ws, allowed);
     live.recheck = setInterval(async () => {
-      if (
-        !(await authorize(authorization, siteKey, ws.data.request).catch(
-          () => false,
-        ))
-      )
-        ws.close(4001, "Unauthorized");
+      const keys = await allowedKeys(hello, ws.data.request).catch(() => null);
+      if (!keys) ws.close(4001, "Unauthorized");
+      else if (!live.closed) watch(ws, keys);
     }, RECHECK_MS);
-    if (!watchers.has(siteKey)) watchers.set(siteKey, new Set());
-    watchers.get(siteKey).add(ws);
     ws.send('{"type":"ready"}');
   },
   close(ws) {
@@ -156,8 +160,8 @@ export const liveServer = new Elysia().ws("/server/live", {
     if (!live) return;
     live.closed = true;
     release(live);
-    sockets.delete(ws);
-    authed.delete(ws);
+    sockets.delete(ws.raw);
+    authed.delete(ws.raw);
     clearTimeout(live.timer);
     clearInterval(live.recheck);
     unwatch(ws);

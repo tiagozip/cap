@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 
 const LIVE = "(exp IS NULL OR exp > ?)";
 const decoder = new TextDecoder();
-let seq = 0;
+let lastPush = 0;
 
 const stmt = (query, ...args) => env.DB.prepare(query).bind(...args);
 const all = async (query, ...args) =>
@@ -31,18 +31,21 @@ const toStored = (v) =>
 
 const flat = (args) => args.flat();
 
-const upsert = (k, f, t, v, exp) =>
+const expSlack = (ttlMs) => (ttlMs >= 3_600_000 ? ttlMs / 100 : 0);
+
+const upsert = (k, f, t, v, exp, ttlMs) =>
   stmt(
-    "INSERT INTO kv (k, f, t, v, exp) VALUES (?, ?, ?, ?, ?) ON CONFLICT (k, f) DO UPDATE SET t = excluded.t, v = excluded.v, exp = excluded.exp",
+    "INSERT INTO kv (k, f, t, v, exp) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (k, f) DO UPDATE SET t = excluded.t, v = excluded.v, exp = excluded.exp WHERE kv.v IS NOT excluded.v OR kv.t <> excluded.t OR (kv.exp IS NULL) <> (excluded.exp IS NULL) OR abs(kv.exp - excluded.exp) > ?6",
     k,
     f,
     t,
     v,
     exp,
+    expSlack(ttlMs),
   );
 
 const inheritExp = (t) =>
-  `INSERT INTO kv (k, f, t, v, exp) VALUES (?1, ?2, '${t}', ?3, (SELECT exp FROM kv WHERE k = ?1 AND (exp IS NULL OR exp > ?4) LIMIT 1)) ON CONFLICT (k, f) DO UPDATE SET v = excluded.v, exp = CASE WHEN kv.exp IS NOT NULL AND kv.exp <= ?4 THEN excluded.exp ELSE kv.exp END`;
+  `INSERT INTO kv (k, f, t, v, exp) VALUES (?1, ?2, '${t}', ?3, (SELECT exp FROM kv WHERE k = ?1 AND (exp IS NULL OR exp > ?4) LIMIT 1)) ON CONFLICT (k, f) DO UPDATE SET v = excluded.v, exp = CASE WHEN kv.exp IS NOT NULL AND kv.exp <= ?4 THEN excluded.exp ELSE kv.exp END WHERE kv.v IS NOT excluded.v OR kv.exp <= ?4`;
 
 const batch = (statements) =>
   statements.length ? env.DB.batch(statements) : Promise.resolve([]);
@@ -83,7 +86,7 @@ async function setCommand(args) {
     return row ? "OK" : null;
   }
   if (!nx) {
-    await upsert(k, "", "s", toStored(v), exp).run();
+    await upsert(k, "", "s", toStored(v), exp, ttlMs).run();
     return "OK";
   }
   const row = await first(
@@ -144,21 +147,13 @@ async function del(...keys) {
 }
 
 async function exists(keys) {
-  const list = flat(keys).map(String);
-  if (!list.length) return 0;
   const now = Date.now();
-  const unique = [...new Set(list)];
   const results = await batch(
-    chunks(unique).map((part) =>
-      stmt(
-        `SELECT DISTINCT k FROM kv WHERE k IN (${marks(part)}) AND ${LIVE}`,
-        ...part,
-        now,
-      ),
+    flat(keys).map((k) =>
+      stmt(`SELECT 1 AS x FROM kv WHERE k = ? AND ${LIVE} LIMIT 1`, k, now),
     ),
   );
-  const found = new Set(results.flatMap((r) => r.results).map((r) => r.k));
-  return list.filter((k) => found.has(k)).length;
+  return results.filter((r) => r.results.length).length;
 }
 
 async function hmget(k, fields) {
@@ -296,6 +291,21 @@ async function zscore(k, member) {
   return row ? String(row.v) : null;
 }
 
+async function zmscore(k, members) {
+  const now = Date.now();
+  const results = await batch(
+    members.map((m) =>
+      stmt(
+        `SELECT v FROM kv WHERE k = ? AND f = ? AND t = 'o' AND ${LIVE}`,
+        k,
+        String(m),
+        now,
+      ),
+    ),
+  );
+  return results.map((r) => (r.results.length ? String(r.results[0].v) : null));
+}
+
 async function zrevrange(args) {
   const [k, from, to, withScores] = args;
   const start = Math.max(0, Number(from) || 0);
@@ -341,23 +351,80 @@ async function pfcount(keys) {
 
 async function expire(k, seconds) {
   const now = Date.now();
-  const res = await stmt(
-    `UPDATE kv SET exp = ? WHERE k = ? AND ${LIVE}`,
-    now + Number(seconds) * 1000,
+  const ttlMs = Number(seconds) * 1000;
+  await stmt(
+    `UPDATE kv SET exp = ?1 WHERE k = ?2 AND (exp IS NULL OR (exp > ?3 AND abs(exp - ?1) > ?4))`,
+    now + ttlMs,
     k,
     now,
+    expSlack(ttlMs),
   ).run();
-  return res.meta.changes > 0 ? 1 : 0;
 }
 
 async function lpush(k, values) {
   const statements = values.map((v) => {
-    seq = (seq + 1) % 1000;
-    const f = String(9e15 - Date.now() * 1000 - seq).padStart(16, "0");
+    lastPush = Math.max(lastPush + 1, Date.now() * 1000);
+    const f = String(9e15 - lastPush).padStart(16, "0");
     return stmt(inheritExp("l"), k, f, toStored(v), Date.now());
   });
   await batch(statements);
   return statements.length;
+}
+
+async function rpush(k, values) {
+  const statements = values.map((v) => {
+    lastPush = Math.max(lastPush + 1, Date.now() * 1000);
+    return stmt(inheritExp("l"), k, `a${lastPush}`, toStored(v), Date.now());
+  });
+  await batch(statements);
+  return statements.length;
+}
+
+async function lpop(k) {
+  const row = await first(
+    `DELETE FROM kv WHERE k = ?1 AND f = (SELECT f FROM kv WHERE k = ?1 AND t = 'l' AND (exp IS NULL OR exp > ?2) ORDER BY f LIMIT 1) RETURNING v`,
+    k,
+    Date.now(),
+  );
+  return row ? asText(row.v) : null;
+}
+
+async function zpopmin(k, limit) {
+  const rows = await all(
+    `DELETE FROM kv WHERE k = ?1 AND f IN (SELECT f FROM kv WHERE k = ?1 AND t = 'o' AND (exp IS NULL OR exp > ?2) ORDER BY v, f LIMIT ?3) RETURNING f, v`,
+    k,
+    Date.now(),
+    limit,
+  );
+  return rows
+    .sort((a, b) => a.v - b.v || (a.f < b.f ? -1 : 1))
+    .flatMap((r) => [r.f, String(r.v)]);
+}
+
+async function ttl(k) {
+  const now = Date.now();
+  const row = await first(
+    `SELECT exp FROM kv WHERE k = ? AND ${LIVE} LIMIT 1`,
+    k,
+    now,
+  );
+  if (!row) return -2;
+  return row.exp == null ? -1 : Math.round((row.exp - now) / 1000);
+}
+
+const BUMP_FIELD =
+  /^if redis\.call\('EXISTS', KEYS\[1\]\) == 0 then return -1 end return redis\.call\('HINCRBY', KEYS\[1\], '(\w+)', 1\)$/;
+
+async function bumpField(script, k) {
+  const field = String(script).match(BUMP_FIELD)?.[1];
+  if (!field) throw new Error("This script isn't supported on D1");
+  const row = await first(
+    `INSERT INTO kv (k, f, t, v, exp) SELECT k, ?2, 'h', '1', exp FROM (SELECT k, exp FROM kv WHERE k = ?1 AND (exp IS NULL OR exp > ?3) LIMIT 1) WHERE true ON CONFLICT (k, f) DO UPDATE SET v = CAST(CAST(kv.v AS INTEGER) + 1 AS TEXT) RETURNING v`,
+    k,
+    field,
+    Date.now(),
+  );
+  return row ? Number(asText(row.v)) : -1;
 }
 
 async function send(cmd, args = []) {
@@ -382,6 +449,8 @@ async function send(cmd, args = []) {
       return api.hdel(args[0], ...args.slice(1));
     case "HLEN":
       return count(args[0], "h");
+    case "HEXISTS":
+      return (await api.hget(args[0], args[1])) == null ? 0 : 1;
     case "HGET":
       return api.hget(args[0], args[1]);
     case "HMGET":
@@ -416,6 +485,10 @@ async function send(cmd, args = []) {
       return zscore(args[0], args[1]);
     case "ZCARD":
       return count(args[0], "o");
+    case "ZMSCORE":
+      return zmscore(args[0], args.slice(1));
+    case "ZPOPMIN":
+      return zpopmin(args[0], Number(args[1] ?? 1));
     case "ZREVRANGE":
       return zrevrange(args);
     case "PFADD":
@@ -424,6 +497,14 @@ async function send(cmd, args = []) {
       return pfcount(args);
     case "LPUSH":
       return lpush(args[0], args.slice(1));
+    case "RPUSH":
+      return rpush(args[0], args.slice(1));
+    case "LPOP":
+      return lpop(args[0]);
+    case "TTL":
+      return ttl(args[0]);
+    case "EVAL":
+      return bumpField(args[0], args[2]);
     case "LRANGE": {
       const start = Number(args[1]);
       const stop = Number(args[2]);
@@ -441,7 +522,9 @@ async function send(cmd, args = []) {
       const start = Number(args[1]);
       const stop = Number(args[2]);
       await stmt(
-        `DELETE FROM kv WHERE k = ?1 AND t = 'l' AND f NOT IN (SELECT f FROM kv WHERE k = ?1 AND t = 'l' AND (exp IS NULL OR exp > ?2) ORDER BY f LIMIT ?3 OFFSET ?4)`,
+        start === 0 && stop >= 0
+          ? `DELETE FROM kv WHERE k = ?1 AND t = 'l' AND f > (SELECT f FROM kv WHERE k = ?1 AND t = 'l' AND (exp IS NULL OR exp > ?2) ORDER BY f LIMIT 1 OFFSET ?3 - 1 + ?4)`
+          : `DELETE FROM kv WHERE k = ?1 AND t = 'l' AND f NOT IN (SELECT f FROM kv WHERE k = ?1 AND t = 'l' AND (exp IS NULL OR exp > ?2) ORDER BY f LIMIT ?3 OFFSET ?4)`,
         args[0],
         now,
         stop - start + 1,
@@ -475,7 +558,7 @@ const api = {
     if (!row || (row.exp != null && row.exp <= Date.now())) return null;
     return asText(row.v);
   },
-  set: (k, v) => setCommand([k, v]),
+  set: (...args) => setCommand(args),
   del,
   exists: async (...keys) => (await exists(keys)) > 0,
   unlink: del,
@@ -492,12 +575,18 @@ const api = {
   async mget(...keys) {
     const list = flat(keys);
     const now = Date.now();
-    const rows = await all(
-      `SELECT k, v FROM kv WHERE f = '' AND ${LIVE} AND k IN (${list.map(() => "?").join(", ")})`,
-      now,
-      ...list,
+    const results = await batch(
+      chunks([...new Set(list)]).map((part) =>
+        stmt(
+          `SELECT k, v FROM kv WHERE f = '' AND ${LIVE} AND k IN (${marks(part)})`,
+          now,
+          ...part,
+        ),
+      ),
     );
-    const found = new Map(rows.map((r) => [r.k, asText(r.v)]));
+    const found = new Map(
+      results.flatMap((r) => r.results).map((r) => [r.k, asText(r.v)]),
+    );
     return list.map((k) => found.get(k) ?? null);
   },
   async sadd(k, ...members) {
@@ -544,6 +633,7 @@ const api = {
   hmget,
   hincrby,
   scard: (k) => count(k, "z"),
+  hset: (k, ...pairs) => hset(k, pairs),
   hmset: (k, pairs) =>
     hset(
       k,
@@ -563,6 +653,22 @@ const api = {
 
 export const db = api;
 export const hgetall = hgetallObject;
+
+export async function swapValues(changes) {
+  const now = Date.now();
+  const at = (i) => `?${i + 2}`;
+  const rows = changes.map((_, i) => `(${at(i * 3)}, ${at(i * 3 + 2)})`);
+  const same = changes.map(
+    (_, i) =>
+      `(SELECT CAST(v AS TEXT) FROM kv WHERE k = ${at(i * 3)} AND f = '' AND (exp IS NULL OR exp > ?1)) IS ${at(i * 3 + 1)}`,
+  );
+  const written = await all(
+    `INSERT INTO kv (k, f, t, v, exp) SELECT column1, '', 's', column2, NULL FROM (VALUES ${rows.join(", ")}) WHERE ${same.join(" AND ")} ON CONFLICT (k, f) DO UPDATE SET t = excluded.t, v = excluded.v, exp = excluded.exp RETURNING k`,
+    now,
+    ...changes.flat(),
+  );
+  return written.length > 0;
+}
 
 export async function incrWithTtl(k, seconds) {
   const now = Date.now();

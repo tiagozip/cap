@@ -22,21 +22,30 @@ import {
   signalDetail,
   userProfile,
 } from "./account/admin.js";
+import { listCustomSignals } from "./account/custom-signals.js";
 import { resolveIdentity } from "./account/identity.js";
 import { integrationStatus } from "./account/integration.js";
 import { integrationPrompt } from "./account/integration-prompt.js";
 import { getMetrics } from "./account/metrics.js";
-import { forgetProfile, labels, people } from "./account/profiles.js";
+import { eraseAccount } from "./account/privacy.js";
+import { labels, people } from "./account/profiles.js";
+import { isEmptyProject, listProjects } from "./account/projects.js";
 import { parseAccountInput } from "./account/routes.js";
-import { accountsGate, keysOf, scopeOf as projectOf } from "./account/scope.js";
+import {
+  accountsGate,
+  keysOf,
+  scopeOf as projectOf,
+  readableKeys,
+  storeOf,
+} from "./account/scope.js";
 import {
   accountDetail,
   accountSignals,
-  forgetAccount,
   integrationCounts,
 } from "./account/store.js";
 import { resolveActor } from "./audit.js";
 import { authBeforeHandle } from "./auth.js";
+import { readEvents } from "./event-read.js";
 import {
   accountOverview,
   eventDetail,
@@ -46,18 +55,18 @@ import {
   overview,
   parseFilters,
   resolveRange,
+  sampleEvents,
   topDimensions,
 } from "./events/analytics.js";
 import {
   getPublicSettings,
   getQueries,
-  getStore,
   storageStatus,
   updateSettings,
 } from "./events/index.js";
 import { gateOverview } from "./gate-events.js";
-import { scopeGuard } from "./guards.js";
-import { keyLists } from "./insight-routes.js";
+import { coversProject, scopeGuard } from "./guards.js";
+import { attachLists, EVENT_SCOPE, keyLists } from "./insight-routes.js";
 import { publicOrigin } from "./oauth.js";
 import { unmapIpv4 } from "./policy/address.js";
 import { isIp } from "./policy/ip.js";
@@ -68,17 +77,26 @@ import {
   ENTRY_KINDS,
   entityListCounts,
   getList,
+  LIST_KINDS,
   listLists,
+  projectLists,
   refreshDisposableList,
   removeItems,
   updateList,
 } from "./policy/lists.js";
+import { currentRevision } from "./policy/revisions.js";
+import { listOf, ruleConditions } from "./policy/rule-order.js";
 import {
   ACTIONS,
-  getRules,
+  dropListRules,
+  isAccountRule,
   isListField,
+  keyRules,
+  MAX_RULES,
   OPS,
+  presentRules,
   RULE_FIELDS,
+  rulesIn,
   saveKeyRules,
   validateRules,
 } from "./policy/rules.js";
@@ -153,6 +171,8 @@ const rangeQuery = t.Object({
   cursor: t.Optional(t.String({ maxLength: 80 })),
 });
 
+const eventQuery = t.Composite([rangeQuery, t.Object(EVENT_SCOPE)]);
+
 const directoryQuery = t.Object({
   range: rangeQuery.properties.range,
   from: t.Optional(t.Numeric()),
@@ -175,6 +195,11 @@ const directoryQuery = t.Object({
   dir: t.Optional(t.Union([t.Literal("asc"), t.Literal("desc")])),
   page: t.Optional(t.Integer({ minimum: 1, maximum: 10_000 })),
   limit: t.Optional(t.Integer({ minimum: 1, maximum: 100 })),
+});
+
+const EVENT_KEYS = t.Object({
+  keys: EVENT_SCOPE.keys,
+  lists: t.Optional(t.BooleanString()),
 });
 
 const queryOpts = async (siteKey, query) => ({
@@ -271,6 +296,16 @@ const itemSchema = t.Object({
 const keyScope = async ({ siteKey }) =>
   (await keyExists(siteKey)) ? siteKey : null;
 
+const strangeKeys = (set) => {
+  set.status = 400;
+  return {
+    success: false,
+    field: "keys",
+    error:
+      "None of these keys are in this project. Pick at least one that is, or send an empty list for every key.",
+  };
+};
+
 const webhookRoutes = (base, scopeOf, tag) => (app) =>
   app
     .get(
@@ -292,13 +327,13 @@ const webhookRoutes = (base, scopeOf, tag) => (app) =>
           set.status = 400;
           return { success: false, error, field };
         }
+        const keys = await cleanHookKeys(scope, body?.keys);
+        if (!keys) return strangeKeys(set);
         const hooks = await getWebhooks(scope);
         const secret = newWebhookSecret();
         const created = {
           ...hook,
-          ...(scope !== INSTANCE && {
-            keys: await cleanHookKeys(scope, body?.keys),
-          }),
+          ...(scope !== INSTANCE && { keys }),
           id: newWebhookId(),
           secret,
           created: Date.now(),
@@ -347,15 +382,14 @@ const webhookRoutes = (base, scopeOf, tag) => (app) =>
           set.status = 400;
           return { success: false, error, field };
         }
+        const keys = await cleanHookKeys(scope, body?.keys, current.keys);
+        if (!keys) return strangeKeys(set);
         const { paused, ...rest } = current;
         const next = {
           ...rest,
           ...hook,
           ...(!hook.enabled && paused && { paused }),
-          ...(scope !== INSTANCE &&
-            Array.isArray(body?.keys) && {
-              keys: await cleanHookKeys(scope, body.keys),
-            }),
+          ...(scope !== INSTANCE && Array.isArray(body?.keys) && { keys }),
         };
         if (next.service !== "generic") delete next.headers;
         else delete next.config;
@@ -446,11 +480,11 @@ export const policyRoutes = new Elysia({
   .onBeforeHandle(accountsGate)
   .get(
     "/keys/:siteKey/analytics",
-    async ({ params, query, set }) => {
-      if (!(await keyExists(params.siteKey))) return notFound(set);
-      return overview(params.siteKey, await queryOpts(params.siteKey, query));
+    async (ctx) => {
+      if (!(await keyExists(ctx.params.siteKey))) return notFound(ctx.set);
+      return readEvents(ctx, overview);
     },
-    { query: rangeQuery, detail: { tags: ["Analytics"] } },
+    { query: eventQuery, detail: { tags: ["Analytics"] } },
   )
   .get(
     "/keys/:siteKey/gate",
@@ -465,80 +499,146 @@ export const policyRoutes = new Elysia({
   )
   .get(
     "/keys/:siteKey/analytics/insights",
-    async ({ params, query, set }) => {
-      if (!(await keyExists(params.siteKey))) return notFound(set);
-      return insights(params.siteKey, await queryOpts(params.siteKey, query));
+    async (ctx) => {
+      if (!(await keyExists(ctx.params.siteKey))) return notFound(ctx.set);
+      return readEvents(ctx, (keys, opts) =>
+        insights(keys, { ...opts, only: ctx.query.only }),
+      );
     },
-    { query: rangeQuery, detail: { tags: ["Analytics"] } },
+    {
+      query: t.Composite([
+        eventQuery,
+        t.Object({
+          only: t.Optional(t.Union([t.Literal("hours"), t.Literal("solve")])),
+        }),
+      ]),
+      detail: { tags: ["Analytics"] },
+    },
   )
   .get(
     "/keys/:siteKey/analytics/top",
-    async ({ params, query, set }) => {
+    async (ctx) => {
+      const { params, query, set } = ctx;
       if (!(await keyExists(params.siteKey))) return notFound(set);
-      return topDimensions(params.siteKey, {
-        ...(await queryOpts(params.siteKey, query)),
-        dims: (
-          query.dims ?? "country,asn_org,flag,agent,reason,browser,os"
-        ).split(","),
-        limit: Number(query.limit) || 10,
-      });
+      return readEvents(ctx, (keys, opts) =>
+        topDimensions(keys, {
+          ...opts,
+          dims: (
+            query.dims ?? "country,asn_org,flag,agent,reason,browser,os"
+          ).split(","),
+          limit: Number(query.limit) || 10,
+        }),
+      );
     },
-    { query: rangeQuery, detail: { tags: ["Analytics"] } },
+    { query: eventQuery, detail: { tags: ["Analytics"] } },
   )
   .get(
     "/keys/:siteKey/events",
-    async ({ params, query, set }) => {
+    async (ctx) => {
+      const { params, query, scope, set } = ctx;
       if (!(await keyExists(params.siteKey))) return notFound(set);
-      return listEvents(params.siteKey, {
-        ...(await queryOpts(params.siteKey, query)),
-        cursor: query.cursor,
-        limit: Number(query.limit) || 50,
+      return readEvents(ctx, async (keys, opts) => {
+        const page = await listEvents(keys, {
+          ...opts,
+          cursor: query.cursor,
+          limit: Number(query.limit) || 50,
+        });
+        if (query.lists)
+          page.events = await attachLists(page.events, params.siteKey, scope);
+        return page;
       });
     },
-    { query: rangeQuery, detail: { tags: ["Analytics"] } },
+    {
+      query: t.Composite([
+        eventQuery,
+        t.Object({ lists: t.Optional(t.BooleanString()) }),
+      ]),
+      detail: { tags: ["Analytics"] },
+    },
+  )
+  .get(
+    "/keys/:siteKey/events/sample",
+    async ({ params, query, set }) => {
+      if (!(await keyExists(params.siteKey))) return notFound(set);
+      return sampleEvents(
+        params.siteKey,
+        await queryOpts(params.siteKey, query),
+      );
+    },
+    {
+      query: rangeQuery,
+      detail: {
+        tags: ["Analytics"],
+        summary: "Sample events",
+        description:
+          "Splits a range into 12 equal parts and returns the newest 100 events of each. `total` is how many events the part has.",
+      },
+    },
   )
   .get(
     "/keys/:siteKey/events/:id",
-    async ({ params, set }) => {
-      const detail = await eventDetail(params.siteKey, params.id);
-      return detail ?? notFound(set, "Event");
+    async ({ params, query, scope, set }) => {
+      const detail = await eventDetail(
+        query.keys === "all"
+          ? await readableKeys(scope, params.siteKey)
+          : params.siteKey,
+        params.id,
+      );
+      if (!detail) return notFound(set, "Event");
+      if (query.lists)
+        [detail.event] = await attachLists(
+          [detail.event],
+          params.siteKey,
+          scope,
+        );
+      return detail;
     },
-    { detail: { tags: ["Analytics"] } },
+    { query: EVENT_KEYS, detail: { tags: ["Analytics"] } },
   )
   .get(
     "/keys/:siteKey/rules",
     async ({ params, set }) => {
       if (!(await keyExists(params.siteKey))) return notFound(set);
-      const rules = await getRules(params.siteKey);
-      return rules.map(({ requestOnly, accountStage, conditions, ...r }) => ({
-        ...r,
-        stage: accountStage ? "account" : requestOnly ? "challenge" : "redeem",
-        conditions: conditions.map(
-          ({ re, cidrs, ips, strict, blind, ...c }) => c,
-        ),
-      }));
+      return presentRules(await keyRules(params.siteKey));
     },
-    { detail: { tags: ["Rules"] } },
+    {
+      detail: {
+        tags: ["Rules"],
+        summary: "Read a key's rules",
+        description:
+          "The rules in the order Cap checks them. scope says what a rule belongs to: key for the key's own rules, or project for account rules, which every key in the project shares. stage says when it runs: challenge, redeem or account.",
+      },
+    },
   )
   .put(
     "/keys/:siteKey/rules",
-    async ({ params, body, set, actor }) => {
+    async (ctx) => {
+      const { params, body, set, actor } = ctx;
       if (!(await keyExists(params.siteKey))) return notFound(set);
-      const { rules, error } = validateRules(body.rules);
+      const known = await keyRules(params.siteKey);
+      const hidden =
+        body.clearAccountRules ||
+        body.rules.some((r) => Array.isArray(r?.conditions) && isAccountRule(r))
+          ? []
+          : rulesIn(known, "project");
+      const { rules, error } = validateRules(body.rules, {
+        taken: hidden.map((r) => r.id),
+        known,
+      });
       if (error) {
         set.status = 400;
         return { success: false, error };
       }
       const lists = new Set((await keyLists(params.siteKey)).map((l) => l.id));
       for (const r of rules) {
-        const missing = r.conditions.find(
+        const missing = ruleConditions(r).find(
           (c) => isListField(c.field) && !lists.has(c.value),
         );
         if (missing) {
           set.status = 400;
           return {
             success: false,
-            error: `Rule "${r.name}" points at a list that doesn't exist`,
+            error: `Rule "${r.name}" uses a list that isn't in this key's project`,
           };
         }
       }
@@ -548,7 +648,7 @@ export const policyRoutes = new Elysia({
         ),
       );
       const stray = rules.find((r) =>
-        r.conditions.some(
+        ruleConditions(r).some(
           (c) => c.field.startsWith("metric:") && !metrics.has(c.field),
         ),
       );
@@ -559,16 +659,57 @@ export const policyRoutes = new Elysia({
           error: `Rule "${stray.name}" uses a metric that doesn't exist`,
         };
       }
-      const revision = await saveKeyRules(
+      const done = await saveKeyRules(
         params.siteKey,
         rules,
         await resolveActor(actor),
+        body,
       );
-      return { success: true, rules, revision };
+      if (done.conflict) {
+        set.status = 409;
+        return {
+          success: false,
+          conflict: done.conflict,
+          error:
+            "The rules changed since you opened them, so nothing was saved. Check the latest ones and save again.",
+        };
+      }
+      ctx.auditRules = done.saved;
+      const revisionOf = (scope) =>
+        done.saved.find((x) => x.scope === scope)?.revision;
+      return {
+        success: true,
+        rules: presentRules(done.rules),
+        revision: revisionOf("key") ?? (await currentRevision(params.siteKey)),
+        ...(revisionOf("project") && {
+          projectRevision: revisionOf("project"),
+        }),
+        ...(done.kept && { keptAccountRules: done.kept }),
+      };
     },
     {
-      body: t.Object({ rules: t.Array(t.Any()) }),
-      detail: { tags: ["Rules"] },
+      body: t.Object({
+        rules: t.Array(t.Any()),
+        clearAccountRules: t.Optional(
+          t.Boolean({
+            description:
+              "Delete every account rule of the project when rules has none",
+          }),
+        ),
+        base: t.Optional(
+          t.Array(t.Any(), {
+            maxItems: MAX_RULES * 2,
+            description:
+              "The rules as you read them before editing. If someone changed the ones you edited since, Cap saves nothing and answers 409",
+          }),
+        ),
+      }),
+      detail: {
+        tags: ["Rules"],
+        summary: "Replace a key's rules",
+        description:
+          "Takes the whole list, and rules you leave out are deleted. expires on a rule is a time in milliseconds since 1970, and the rule is removed once it passes. Account rules, the ones that check an account field, belong to the project, so changing one changes it for every key in the project. A list without any account rule leaves the project's account rules alone and returns how many it kept in keptAccountRules. Send clearAccountRules: true to delete them all. scope and stage from a read are ignored. projectRevision is set when the account rules changed. Each rule has a name, an action, match (all or any) and up to 12 conditions, and can have unless, an array of up to 100 { match, conditions } groups. A rule doesn't match when any of its unless groups does. Rules run by action: a block rule on the key's own blocklist, then allow, block, challenge, harder and flag. If the order you send would let through or block different visitors, Cap adds unless groups that keep your result, so save the rules from the response.",
+      },
     },
   )
   .get(
@@ -597,7 +738,37 @@ export const policyRoutes = new Elysia({
     }),
     { detail: { tags: ["Rules"] } },
   )
-  .get("/lists", () => listLists(), { detail: { tags: ["Lists"] } })
+  .get(
+    "/lists",
+    async ({ scope, query, set }) => {
+      if (query.project) {
+        const project = await projectOf(query.project);
+        if (!scope?.siteKeys || (await coversProject(scope, project)))
+          return projectLists(project);
+        set.status = 403;
+        return {
+          success: false,
+          error:
+            "Forbidden. This API key is not scoped to every key in this project.",
+        };
+      }
+      const lists = await listLists();
+      if (!scope?.siteKeys) return lists;
+      const covered = await Promise.all(
+        lists.map((l) => l.project && coversProject(scope, l.project)),
+      );
+      return lists.filter((_, i) => covered[i]);
+    },
+    {
+      query: t.Object({ project: t.Optional(t.String({ maxLength: 64 })) }),
+      detail: {
+        tags: ["Lists"],
+        summary: "Lists on this server",
+        description:
+          "Every list with the project it belongs to, or with project, which takes a project ID or a site key, only the lists that project can use. The disposable email domains have no project, because Cap keeps that list for the whole server.",
+      },
+    },
+  )
   .post(
     "/lists/disposable",
     async ({ set }) => {
@@ -612,8 +783,33 @@ export const policyRoutes = new Elysia({
   )
   .post(
     "/lists",
-    async ({ body, actor, set }) => {
+    async ({ body, actor, scope, set }) => {
+      let project = body.project;
+      if (!project) {
+        const projects = await listProjects(scope?.siteKeys);
+        if (projects.length !== 1) {
+          set.status = 400;
+          return {
+            success: false,
+            error: projects.length
+              ? "A list belongs to one project, and there are several here. Send project with a project ID or a site key from it."
+              : "A list belongs to a project. Create a site key first.",
+          };
+        }
+        project = projects[0].id;
+      } else if (await keyExists(project)) project = await projectOf(project);
+      else if (!(await isEmptyProject(project)))
+        return notFound(set, "Project");
+      if (scope?.siteKeys && !(await coversProject(scope, project))) {
+        set.status = 403;
+        return {
+          success: false,
+          error:
+            "Forbidden. This API key is not scoped to every key in this project.",
+        };
+      }
       const id = await createList({
+        project,
         name: body.name.trim(),
         description: body.description?.trim() ?? "",
         kind: body.kind,
@@ -622,22 +818,39 @@ export const policyRoutes = new Elysia({
         set.status = 409;
         return {
           success: false,
-          error: "A list with this name already exists",
+          error: "This project already has a list with this name",
         };
       }
-      if (body.items?.length) await addItems(id, body.items, addedBy(actor));
-      return { success: true, id };
+      return { ...(await addItems(id, body.items ?? [], addedBy(actor))), id };
     },
     {
       body: t.Object({
         name: t.String({ minLength: 1, maxLength: 80 }),
         description: t.Optional(t.String({ maxLength: 300 })),
         kind: t.Optional(
-          t.Union([t.Literal("user"), t.Literal("device"), t.Literal("ip")]),
+          t.Union(
+            LIST_KINDS.map((k) => t.Literal(k)),
+            {
+              description:
+                "What the list mostly holds, which the dashboard uses to pick how you add entries. A list takes entries of any kind whatever you choose",
+            },
+          ),
         ),
         items: t.Optional(t.Array(itemSchema, { maxItems: 10_000 })),
+        project: t.Optional(
+          t.String({
+            maxLength: 64,
+            description:
+              "The project the list belongs to, as a project ID or the site key of one of its keys. You can leave it out when there is only one project",
+          }),
+        ),
       }),
-      detail: { tags: ["Lists"] },
+      detail: {
+        tags: ["Lists"],
+        summary: "Create a list",
+        description:
+          "Creates a list in one project. Only rules and custom signals on that project's keys can use it, and its name must be unique in the project.",
+      },
     },
   )
   .get(
@@ -654,7 +867,7 @@ export const policyRoutes = new Elysia({
         set.status = 409;
         return {
           success: false,
-          error: "A list with this name already exists",
+          error: "This project already has a list with this name",
         };
       }
       return res ? { success: true } : notFound(set, "List");
@@ -670,11 +883,17 @@ export const policyRoutes = new Elysia({
   .delete(
     "/lists/:id",
     async ({ params, set }) => {
+      const scopes = new Set();
       for (const sk of await db.smembers("keys")) {
-        const rules = await getRules(sk);
+        const project = await projectOf(sk);
+        scopes.add(sk).add(await storeOf(project));
+        const users = [
+          ...(await keyRules(sk)).filter((r) => listOf(r) !== params.id),
+          ...(await listCustomSignals(project)),
+        ];
         if (
-          rules.some((r) =>
-            r.conditions.some(
+          users.some((r) =>
+            ruleConditions(r).some(
               (c) => isListField(c.field) && c.value === params.id,
             ),
           )
@@ -682,10 +901,12 @@ export const policyRoutes = new Elysia({
           set.status = 409;
           return {
             success: false,
-            error: "A rule still uses this list. Remove the rule first.",
+            error:
+              "A rule or custom signal still uses this list. Remove the list from it first.",
           };
         }
       }
+      await dropListRules(scopes, params.id);
       await deleteList(params.id);
       return { success: true };
     },
@@ -746,6 +967,10 @@ export const policyRoutes = new Elysia({
       const sk = await projectOf(params.siteKey);
       if (!(await keyExists(params.siteKey))) return notFound(set);
       const opts = await queryOpts(params.siteKey, query);
+      if (query.only === "risk") {
+        const risk = await accountRisk(sk, opts);
+        return risk ? { risk } : noAccountEvents(set);
+      }
       const [data, risk] = await Promise.all([
         accountOverview(await keysOf(sk), opts),
         accountRisk(sk, opts),
@@ -779,12 +1004,15 @@ export const policyRoutes = new Elysia({
       return data;
     },
     {
-      query: rangeQuery,
+      query: t.Composite([
+        rangeQuery,
+        t.Object({ only: t.Optional(t.Literal("risk")) }),
+      ]),
       detail: {
         tags: ["Accounts"],
         summary: "Account activity",
         description:
-          "Login, failure and signup totals from account events, with the accounts and networks behind the most failures and a time series. risk compares the range with the previous period of the same length and lists the users and devices whose takeover or abuse score reached 70 or more.",
+          "Login, failure and signup totals from account events, with the accounts and networks behind the most failures and a time series. risk compares the range with the previous period of the same length and lists the users and devices whose takeover or abuse score reached 70 or more. only=risk answers with risk alone.",
       },
     },
   )
@@ -826,6 +1054,7 @@ export const policyRoutes = new Elysia({
         page: query.page,
         limit: query.limit,
         list: query.list,
+        filters: parseFilters(query.f),
       });
       return data ?? noAccountEvents(set);
     },
@@ -841,6 +1070,7 @@ export const policyRoutes = new Elysia({
       query: t.Object({
         ...scopeRange.properties,
         list: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+        f: t.Optional(t.Union([t.String(), t.Array(t.String())])),
         preset: t.Optional(
           t.Union(
             ["all", "risky", "new", "challenged", "denied", "failed"].map((p) =>
@@ -872,7 +1102,7 @@ export const policyRoutes = new Elysia({
         tags: ["Accounts"],
         summary: "List users, devices or IPs",
         description:
-          "Page through the users, devices or IPs behind account events in a range, 7 days by default, with scores from 0 to 100, outcomes, signals and lists. preset narrows to risky, meaning a score of 70 or more, or to new, challenged, denied or failed, and counts gives each preset's size. search matches a user's synced label or the start of a hash, a pawprint or an IP. list narrows to the entries of one list, or to entries on no list with `none`.",
+          "Page through the users, devices or IPs behind account events in a range, 7 days by default, with scores from 0 to 100, outcomes, signals and lists. preset narrows to risky, meaning a score of 70 or more, or to new, challenged, denied or failed, and counts gives each preset's size. search matches a user's synced label or the start of a hash, a pawprint or an IP. A search that starts with a dot, such as .co.uk, matches the end of a label. list narrows to the entries of one list, or to entries on no list with `none`. f filters by what their events have, such as country:DE, browser:Firefox or flag:signal:vpn_ip, in the form the events endpoint takes: one event has to match every field, and a leading - drops everyone with such an event.",
       },
     },
   )
@@ -880,14 +1110,14 @@ export const policyRoutes = new Elysia({
     "/keys/:siteKey/entity-lists",
     async ({ params, set }) => {
       if (!(await keyExists(params.siteKey))) return notFound(set);
-      return entityListCounts();
+      return entityListCounts(await projectOf(params.siteKey));
     },
     {
       detail: {
         tags: ["Lists"],
         summary: "Lists of users, devices and IPs",
         description:
-          "The operator lists that hold users, devices or IPs, with how many live entries of each kind they have and the kind they mostly hold. Lists that only hold other kinds, such as countries or networks, are left out.",
+          "The lists you made in this key's project that hold users, devices or IPs, with how many live entries of each kind they have and the kind they mostly hold. Lists that only hold other kinds, such as countries or networks, are left out.",
       },
     },
   )
@@ -1165,7 +1395,7 @@ export const policyRoutes = new Elysia({
         tags: ["Accounts"],
         summary: "Read an account's trust",
         description:
-          "Lists the networks and browsers Cap trusts for an account, with when each was trusted, and the shared lists the account is on.",
+          "Lists the networks and browsers Cap trusts for an account, with when each was trusted, and the lists the account is on.",
       },
     },
   )
@@ -1356,16 +1586,7 @@ export const policyRoutes = new Elysia({
         set.status = 400;
         return { success: false, error: "Send an identifier or an id" };
       }
-      await forgetProfile(sk, identity.account);
-      await forgetAccount(sk, identity);
-      const store = getStore();
-      let events = 0;
-      for (const h of new Set([identity.account, identity.ident]))
-        for (const key of await keysOf(sk))
-          if (h && store?.deleteAccount)
-            events +=
-              Number(await store.deleteAccount(key, h.slice(0, 16))) || 0;
-      return { success: true, events };
+      return { success: true, ...(await eraseAccount(sk, identity)) };
     },
     {
       body: t.Object({
@@ -1377,7 +1598,7 @@ export const policyRoutes = new Elysia({
         tags: ["Accounts"],
         summary: "Erase an account",
         description:
-          "Deletes everything Cap holds about an account: its counters, known networks and account events. Use it for erasure requests.",
+          "Deletes everything Cap holds about an account: its counters, profile, known networks, review decision, list entries and account events. Use it for erasure requests.",
       },
     },
   )

@@ -32,7 +32,7 @@ if (!redisAvailable) {
   process.env.REDIS_PREFIX = `errors-test-${process.pid}:`;
   process.env.CAP_ERROR_REPORTS_URL = `http://127.0.0.1:${receiver.port}/v1/errors`;
   delete process.env.CAP_UPDATE_CHECK;
-  delete process.env.CAP_UPDATE_CHECK;
+  delete process.env.CAP_ERROR_REPORTS;
 
   const { db } = await import("../src/db.js");
   const {
@@ -129,6 +129,46 @@ if (!redisAvailable) {
       await reportError(new Error("ignored"), "request");
       expect(await pendingErrors()).toHaveLength(0);
       delete process.env.CAP_UPDATE_CHECK;
+    });
+
+    test("CAP_ERROR_REPORTS=false turns off only crash reports", async () => {
+      await reportError(new Error("queued"), "request");
+      const before = received.length;
+      for (const value of ["false", "0", "off", "No"]) {
+        process.env.CAP_ERROR_REPORTS = value;
+        await reportError(new RangeError("ignored"), "request");
+        expect(await sendPendingErrors()).toBe(false);
+        expect(await updateCheckStatus()).toMatchObject({
+          enabled: true,
+          lockedByEnv: false,
+          errorReports: false,
+          errorReportsLockedByEnv: true,
+        });
+      }
+      expect(await pendingErrors()).toHaveLength(1);
+      expect(received).toHaveLength(before);
+
+      for (const value of ["true", ""]) {
+        process.env.CAP_ERROR_REPORTS = value;
+        expect(await updateCheckStatus()).toMatchObject({
+          errorReports: true,
+          errorReportsLockedByEnv: false,
+        });
+      }
+      delete process.env.CAP_ERROR_REPORTS;
+    });
+
+    test("CAP_UPDATE_CHECK=false turns off both", async () => {
+      process.env.CAP_UPDATE_CHECK = "false";
+      process.env.CAP_ERROR_REPORTS = "true";
+      expect(await updateCheckStatus()).toMatchObject({
+        enabled: false,
+        lockedByEnv: true,
+        errorReports: false,
+        errorReportsLockedByEnv: true,
+      });
+      delete process.env.CAP_UPDATE_CHECK;
+      delete process.env.CAP_ERROR_REPORTS;
     });
 
     test("the update server rejects malformed reports", () => {

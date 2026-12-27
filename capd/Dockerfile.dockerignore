@@ -27,7 +27,6 @@ capd/public/dist
 capd/docker-compose*
 capd/Dockerfile*
 **/*.md
-LICENSE
 SECURITY.MD
 CNAME
 biome.json

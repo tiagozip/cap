@@ -36,6 +36,11 @@ let draft = $state(
 let busy = $state(false);
 let error = $state("");
 
+const countable = $derived(FIELDS.filter(([id]) => id !== draft.per));
+$effect(() => {
+  if (draft.of === draft.per) draft.of = countable[0][0];
+});
+
 const shape = $derived({
   count: draft.count,
   per: draft.per,
@@ -56,10 +61,6 @@ const changed = $derived(
 );
 
 async function save() {
-  if (body.count === "distinct" && body.of === body.per) {
-    error = "Count a different field than the one it's kept per.";
-    return;
-  }
   busy = true;
   error = "";
   const res = metric
@@ -109,7 +110,7 @@ async function save() {
     <div class="grid gap-4 sm:grid-cols-2">
       {#if draft.count === "distinct"}
         <Field label="Of" for="metricOf">
-          <Select id="metricOf" bind:value={draft.of} options={FIELDS.filter(([id]) => id !== draft.per)} />
+          <Select id="metricOf" bind:value={draft.of} options={countable} />
         </Field>
       {/if}
       <Field label="Per" for="metricPer">
@@ -136,7 +137,9 @@ async function save() {
       />
     </div>
 
-    <p class="text-sm text-pretty text-muted-foreground">{sentence}.{changed ? " Changing what it counts starts it again from zero." : ""}</p>
+    {#if changed}
+      <p class="text-sm text-pretty text-muted-foreground">Changing what it counts starts it again from zero.</p>
+    {/if}
 
     {#if error}
       <p class="text-sm text-destructive" role="alert">{error}</p>
@@ -145,6 +148,6 @@ async function save() {
 
   {#snippet footer()}
     <Button variant="ghost" onclick={onclose}>Cancel</Button>
-    <Button variant="primary" loading={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={save}>{metric ? "Save metric" : "Add metric"}</Button>
+    <Button variant="primary" disabled={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={save}>{metric ? "Save metric" : "Add metric"}</Button>
   {/snippet}
 </Dialog>

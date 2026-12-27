@@ -1,4 +1,15 @@
-export const toasts = $state({ notes: [], paused: false });
+export const toasts = $state({ notes: [], paused: false, lift: 0 });
+
+export const liftToasts = (bar) => {
+  const observer = new ResizeObserver(() => {
+    toasts.lift = bar.offsetHeight;
+  });
+  observer.observe(bar);
+  return () => {
+    observer.disconnect();
+    toasts.lift = 0;
+  };
+};
 
 const timers = new Map();
 let nextId = 0;

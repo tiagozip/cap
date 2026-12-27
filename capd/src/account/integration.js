@@ -1,10 +1,21 @@
+import { listPanels } from "./panels.js";
 import { accountConfig } from "./policy.js";
-import { integrationCounts } from "./store.js";
+import { integrationCounts, REFUSED } from "./store.js";
 
 const share = (part, whole) => (whole ? part / whole : 0);
 
 export async function integrationStatus(sk, keyConfig) {
-  const c = await integrationCounts(sk);
+  const [all, panels] = await Promise.all([
+    integrationCounts(sk),
+    listPanels(sk),
+  ]);
+  const refused = Object.entries(all)
+    .filter(([k]) => k.startsWith(REFUSED))
+    .sort((a, b) => b[1] - a[1])
+    .map(([k]) => k.slice(REFUSED.length));
+  const c = Object.fromEntries(
+    Object.entries(all).filter(([k]) => !k.startsWith(REFUSED)),
+  );
   const config = accountConfig(keyConfig);
   const sv = c.sv ?? 0;
   const reports = (c.rep_ok ?? 0) + (c.rep_fail ?? 0);
@@ -20,9 +31,21 @@ export async function integrationStatus(sk, keyConfig) {
     sv ? "ok" : "missing",
     sv
       ? `siteverify received an account ${sv} times`
-      : "siteverify hasn't received an account yet",
+      : c.sv_refused
+        ? "siteverify hasn't received an account it could check yet"
+        : "siteverify hasn't received an account yet",
     'Add account: { identifier, event: "login" } to the siteverify body, with the identifier exactly as the person typed it.',
   );
+  if (c.sv_refused)
+    add(
+      "refused",
+      "warning",
+      `siteverify refused the account ${c.sv_refused} ${c.sv_refused === 1 ? "time" : "times"}`,
+      `Cap answered challenge without checking those. ${refused
+        .slice(0, 3)
+        .map((e) => `${e[0].toUpperCase()}${e.slice(1)}.`)
+        .join(" ")}`,
+    );
   add(
     "device",
     c.sv_site_device ? "ok" : sv ? "recommended" : "waiting",
@@ -151,6 +174,14 @@ export async function integrationStatus(sk, keyConfig) {
     "POST /<site key>/accounts/sync with { secret, accounts: [{ id, emails, usernames, phones, label, name, avatar, lastActive, createdAt, factors }] } from a backfill script and whenever a user changes. The dashboard then shows each user's name, email and picture, and siteverify only needs the identifier.",
   );
   add(
+    "panels",
+    panels.length ? "ok" : "info",
+    panels.length
+      ? `Panels: ${panels.map((p) => p.name).join(", ")}`
+      : "No panels yet",
+    "Add a panel for what users make, send or buy on your site, such as posts, messages or orders, so reviewers see it next to the scores. Add it before you sync existing users.",
+  );
+  add(
     "network",
     !sv || (c.sv_no_network ?? 0) <= sv * 0.2 ? "ok" : "warning",
     c.sv_no_network
@@ -196,7 +227,7 @@ export async function integrationStatus(sk, keyConfig) {
     config.mode === "enforce"
       ? "Account checks are enforced"
       : "Observing: Cap records verdicts and extra puzzle work but doesn't apply them",
-    "Turn on Act on account checks in the key's settings once the observed verdicts look right.",
+    "In the dashboard, open Accounts > Protection and set the mode to Act once the recorded verdicts look right.",
   );
 
   const required = ["siteverify", "report"];

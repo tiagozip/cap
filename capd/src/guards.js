@@ -1,4 +1,5 @@
 import { keysOf, scopeOf } from "./account/scope.js";
+import { listProject } from "./policy/lists.js";
 
 const readMethods = new Set(["GET", "HEAD"]);
 export const readPosts = new Set([
@@ -10,24 +11,30 @@ export const readPosts = new Set([
   "/server/keys/:siteKey/act",
 ]);
 
+const openReads = new Set([
+  "/server/keys",
+  "/server/keys/activity",
+  "/server/projects",
+]);
+
 const ownWrites = new Set(["/server/keys/:siteKey/config"]);
 
 const projectReads =
-  /^\/server\/keys\/:siteKey\/(accounts|users|devices|ips|entities|entity-lists|lists|rules\/backtest|act|signals|review|clusters|blocks|metrics|feeds|connectors|custom-signals|signal-weights|explore\/schema|query\/schema|blocked-ips|audit|rules\/revisions)(\/|$)/;
+  /^\/server\/keys\/:siteKey\/(accounts|users|devices|ips|entities|entity-lists|lists|rules\/backtest|act|signals|review|clusters|email-domains|user-groups|blocks|metrics|feeds|connectors|panels|custom-signals|signal-weights|explore\/schema|query\/schema|blocked-ips|audit|rules\/revisions)(\/|$)/;
 
 const listFiltered = new Set([
   "/server/keys/:siteKey/explore",
   "/server/keys/:siteKey/query",
 ]);
 
-const usesList = (n) =>
+export const usesList = (n) =>
   Array.isArray(n)
     ? n.some(usesList)
     : !!n &&
       typeof n === "object" &&
       (n.field === "list" || Object.values(n).some(usesList));
 
-const coversProject = async (scope, siteKey) =>
+export const coversProject = async (scope, siteKey) =>
   (await keysOf(await scopeOf(siteKey))).every((k) =>
     scope.siteKeys.includes(k),
   );
@@ -68,11 +75,18 @@ export const scopeGuard = async ({
         "Forbidden. This API key is not scoped to every key in this project.",
     };
   }
-  if (
-    readMethods.has(request.method) &&
-    (route === "/server/keys" || route === "/server/projects")
-  )
-    return;
+  if (readMethods.has(request.method) && openReads.has(route)) return;
+  if (route === "/server/lists") return;
+  if (route?.startsWith("/server/lists/:id")) {
+    const project = await listProject(params.id);
+    if (project && (await coversProject(scope, project))) return;
+    set.status = 403;
+    return {
+      success: false,
+      error:
+        "Forbidden. This API key is not scoped to every key in this list's project.",
+    };
+  }
   return refuse(set);
 };
 

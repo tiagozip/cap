@@ -13,28 +13,34 @@ const bot = $derived(
 );
 const big = $derived(size === "lg");
 const xs = $derived(size === "xs");
-const px = $derived(big ? 14 : xs ? 8 : 9);
+const box = $derived(big ? 40 : xs ? 20 : 24);
+const px = $derived(big ? 30 : xs ? 15 : 18);
+const badge = $derived(big ? 17 : xs ? 9 : 10);
+const center = $derived(box - badge / 2);
+const hole = $derived(
+  `radial-gradient(circle ${badge / 2 + (big ? 3 : 2)}px at ${center}px ${center}px, transparent 97%, #000)`,
+);
 </script>
 
-{#snippet logo(id)}
+{#snippet logo(id, px)}
   {@const [h, c] = LOGO_HUES[id] ?? [0, 0]}
-  <span class="grid size-full place-items-center rounded-full fill-[oklch(0.5_var(--c)_var(--h))] dark:fill-[oklch(0.8_calc(var(--c)*0.8)_var(--h))]" style:--h={h} style:--c={c}>
+  <span class="grid size-full place-items-center fill-[oklch(0.5_var(--c)_var(--h))] dark:fill-[oklch(0.8_calc(var(--c)*0.8)_var(--h))]" style:--h={h} style:--c={c}>
     <svg viewBox="0 0 24 24" width={px} height={px}><path d={LOGOS[id]} /></svg>
   </span>
 {/snippet}
 
 {#snippet stack(props = {})}
-  <span {...props} type={null} class="relative shrink-0 text-foreground {big ? 'size-10' : xs ? 'size-5' : 'size-6'}" role="img" aria-label={deviceName(device)}>
-    <span class="absolute top-0 left-0 grid place-items-center rounded-full bg-background {big ? 'size-6' : xs ? 'size-3' : 'size-3.5'}">
+  <span {...props} type={null} class="relative block shrink-0 text-foreground" style:width="{box}px" style:height="{box}px" role="img" aria-label={deviceName(device)}>
+    <span class="absolute top-0 left-0 grid place-items-center" style:width="{px}px" style:height="{px}px" style:mask={os ? hole : null}>
       {#if browser}
-        {@render logo(browser)}
+        {@render logo(browser, px)}
       {:else}
         <Icon name={bot ? "bot" : "monitor"} size={px} class="text-muted-foreground" />
       {/if}
     </span>
     {#if os}
-      <span class="absolute right-0 bottom-0 grid place-items-center rounded-full bg-background {big ? 'size-6' : xs ? 'size-3' : 'size-3.5'}">
-        {@render logo(os)}
+      <span class="absolute right-0 bottom-0 grid place-items-center" style:width="{badge}px" style:height="{badge}px">
+        {@render logo(os, badge)}
       </span>
     {/if}
   </span>

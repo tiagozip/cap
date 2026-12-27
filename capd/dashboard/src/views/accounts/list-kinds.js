@@ -1,4 +1,11 @@
-import { COUNT_LABELS } from "../../polish/lists-hooks/entries.js";
+import { pawName } from "../../../../src/policy/pawname.js";
+import { countryName } from "../../lib/geo.js";
+import { locale, nf } from "../../lib/locale.js";
+import {
+  COUNT_LABELS,
+  languageName,
+} from "../../polish/lists-hooks/entries.js";
+import { userName } from "./profile.js";
 
 export const HOLDS = {
   user: { label: "Users", noun: ["user", "users"], entry: "account" },
@@ -6,25 +13,71 @@ export const HOLDS = {
   ip: { label: "IPs", noun: ["IP", "IPs"], entry: "ip" },
 };
 
+export const HOLD_CHOICES = [
+  ["user", "Users", "Users to watch"],
+  ["device", "Devices", "Blocked devices"],
+  ["ip", "IPs", "Challenged IPs"],
+  ["asn", "Networks", "Datacenter networks"],
+  ["country", "Countries", "Countries we don't ship to"],
+  ["ua", "User agents", "Known scrapers"],
+  ["email_domain", "Email domains", "Partner companies"],
+  ["origin", "Websites", "Staging sites"],
+  ["lang", "Languages", "Languages we support"],
+  ["mixed", "Anything", "Attack on December 12"],
+];
+
+const ACCOUNT_HOLDS = new Set(["user", "email_domain"]);
+
+export const LIST_ICONS = {
+  user: "user",
+  device: "monitor",
+  ip: "globe",
+  cidr: "globe",
+  asn: "network",
+  org: "network",
+  country: "flag",
+  ua: "code",
+  email_domain: "mail",
+  origin: "window",
+  lang: "language",
+  mixed: "list",
+};
+
+export const holdsFor = (accounts) =>
+  HOLD_CHOICES.filter(([id]) => accounts || !ACCOUNT_HOLDS.has(id));
+
 export const ENTRY_NOUNS = {
   ...COUNT_LABELS,
   account: ["user", "users"],
   visitor: ["device", "devices"],
 };
 
-const nf = new Intl.NumberFormat();
-
 export const count = (n, [one, many]) =>
   `${nf.format(n)} ${n === 1 ? one : many}`;
 
+export const entryName = ({ kind, value, label }) => {
+  if (kind === "account") return userName(label, value);
+  if (kind === "visitor") return pawName(value);
+  if (kind === "asn") return `AS${value}`;
+  if (kind === "lang") return languageName(value) || value;
+  if (kind === "country") return countryName(value) ?? value;
+  return value;
+};
+
 export const holdsLabel = (holds) => {
   if (HOLDS[holds]) return HOLDS[holds].label;
+  const chosen = HOLD_CHOICES.find(([id]) => id === holds && id !== "mixed");
+  if (chosen) return chosen[1];
   const many = ENTRY_NOUNS[holds]?.[1];
   return many ? `${many[0].toUpperCase()}${many.slice(1)}` : "Mixed";
 };
 
 export const holdsNoun = (holds) =>
-  HOLDS[holds]?.noun ?? ENTRY_NOUNS[holds] ?? ["entry", "entries"];
+  HOLDS[holds]?.noun ??
+  (holds === "asn" ? ["network", "networks"] : ENTRY_NOUNS[holds]) ?? [
+    "entry",
+    "entries",
+  ];
 
 export const sameNames = (lists) => {
   const seen = {};
@@ -32,7 +85,7 @@ export const sameNames = (lists) => {
   return new Set(Object.keys(seen).filter((n) => seen[n] > 1));
 };
 
-const dateFmt = new Intl.DateTimeFormat(undefined, {
+const dateFmt = new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
   hour: "numeric",
@@ -40,16 +93,3 @@ const dateFmt = new Intl.DateTimeFormat(undefined, {
 });
 
 export const createdOn = (ts) => (ts ? `created ${dateFmt.format(ts)}` : "");
-
-const EFFECTS = {
-  block: (t) => `denies ${t}`,
-  allow: (t) => `allows ${t}`,
-  flag: (t) => `flags ${t}`,
-  harder: (t) => `gives ${t} a harder puzzle`,
-  challenge: (t) => `asks ${t} for a code`,
-};
-
-export const ruleEffect = (rule) =>
-  (EFFECTS[rule.action] ?? ((t) => `matches ${t}`))(
-    rule.op === "not_in_list" ? "everything not on it" : "what's on it",
-  );

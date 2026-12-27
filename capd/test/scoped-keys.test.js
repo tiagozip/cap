@@ -296,6 +296,35 @@ if (!redisAvailable) {
       expect(await db.hget(`key:${keyA}`, "name")).toBe("A");
     });
 
+    test("temporary Strict needs a write key on an existing site key", async () => {
+      const { json: ro } = await makeApiKey({
+        name: "ro-strict",
+        siteKeys: [keyA],
+        readonly: true,
+      });
+      const { json: rw } = await makeApiKey({
+        name: "rw-strict",
+        siteKeys: [keyA],
+      });
+      const strict = (method, siteKey, auth) =>
+        call(method, `/server/keys/${siteKey}/strict`, {
+          ...(method === "PUT" && { body: { hours: 1 } }),
+          auth,
+        });
+      for (const method of ["PUT", "DELETE"]) {
+        expect((await strict(method, keyA, `Bot ${ro.apiKey}`)).status).toBe(
+          403,
+        );
+        expect((await strict(method, keyB, `Bot ${rw.apiKey}`)).status).toBe(
+          403,
+        );
+        expect((await strict(method, keyA, `Bot ${rw.apiKey}`)).status).toBe(
+          200,
+        );
+        expect((await strict(method, "nope", admin)).status).toBe(404);
+      }
+    });
+
     test("unscoped key keeps full access", async () => {
       const { json } = await makeApiKey({ name: "full" });
       const bot = `Bot ${json.apiKey}`;
@@ -347,6 +376,7 @@ if (!redisAvailable) {
         "/server/keys/:siteKey/users/:account",
         "/server/keys/:siteKey/review",
         "/server/keys/:siteKey/clusters",
+        "/server/keys/:siteKey/email-domains",
       ]) {
         expect(await ask(route, ["sib-c"])).toBe(403);
         expect(await ask(route, ["sib-c", "sib-d"])).toBeUndefined();
@@ -823,6 +853,28 @@ if (!redisAvailable) {
       expect(gated.status).toBe(401);
     });
 
+    test("files the share page loads later need no session either", async () => {
+      const outlines = await app.handle(
+        new Request("http://localhost/public/assets/countries-110m.json"),
+      );
+      expect(outlines.status).toBe(200);
+      if (!built) return;
+      const manifest = await Bun.file(
+        "./public/dist/.vite/manifest.json",
+      ).json();
+      const late = [
+        "src/views/activity/WorldMap.svelte",
+        "src/views/share/ShareAll.svelte",
+      ].flatMap((key) => [manifest[key].file, ...(manifest[key].css ?? [])]);
+      expect(late.length).toBeGreaterThan(1);
+      for (const file of late) {
+        const res = await app.handle(
+          new Request(`http://localhost/public/dist/${file}`),
+        );
+        expect(res.status).toBe(200);
+      }
+    });
+
     test("login page loads its assets but not the dashboard's", async () => {
       const { servePage } = await import("../src/static.js");
       const set = { headers: {} };
@@ -845,6 +897,53 @@ if (!redisAvailable) {
         ),
       );
       expect(dashboard.status).toBe(401);
+    });
+
+    test("a dashboard page asks for its own code in the head", async () => {
+      if (!built) return;
+      const { servePage } = await import("../src/static.js");
+      const manifest = await Bun.file(
+        "./public/dist/.vite/manifest.json",
+      ).json();
+      const pages = {
+        "/": "activity/Activity",
+        "/settings": "settings/Settings",
+        "/oauth/abc": "api/Consent",
+        "/keys/k": "activity/Activity",
+        "/keys/k/users": "accounts/Directory",
+        "/keys/k/users/ana": "accounts/UserProfile",
+        "/keys/k/review/agent": "accounts/AgentRuns",
+        "/keys/k/rules": "protection/Protection",
+      };
+      for (const [pathname, view] of Object.entries(pages)) {
+        const html = await servePage(
+          "index.html",
+          { headers: {} },
+          undefined,
+          "./",
+          "abc",
+          pathname,
+        );
+        const head = html.slice(0, html.indexOf("</head>"));
+        const refs = builtRefs(head);
+        expect(refs).toContain(
+          `dist/${manifest[`src/views/${view}.svelte`].file}`,
+        );
+        expect(head.match(/href="[^"]+\.js"/g).length).toBe(
+          new Set(head.match(/href="[^"]+\.js"/g)).size,
+        );
+      }
+      const none = await servePage(
+        "index.html",
+        { headers: {} },
+        undefined,
+        "./",
+        "abc",
+        "/keys/k/constructor",
+      );
+      expect(none).not.toContain(
+        manifest["src/views/activity/Activity.svelte"].file,
+      );
     });
 
     test("deleting the key removes its share links", async () => {

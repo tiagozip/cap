@@ -2,6 +2,10 @@ import { env } from "cloudflare:workers";
 import { ExploreError } from "../events/queries.js";
 import { COLUMN_NAMES, COLUMNS } from "../events/schema.js";
 
+const SITES =
+  "WITH RECURSIVE sites(k) AS (SELECT min(site_key) FROM events UNION ALL SELECT (SELECT min(site_key) FROM events WHERE site_key > k) FROM sites WHERE k IS NOT NULL)";
+const EVERY_SITE = `site_key IN (${SITES} SELECT k FROM sites)`;
+
 const dialect = {
   name: "d1",
   param: (name) => `?${Number(name.slice(1)) + 1}`,
@@ -18,6 +22,8 @@ const dialect = {
   startsWith: (col, p) => `instr(${col}, ${p}) = 1`,
   greatest: (xs) => (xs.length > 1 ? `max(${xs.join(", ")})` : xs[0]),
   final: "",
+  once: "MATERIALIZED",
+  everySite: EVERY_SITE,
 };
 
 const insertEvent = `INSERT OR IGNORE INTO events (${COLUMN_NAMES.join(", ")}) VALUES (${COLUMN_NAMES.map(() => "?").join(", ")})`;
@@ -98,7 +104,9 @@ const store = {
     ]);
   },
   async prune(retentionDays) {
-    const res = await env.DB.prepare("DELETE FROM events WHERE ts < ?")
+    const res = await env.DB.prepare(
+      `DELETE FROM events WHERE ${EVERY_SITE} AND ts < ?`,
+    )
       .bind(Date.now() - retentionDays * 86_400_000)
       .run();
     return res.meta.changes ?? 0;
@@ -121,13 +129,19 @@ const store = {
     return res.meta.changes ?? 0;
   },
   async replaceIps(pairs, from, to) {
-    await run(
-      pairs.map(([a, b]) =>
-        env.DB.prepare(
-          "UPDATE events SET ip = ? WHERE ip = ? AND ts >= ? AND ts < ?",
-        ).bind(b, a, from, to),
-      ),
-    );
+    await env.DB.prepare(
+      `UPDATE events SET ip = json_extract(?1, '$."' || ip || '"') WHERE ${EVERY_SITE} AND ts >= ?2 AND ts < ?3 AND ip IN (SELECT key FROM json_each(?1))`,
+    )
+      .bind(JSON.stringify(Object.fromEntries(pairs)), from, to)
+      .run();
+  },
+  async firstIpTs(from, to) {
+    const row = await env.DB.prepare(
+      `${SITES} SELECT min((SELECT ts FROM events WHERE site_key = k AND ts >= ?1 AND ts < ?2 AND ip <> '' ORDER BY ts LIMIT 1)) AS t FROM sites`,
+    )
+      .bind(from, to)
+      .first();
+    return row?.t ?? null;
   },
   async info() {
     const res = await env.DB.prepare("SELECT count(*) AS n FROM events").run();

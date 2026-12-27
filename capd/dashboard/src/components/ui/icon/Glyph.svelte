@@ -3,33 +3,28 @@ import { untrack } from "svelte";
 
 const { name, paths, swap = true, class: className, ...rest } = $props();
 
-let shown = untrack(() => name);
-let prev = $state();
-let turn = $state(0);
-
-$effect.pre(() => {
-  const next = name;
-  untrack(() => {
-    if (next === shown) return;
-    if (swap) {
-      prev = shown;
-      turn++;
-    }
-    shown = next;
-  });
+let last = { name: untrack(() => name), prev: undefined, turn: 0 };
+const look = $derived.by(() => {
+  if (name === last.name) return last;
+  last = swap
+    ? { name, prev: last.name, turn: last.turn + 1 }
+    : { ...last, name };
+  return last;
 });
 </script>
 
-{#key turn}
-  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class={[className, turn && "swapped"]} {...rest}>
-    {#if turn}
-      <g class="leave">
-        {#each [paths[prev] ?? []].flat() as p (p.d ?? p)}<path d={p.d ?? p} fill={p.fill && "currentColor"} stroke={p.fill && "none"} />{/each}
-      </g>
+{#snippet draw(id)}
+  {@const shape = [paths[id] ?? []].flat()}
+  {@const solid = shape[0]?.fill}
+  <path d={shape.map((p) => p.d ?? p).join("")} fill={solid && "currentColor"} stroke={solid && "none"} />
+{/snippet}
+
+{#key look.turn}
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class={[className, look.turn && "swapped"]} {...rest}>
+    {#if look.turn}
+      <g class="leave">{@render draw(look.prev)}</g>
     {/if}
-    <g class={turn ? "enter" : undefined}>
-      {#each [paths[name] ?? []].flat() as p (p.d ?? p)}<path d={p.d ?? p} fill={p.fill && "currentColor"} stroke={p.fill && "none"} />{/each}
-    </g>
+    <g class={look.turn ? "enter" : undefined}>{@render draw(name)}</g>
   </svg>
 {/key}
 
@@ -45,19 +40,15 @@ $effect.pre(() => {
 
   @media (prefers-reduced-motion: no-preference) {
     .swapped {
-      animation: glyph-focus 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: glyph-focus 180ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .enter {
-      animation: glyph-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: glyph-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .leave {
-      animation: glyph-leave 140ms ease-in;
-    }
-
-    svg:global(.spin) {
-      animation: glyph-spin 800ms linear infinite;
+      animation: glyph-leave 140ms cubic-bezier(0.22, 1, 0.36, 1);
     }
   }
 
@@ -82,12 +73,6 @@ $effect.pre(() => {
   @keyframes glyph-focus {
     from {
       filter: blur(3px);
-    }
-  }
-
-  @keyframes glyph-spin {
-    to {
-      rotate: 360deg;
     }
   }
 </style>

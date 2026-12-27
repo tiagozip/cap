@@ -2,19 +2,12 @@
 import BarChart from "./BarChart.svelte";
 import { fillBins } from "./profile.js";
 
-let {
-  series,
-  range,
-  noun = "account events",
-  height = 132,
-  onpick,
-  footer,
-} = $props();
+let { series, range, height = 132, onpick } = $props();
 
 const OUTCOMES = [
   ["allowed", "Allowed", "var(--chart-3)"],
   ["challenged", "Asked for a code", "var(--warning)"],
-  ["denied", "Denied", "var(--destructive)"],
+  ["denied", "Blocked", "var(--destructive)"],
 ];
 const parts = $derived.by(() => {
   const active = OUTCOMES.filter(([key]) => series.some((p) => p[key]));
@@ -30,4 +23,4 @@ const bins = $derived(
 );
 </script>
 
-<BarChart {bins} bucket={range.bucket} {parts} {height} label="{parts.map(([, n]) => n).join(', ')} {noun} over time" {onpick} {footer} />
+<BarChart {bins} bucket={range.bucket} {parts} {height} label="{parts.map(([, n]) => n).join(', ')} account events over time" {onpick} />

@@ -5,9 +5,9 @@ import {
   Group,
   Input,
   Row,
-  Spinner,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { locale } from "../../lib/locale.js";
 import { app, loadKeys, navigate, projectOf } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 
@@ -22,22 +22,31 @@ const project = $derived(
 let open = $state(false);
 let typed = $state("");
 let busy = $state(false);
-let accounts = $state(null);
+let counts = $state({});
+let counting = null;
 
+const accounts = $derived(counts[project.id] ?? null);
 const matches = $derived(typed.trim() === project.name.trim());
 const plural = (n, one, many) =>
-  `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  `${n.toLocaleString(locale)} ${n === 1 ? one : many}`;
 const description = $derived(
   `This deletes ${plural(project.keys.length, "key", "keys")}${accounts === null ? "" : ` and ${plural(accounts, "account", "accounts")}`} with their stats, rules, lists and webhooks. Sites using these keys stop working. You can't undo this.`,
 );
 
+function count() {
+  const { id } = project;
+  if (counting === id) return;
+  counting = id;
+  api("GET", `/projects/${id}`).then((res) => {
+    if (counting === id) counting = null;
+    if (res?.success) counts[id] = res.accounts;
+  });
+}
+
 function start() {
   typed = "";
-  accounts = null;
   open = true;
-  api("GET", `/projects/${project.id}`).then((res) => {
-    if (res?.success) accounts = res.accounts;
-  });
+  if (accounts === null) count();
 }
 
 async function remove() {
@@ -63,8 +72,8 @@ async function remove() {
 </script>
 
 <Group id="cfgProjectDanger" title="Danger zone">
-  <Row label="Delete project" help="Removes its keys, accounts, rules and stats for good.">
-    <Button size="sm" class="self-start text-destructive @2xl/row:self-auto" onclick={start}>Delete project</Button>
+  <Row label="Delete project">
+    <Button size="sm" class="self-start text-destructive @2xl/row:self-auto" onpointerenter={count} onfocus={count} onclick={start}>Delete project</Button>
   </Row>
 </Group>
 
@@ -81,8 +90,7 @@ async function remove() {
   </form>
   {#snippet footer()}
     <Button disabled={busy} onclick={() => (open = false)}>Cancel</Button>
-    <Button variant="danger" disabled={!matches} aria-busy={busy} onclick={remove}>
-      {#if busy}<Spinner class="size-3.5" label="Deleting" />{/if}
+    <Button variant="danger" disabled={!matches} loading={busy} onclick={remove}>
       Delete project
     </Button>
   {/snippet}

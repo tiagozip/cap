@@ -9,9 +9,9 @@
     "lint": "biome check scripts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.13",
-    "playwright-core": "1.52.0",
-    "wrangler": "4.158.0"
+    "@biomejs/biome": "2.6.12",
+    "playwright-core": "1.66.1",
+    "wrangler": "4.177.0"
   },
   "cloudflare": {
     "bindings": {

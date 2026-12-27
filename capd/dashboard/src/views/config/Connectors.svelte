@@ -5,19 +5,24 @@ import {
   Dialog,
   Empty,
   Field,
-  Group,
   Icon,
   Input,
+  LoadError,
+  Segmented,
   Select,
-  Spinner,
   Switch,
   Tag,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
+import { locale } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
-import ConnectorIcon from "./ConnectorIcon.svelte";
+import { remembered } from "../../polish/config-general/remembered.js";
+import { unfold } from "../../polish/settings-c/motion.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
+import SlimCard from "../protection/SlimCard.svelte";
+import ConnectorIcon, { warmIcons } from "./ConnectorIcon.svelte";
 
 const EVENT_CHOICES = [
   ["all", "Every event"],
@@ -58,17 +63,20 @@ const testInputOf = (id, def) =>
     ? ["device_token", DEVICE_SAMPLES[id] ?? "Device token"]
     : TEST_INPUTS[def.kind];
 
-let data = $state(null);
+let { failing = $bindable(0) } = $props();
+
+let data = $state(remembered.get(`connectors:${app.key?.siteKey}`) ?? null);
 let failed = $state(null);
 let picking = $state(false);
 let query = $state("");
 let editing = $state(null);
 let form = $state(null);
+let formOpen = $state(false);
 let saving = $state(false);
 let error = $state(null);
 let testing = $state(false);
 let result = $state(null);
-let busy = $state({});
+const turns = {};
 
 const siteKey = $derived(app.key?.siteKey);
 const catalog = $derived(
@@ -95,12 +103,17 @@ const available = $derived.by(() => {
 async function load() {
   const r = await api("GET", `/keys/${siteKey}/connectors`);
   if (r?.error) {
-    failed = r.error;
+    if (data) toast(r.error, "error");
+    else failed = r.error;
     return;
   }
   failed = null;
   data = r;
 }
+
+$effect(() => {
+  if (data) remembered.set(`connectors:${siteKey}`, $state.snapshot(data));
+});
 
 $effect(() => {
   if (siteKey) load();
@@ -111,9 +124,11 @@ function open(id) {
   const row = rows[id];
   picking = false;
   editing = id;
+  formOpen = true;
   error = null;
   result = null;
   form = {
+    existing: row.configured,
     secret: "",
     region:
       row.options.region ?? def.fields.find((f) => f.id === "region")?.default,
@@ -173,14 +188,16 @@ async function save() {
     return;
   }
   toast(row.configured ? `${def.name} saved` : `${def.name} added`);
-  editing = null;
+  formOpen = false;
   load();
 }
 
 async function toggle(id, enabled) {
-  busy[id] = true;
+  const turn = (turns[id] ?? 0) + 1;
+  turns[id] = turn;
+  rows[id].enabled = enabled;
   const r = await api("PUT", `/keys/${siteKey}/connectors/${id}`, { enabled });
-  busy[id] = false;
+  if (turns[id] !== turn) return;
   if (!r?.success) toast(r?.error ?? "Couldn't change the connector", "error");
   load();
 }
@@ -200,14 +217,13 @@ async function remove() {
     return;
   }
   toast(`${def.name} removed`);
-  editing = null;
+  formOpen = false;
   load();
 }
 
 async function test() {
   const def = catalog[editing];
   testing = true;
-  result = null;
   const input = testInputOf(editing, def);
   const body = {
     ...(form.secret.trim() && { secret: form.secret.trim() }),
@@ -222,6 +238,12 @@ async function test() {
   testing = false;
   result = r?.error && r.ok === undefined ? { ok: false, error: r.error } : r;
 }
+
+$effect(() => {
+  failing = added.filter(
+    (def) => rows[def.id].enabled && statusLine(def, rows[def.id]).bad,
+  ).length;
+});
 
 const signalLabel = (id) =>
   Object.values(catalog)
@@ -240,13 +262,15 @@ const statusLine = (def, row) => {
       text: `Waiting for device_tokens.${def.id}`,
     };
   if (!today || !(s.ok + s.failed)) return { text: "No lookups today" };
-  const ok = `${s.ok.toLocaleString()} ${s.ok === 1 ? "lookup" : "lookups"} today`;
-  return { text: s.failed ? `${ok}, ${s.failed.toLocaleString()} failed` : ok };
+  const ok = `${s.ok.toLocaleString(locale)} ${s.ok === 1 ? "lookup" : "lookups"} today`;
+  return {
+    text: s.failed ? `${ok}, ${s.failed.toLocaleString(locale)} failed` : ok,
+  };
 };
 </script>
 
 {#snippet addButton()}
-  <Button onclick={() => {
+  <Button size="sm" variant={added.length ? "ghost" : undefined} class={added.length ? "-me-2 ps-2" : ""} onpointerenter={warmIcons} onfocus={warmIcons} onclick={() => {
     query = "";
     picking = true;
   }}>
@@ -255,12 +279,13 @@ const statusLine = (def, row) => {
   </Button>
 {/snippet}
 
-<Group id="cfgConnectors" title="Connectors" action={added.length ? addButton : undefined}>
+<SlimCard id="cfgConnectors" title="Connectors" icon="link" aside={added.length ? addButton : undefined}>
   {#if failed}
-    <p class="py-5 text-sm text-destructive">{failed}</p>
+    <LoadError message={failed} onretry={load} />
   {:else if !data}
-    <div class="flex items-center gap-2 py-5 text-sm text-muted-foreground"><Spinner /> Loading connectors</div>
-  {:else if !added.length}
+    <div aria-busy="true"></div>
+  {:else}
+  {#if !added.length}
     <Empty title="No connectors yet" action={addButton}>
       Send account events to Fingerprint, IP and email reputation services or your own API.
     </Empty>
@@ -268,26 +293,30 @@ const statusLine = (def, row) => {
     {#each added as def (def.id)}
       {@const row = rows[def.id]}
       {@const status = statusLine(def, row)}
+      <div class="grid" transition:unfold>
+      <div class="min-h-0 min-w-0">
       <div class="flex items-center gap-3 py-3">
         <ConnectorIcon id={def.id} />
         <div class="flex min-w-0 flex-1 flex-col">
           <p class="truncate text-sm font-medium">{def.name}</p>
-          <p class="line-clamp-2 text-sm text-pretty tabular-nums [overflow-wrap:anywhere] {status.bad ? 'text-destructive' : 'text-muted-foreground'}">{status.text}</p>
+          <p class="line-clamp-2 text-sm text-pretty tabular-nums [overflow-wrap:anywhere] {status.bad ? 'text-destructive' : 'text-muted-foreground'}">{#if status.bad}<Icon name="alert" size={14} class="me-1.5 inline-block align-[-2px]" />{/if}{status.text}</p>
         </div>
         <Button variant="ghost" size="sm" onclick={() => open(def.id)}>Edit</Button>
         <Switch
           label="Use {def.name}"
           checked={row.enabled}
-          disabled={busy[def.id]}
           onchange={(v) => toggle(def.id, v)}
         />
       </div>
+      </div>
+      </div>
     {/each}
   {/if}
-</Group>
+  {/if}
+</SlimCard>
 
-{#if picking}
-  <Dialog open={true} size="md" title="Add a connector" onclose={() => (picking = false)}>
+{#if data}
+  <Dialog bind:open={picking} size="md" title="Add a connector">
     <Input type="search" icon="search" aria-label="Search connectors" placeholder="Search" autocomplete="off" bind:value={query} />
     {#each data.kinds as [kind, label] (kind)}
       {@const items = available.filter((c) => c.kind === kind)}
@@ -326,7 +355,7 @@ const statusLine = (def, row) => {
   {@const testInput = testInputOf(editing, def)}
   {@const failing = row.configured && statusLine(def, row).bad ? row.status.lastError : null}
   {@const keyFailing = failing && /\bkey\b/.test(failing) && def.fields.some((f) => f.secret)}
-  <Dialog open={true} size="md" title={row.configured ? def.name : `Add ${def.name}`} onclose={() => (editing = null)}>
+  <Dialog bind:open={formOpen} size="md" title={form.existing ? def.name : `Add ${def.name}`}>
     <form
       id="connectorForm"
       class="flex flex-col gap-4"
@@ -370,10 +399,11 @@ const statusLine = (def, row) => {
       {/each}
 
       <div class="flex flex-col gap-3">
-        <Field label="Runs on" for="conn-events">
-          <Select id="conn-events" class="w-full" options={EVENT_CHOICES} bind:value={form.runsOn} />
-        </Field>
-        {#if form.runsOn === "some"}
+        <div class="flex flex-col gap-1.5">
+          <p class="text-sm font-medium">Runs on</p>
+          <Segmented class="w-full" label="Runs on" options={EVENT_CHOICES} bind:value={form.runsOn} />
+        </div>
+        <Unfold open={form.runsOn === "some"}>
           <fieldset class="min-w-0 grid grid-cols-2 gap-x-4 gap-y-2.5">
             <legend class="sr-only">Events</legend>
             {#each EVENTS as [id, label] (id)}
@@ -383,7 +413,7 @@ const statusLine = (def, row) => {
               </div>
             {/each}
           </fieldset>
-        {/if}
+        </Unfold>
       </div>
 
       <div class="grid gap-4 sm:grid-cols-2">
@@ -418,10 +448,10 @@ const statusLine = (def, row) => {
           {:else}
             <p class="min-w-0 flex-1 text-sm text-muted-foreground">Sends a sample login to your URL.</p>
           {/if}
-          <Button onclick={test} loading={testing} disabled={testing}>Run test</Button>
+          <Button onclick={test} loading={testing}>Run test</Button>
         </div>
-        {#if result}
-          <div role="status" class="flex flex-col gap-2 text-sm">
+        <Unfold open={!!result}>
+          <div class="flex flex-col gap-2 text-sm" role="status">
             {#if result.ok}
               <p class="flex items-center gap-1.5 tabular-nums">
                 <Icon name="check" size={14} class="text-success-ink" />
@@ -449,19 +479,19 @@ const statusLine = (def, row) => {
               </p>
             {/if}
           </div>
-        {/if}
+        </Unfold>
       </div>
 
-      {#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
+      <Unfold open={!!error}><p class="text-sm text-destructive" role="alert">{error}</p></Unfold>
     </form>
 
     {#snippet footer()}
-      {#if row.configured}
+      {#if form.existing}
         <Button variant="danger-ghost" class="sm:me-auto" onclick={remove}>Remove</Button>
       {/if}
-      <Button onclick={() => (editing = null)}>Cancel</Button>
-      <Button variant="primary" type="submit" form="connectorForm" loading={saving} disabled={saving}>
-        {row.configured ? "Save" : "Add connector"}
+      <Button onclick={() => (formOpen = false)}>Cancel</Button>
+      <Button variant="primary" type="submit" form="connectorForm" loading={saving}>
+        {form.existing ? "Save" : "Add connector"}
       </Button>
     {/snippet}
   </Dialog>

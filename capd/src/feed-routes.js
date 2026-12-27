@@ -85,7 +85,8 @@ export const feedRoutes = new Elysia({
         return fail(set, 404, "Key not found");
       const { feed, error, field } = validateFeed(body, null);
       if (error) return fail(set, 400, error, field);
-      const feeds = await getFeeds(await scopeOf(params.siteKey));
+      const pid = await scopeOf(params.siteKey);
+      const feeds = await getFeeds(pid);
       const secret = newFeedSecret();
       const created = {
         ...feed,
@@ -93,12 +94,9 @@ export const feedRoutes = new Elysia({
         secret,
         created: Date.now(),
       };
-      if (
-        !(await saveFeeds(await scopeOf(params.siteKey), [...feeds, created]))
-      )
+      if (!(await saveFeeds(pid, [...feeds, created])))
         return fail(set, 400, "You can add at most 10 feeds to a key");
-      if (created.enabled)
-        defer(runFeed(await scopeOf(params.siteKey), created).catch(() => {}));
+      if (created.enabled) defer(runFeed(pid, created).catch(() => {}));
       return { success: true, feed: publicFeed(created, null), secret };
     },
     {
@@ -116,7 +114,8 @@ export const feedRoutes = new Elysia({
     async ({ params, body, set }) => {
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
-      const feeds = await getFeeds(await scopeOf(params.siteKey));
+      const pid = await scopeOf(params.siteKey);
+      const feeds = await getFeeds(pid);
       const current = feeds.find((f) => f.id === params.id);
       if (!current) return fail(set, 404, "Feed not found");
       const { feed, error, field } = validateFeed(body, current);
@@ -129,7 +128,6 @@ export const feedRoutes = new Elysia({
         next.format !== current.format ||
         next.url !== current.url ||
         JSON.stringify(next.headers) !== JSON.stringify(current.headers);
-      const pid = await scopeOf(params.siteKey);
       const save = async () => {
         if (release) await releaseFeed(pid, current);
         else if (refetch) await clearFeedStatus(pid, current.id);
@@ -142,12 +140,8 @@ export const feedRoutes = new Elysia({
         (refetch ? await lockFeed(pid, current.id, save) : await save())?.busy
       )
         return fail(set, 409, "This feed is running. Try again soon");
-      if (refetch && next.enabled)
-        defer(runFeed(await scopeOf(params.siteKey), next).catch(() => {}));
-      return {
-        success: true,
-        feed: await withStatus(await scopeOf(params.siteKey), next),
-      };
+      if (refetch && next.enabled) defer(runFeed(pid, next).catch(() => {}));
+      return { success: true, feed: await withStatus(pid, next) };
     },
     {
       body: feedBody(true),
@@ -159,10 +153,10 @@ export const feedRoutes = new Elysia({
     async ({ params, set }) => {
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
-      const feeds = await getFeeds(await scopeOf(params.siteKey));
+      const pid = await scopeOf(params.siteKey);
+      const feeds = await getFeeds(pid);
       const current = feeds.find((f) => f.id === params.id);
       if (!current) return fail(set, 404, "Feed not found");
-      const pid = await scopeOf(params.siteKey);
       const done = await lockFeed(pid, current.id, async () => {
         await saveFeeds(
           pid,
@@ -181,11 +175,10 @@ export const feedRoutes = new Elysia({
     async ({ params, set }) => {
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
-      const feed = (await getFeeds(await scopeOf(params.siteKey))).find(
-        (f) => f.id === params.id,
-      );
+      const pid = await scopeOf(params.siteKey);
+      const feed = (await getFeeds(pid)).find((f) => f.id === params.id);
       if (!feed) return fail(set, 404, "Feed not found");
-      const res = await runFeed(await scopeOf(params.siteKey), feed, {
+      const res = await runFeed(pid, feed, {
         force: true,
         shrink: true,
       });

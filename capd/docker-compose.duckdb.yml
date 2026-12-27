@@ -37,6 +37,7 @@ services:
       --appendfsync everysec
       --save 60 1
       --maxmemory-policy noeviction
+      --hash-max-listpack-value 128
       --loglevel warning
     volumes:
       - valkey-data:/data
