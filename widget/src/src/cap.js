@@ -607,6 +607,7 @@
         pool.terminate();
       },
       start(restMs, count = width) {
+        if (left === 0) return;
         pool.broadcast({ kind: "pace", restMs });
         pool._ensureSize(count);
         for (; started < count; started++) {
@@ -999,7 +1000,6 @@
     }
 
     async #startEarly(spec, resp) {
-      if (!this.hasAttribute("data-cap-early-start")) return;
       const parts = this.#hashwxParts(resp.challenges);
       if (!parts.length) return;
       const hashwxModule = await getHashwxModule().catch(() => null);
