@@ -26,7 +26,6 @@ const BLINK_INIT_MEMBERS = new Set([
   "browsingTopics",
   "privateToken",
   "sharedStorageWritable",
-  "targetAddressSpace",
 ]);
 
 const SIGNAL_AUTOMATION = new Set([

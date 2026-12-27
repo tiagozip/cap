@@ -1878,6 +1878,20 @@ describe("plugin, RequestInit and header consistency", () => {
     expect(detectAutomation(S).blockedBy).toContain("request_init_engine");
   });
 
+  test("Safari with local network access turned on passes", () => {
+    const S = firefoxHuman();
+    S.ua =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.3 Mobile/15E148 Safari/604.1";
+    S.sg.requestInitReads = ok([
+      ...GECKO_READS,
+      "targetAddressSpace",
+      "window",
+    ]);
+    const found = fails(S);
+    expect(found).not.toContain("request_init_engine");
+    expect(found).not.toContain("request_init_order");
+  });
+
   test("Chrome user agent without duplex flags", () => {
     const S = chromeHuman();
     S.sg.requestInitReads = ok(GECKO_READS);
