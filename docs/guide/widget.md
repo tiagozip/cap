@@ -147,7 +147,7 @@ The widget starts working before the visitor clicks it, so for most visitors the
 | Proof of work | Fetches the challenge | Starts solving |
 | --- | --- | --- |
 | SHA-256 | When the widget becomes visible | On the first mouse move, touch or key press anywhere on the page |
-| [HashWX](./hashwx.md) | When the widget becomes visible, along with the solver | On the click |
+| [HashWX](./hashwx.md) | When the widget becomes visible | 2.5 seconds after the first mouse move, touch or key press anywhere on the page, or on the click if that comes first. Before the click it uses one worker at reduced speed. |
 
 A widget hidden with `display: none` or `visibility: hidden` does nothing until you call `solve()`. If the key checks interactions or scores behavior, the widget waits for the click before it redeems.
 
@@ -235,11 +235,11 @@ To change a label, set its `data-cap-i18n-<key>` attribute. The attribute replac
 | `troubleshooting-label` | Get help | The link under a blocked solve |
 | `wasm-disabled` | Enable WASM for significantly faster solving | Banner shown when the browser has WebAssembly turned off. It has no translations. |
 | `group-aria-label` | Cap verification | Screen readers, the widget as a whole |
-| `verify-aria-label` | Click to verify you're a human | Screen readers, before the click |
-| `verifying-aria-label` | Verifying you're a human, please wait | Screen readers, while solving |
-| `verified-aria-label` | We have verified you're a human, you may now continue | Screen readers, after a solve |
-| `error-aria-label` | An error occurred, please try again | Screen readers, after a failed solve |
-| `expired-aria-label` | Verification expired, click to verify again | Screen readers, after the token expires |
+| `verify-aria-label` | None | Screen readers, before the click. The button is named by its visible label unless you set this. |
+| `verifying-aria-label` | Verifying you're a human, please wait | Announced to screen readers, while solving |
+| `verified-aria-label` | We have verified you're a human, you may now continue | Announced to screen readers, after a solve |
+| `error-aria-label` | The visible reason | Announced to screen readers, after a failed solve |
+| `expired-aria-label` | Verification expired, click to verify again | Announced to screen readers, after the token expires |
 
 ## Styling
 
