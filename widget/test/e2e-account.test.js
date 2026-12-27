@@ -84,13 +84,6 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
     server?.stop(true);
   });
 
-  const solved = (page) =>
-    page.waitForFunction(
-      () => document.getElementById("ok").textContent,
-      null,
-      { timeout: 15_000 },
-    );
-
   const solveTwice = (page) =>
     page.evaluate(async () => {
       const w = document.getElementById("cap");

@@ -1,6 +1,6 @@
 {
   "name": "capjs-core",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "Stateless server-side challenge generator and verifier for Cap, a lightweight, modern open-source CAPTCHA alternative. No storage, no filesystem - bring your own.",
   "keywords": [
     "anti-abuse",
@@ -40,6 +40,10 @@
     "#hashwx-load": {
       "workerd": "./src/hashwx-load.workerd.js",
       "default": "./src/hashwx-load.js"
+    },
+    "#obfuscator-load": {
+      "workerd": "./src/obfuscator-load.workerd.js",
+      "default": "./src/obfuscator-load.js"
     }
   },
   "types": "src/index.d.ts",
@@ -59,22 +63,28 @@
     "src/hashwx-load.js",
     "src/hashwx-load.workerd.js",
     "src/hashwx.wasm",
+    "src/obfuscator-load.js",
+    "src/obfuscator-load.workerd.js",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE",
+    "vendor/hashwx-LICENSE.txt",
+    "vendor/hashwx-GPL-3.0.txt"
   ],
   "scripts": {
     "build:signals": "bun scripts/build-signals.mjs",
     "test": "bun test",
     "publish:dry": "bun publish --dry-run --access public"
   },
-  "dependencies": {
-    "esbuild": "^0.28.0"
-  },
   "optionalDependencies": {
-    "javascript-obfuscator": "^4.2.2"
+    "javascript-obfuscator": "^5.12.2"
   },
   "devDependencies": {
-    "bun-types": "^1.3.12",
-    "web-bot-auth": "^0.2.0"
+    "bun-types": "^1.5.0",
+    "esbuild": "^0.28.2",
+    "web-bot-auth": "^0.3.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8"
   }
 }

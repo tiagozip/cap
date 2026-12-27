@@ -6,6 +6,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "terser": "^5.43.1"
+    "terser": "^5.51.4"
   }
 }

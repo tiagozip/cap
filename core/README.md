@@ -68,7 +68,7 @@ The `token` is a signed JWT containing the challenge config; `expires` is when i
 
 `body`:
 - `token` — challenge token from `generateChallenge`
-- `solutions` — number array (length = `challenge.c`)
+- `solutions` — the array the widget sends. With `format: 1` it holds one number for each of the `challenge.c` puzzles
 - `instr` — instrumentation result (if enabled), exactly `{ i, state, d }`. `d` is the canonical JSON of everything the script collected, and the script folds a seeded hash of `d` into `state`, so editing `d` breaks the state check. The server reads nothing about the browser from outside `d`.
 - `instr_blocked`, `instr_timeout` — flags from the widget
 
@@ -78,7 +78,7 @@ The `token` is a signed JWT containing the challenge config; `expires` is when i
 - `consumeNonce(sigHex, ttlMs)` — replay prevention via your storage
 - `signToken(data)` — async fn returning a custom redeem token format
 
-Returns success: `{ success: true, token, tokenKey, expires, scope, iat }`. The default redeem token is `id:secret`; `tokenKey` is `id:HMAC(secret)` — store the key in your DB, give the token to the user, then look it up later by re-running `tokenKey = id:HMAC(submittedSecret)`.
+Returns success: `{ success: true, token, tokenKey, expires, scope, iat }`. The default redeem token is `id:secret`, and `tokenKey` is `id:` followed by the SHA-256 hex digest of `secret`. Store `tokenKey` with `expires` and give `token` to the visitor. When the visitor submits the token, split it at the colon, hash the secret with SHA-256, and look up `id:<hex digest>`.
 
 Returns failure: `{ success: false, reason, instr_error? }`. Reasons:
 
@@ -121,10 +121,10 @@ With instrumentation:
 | operation | level | ops/s |
 | --- | --- | ---: |
 | `generateChallenge + instrumentation` | 1 (no obfuscator) | ~10,700 |
-| `generateChallenge + instrumentation` | 3 (default) | ~44 |
+| `generateChallenge + instrumentation` | 3 | ~44 |
 | `generateChallenge + instrumentation` | 8 (string array + control flow) | ~5 |
 
-Instrumentation generation at level 3+ blocks the event loop. If you need higher throughput, supply your own `instrumentationGenerator` that runs in a forked child or worker.
+The default level is 5. Levels 8 and up run a JavaScript obfuscator that blocks the event loop. If you need higher throughput, supply your own `instrumentationGenerator` that runs in a forked child or worker.
 
 Run `bun test/benchmark.js` to reproduce.
 

@@ -418,19 +418,22 @@ export function detectAutomation(S, opts = {}) {
   const claimsBlink = /Chrome\/|CriOS\//.test(ua);
   const claimsWebkit = /Safari\//.test(ua) && !claimsBlink;
   const evalLen = isNum(S.evalLen) ? S.evalLen : null;
-  const engineLie =
+  const evalLie =
     !mobile &&
-    evalLen !== null &&
     ((evalLen === 33 && (claimsGecko || claimsWebkit)) ||
       (evalLen === 37 && claimsBlink));
+  const geckoLie = S.productSub === "20100101" && (claimsBlink || claimsWebkit);
+  const engineLie = evalLie || geckoLie;
   add(
     "engine_mismatch",
     !engineLie,
-    evalLen === null
-      ? "not measured"
-      : engineLie
-        ? `eval source length ${evalLen} contradicts the user agent`
-        : "consistent",
+    evalLie
+      ? `eval source length ${evalLen} contradicts the user agent`
+      : geckoLie
+        ? "Gecko behind another browser's user agent"
+        : evalLen === null
+          ? "not measured"
+          : "consistent",
     false,
   );
 

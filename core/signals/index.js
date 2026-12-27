@@ -73,9 +73,10 @@ const SOURCES = {
   webgl2Limits,
   webglRenderer,
 };
-export default () => {
+export default async (pause) => {
   let frame;
   const env = {
+    pause,
     frame() {
       if (!frame) {
         frame = document.createElement("iframe");
@@ -92,22 +93,21 @@ export default () => {
       return window;
     },
   };
-  const entries = Object.entries(SOURCES).map(([name, run]) => {
+  const results = {};
+  for (const [name, run] of Object.entries(SOURCES)) {
+    await pause();
     try {
-      const value = run(env);
-      return [name, value == null ? { s: -1, v: null } : { s: 0, v: value }];
+      const value = await run(env);
+      results[name] = value == null ? { s: -1, v: null } : { s: 0, v: value };
     } catch (error) {
-      return [
-        name,
-        {
-          e: `${error?.name ?? "Error"}: ${error?.message ?? error}`.slice(
-            0,
-            200,
-          ),
-        },
-      ];
+      results[name] = {
+        e: `${error?.name ?? "Error"}: ${error?.message ?? error}`.slice(
+          0,
+          200,
+        ),
+      };
     }
-  });
+  }
   frame?.remove();
-  return Object.fromEntries(entries);
+  return results;
 };

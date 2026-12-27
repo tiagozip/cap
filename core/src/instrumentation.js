@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
+import loadObfuscator from "#obfuscator-load";
 import { detectAutomation } from "./detect.js";
 import { SIGNALS } from "./signals.js";
 
@@ -7,26 +8,14 @@ let _obfuscator = null;
 async function getObfuscator() {
   if (_obfuscator !== null) return _obfuscator;
   try {
-    const mod = await import("javascript-obfuscator");
-    _obfuscator = mod.default ?? mod;
+    _obfuscator = (await loadObfuscator()) ?? false;
   } catch {
     _obfuscator = false;
   }
   return _obfuscator;
 }
 
-let _esbuild = null;
-async function getEsbuild() {
-  if (_esbuild !== null) return _esbuild;
-  try {
-    _esbuild = await import("esbuild");
-  } catch {
-    _esbuild = false;
-  }
-  return _esbuild;
-}
-
-const STRING_LITERAL = /(['"])((?:\\.|(?!\1)[^\\])*)\1/g;
+const STRING_LITERAL = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'/g;
 function decodeJsString(quoted, body) {
   let safe = "";
   for (let i = 0; i < body.length; i++) {
@@ -43,29 +32,48 @@ function decodeJsString(quoted, body) {
   return JSON.parse(`"${safe}"`);
 }
 
+const NON_ASCII = /[\u0080-\uffff]/g;
+const escapeUnit = (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+
 function customObfuscateStrings(script) {
-  const matches = [...script.matchAll(STRING_LITERAL)];
-  if (matches.length === 0) return script;
-  const seen = new Map();
-  const arr = [];
-  for (const m of matches) {
-    const value = decodeJsString(m[1], m[2]);
-    if (!seen.has(value)) {
-      seen.set(value, arr.length);
-      arr.push(value);
+  const index = new Map();
+  const code = [];
+  const refs = [];
+  let from = 0;
+  STRING_LITERAL.lastIndex = 0;
+  for (
+    let m = STRING_LITERAL.exec(script);
+    m;
+    m = STRING_LITERAL.exec(script)
+  ) {
+    const body = m[1] ?? m[2];
+    const value = body.includes("\\")
+      ? decodeJsString(m[1] === undefined ? "'" : '"', body)
+      : body;
+    let id = index.get(value);
+    if (id === undefined) {
+      id = index.size;
+      index.set(value, id);
     }
+    code.push(script.slice(from, m.index));
+    refs.push(id);
+    from = STRING_LITERAL.lastIndex;
   }
-  for (let i = arr.length - 1; i > 0; i--) {
+  if (!refs.length) return script;
+  const values = [...index.keys()];
+  const order = values.map((_v, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
     const j = randomInt(0, i + 1);
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+    [order[i], order[j]] = [order[j], order[i]];
   }
-  const newIndex = new Map(arr.map((s, i) => [s, i]));
+  const place = new Uint16Array(order.length);
+  for (let i = 0; i < order.length; i++) place[order[i]] = i;
   const tName = `_T${randomBytes(3).toString("hex")}`;
-  const out = script.replace(STRING_LITERAL, (_full, q, body) => {
-    const value = decodeJsString(q, body);
-    return `${tName}[${newIndex.get(value)}]`;
-  });
-  return `var ${tName}=${JSON.stringify(arr)};${out}`;
+  let out = "";
+  for (let i = 0; i < refs.length; i++)
+    out += `${code[i]}${tName}[${place[refs[i]]}]`;
+  const table = JSON.stringify(order.map((i) => values[i]));
+  return `var ${tName}=${table.replace(NON_ASCII, escapeUnit)};${out}${script.slice(from)}`;
 }
 
 const rHex = (len = 16) => randomBytes(len).toString("hex").slice(0, len);
@@ -73,16 +81,28 @@ const rHex = (len = 16) => randomBytes(len).toString("hex").slice(0, len);
 const fastRnd = (a, b) => a + ((Math.random() * (b - a + 1)) | 0);
 const VAR_LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const VAR_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
-const RESERVED = new Set(
-  "true null void this case else enum eval with break catch class const false super throw while yield delete export import public return static switch typeof default extends finally package private continue debugger function arguments interface protected implements instanceof undefined".split(
-    " ",
+const rVar = (len) => {
+  let s = VAR_LETTERS[(Math.random() * 26) | 0];
+  for (let i = 1; i < len; i++) s += VAR_CHARS[(Math.random() * 36) | 0];
+  return s;
+};
+const NAMES = [...VAR_LETTERS].flatMap((a) =>
+  Array.from(
+    { length: 360 },
+    (_, i) => `${a}${(i / 36) | 0}${VAR_CHARS[i % 36]}`,
   ),
 );
-const rVar = (len) => {
-  const size = len || ((Math.random() * 7) | 0) + 4;
-  let s = VAR_LETTERS[(Math.random() * 26) | 0];
-  for (let i = 1; i < size; i++) s += VAR_CHARS[(Math.random() * 36) | 0];
-  return RESERVED.has(s) ? rVar(len) : s;
+const taken = new Uint8Array(NAMES.length);
+const rName = () => {
+  for (;;) {
+    const i =
+      ((Math.random() * 26) | 0) * 360 +
+      ((Math.random() * 10) | 0) * 36 +
+      ((Math.random() * 36) | 0);
+    if (taken[i]) continue;
+    taken[i] = 1;
+    return NAMES[i];
+  }
 };
 const toInt32 = (n) => n | 0;
 
@@ -345,10 +365,12 @@ const MARK_ATTRS = {
 const SENSITIVE_FIELDS =
   'input[type="password"],[autocomplete~="one-time-code"],[autocomplete~="current-password"],[autocomplete~="new-password"],[autocomplete^="cc-"]';
 const MAX_BOUND_CODES = 32;
+const QUICK = "a_";
 const WEBGL_VENDOR_MARKER = "Brian Paul";
 const WEBGL_RENDERER_MARKER = "Mesa OffScreen";
-const PRODUCTSUB_GECKO = "20030107";
 const SEQUENTUM_MARKER = "Sequentum";
+
+const SLICE_MS = 6;
 
 const PROBE_FONT_STACKS = [
   "sans-serif",
@@ -371,76 +393,73 @@ const PROBE_FONT_STACKS = [
 ];
 
 function buildProbe(P, sg, A = (k) => k) {
-  const sf = rVar();
-  const nat = rVar();
+  const sf = rName();
+  const nat = rName();
+  const pause = rName();
+  const slice = rName();
   const fields = [
-    `${sf}("ua",function(){return navigator.userAgent});`,
-    `${sf}("productSub",function(){return navigator.productSub});`,
-    `${sf}("webdriver",function(){return navigator.webdriver});`,
-    `${sf}("oscpu",function(){return navigator.oscpu===undefined?"__undefined":navigator.oscpu});`,
-    `${sf}("deviceMemory",function(){return navigator.deviceMemory});`,
-    `${sf}("uaDataPresent",function(){return !!navigator.userAgentData});`,
-    `${sf}("uaData",function(){var u=navigator.userAgentData;return u?{mobile:u.mobile,brands:(u.brands||[]).map(function(b){return b.brand+"/"+b.version})}:null});`,
-    `${sf}("plugins",function(){return {length:navigator.plugins.length}});`,
-    `${sf}("pdfViewerEnabled",function(){return navigator.pdfViewerEnabled});`,
-    `${sf}("engine",function(){return {hasMozInnerScreenX:typeof window.mozInnerScreenX!=="undefined",hasChrome:typeof window.chrome!=="undefined"}});`,
-    `${sf}("screen",function(){return {width:screen.width,height:screen.height,dpr:devicePixelRatio}});`,
-    `${sf}("outerWH",function(){return [outerWidth,outerHeight]});`,
-    `${sf}("isExtended",function(){return screen.isExtended===undefined?null:screen.isExtended});`,
-    `${sf}("fontWidths",function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:72px;white-space:nowrap";sp.textContent="mmmmmmmmmmlli WwWwGg @#Xj";document.body.appendChild(sp);var st=${JSON.stringify(PROBE_FONT_STACKS)};var out=[];for(var i=0;i<st.length;i++){sp.style.fontFamily=st[i];out.push(Math.round(sp.getBoundingClientRect().width*100)/100)}document.body.removeChild(sp);return out});`,
-    `${sf}("maxTouchPoints",function(){return navigator.maxTouchPoints});`,
-    `${sf}("juggler",function(){if(typeof window.mozInnerScreenX!=="number")return null;try{var w=new Worker("chrome://juggler/content");try{w.terminate()}catch(e){}return true}catch(e){return false}});`,
-    `${sf}("evalLen",function(){return Function.prototype.toString.call(eval).length});`,
-    `${sf}("langs",function(){var l=navigator.languages||[];return [l.length,l[0]===navigator.language]});`,
-    `${sf}("activeText",function(){var d=document.createElement("div");d.style.setProperty("color-scheme","light","important");d.style.setProperty("color","ActiveText","important");document.body.appendChild(d);var c=getComputedStyle(d).color;d.remove();return [c,matchMedia("(forced-colors: active)").matches]});`,
-    `${sf}("stealth",function(){var f=document.createElement("iframe");f.srcdoc="x";var r=window.chrome&&window.chrome.runtime;var m=r&&r.sendMessage;return {iframe:!!f.contentWindow,runtime:typeof m==="function"&&Object.prototype.hasOwnProperty.call(m,"prototype")}});`,
-    `${sf}("lies",function(){var out=[],g=function(o,k){var d=o&&Object.getOwnPropertyDescriptor(o,k);return d&&d.get},N=Navigator.prototype,list=[["webdriver",g(N,"webdriver")],["languages",g(N,"languages")],["plugins",g(N,"plugins")],["hardwareConcurrency",g(N,"hardwareConcurrency")],["vendor",g(N,"vendor")],["platform",g(N,"platform")],["userAgent",g(N,"userAgent")],["permissionsQuery",window.Permissions&&Permissions.prototype.query],["getParameter",window.WebGLRenderingContext&&WebGLRenderingContext.prototype.getParameter],["canPlayType",HTMLMediaElement.prototype.canPlayType],["fnToString",Function.prototype.toString],["contentWindow",g(HTMLIFrameElement.prototype,"contentWindow")]];for(var i=0;i<list.length;i++){var f=list[i][1];if(typeof f!=="function")continue;var bad=Object.prototype.hasOwnProperty.call(f,"prototype")||Object.getOwnPropertyNames(f).sort().join()!=="length,name";if(!bad){var pr=Object.getPrototypeOf(f);try{Object.setPrototypeOf(f,Object.create(f));bad=true}catch(e){}finally{try{Object.setPrototypeOf(f,pr)}catch(e){}}}if(bad)out.push(list[i][0])}return out});`,
-    `${sf}("cv",function(){var s=Math.random()*1e9|0,d=function(){var c=document.createElement("canvas");c.width=240;c.height=72;var x=c.getContext("2d"),r=s,R=function(){r=(r*1103515245+12345)&2147483647;return r},g=x.createLinearGradient(0,0,240,72);g.addColorStop(0,"#ff4fa3");g.addColorStop(.55,"#9b5cff");g.addColorStop(1,"#3ad4ff");x.fillStyle=g;x.fillRect(0,0,240,72);for(var i=0;i<12;i++){var v=R();x.fillStyle="rgba("+(v&255)+","+(v>>8&255)+","+(v>>16&255)+",.45)";x.beginPath();x.arc(v%240,(v>>5)%72,3+(v>>9)%8,0,6.2832);x.fill()}var paw=function(px,py,k){x.beginPath();x.ellipse(px,py,7*k,6*k,0,0,6.2832);x.fill();for(var j=0;j<4;j++){x.beginPath();x.ellipse(px+(j-1.5)*5.6*k,py-(j===0||j===3?7:10)*k,2.4*k,3.1*k,(j-1.5)*.35,0,6.2832);x.fill()}};x.fillStyle="rgba(255,255,255,.85)";paw(204,56,1);paw(226,30,.7);x.strokeStyle="#ffe14d";x.lineWidth=3;x.lineCap="round";x.beginPath();x.moveTo(8,64);x.bezierCurveTo(48,36,84,78,128,56);x.stroke();x.shadowColor="rgba(40,0,60,.6)";x.shadowBlur=3;x.fillStyle="#fff";x.font="bold 15px sans-serif";x.fillText("cap \\u227d^\\u2022\\u2a4a\\u2022^\\u227c",6,20);x.shadowBlur=0;x.font="13px serif";x.fillStyle="#2a003f";x.fillText("purr-0x"+s.toString(16).toUpperCase(),8,40);x.font="16px sans-serif";x.fillText("meow \\ud83d\\udc31\\ud83d\\udc3e",128,20);x.globalCompositeOperation="difference";x.fillStyle="#fff";x.fillRect(150,30,34,16);x.globalCompositeOperation="source-over";return c.toDataURL()};var a=d(),b=d();return [a===b?1:0,a.length]});`,
-    `${sf}("tzo",function(){var m=/(\\d+)\\/(\\d+)\\/(\\d+) (\\d+):(\\d+):(\\d+)/.exec(new DOMParser().parseFromString("","text/html").lastModified);if(!m)return null;var n=new Date();return Math.round((Date.UTC(+m[3],m[1]-1,+m[2],+m[4],+m[5],+m[6])-Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),n.getHours(),n.getMinutes(),n.getSeconds()))/6e4)});`,
-    `${sf}("ws",function(){var s=getSelection();if(!s||!s.modify)return null;var k=[];for(var i=0;i<s.rangeCount;i++)k.push(s.getRangeAt(i));var p=document.createElement("span");p.style.cssText="position:absolute;left:-9999px;top:-9999px;white-space:pre";p.textContent="abc def";document.body.appendChild(p);var o=null;try{s.collapse(p.firstChild,0);s.modify("move","forward","word");o=s.focusNode===p.firstChild?s.focusOffset:null}finally{p.remove();s.removeAllRanges();for(var j=0;j<k.length;j++)s.addRange(k[j])}return o});`,
-    `${sf}("na",function(){var f=new Float32Array(1),u=new Uint8Array(f.buffer);f[0]=Infinity;f[0]=f[0]-f[0];return u[3]});`,
-    `${sf}("ig",function(){var f=document.createElement("iframe");f.style.display="none";document.body.appendChild(f);try{var w=f.contentWindow,k=Object.getOwnPropertyNames(w),i=k.lastIndexOf("webkitResolveLocalFileSystemURL"),o=[];if(i<0)return null;for(var j=i+1;j<k.length&&o.length<12;j++){var n=k[j],v=null;if(n==="chrome")continue;try{v=w[n]}catch(e){}if(typeof v==="function"&&/\\[native code\\]/.test(Function.prototype.toString.call(v)))continue;o.push(n.slice(0,40))}return o}finally{f.remove()}});`,
-    `${sf}("sd",function(){var o=[],gd=Object.getOwnPropertyDescriptor,gn=Object.getOwnPropertyNames;try{if(gn(screen).length)o.push("screen")}catch(e){}try{if(gn(navigator).length)o.push("navigator")}catch(e){}try{if(gd(document,"createElement"))o.push("createElement")}catch(e){}try{var l=gd(Navigator.prototype,"languages");if(l&&(!l.get||"value" in l||l.set))o.push("languages")}catch(e){}try{if(new Event("x").isTrusted!==false)o.push("isTrusted")}catch(e){}try{if(typeof objectToInspect!=="undefined")o.push("objectToInspect")}catch(e){}try{var fr=document.createElement("iframe");fr.style.display="none";document.body.appendChild(fr);try{var w=fr.contentWindow,ts=w.Function.prototype.toString,g=gd(w.Navigator.prototype,"hardwareConcurrency").get,bad=false;delete w.Function;delete w.Object;try{ts.call(g)}catch(e){bad=true}if(bad)o.push("toStringProxy")}finally{fr.remove()}}catch(e){}return o});`,
-    `${sf}("no",function(){var k=Object.getOwnPropertyNames(Navigator.prototype),c=k.indexOf("constructor"),w=["webdriver","userAgent","platform","languages","language","plugins","mimeTypes","hardwareConcurrency","vendor","appVersion"],o=[];if(c<0)return null;for(var i=0;i<w.length;i++)if(k.indexOf(w[i])>c)o.push(w[i]);return o});`,
-    `${sf}("glsh",function(){var c=document.createElement("canvas").getContext("webgl");if(!c)return null;var o={r:null,t:null};try{var x=c.getExtension("WEBGL_debug_renderer_info");o.r=x?String(c.getParameter(x.UNMASKED_RENDERER_WEBGL)).slice(0,120):null;var ds=c.getExtension("WEBGL_debug_shaders");if(ds){var s=c.createShader(c.VERTEX_SHADER);c.shaderSource(s,"attribute vec4 p;void main(){gl_Position=p;}");c.compileShader(s);var t=ds.getTranslatedShaderSource(s)||"";o.t=/metal_stdlib/.test(t)?"metal":/\\bfloat4\\b|SV_Position/.test(t)?"hlsl":/#version|gl_Position/.test(t)?"glsl":t?"other":""}}finally{var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}return o});`,
-    `${sf}("fm",function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:72px;white-space:nowrap;font-family:'zxqv cap missing'";sp.textContent="mmmmmmmmmmlli WwWwGg @#Xj";document.body.appendChild(sp);var w=Math.round(sp.getBoundingClientRect().width*100)/100;sp.remove();return w});`,
-    `${sf}("em",function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:64px;line-height:normal;white-space:nowrap";sp.textContent="\u{1F600}\u{1F44D}\u{1F3FD}";document.body.appendChild(sp);var r=sp.getBoundingClientRect();sp.remove();return [Math.round(r.width*100)/100,Math.round(r.height*100)/100]});`,
-    `${sf}("tamper",function(){return {getParameterWebGL:${nat}(WebGLRenderingContext.prototype.getParameter),toDataURL:${nat}(HTMLCanvasElement.prototype.toDataURL),getImageData:${nat}(CanvasRenderingContext2D.prototype.getImageData),permissionsQuery:navigator.permissions?${nat}(navigator.permissions.query):true,fnToString:${nat}(Function.prototype.toString)}});`,
-    `${sf}("urlq",function(){return new URL("Q:/").href.slice(0,16)});`,
-    `${sf}("sm",function(){var w=screen.width,h=screen.height;if(!(w>0&&h>0))return null;return matchMedia("(min-device-width:"+(w-1)+"px) and (max-device-width:"+(w+1)+"px) and (min-device-height:"+(h-1)+"px) and (max-device-height:"+(h+1)+"px)").matches?1:0});`,
-    `${sf}("mct",function(){return "modelContextTesting" in navigator});`,
-    `${sf}("gp",function(){var c=document.createElement("canvas");c.width=128;c.height=64;var g=c.getContext("webgl",{preserveDrawingBuffer:true});if(!g)return null;try{var mk=function(t,s){var o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);return o},p=g.createProgram();g.attachShader(p,mk(g.VERTEX_SHADER,"attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}"));g.attachShader(p,mk(g.FRAGMENT_SHADER,"precision highp float;void main(){vec2 u=(gl_FragCoord.xy-vec2(64.,32.))/32.;float r=length(u*vec2(.5,1.)),m=sin(atan(u.y,u.x)*48.+r*37.)*.5+.5;vec3 col=mix(vec3(.12,.02,.16),vec3(.85,.22,.62),m*smoothstep(1.,.2,r));float x=abs(u.x);vec3 fur=vec3(.98,.6,.8);bool head=length((u-vec2(0.,-.12))/vec2(.66,.54))<1.;float ear=.8-2.2*max(.44-x,0.)-4.*max(x-.44,0.);bool outer=u.y>.1&&u.y<ear;bool inner=u.y>.2&&u.y<ear-.16&&x>.24&&x<.56;if(head||outer)col=fur;if(inner)col=vec3(.95,.38,.62);vec2 e=vec2(x-.25,u.y+.04);if(length(e/vec2(.11,.14))<1.){col=vec3(.45,.85,.5);if(abs(e.x)<.025)col=vec3(.08,.03,.12);if(length(e-vec2(.035,.05))<.025)col=vec3(1.);}if(u.y<-.19&&u.y>-.26&&x<(u.y+.26)*1.1)col=vec3(.9,.3,.5);vec2 mo=vec2(x-.055,u.y+.29);if(abs(length(mo)-.055)<.012&&mo.y<0.)col=vec3(.5,.15,.35);float w=x-.36;if(w>0.&&w<.6&&(abs(u.y+.17-w*.14)<.02||abs(u.y+.24)<.02||abs(u.y+.31+w*.14)<.02))col=vec3(1.,.95,.98);gl_FragColor=vec4(col,1.);}"));g.linkProgram(p);g.useProgram(p);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);var l=g.getAttribLocation(p,"p");g.enableVertexAttribArray(l);g.vertexAttribPointer(l,2,g.FLOAT,false,0,0);g.drawArrays(g.TRIANGLE_STRIP,0,4);var rd=function(){var b=new Uint8Array(32768),h=0;g.readPixels(0,0,128,64,g.RGBA,g.UNSIGNED_BYTE,b);for(var i=0;i<b.length;i++)h=(h*31+b[i])|0;return h},a=rd();return [a,rd()===a?1:0]}finally{var lc=g.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}});`,
-    `${sf}("mz",function(){var w=null;try{if(parent===top&&parent.document)w=parent}catch(e){}if(!w||typeof w.mozInnerScreenX!=="number")return null;var r=function(v){return Math.round(v*10)/10};return [r(w.mozInnerScreenX),r(w.mozInnerScreenY),r(w.screenX),r(w.screenY)]});`,
+    `${sf}("${A("ua")}",function(){return navigator.userAgent});`,
+    `${sf}("${A("productSub")}",function(){return navigator.productSub});`,
+    `${sf}("${A("webdriver")}",function(){return navigator.webdriver});`,
+    `${sf}("${A("oscpu")}",function(){return navigator.oscpu===undefined?"__undefined":navigator.oscpu});`,
+    `${sf}("${A("deviceMemory")}",function(){return navigator.deviceMemory});`,
+    `${sf}("${A("uaDataPresent")}",function(){return !!navigator.userAgentData});`,
+    `${sf}("${A("uaData")}",function(){var u=navigator.userAgentData;return u?{mobile:u.mobile,brands:(u.brands||[]).map(function(b){return b.brand+"/"+b.version})}:null});`,
+    `${sf}("${A("plugins")}",function(){return {length:navigator.plugins.length}});`,
+    `${sf}("${A("pdfViewerEnabled")}",function(){return navigator.pdfViewerEnabled});`,
+    `${sf}("${A("engine")}",function(){return {hasMozInnerScreenX:typeof window.mozInnerScreenX!=="undefined",hasChrome:typeof window.chrome!=="undefined"}});`,
+    `${sf}("${A("screen")}",function(){return {width:screen.width,height:screen.height,dpr:devicePixelRatio}});`,
+    `${sf}("${A("outerWH")}",function(){return [outerWidth,outerHeight]});`,
+    `${sf}("${A("isExtended")}",function(){return screen.isExtended===undefined?null:screen.isExtended});`,
+    `${sf}("${A("fontWidths")}",async function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:72px;white-space:nowrap";sp.textContent="mmmmmmmmmmlli WwWwGg @#Xj";document.body.appendChild(sp);var st=${JSON.stringify(PROBE_FONT_STACKS)};var out=[];for(var i=0;i<st.length;i++){sp.style.fontFamily=st[i];out.push(Math.round(sp.getBoundingClientRect().width*100)/100);await ${pause}()}document.body.removeChild(sp);return out});`,
+    `${sf}("${A("maxTouchPoints")}",function(){return navigator.maxTouchPoints});`,
+    `${sf}("${A("juggler")}",function(){if(typeof window.mozInnerScreenX!=="number")return null;try{var w=new Worker("chrome://juggler/content");try{w.terminate()}catch(e){}return true}catch(e){return false}});`,
+    `${sf}("${A("evalLen")}",function(){return Function.prototype.toString.call(eval).length});`,
+    `${sf}("${A("langs")}",function(){var l=navigator.languages||[];return [l.length,l[0]===navigator.language]});`,
+    `${sf}("${A("activeText")}",function(){var d=document.createElement("div");d.style.setProperty("color-scheme","light","important");d.style.setProperty("color","ActiveText","important");document.body.appendChild(d);var c=getComputedStyle(d).color;d.remove();return [c,matchMedia("(forced-colors: active)").matches]});`,
+    `${sf}("${A("stealth")}",function(){var f=document.createElement("iframe");f.srcdoc="x";var r=window.chrome&&window.chrome.runtime;var m=r&&r.sendMessage;return {iframe:!!f.contentWindow,runtime:typeof m==="function"&&Object.prototype.hasOwnProperty.call(m,"prototype")}});`,
+    `${sf}("${A("lies")}",function(){var out=[],g=function(o,k){var d=o&&Object.getOwnPropertyDescriptor(o,k);return d&&d.get},N=Navigator.prototype,list=[["webdriver",g(N,"webdriver")],["languages",g(N,"languages")],["plugins",g(N,"plugins")],["hardwareConcurrency",g(N,"hardwareConcurrency")],["vendor",g(N,"vendor")],["platform",g(N,"platform")],["userAgent",g(N,"userAgent")],["permissionsQuery",window.Permissions&&Permissions.prototype.query],["getParameter",window.WebGLRenderingContext&&WebGLRenderingContext.prototype.getParameter],["canPlayType",HTMLMediaElement.prototype.canPlayType],["fnToString",Function.prototype.toString],["contentWindow",g(HTMLIFrameElement.prototype,"contentWindow")]];for(var i=0;i<list.length;i++){var f=list[i][1];if(typeof f!=="function")continue;var bad=Object.prototype.hasOwnProperty.call(f,"prototype")||Object.getOwnPropertyNames(f).sort().join()!=="length,name";if(!bad){var pr=Object.getPrototypeOf(f);try{Object.setPrototypeOf(f,Object.create(f));bad=true}catch(e){}finally{try{Object.setPrototypeOf(f,pr)}catch(e){}}}if(bad)out.push(list[i][0])}return out});`,
+    `${sf}("${A("cv")}",async function(){var s=Math.random()*1e9|0,d=async function(){var c=document.createElement("canvas");c.width=240;c.height=72;var x=c.getContext("2d"),r=s,R=function(){r=(r*1103515245+12345)&2147483647;return r},g=x.createLinearGradient(0,0,240,72);g.addColorStop(0,"#ff4fa3");g.addColorStop(.55,"#9b5cff");g.addColorStop(1,"#3ad4ff");x.fillStyle=g;x.fillRect(0,0,240,72);for(var i=0;i<12;i++){var v=R();x.fillStyle="rgba("+(v&255)+","+(v>>8&255)+","+(v>>16&255)+",.45)";x.beginPath();x.arc(v%240,(v>>5)%72,3+(v>>9)%8,0,6.2832);x.fill()}var paw=function(px,py,k){x.beginPath();x.ellipse(px,py,7*k,6*k,0,0,6.2832);x.fill();for(var j=0;j<4;j++){x.beginPath();x.ellipse(px+(j-1.5)*5.6*k,py-(j===0||j===3?7:10)*k,2.4*k,3.1*k,(j-1.5)*.35,0,6.2832);x.fill()}};x.fillStyle="rgba(255,255,255,.85)";paw(204,56,1);paw(226,30,.7);x.strokeStyle="#ffe14d";x.lineWidth=3;x.lineCap="round";x.beginPath();x.moveTo(8,64);x.bezierCurveTo(48,36,84,78,128,56);x.stroke();await ${pause}();x.shadowColor="rgba(40,0,60,.6)";x.shadowBlur=3;x.fillStyle="#fff";x.font="bold 15px sans-serif";x.fillText("cap \\u227d^\\u2022\\u2a4a\\u2022^\\u227c",6,20);await ${pause}();x.shadowBlur=0;x.font="13px serif";x.fillStyle="#2a003f";x.fillText("purr-0x"+s.toString(16).toUpperCase(),8,40);await ${pause}();x.font="16px sans-serif";x.fillText("meow \\ud83d\\udc31\\ud83d\\udc3e",128,20);x.globalCompositeOperation="difference";x.fillStyle="#fff";x.fillRect(150,30,34,16);x.globalCompositeOperation="source-over";await ${pause}();return c.toDataURL()},w=document.createElement("canvas").getContext("2d"),q=["bold 15px sans-serif","\\u227d","\\u2022","\\u2a4a","\\u227c","16px sans-serif","\\ud83d\\udc31","\\ud83d\\udc3e"];for(var i=0;i<q.length;i++){if(q[i].length>2)w.font=q[i];else w.measureText(q[i]);await ${pause}()}var a=await d();await ${pause}();var b=await d();return [a===b?1:0,a.length]});`,
+    `${sf}("${A("tzo")}",function(){var m=/(\\d+)\\/(\\d+)\\/(\\d+) (\\d+):(\\d+):(\\d+)/.exec(new DOMParser().parseFromString("","text/html").lastModified);if(!m)return null;var n=new Date();return Math.round((Date.UTC(+m[3],m[1]-1,+m[2],+m[4],+m[5],+m[6])-Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),n.getHours(),n.getMinutes(),n.getSeconds()))/6e4)});`,
+    `${sf}("${A("ws")}",function(){var s=getSelection();if(!s||!s.modify)return null;var k=[];for(var i=0;i<s.rangeCount;i++)k.push(s.getRangeAt(i));var p=document.createElement("span");p.style.cssText="position:absolute;left:-9999px;top:-9999px;white-space:pre";p.textContent="abc def";document.body.appendChild(p);var o=null;try{s.collapse(p.firstChild,0);s.modify("move","forward","word");o=s.focusNode===p.firstChild?s.focusOffset:null}finally{p.remove();s.removeAllRanges();for(var j=0;j<k.length;j++)s.addRange(k[j])}return o});`,
+    `${sf}("${A("na")}",function(){var f=new Float32Array(1),u=new Uint8Array(f.buffer);f[0]=Infinity;f[0]=f[0]-f[0];return u[3]});`,
+    `${sf}("${A("ig")}",function(){var f=document.createElement("iframe");f.style.display="none";document.body.appendChild(f);try{var w=f.contentWindow,k=Object.getOwnPropertyNames(w),i=k.lastIndexOf("webkitResolveLocalFileSystemURL"),o=[];if(i<0)return null;for(var j=i+1;j<k.length&&o.length<12;j++){var n=k[j],v=null;if(n==="chrome")continue;try{v=w[n]}catch(e){}if(typeof v==="function"&&/\\[native code\\]/.test(Function.prototype.toString.call(v)))continue;o.push(n.slice(0,40))}return o}finally{f.remove()}});`,
+    `${sf}("${A("sd")}",function(){var o=[],gd=Object.getOwnPropertyDescriptor,gn=Object.getOwnPropertyNames;try{if(gn(screen).length)o.push("screen")}catch(e){}try{if(gn(navigator).length)o.push("navigator")}catch(e){}try{if(gd(document,"createElement"))o.push("createElement")}catch(e){}try{var l=gd(Navigator.prototype,"languages");if(l&&(!l.get||"value" in l||l.set))o.push("languages")}catch(e){}try{if(new Event("x").isTrusted!==false)o.push("isTrusted")}catch(e){}try{if(typeof objectToInspect!=="undefined")o.push("objectToInspect")}catch(e){}try{var fr=document.createElement("iframe");fr.style.display="none";document.body.appendChild(fr);try{var w=fr.contentWindow,ts=w.Function.prototype.toString,g=gd(w.Navigator.prototype,"hardwareConcurrency").get,bad=false;delete w.Function;delete w.Object;try{ts.call(g)}catch(e){bad=true}if(bad)o.push("toStringProxy")}finally{fr.remove()}}catch(e){}return o});`,
+    `${sf}("${A("no")}",function(){var k=Object.getOwnPropertyNames(Navigator.prototype),c=k.indexOf("constructor"),w=["webdriver","userAgent","platform","languages","language","plugins","mimeTypes","hardwareConcurrency","vendor","appVersion"],o=[];if(c<0)return null;for(var i=0;i<w.length;i++)if(k.indexOf(w[i])>c)o.push(w[i]);return o});`,
+    `${sf}("${A("glsh")}",function(){var c=document.createElement("canvas").getContext("webgl");if(!c)return null;var o={r:null,t:null};try{var x=c.getExtension("WEBGL_debug_renderer_info");o.r=x?String(c.getParameter(x.UNMASKED_RENDERER_WEBGL)).slice(0,120):null;var ds=c.getExtension("WEBGL_debug_shaders");if(ds){var s=c.createShader(c.VERTEX_SHADER);c.shaderSource(s,"attribute vec4 p;void main(){gl_Position=p;}");c.compileShader(s);var t=ds.getTranslatedShaderSource(s)||"";o.t=/metal_stdlib/.test(t)?"metal":/\\bfloat4\\b|SV_Position/.test(t)?"hlsl":/#version|gl_Position/.test(t)?"glsl":t?"other":""}}finally{var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}return o});`,
+    `${sf}("${A("fm")}",function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:72px;white-space:nowrap;font-family:'zxqv cap missing'";sp.textContent="mmmmmmmmmmlli WwWwGg @#Xj";document.body.appendChild(sp);var w=Math.round(sp.getBoundingClientRect().width*100)/100;sp.remove();return w});`,
+    `${sf}("${A("em")}",function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:64px;line-height:normal;white-space:nowrap";sp.textContent="\u{1F600}\u{1F44D}\u{1F3FD}";document.body.appendChild(sp);var r=sp.getBoundingClientRect();sp.remove();return [Math.round(r.width*100)/100,Math.round(r.height*100)/100]});`,
+    `${sf}("${A("tamper")}",function(){return {getParameterWebGL:${nat}(WebGLRenderingContext.prototype.getParameter),toDataURL:${nat}(HTMLCanvasElement.prototype.toDataURL),getImageData:${nat}(CanvasRenderingContext2D.prototype.getImageData),permissionsQuery:navigator.permissions?${nat}(navigator.permissions.query):true,fnToString:${nat}(Function.prototype.toString)}});`,
+    `${sf}("${A("urlq")}",function(){return new URL("Q:/").href.slice(0,16)});`,
+    `${sf}("${A("sm")}",function(){var w=screen.width,h=screen.height;if(!(w>0&&h>0))return null;return matchMedia("(min-device-width:"+(w-1)+"px) and (max-device-width:"+(w+1)+"px) and (min-device-height:"+(h-1)+"px) and (max-device-height:"+(h+1)+"px)").matches?1:0});`,
+    `${sf}("${A("mct")}",function(){return "modelContextTesting" in navigator});`,
+    `${sf}("${A("gp")}",function(){var c=document.createElement("canvas");c.width=128;c.height=64;var g=c.getContext("webgl",{preserveDrawingBuffer:true});if(!g)return null;try{var mk=function(t,s){var o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);return o},p=g.createProgram();g.attachShader(p,mk(g.VERTEX_SHADER,"attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}"));g.attachShader(p,mk(g.FRAGMENT_SHADER,"precision highp float;void main(){vec2 u=(gl_FragCoord.xy-vec2(64.,32.))/32.;float r=length(u*vec2(.5,1.)),m=sin(atan(u.y,u.x)*48.+r*37.)*.5+.5;vec3 col=mix(vec3(.12,.02,.16),vec3(.85,.22,.62),m*smoothstep(1.,.2,r));float x=abs(u.x);vec3 fur=vec3(.98,.6,.8);bool head=length((u-vec2(0.,-.12))/vec2(.66,.54))<1.;float ear=.8-2.2*max(.44-x,0.)-4.*max(x-.44,0.);bool outer=u.y>.1&&u.y<ear;bool inner=u.y>.2&&u.y<ear-.16&&x>.24&&x<.56;if(head||outer)col=fur;if(inner)col=vec3(.95,.38,.62);vec2 e=vec2(x-.25,u.y+.04);if(length(e/vec2(.11,.14))<1.){col=vec3(.45,.85,.5);if(abs(e.x)<.025)col=vec3(.08,.03,.12);if(length(e-vec2(.035,.05))<.025)col=vec3(1.);}if(u.y<-.19&&u.y>-.26&&x<(u.y+.26)*1.1)col=vec3(.9,.3,.5);vec2 mo=vec2(x-.055,u.y+.29);if(abs(length(mo)-.055)<.012&&mo.y<0.)col=vec3(.5,.15,.35);float w=x-.36;if(w>0.&&w<.6&&(abs(u.y+.17-w*.14)<.02||abs(u.y+.24)<.02||abs(u.y+.31+w*.14)<.02))col=vec3(1.,.95,.98);gl_FragColor=vec4(col,1.);}"));g.linkProgram(p);g.useProgram(p);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);var l=g.getAttribLocation(p,"p");g.enableVertexAttribArray(l);g.vertexAttribPointer(l,2,g.FLOAT,false,0,0);g.drawArrays(g.TRIANGLE_STRIP,0,4);var rd=function(){var b=new Uint8Array(32768),h=0;g.readPixels(0,0,128,64,g.RGBA,g.UNSIGNED_BYTE,b);for(var i=0;i<b.length;i++)h=(h*31+b[i])|0;return h},a=rd();return [a,rd()===a?1:0]}finally{var lc=g.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}});`,
+    `${sf}("${A("mz")}",function(){var w=null;try{if(parent===top&&parent.document)w=parent}catch(e){}if(!w||typeof w.mozInnerScreenX!=="number")return null;var r=function(v){return Math.round(v*10)/10};return [r(w.mozInnerScreenX),r(w.mozInnerScreenY),r(w.screenX),r(w.screenY)]});`,
   ];
   shuffle(fields);
-  const nv = rVar();
-  const gpP = rVar();
-  const vcP = rVar();
-  const lcP = rVar();
-  const nlP = rVar();
-  const mcP = rVar();
-  const kbP = rVar();
+  const nv = rName();
+  const gpP = rName();
+  const vcP = rName();
+  const lcP = rName();
+  const nlP = rName();
+  const mcP = rName();
+  const kbP = rName();
   const collect = `function(){var n=navigator,tz=null,b=null;try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}try{b=n.userAgentData?n.userAgentData.brands.map(function(x){return x.brand+"/"+x.version}).join(","):null}catch(e){}var gl=null;try{var c=new OffscreenCanvas(1,1).getContext("webgl");if(c){var x=c.getExtension("WEBGL_debug_renderer_info");gl=x?c.getParameter(x.UNMASKED_RENDERER_WEBGL):null;var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}}catch(e){}var cn=null;try{var oc=new OffscreenCanvas(96,32),ox=oc.getContext("2d");if(ox){var sd=Math.random()*1e9|0,dr=function(){ox.clearRect(0,0,96,32);var gr=ox.createLinearGradient(0,0,96,0);gr.addColorStop(0,"#9b5cff");gr.addColorStop(1,"#ff4fa3");ox.fillStyle=gr;ox.fillRect(0,0,96,32);var r=sd;for(var i=0;i<6;i++){r=(r*1103515245+12345)&2147483647;ox.fillStyle="rgba(255,"+(r&255)+","+(r>>8&255)+",.6)";ox.beginPath();ox.arc(r%96,(r>>4)%32,2+(r>>9)%5,0,6.2832);ox.fill()}ox.fillStyle="#fff";ox.font="bold 12px sans-serif";ox.fillText("cap =^.^=",4,14);ox.font="10px serif";ox.fillStyle="#2a003f";ox.fillText("nya "+(sd%9973),4,27);var d=ox.getImageData(0,0,96,32).data,h=0;for(var j=0;j<d.length;j++)h=(h*31+d[j])|0;return h};cn=dr()===dr()?1:0}}catch(e){}return {ua:n.userAgent,platform:n.platform,languages:(n.languages||[]).join(","),hc:n.hardwareConcurrency,tz:tz,brands:b,brave:!!n.brave,ddg:typeof n.duckduckgo==="object",gl:gl,cn:cn}}`;
-  const code =
-    `var ${P}={};function ${sf}(k,f){try{${P}[k]=f()}catch(e){${P}[k]=null}}` +
+  return (
+    `var ${P}={},${slice}=performance.now(),${pause}=function(){if(performance.now()-${slice}<${SLICE_MS})return;return new Promise(function(r){var g=function(){${slice}=performance.now();r()};try{var c=new MessageChannel();c.port1.onmessage=function(){c.port1.close();g()};c.port2.postMessage(0)}catch(e){setTimeout(g,0)}})};async function ${sf}(k,f){await ${pause}();try{${P}[k]=await f()}catch(e){${P}[k]=null}}` +
     `function ${nat}(fn){try{return /\\{\\s*\\[native code\\]\\s*\\}/.test(Function.prototype.toString.call(fn))}catch(e){return true}}` +
-    fields.join("") +
-    `var ${nv}=${collect};${sf}("mainNav",${nv});${sf}("sg",${sg});` +
+    fields.map((field) => `await ${field}`).join("") +
+    `var ${nv}=${collect};await ${sf}("${A("mainNav")}",${nv});await ${sf}("${A("sg")}",function(){return ${sg}(${pause})});await ${pause}();` +
     `var ${gpP}=new Promise(function(r){try{var g=navigator.gpu;if(!g){r(null);return}var t=setTimeout(function(){r(null)},900);g.requestAdapter().then(function(a){clearTimeout(t);if(!a){r({v:"",a:"",f:false,n:true});return}var i=a.info||{};r({v:String(i.vendor||"").slice(0,32),a:String(i.architecture||"").slice(0,32),f:!!(i.isFallbackAdapter||a.isFallbackAdapter),n:false})},function(){clearTimeout(t);r(null)})}catch(e){r(null)}});` +
     `var ${vcP}=new Promise(function(r){try{var s=speechSynthesis,f=function(){var v=s.getVoices();if(!v.length)return false;var g=0;for(var i=0;i<v.length;i++)if(/^Google /.test(v[i].name))g++;r([v.length,g]);return true};if(f())return;var t=setTimeout(function(){r(null)},900);s.addEventListener("voiceschanged",function(){if(f())clearTimeout(t)})}catch(e){r(null)}});` +
     `var ${lcP}=new Promise(function(r){var t,k;function d(v){clearTimeout(t);try{k&&k.stop()}catch(x){}r(v)}t=setTimeout(function(){d(null)},800);try{var c=document.createElement("canvas");if(!c.captureStream){d(null);return}k=c.captureStream().getVideoTracks()[0];var h="1.00000000000000011102230246251565404236316680908203125";var f=h+Array(850-h.length).join("0")+"1";k.applyConstraints({mandatory:{maxWidth:"99999999999"}}).then(function(){var w=k.getConstraints().width;return k.applyConstraints({mandatory:{maxAspectRatio:f}}).then(function(){var a=k.getConstraints().aspectRatio;d([w&&typeof w.max==="number"?w.max:null,a&&typeof a.max==="number"?a.max>1:null])})}).catch(function(){d(null)})}catch(e){d(null)}});` +
     `var ${nlP}=new Promise(function(r){try{new Blob(["a\\nb"],{endings:"native"}).text().then(function(t){r(t==="a\\r\\nb"?1:t==="a\\nb"?0:null)},function(){r(null)})}catch(e){r(null)}});` +
     `var ${mcP}=new Promise(function(r){var t;try{var cp=document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E"')?1:0,m=navigator.mediaCapabilities;if(!m||typeof m.decodingInfo!=="function"){r([null,cp]);return}t=setTimeout(function(){r([null,cp])},900);m.decodingInfo({type:"file",video:{contentType:'video/mp4; codecs="avc1.42E01E"',width:1280,height:720,bitrate:2000000,framerate:30}}).then(function(i){clearTimeout(t);r([i&&i.supported?1:0,cp])},function(){clearTimeout(t);r([null,cp])})}catch(e){clearTimeout(t);r(null)}});` +
     `var ${kbP}=new Promise(function(r){var t;try{var kb=navigator.keyboard;if(!kb||typeof kb.getLayoutMap!=="function"){r(null);return}t=setTimeout(function(){r(null)},600);kb.getLayoutMap().then(function(m){clearTimeout(t);r(m&&m.size?[String(m.get("KeyQ")||"").slice(0,2),String(m.get("KeyZ")||"").slice(0,2)]:null)},function(){clearTimeout(t);r(null)})}catch(e){clearTimeout(t);r(null)}});` +
-    `${P}.hev=await new Promise(function(r){var u=navigator.userAgentData;if(!u||!u.getHighEntropyValues){r(null);return}var t=setTimeout(function(){r(null)},1000);u.getHighEntropyValues(["platformVersion","architecture","uaFullVersion","bitness","fullVersionList"]).then(function(v){clearTimeout(t);r({pv:v.platformVersion||"",ar:v.architecture||"",fv:v.uaFullVersion||"",bi:v.bitness||"",fl:(v.fullVersionList||[]).map(function(x){return x.brand}).join(",")})},function(){clearTimeout(t);r(null)})});` +
-    `${P}.workerNav=await new Promise(function(r){var w,t,u;function d(v){clearTimeout(t);try{if(w)w.terminate()}catch(x){}try{if(u)URL.revokeObjectURL(u)}catch(x){}r(v)}try{u=URL.createObjectURL(new Blob([${JSON.stringify(`postMessage((${collect})())`)}],{type:"text/javascript"}));w=new Worker(u)}catch(e){d(null);return}t=setTimeout(function(){d(null)},1500);w.onmessage=function(e){d(e.data&&typeof e.data==="object"?e.data:null)};w.onerror=function(){d(null)}});` +
-    `${P}.gpu=await ${gpP};${P}.voices=await ${vcP};${P}.lc=await ${lcP};${P}.nl=await ${nlP};${P}.mc=await ${mcP};${P}.kbd=await ${kbP};`;
-  return code
-    .replace(
-      new RegExp(`\\b${sf}\\("(\\w+)"`, "g"),
-      (_m, f) => `${sf}("${A(f)}"`,
-    )
-    .replace(new RegExp(`\\b${P}\\.(\\w+)=`, "g"), (_m, f) => `${P}.${A(f)}=`);
+    `${P}.${A("hev")}=await new Promise(function(r){var u=navigator.userAgentData;if(!u||!u.getHighEntropyValues){r(null);return}var t=setTimeout(function(){r(null)},1000);u.getHighEntropyValues(["platformVersion","architecture","uaFullVersion","bitness","fullVersionList"]).then(function(v){clearTimeout(t);r({pv:v.platformVersion||"",ar:v.architecture||"",fv:v.uaFullVersion||"",bi:v.bitness||"",fl:(v.fullVersionList||[]).map(function(x){return x.brand}).join(",")})},function(){clearTimeout(t);r(null)})});` +
+    `${P}.${A("workerNav")}=await new Promise(function(r){var w,t,u;function d(v){clearTimeout(t);try{if(w)w.terminate()}catch(x){}try{if(u)URL.revokeObjectURL(u)}catch(x){}r(v)}try{u=URL.createObjectURL(new Blob([${JSON.stringify(`postMessage((${collect})())`)}],{type:"text/javascript"}));w=new Worker(u)}catch(e){d(null);return}t=setTimeout(function(){d(null)},1500);w.onmessage=function(e){d(e.data&&typeof e.data==="object"?e.data:null)};w.onerror=function(){d(null)}});` +
+    `${P}.${A("gpu")}=await ${gpP};${P}.${A("voices")}=await ${vcP};${P}.${A("lc")}=await ${lcP};${P}.${A("nl")}=await ${nlP};${P}.${A("mc")}=await ${mcP};${P}.${A("kbd")}=await ${kbP};`
+  );
 }
 
 export const layoutAlias = (seed, ns, k) =>
@@ -559,132 +578,120 @@ function hashWith(seed) {
   return (s) => {
     let h = seed >>> 0;
     for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
+      h = Math.imul(h ^ s.charCodeAt(i), 16777619);
     }
     return h >>> 0;
   };
 }
 
-function buildBlockChecks(b, id, hF, hSet, h) {
-  const winHashes = WINDOW_PROP_MARKERS.map(h);
+function buildBlockChecks(b, agAll, hF, hSet, h, winHashes, prefixHashes) {
   const docHashes = DOC_PROP_MARKERS.map(h);
   const navOwnHashes = NAV_OWN_PROP_MARKERS.map(h);
   const attrSubHashes = ATTR_SUBSTRING_MARKERS.map(h);
   const stackSubHashes = STACK_SUBSTRING_MARKERS.map(h);
-  const winPrefixHashes = WINDOW_PREFIX_MARKERS.map(h);
   const uaTokHashes = UA_TOKEN_MARKERS.map(h);
   const webglVendorHash = h(WEBGL_VENDOR_MARKER);
   const webglRendererHash = h(WEBGL_RENDERER_MARKER);
-  const productSubGeckoHash = h(PRODUCTSUB_GECKO);
   const sequentumHash = h(SEQUENTUM_MARKER);
 
   const checks = [];
 
   checks.push(
-    `if (!${b}) { try { var d = Object.getOwnPropertyDescriptors(navigator); var __wh = ${h("webdriver")}; for (const k in d) { if (${hF}(k) === __wh) { ${b} = true; break; } } if (!${b}) { var p = Object.getPrototypeOf(navigator); while (p && !${b}) { for (const k of Object.getOwnPropertyNames(p)) { if (${hF}(k) === __wh) { try { if (navigator[k]) ${b} = true; } catch {} break; } } p = Object.getPrototypeOf(p); } } } catch { ${b} = true; } }`,
+    `if(!${b}){try{var d=Object.getOwnPropertyDescriptors(navigator);var __wh=${h("webdriver")};for(const k in d){if(${hF}(k)===__wh){${b}="${QUICK}webdriver_true";break;}}if(!${b}){var p=Object.getPrototypeOf(navigator);while(p&&!${b}){for(const k of Object.getOwnPropertyNames(p)){if(${hF}(k)===__wh){try{if(navigator[k])${b}="${QUICK}webdriver_true";}catch{}break;}}p=Object.getPrototypeOf(p);}}}catch{${b}="${QUICK}probe_incomplete";}}`,
   );
 
   {
-    const a = rVar();
+    const a = rName();
     checks.push(
-      `if (!${b}) { try { var ${a} = ${JSON.stringify(navOwnHashes)}; for (const k of Object.getOwnPropertyNames(navigator)) { if (${hSet}(${a}, ${hF}(k)) && !(${hF}(k) === ${h("hardwareConcurrency")} && typeof navigator.brave === "object" && (function () { var d = Object.getOwnPropertyDescriptor(navigator, k), g = Object.getOwnPropertyDescriptor(Navigator.prototype, k); return !!d && !d.get && !d.set && !d.writable && !d.configurable && Number.isInteger(d.value) && d.value >= 2 && !!g && !!g.get && d.value <= g.get.call(navigator); })())) { ${b} = true; break; } } } catch { ${b} = true; } }`,
+      `if(!${b}){try{var ${a}=${JSON.stringify(navOwnHashes)};for(const k of Object.getOwnPropertyNames(navigator)){if(${hSet}(${a},${hF}(k))&&!(${hF}(k)===${h("hardwareConcurrency")}&&typeof navigator.brave==="object"&&(function(){var d=Object.getOwnPropertyDescriptor(navigator,k),g=Object.getOwnPropertyDescriptor(Navigator.prototype,k);return!!d&&!d.get&&!d.set&&!d.writable&&!d.configurable&&Number.isInteger(d.value)&&d.value>=2&&!!g&&!!g.get&&d.value<=g.get.call(navigator);})())){${b}="${QUICK}stealth_descriptors";break;}}}catch{${b}="${QUICK}probe_incomplete";}}`,
     );
   }
 
   {
-    const a = rVar();
+    const a = rName();
     checks.push(
-      `if (!${b}) { var ${a} = ${JSON.stringify(winPrefixHashes)}; for (const k of Object.getOwnPropertyNames(window)) { for (var pl = 4; pl <= 5; pl++) { if (${hSet}(${a}, ${hF}(k.slice(0, pl)))) { ${b} = true; break; } } if (${b}) break; } }`,
+      `if(!${b}){var ${a}=${prefixHashes};for(const k of Object.getOwnPropertyNames(window)){for(var pl=4;pl<=5;pl++){if(${hSet}(${a},${hF}(k.slice(0,pl)))){${b}="${QUICK}automation_globals";break;}}if(${b})break;}}`,
     );
   }
 
   {
-    const a = rVar();
+    const a = rName();
     checks.push(
-      `if (!${b}) { var ${a} = ${JSON.stringify(winHashes)}; for (const k of Object.getOwnPropertyNames(window)) { if (${hSet}(${a}, ${hF}(k))) { ${b} = true; break; } } }`,
+      `if(!${b}){var ${a}=${winHashes};for(const k of Object.getOwnPropertyNames(window)){if(${hSet}(${a},${hF}(k))){${b}="${QUICK}automation_globals";break;}}}`,
     );
   }
 
   {
-    const a = rVar();
+    const a = rName();
     checks.push(
-      `if (!${b}) { var ${a} = ${JSON.stringify(docHashes)}; for (const k of Object.getOwnPropertyNames(document)) { if (${hSet}(${a}, ${hF}(k))) { ${b} = true; break; } } }`,
+      `if(!${b}){var ${a}=${JSON.stringify(docHashes)};for(const k of Object.getOwnPropertyNames(document)){if(${hSet}(${a},${hF}(k))){${b}="${QUICK}automation_globals";break;}}}`,
     );
   }
 
   {
-    const a = rVar();
+    const a = rName();
     checks.push(
-      `if (!${b}) { try { var ${a} = ${JSON.stringify(attrSubHashes)}; var an = document.documentElement.getAttributeNames(); for (const n of an) { for (const t of n.split(/[^a-z]+/i)) { if (t && ${hSet}(${a}, ${hF}(t.toLowerCase()))) { ${b} = true; break; } } if (${b}) break; } } catch { ${b} = true; } }`,
+      `if(!${b}){try{var ${a}=${JSON.stringify(attrSubHashes)};var an=document.documentElement.getAttributeNames();for(const n of an){for(const t of n.split(/[^a-z]+/i)){if(t&&${hSet}(${a},${hF}(t.toLowerCase()))){${b}="${QUICK}html_automation_attr";break;}}if(${b})break;}}catch{${b}="${QUICK}probe_incomplete";}}`,
     );
   }
 
   {
-    const a = rVar(),
-      st = rVar();
+    const a = rName(),
+      st = rName();
     checks.push(
-      `if (!${b}) { try { var ${a} = ${JSON.stringify(stackSubHashes)}; var ${st} = (new Error()).stack || ''; for (var i = 0; i + 5 <= ${st}.length; i++) { for (var sl = 5; sl <= 14; sl++) { if (i + sl > ${st}.length) break; if (${hSet}(${a}, ${hF}(${st}.substr(i, sl)))) { ${b} = true; break; } } if (${b}) break; } } catch {} }`,
+      `if(!${b}){try{var ${a}=${JSON.stringify(stackSubHashes)};var ${st}=(new Error()).stack||'';for(var i=0;i+5<=${st}.length;i++){for(var sl=5;sl<=14;sl++){if(i+sl>${st}.length)break;if(${hSet}(${a},${hF}(${st}.substr(i,sl)))){${b}="${QUICK}signals_bot";break;}}if(${b})break;}}catch{}}`,
     );
   }
 
   checks.push(
-    `if (!${b}) { try { if (typeof window.exposedFn !== 'undefined') { var s = window.exposedFn.toString(); for (var i = 0; i + 19 <= s.length; i++) { if (${hF}(s.substr(i, 19)) === ${h("exposeBindingHandle")}) { ${b} = true; break; } } } } catch {} }`,
+    `if(!${b}){try{if(typeof window.exposedFn!=='undefined'){var s=window.exposedFn.toString();for(var i=0;i+19<=s.length;i++){if(${hF}(s.substr(i,19))===${h("exposeBindingHandle")}){${b}="${QUICK}automation_globals";break;}}}}catch{}}`,
   );
 
   {
-    const a = rVar();
+    const a = rName();
     checks.push(
-      `if (!${b}) { try { var ${a} = ${JSON.stringify(uaTokHashes)}; var ua = navigator.userAgent || ''; for (const t of ua.split(/[\\s/(),;]/)) { if (t && ${hSet}(${a}, ${hF}(t))) { ${b} = true; break; } } if (!${b}) { var av = navigator.appVersion || ''; for (const t of av.split(/[\\s/(),;]/)) { if (t && ${hSet}(${a}, ${hF}(t))) { ${b} = true; break; } } } } catch {} }`,
+      `if(!${b}){try{var ${a}=${JSON.stringify(uaTokHashes)};var ua=navigator.userAgent||'';for(const t of ua.split(/[\\s/(),;]/)){if(t&&${hSet}(${a},${hF}(t))){${b}="${QUICK}headless_token";break;}}if(!${b}){var av=navigator.appVersion||'';for(const t of av.split(/[\\s/(),;]/)){if(t&&${hSet}(${a},${hF}(t))){${b}="${QUICK}headless_token";break;}}}}catch{}}`,
     );
   }
 
   checks.push(
-    `if (!${b}) { try { var c = document.createElement('canvas').getContext('webgl'); if (c) { var v = c.getParameter(c.VENDOR); var r = c.getParameter(c.RENDERER); if (${hF}(v || '') === ${webglVendorHash} && ${hF}(r || '') === ${webglRendererHash}) ${b} = true; } } catch {} }`,
+    `if(!${b}){try{var c=document.createElement('canvas').getContext('webgl');if(c){var v=c.getParameter(c.VENDOR);var r=c.getParameter(c.RENDERER);if(${hF}(v||'')===${webglVendorHash}&&${hF}(r||'')===${webglRendererHash})${b}="${QUICK}software_renderer";}}catch{}}`,
   );
 
   checks.push(
-    `if (!${b}) { try { if (document.hasFocus && document.hasFocus() && window.outerWidth === 0 && window.outerHeight === 0) ${b} = true; } catch { ${b} = true; } }`,
+    `if(!${b}){try{if(document.hasFocus&&document.hasFocus()&&window.outerWidth===0&&window.outerHeight===0)${b}="${QUICK}viewport_override";}catch{${b}="${QUICK}probe_incomplete";}}`,
   );
 
   checks.push(
-    `if (!${b}) { try { var es = Function.prototype.toString.call(eval); var found = false; for (var i = 0; i + 13 <= es.length; i++) { if (${hF}(es.substr(i, 13)) === ${h("[native code]")}) { found = true; break; } } if (!found) ${b} = true; } catch {} }`,
+    `if(!${b}){try{var es=Function.prototype.toString.call(eval);var found=false;for(var i=0;i+13<=es.length;i++){if(${hF}(es.substr(i,13))===${h("[native code]")}){found=true;break;}}if(!found)${b}="${QUICK}native_tamper";}catch{}}`,
   );
 
   checks.push(
-    `if (!${b}) { try { if (typeof Function.prototype.bind === 'undefined') ${b} = true; } catch {} }`,
+    `if(!${b}){try{if(typeof Function.prototype.bind==='undefined')${b}="${QUICK}native_tamper";}catch{}}`,
   );
 
   checks.push(
-    `if (!${b}) { try { if (window.external && typeof window.external.toString === 'function') { var s = window.external.toString(); for (var i = 0; i + 9 <= s.length; i++) { if (${hF}(s.substr(i, 9)) === ${sequentumHash}) { ${b} = true; break; } } } } catch { ${b} = true; } }`,
+    `if(!${b}){try{if(window.external&&typeof window.external.toString==='function'){var s=window.external.toString();for(var i=0;i+9<=s.length;i++){if(${hF}(s.substr(i,9))===${sequentumHash}){${b}="${QUICK}automation_globals";break;}}}}catch{${b}="${QUICK}probe_incomplete";}}`,
   );
 
   {
-    const ok = rVar(),
-      i = rVar();
+    const ok = rName(),
+      i = rName();
     checks.push(
-      `if (!${b}) { try { if (navigator.mimeTypes) { var ${ok} = Object.getPrototypeOf(navigator.mimeTypes) === MimeTypeArray.prototype; for (var ${i} = 0; ${i} < navigator.mimeTypes.length && ${ok}; ${i}++) { ${ok} = Object.getPrototypeOf(navigator.mimeTypes[${i}]) === MimeType.prototype; } if (!${ok}) ${b} = true; } } catch {} }`,
+      `if(!${b}){try{if(navigator.mimeTypes){var ${ok}=Object.getPrototypeOf(navigator.mimeTypes)===MimeTypeArray.prototype;for(var ${i}=0;${i}<navigator.mimeTypes.length&&${ok};${i}++){${ok}=Object.getPrototypeOf(navigator.mimeTypes[${i}])===MimeType.prototype;}if(!${ok})${b}="${QUICK}signals_tamper";}}catch{}}`,
     );
   }
 
   {
-    const ua = rVar(),
-      ps = rVar();
+    const k = rName();
     checks.push(
-      `if (!${b}) { try { var ${ps} = navigator.productSub; var ${ua} = navigator.userAgent || ''; if (${ps} && ${hF}(${ps}) !== ${productSubGeckoHash}) { var likeBlink = false; for (const t of ${ua}.toLowerCase().split(/[\\s/(),;]/)) { var hh = ${hF}(t); if (hh === ${h("chrome")} || hh === ${h("safari")} || hh === ${h("opera")}) { likeBlink = true; break; } } if (likeBlink) ${b} = true; } } catch {} }`,
-    );
-  }
-
-  {
-    const k = rVar();
-    checks.push(
-      `if (!${b}) { try { var ${k} = Object.getOwnPropertyNames(window); for (const n of ${k}) { var u = n.lastIndexOf('_'); if (u > 3 && u < n.length - 1) { var suf = n.slice(u + 1); var hh = ${hF}(suf); if (hh === ${h("Array")} || hh === ${h("Promise")} || hh === ${h("Symbol")}) { ${b} = true; break; } } } } catch {} }`,
+      `if(!${b}){try{var ${k}=Object.getOwnPropertyNames(window);for(const n of ${k}){var u=n.lastIndexOf('_');if(u>3&&u<n.length-1){var suf=n.slice(u+1);var hh=${hF}(suf);if(hh===${h("Array")}||hh===${h("Promise")}||hh===${h("Symbol")}){${b}="${QUICK}automation_globals";break;}}}}catch{}}`,
     );
   }
 
   shuffle(checks);
 
-  return `let ${b} = false;try {${checks.join("")}} catch {${b} = true} if (${b}) {parent.postMessage({ type: 'cap:instr', nonce: ${JSON.stringify(id)}, result: '', blocked: true }, '*');return;}`;
+  return `let ${b}="";try{${checks.join("")}}catch{${b}="${QUICK}probe_incomplete"}if(${b})${agAll}.push(${b});`;
 }
 
 const CDP_PROBE = `function(E,C,w,n){var p=0,k=0,e,m="[cap] this message is part of our checks and is safe to ignore",s=Object.getOwnPropertyDescriptor(E,"prepareStackTrace");if(!s||s.configurable){Object.defineProperty(E,"prepareStackTrace",{configurable:true,writable:true,value:function(x){if(x===e)p++;return String(x)}});try{for(var i=0;i<3;i++){e=new E(m);C.debug(e)}}finally{if(s)Object.defineProperty(E,"prepareStackTrace",s);else delete E.prepareStackTrace}}var X=class extends E{get name(){k++;return "Error"}};for(var j=0;j<3;j++)C.debug(new X(m));return p>0||(k>6&&(typeof w.chrome!=="undefined"||!!n.userAgentData))}`;
@@ -779,33 +786,45 @@ var $S=function($v){if($v===null)return "null";var $t=typeof $v;if($t==="boolean
 var $H=function($s,$seed){var $h=$seed>>>0;for(var $i=0;$i<$s.length;$i++){$h^=$ap($cca,$s,[$i]);$h=($h+($h<<1)+($h<<4)+($h<<7)+($h<<8)+($h<<24))>>>0}return $h>>>0};
 `;
 
-function randomizeNames(src, names = new Map()) {
-  const used = new Set(names.values());
-  return src.replace(/\$[A-Za-z][A-Za-z0-9]*/g, (m) => {
-    if (!names.has(m)) {
-      let v = rVar();
-      while (used.has(v)) v = rVar();
-      used.add(v);
-      names.set(m, v);
-    }
-    return names.get(m);
-  });
+const nameTemplate = (src) => {
+  const parts = src.replace(/\n/g, "").split(/(\$[A-Za-z][A-Za-z0-9]*)/);
+  const slots = new Map();
+  const refs = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    if (!slots.has(parts[i])) slots.set(parts[i], slots.size);
+    refs.push(slots.get(parts[i]));
+  }
+  return { text: parts.filter((_, i) => i % 2 === 0), refs, slots };
+};
+
+const PRELUDE_PARTS = nameTemplate(NATIVE_PRELUDE);
+const COLLECTOR_PARTS = nameTemplate(`${COLLECTOR_HEAD}${COLLECTOR_TAIL}`);
+const TRACE_COLLECTOR_PARTS = nameTemplate(
+  `${COLLECTOR_HEAD}${COLLECTOR_TRACE}${COLLECTOR_TAIL}`,
+);
+
+function randomizeNames({ text, refs, slots }, names = []) {
+  for (let i = 0; i < slots.size; i++) names.push(rName());
+  let out = text[0];
+  for (let i = 0; i < refs.length; i++) out += names[refs[i]] + text[i + 1];
+  return out;
 }
 
-function buildAgentScan(agAll, hF, hSet, h) {
-  const add = rVar();
-  const cdpProbe = rVar();
-  const c = rVar();
-  const i = rVar();
-  const list = rVar();
-  const el = rVar();
-  const cs = rVar();
-  const err = rVar();
-  const winHashes = JSON.stringify(WINDOW_PROP_MARKERS.map(h));
-  const prefixHashes = JSON.stringify(WINDOW_PREFIX_MARKERS.map(h));
-  const frameGlobals = AGENT_MARKS.filter((m) => m[2]).map((m) => [m[0], m[2]]);
+const FRAME_GLOBALS = JSON.stringify(
+  AGENT_MARKS.filter((m) => m[2]).map((m) => [m[0], m[2]]),
+);
+
+function buildAgentScan(agAll, hF, hSet, winHashes, prefixHashes) {
+  const add = rName();
+  const cdpProbe = rName();
+  const c = rName();
+  const i = rName();
+  const list = rName();
+  const el = rName();
+  const cs = rName();
+  const err = rName();
   const parts = [
-    `try{var ${list}=${JSON.stringify(frameGlobals)};for(var ${i}=0;${i}<${list}.length;${i}++){if(${list}[${i}][1].some(function(${c}){return ${c}.indexOf("navigator.")===0?${c}.slice(10) in navigator:${c} in window}))${add}(${list}[${i}][0])}}catch(${err}){}`,
+    `try{var ${list}=${FRAME_GLOBALS};for(var ${i}=0;${i}<${list}.length;${i}++){if(${list}[${i}][1].some(function(${c}){return ${c}.indexOf("navigator.")===0?${c}.slice(10) in navigator:${c} in window}))${add}(${list}[${i}][0])}}catch(${err}){}`,
     `try{var ${list}=Object.getOwnPropertyNames(window);for(var ${i}=0;${i}<${list}.length;${i}++){var ${c}=${list}[${i}];if(${hSet}(${winHashes},${hF}(${c}))||${hSet}(${prefixHashes},${hF}(${c}.slice(0,4)))||${hSet}(${prefixHashes},${hF}(${c}.slice(0,5)))||${hSet}(${prefixHashes},${hF}(${c}.slice(0,10)))){${add}("automation");break}}}catch(${err}){}`,
     `try{var ${el}=document.createElement("div");${el}.id="pplx-agent-0_0-overlay-stop-button";${el}.style.cssText="position:absolute;left:-99999px;visibility:hidden";document.body.appendChild(${el});var ${cs}=getComputedStyle(${el});if(${cs}.zIndex==="2147483647"&&${cs}.minHeight==="32px")${add}("comet");${el}.remove()}catch(${err}){}`,
     `try{if(${cdpProbe}(Error,console,window,navigator))${add}("cdp_trap")}catch(${err}){}`,
@@ -813,6 +832,16 @@ function buildAgentScan(agAll, hF, hSet, h) {
   ];
   return `var ${add}=function(${c}){if(${agAll}.indexOf(${c})<0)${agAll}.push(${c})};var ${cdpProbe}=${CDP_PROBE};${shuffle(parts).join("")}`;
 }
+
+const literal = (v) => {
+  if (Array.isArray(v)) return `[${v.map(literal).join(",")}]`;
+  if (isPlain(v)) {
+    return `{${Object.entries(v)
+      .map(([k, x]) => `[${JSON.stringify(k)}]:${literal(x)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v);
+};
 
 function buildClientScript({
   id,
@@ -830,78 +859,71 @@ function buildClientScript({
   layout,
 }) {
   const TA = layout ? (k) => layoutAlias(layout[0], "t:", k) : (k) => k;
-  const literal = (v) => {
-    if (Array.isArray(v)) return `[${v.map(literal).join(",")}]`;
-    if (isPlain(v)) {
-      return `{${Object.entries(v)
-        .map(([k, x]) => `[${JSON.stringify(k)}]:${literal(x)}`)
-        .join(",")}}`;
-    }
-    return JSON.stringify(v);
-  };
   const PA = layout ? (k) => layoutAlias(layout[0], "p:", k) : (k) => k;
-  const enc = rVar();
+  const enc = rName();
   const checkSeed2 = randomInt(1, 0x7fffffff);
-  const h = (s) =>
-    hashWith(checkSeed)(s) * 2097152 + (hashWith(checkSeed2)(s) & 2097151);
-  const pn = new Map();
-  const prelude = randomizeNames(NATIVE_PRELUDE, pn);
-  const N = (k) => pn.get(k);
-  const hF = rVar();
-  const hSet = rVar();
-  const evalLocalVar = rVar();
+  const h1 = hashWith(checkSeed);
+  const h2 = hashWith(checkSeed2);
+  const h = (s) => h1(s) * 2097152 + (h2(s) & 2097151);
+  const winHashes = JSON.stringify(WINDOW_PROP_MARKERS.map(h));
+  const prefixHashes = JSON.stringify(WINDOW_PREFIX_MARKERS.map(h));
+  const pn = [];
+  const prelude = randomizeNames(PRELUDE_PARTS, pn);
+  const N = (k) => pn[PRELUDE_PARTS.slots.get(k)];
+  const hF = rName();
+  const hSet = rName();
+  const evalLocalVar = rName();
   const evalSecret = randomInt(1_000_000, 0x7fffffff);
-  const evalA = rVar();
-  const evalB = rVar();
-  const evalC = rVar();
+  const evalA = rName();
+  const evalB = rName();
+  const evalC = rName();
   const helpers =
     `function ${hF}(s){return ${N("$H")}(s,${checkSeed})*2097152+(${N("$H")}(s,${checkSeed2})&2097151)}` +
     `function ${hSet}(a,v){for(var i=0;i<a.length;i++)if(a[i]===v)return true;return false;}`;
 
+  const dvKey = rName();
+  const nKey = rName();
+  const outKey = rName();
+  const pKey = rName();
+  const agAll = rName();
   const blockChecks = blockAutomatedBrowsers
-    ? buildBlockChecks(rVar(), id, hF, hSet, h)
+    ? buildBlockChecks(rName(), agAll, hF, hSet, h, winHashes, prefixHashes)
     : "";
-
-  const dvKey = rVar();
-  const nKey = rVar();
-  const outKey = rVar();
-  const pKey = rVar();
-  const agAll = rVar();
-  const col = rVar();
-  const fin = rVar();
-  const finP = rVar();
-  const t0 = rVar();
-  const data = rVar();
-  const ser = rVar();
-  const g1 = rVar();
-  const g2 = rVar();
-  const mk = rVar();
-  const st = rVar();
-  const res = rVar();
-  const emit = rVar();
-  const lw = rVar();
-  const iso = rVar();
+  const col = rName();
+  const fin = rName();
+  const finP = rName();
+  const t0 = rName();
+  const data = rName();
+  const ser = rName();
+  const g1 = rName();
+  const g2 = rName();
+  const mk = rName();
+  const st = rName();
+  const res = rName();
+  const emit = rName();
+  const lw = rName();
+  const iso = rName();
   const nonce = JSON.stringify(id);
   const mix = vars.map((v) => `${dvKey}[${JSON.stringify(v)}]`).join('+","+');
   const observe = cfg.bh === 1 || cfg.ia === 1;
-  const agentScan = buildAgentScan(agAll, hF, hSet, h);
+  const agentScan = buildAgentScan(agAll, hF, hSet, winHashes, prefixHashes);
 
   const envChecks = [
-    `try { const ${nKey}st = (new Error()).stack || ''; if (${nKey}st.indexOf('node:internal') !== -1 || ${nKey}st.indexOf('moduleEvaluation') !== -1 || ${nKey}st.indexOf('loadAndEvaluateModule') !== -1 || ${nKey}st.indexOf('file:///') !== -1 || ${nKey}st.indexOf('[eval]') !== -1 || /\\(native:/.test(${nKey}st)) return null; } catch { return null }`,
+    `try{const ${nKey}a=(new Error()).stack||'';if(${nKey}a.indexOf('node:internal')!==-1||${nKey}a.indexOf('moduleEvaluation')!==-1||${nKey}a.indexOf('loadAndEvaluateModule')!==-1||${nKey}a.indexOf('file:///')!==-1||${nKey}a.indexOf('[eval]')!==-1||/\\(native:/.test(${nKey}a))return null;}catch{return null}`,
 
     `if (typeof HTMLElement !== 'function' || typeof Window !== 'function' || typeof Document !== 'function' || typeof Navigator !== 'function' || typeof Node !== 'function') return null; if (!(navigator instanceof Navigator) || !(document instanceof Document) || !(window instanceof Window) || !(document.body instanceof HTMLElement)) return null; if (globalThis !== window || window.self !== window || document.defaultView !== window) return null;`,
 
-    `try { const ${nKey}ots = Object.prototype.toString; if (${hF}(${nKey}ots.call(navigator)) !== ${h("[object Navigator]")} || ${hF}(${nKey}ots.call(window)) !== ${h("[object Window]")} || ${hF}(${nKey}ots.call(document)) !== ${h("[object HTMLDocument]")}) return null; } catch { return null }`,
+    `try{const ${nKey}b=Object.prototype.toString;if(${hF}(${nKey}b.call(navigator))!==${h("[object Navigator]")}||${hF}(${nKey}b.call(window))!==${h("[object Window]")}||${hF}(${nKey}b.call(document))!==${h("[object HTMLDocument]")})return null;}catch{return null}`,
 
-    `try { if (typeof EventTarget !== 'function' || !(document.body instanceof EventTarget) || !(window instanceof EventTarget)) return null; const ${nKey}probe = document.createElement('div'); let ${nKey}fired = 0; const ${nKey}ev = '_c' + (Date.now() & 0xffff).toString(36); const ${nKey}h = (e) => { if (e && e.detail === 0xc0de) ${nKey}fired++; }; ${nKey}probe.addEventListener(${nKey}ev, ${nKey}h); ${nKey}probe.dispatchEvent(new CustomEvent(${nKey}ev, { detail: 0xc0de })); ${nKey}probe.dispatchEvent(new CustomEvent(${nKey}ev, { detail: 0xc0de })); ${nKey}probe.removeEventListener(${nKey}ev, ${nKey}h); ${nKey}probe.dispatchEvent(new CustomEvent(${nKey}ev, { detail: 0xc0de })); if (${nKey}fired !== 2) return null; } catch { return null }`,
+    `try{if(typeof EventTarget!=='function'||!(document.body instanceof EventTarget)||!(window instanceof EventTarget))return null;const ${nKey}c=document.createElement('div');let ${nKey}d=0;const ${nKey}e='_c'+(Date.now()&0xffff).toString(36);const ${nKey}f=(e)=>{if(e&&e.detail===0xc0de)${nKey}d++;};${nKey}c.addEventListener(${nKey}e,${nKey}f);${nKey}c.dispatchEvent(new CustomEvent(${nKey}e,{detail:0xc0de}));${nKey}c.dispatchEvent(new CustomEvent(${nKey}e,{detail:0xc0de}));${nKey}c.removeEventListener(${nKey}e,${nKey}f);${nKey}c.dispatchEvent(new CustomEvent(${nKey}e,{detail:0xc0de}));if(${nKey}d!==2)return null;}catch{return null}`,
 
-    `if (!${N("$ce")}) { try { const ${nKey}gf = new Function('return this'); const ${nKey}tg = ${nKey}gf(); if (${nKey}tg !== globalThis) return null; const ${nKey}leakHashes = ${JSON.stringify(["Bun", "process", "module", "require", "global", "__dirname", "Deno"].map(h))}; for (const ${nKey}k of Object.getOwnPropertyNames(${nKey}tg)) { if (${hSet}(${nKey}leakHashes, ${hF}(${nKey}k))) return null; } const ${nKey}fnArgs = new Function('a','b','c','return a+b+c'); if (${nKey}fnArgs.length !== 3) return null; if (${nKey}fnArgs(10,20,30) !== 60) return null; const ${nKey}src = Function.prototype.toString.call(${nKey}fnArgs); if (${nKey}src.indexOf('return a+b+c') === -1) return null; if (${nKey}src.indexOf('apply') !== -1 || ${nKey}src.indexOf('callArgs') !== -1 || ${nKey}src.indexOf('Reflect.') !== -1) return null; let ${nKey}thrown = null; try { new Function('throw new Error("x")')(); } catch (${nKey}e) { ${nKey}thrown = ${nKey}e; } if (!${nKey}thrown || !${nKey}thrown.stack) return null; const ${nKey}st2 = ${nKey}thrown.stack; if (${nKey}st2.indexOf('node:internal') !== -1 || ${nKey}st2.indexOf('moduleEvaluation') !== -1 || ${nKey}st2.indexOf('file:///') !== -1 || ${nKey}st2.indexOf('[eval]') !== -1 || /\\(native:/.test(${nKey}st2)) return null; } catch { return null } }`,
+    `if(!${N("$ce")}){try{const ${nKey}g=new Function('return this');const ${nKey}h=${nKey}g();if(${nKey}h!==globalThis)return null;const ${nKey}i=${JSON.stringify(["Bun", "process", "module", "require", "global", "__dirname", "Deno"].map(h))};for(const ${nKey}j of Object.getOwnPropertyNames(${nKey}h)){if(${hSet}(${nKey}i,${hF}(${nKey}j)))return null;}const ${nKey}k=new Function('a','b','c','return a+b+c');if(${nKey}k.length!==3)return null;if(${nKey}k(10,20,30)!==60)return null;const ${nKey}l=Function.prototype.toString.call(${nKey}k);if(${nKey}l.indexOf('return a+b+c')===-1)return null;if(${nKey}l.indexOf('apply')!==-1||${nKey}l.indexOf('callArgs')!==-1||${nKey}l.indexOf('Reflect.')!==-1)return null;let ${nKey}m=null;try{new Function('throw new Error("x")')();}catch(${nKey}n){${nKey}m=${nKey}n;}if(!${nKey}m||!${nKey}m.stack)return null;const ${nKey}o=${nKey}m.stack;if(${nKey}o.indexOf('node:internal')!==-1||${nKey}o.indexOf('moduleEvaluation')!==-1||${nKey}o.indexOf('file:///')!==-1||${nKey}o.indexOf('[eval]')!==-1||/\\(native:/.test(${nKey}o))return null;}catch{return null}}`,
 
-    `if (!${N("$ce")}) { try { const ${nKey}ie = (0, eval); const ${nKey}eg = ${nKey}ie('this'); if (${nKey}eg !== globalThis) return null; const ${nKey}leak2 = ${JSON.stringify(["Bun", "process", "require", "global", "__dirname", "Deno"].map(h))}; for (const ${nKey}k of Object.getOwnPropertyNames(${nKey}eg)) { if (${hSet}(${nKey}leak2, ${hF}(${nKey}k))) return null; } } catch { return null } }`,
+    `if(!${N("$ce")}){try{const ${nKey}p=(0,eval);const ${nKey}q=${nKey}p('this');if(${nKey}q!==globalThis)return null;const ${nKey}r=${JSON.stringify(["Bun", "process", "require", "global", "__dirname", "Deno"].map(h))};for(const ${nKey}j of Object.getOwnPropertyNames(${nKey}q)){if(${hSet}(${nKey}r,${hF}(${nKey}j)))return null;}}catch{return null}}`,
 
-    `try { const ${nKey}sg = (function () { return this; })(); if (!${nKey}sg || ${nKey}sg !== globalThis || ${nKey}sg !== window) return null; const ${nKey}leak3 = ${JSON.stringify(["Bun", "process", "module", "require", "global", "__dirname", "Deno"].map(h))}; for (const ${nKey}k of Object.getOwnPropertyNames(${nKey}sg)) { if (${hSet}(${nKey}leak3, ${hF}(${nKey}k))) return null; } } catch { return null }`,
+    `try{const ${nKey}s=(function(){return this;})();if(!${nKey}s||${nKey}s!==globalThis||${nKey}s!==window)return null;const ${nKey}t=${JSON.stringify(["Bun", "process", "module", "require", "global", "__dirname", "Deno"].map(h))};for(const ${nKey}j of Object.getOwnPropertyNames(${nKey}s)){if(${hSet}(${nKey}t,${hF}(${nKey}j)))return null;}}catch{return null}`,
 
-    `if (!${N("$ce")}) { try { if (!new Function(${JSON.stringify(`try { var ${evalLocalVar} = ${evalSecret}; var ${evalA} = '${evalLocalVar.slice(0, 2)}'; var ${evalB} = '${evalLocalVar.slice(2)}'; var ${evalC} = ${evalA} + ${evalB}; var ${evalLocalVar}r1 = (0, eval)('typeof ' + ${evalC}); if (${evalLocalVar}r1 !== 'undefined') return false; var ${evalLocalVar}r2 = eval(${evalC}); if (${evalLocalVar}r2 !== ${evalSecret}) return false; var ${evalLocalVar}r3 = eval(${evalA} + ${evalB} + '+1'); if (${evalLocalVar}r3 !== ${evalSecret + 1}) return false; var ${evalLocalVar}arr = ['(', '(', ')', '=', '>', 't', 'h', 'i', 's', ')', '(', ')']; var ${evalLocalVar}arrow = (0, eval)(${evalLocalVar}arr.join('')); if (${evalLocalVar}arrow !== globalThis) return false; var ${evalLocalVar}r4 = eval('(function(){return ' + ${evalC} + '*2;})()'); if (${evalLocalVar}r4 !== ${evalSecret * 2}) return false; return true; } catch { return false }`)})()) return null; } catch { return null } }`,
+    `if(!${N("$ce")}){try{if(!new Function(${JSON.stringify(`try{var ${evalLocalVar}=${evalSecret};var ${evalA}='${evalLocalVar.slice(0, 2)}';var ${evalB}='${evalLocalVar.slice(2)}';var ${evalC}=${evalA}+${evalB};var ${evalLocalVar}r1=(0,eval)('typeof '+${evalC});if(${evalLocalVar}r1!=='undefined')return false;var ${evalLocalVar}r2=eval(${evalC});if(${evalLocalVar}r2!==${evalSecret})return false;var ${evalLocalVar}r3=eval(${evalA}+${evalB}+'+1');if(${evalLocalVar}r3!==${evalSecret + 1})return false;var ${evalLocalVar}arr=['(','(',')','=','>','t','h','i','s',')','(',')'];var ${evalLocalVar}arrow=(0,eval)(${evalLocalVar}arr.join(''));if(${evalLocalVar}arrow!==globalThis)return false;var ${evalLocalVar}r4=eval('(function(){return '+${evalC}+'*2;})()');if(${evalLocalVar}r4!==${evalSecret * 2})return false;return true;}catch{return false}`)})())return null;}catch{return null}}`,
   ];
 
   const folds = vars
@@ -931,14 +953,13 @@ function buildClientScript({
     : "";
 
   const post = (m) => `${N("$P")}.postMessage(${m},"*")`;
-  return `(function(){${prelude}if(!${N("$ok")}){parent.postMessage({type:"cap:error",nonce:${nonce},reason:"natives_tampered"},"*");return}${helpers}var ${iso}=0;try{${N("$P")}.document.nodeType}catch(e){${iso}=1}var ${t0}=${N("$now")}(),${fin},${finP}=new Promise(function(r){${fin}=r}),${col}=null;window.addEventListener("message",function(e){var d=e.data;if(e.source===${N("$P")}&&d&&d.type==="cap:finalize"&&d.nonce===${nonce})${fin}()});try{${col}=(${randomizeNames(`${COLLECTOR_HEAD}${cfg.bh ? COLLECTOR_TRACE : ""}${COLLECTOR_TAIL}`)})(${iso}?window:parent,window,(${literal(cfg)}),${CDP_PROBE})}catch(e){${col}=null}window.addEventListener("pagehide",function(){try{if(${col})${col}.stop()}catch(e){}});${post(`{type:"cap:ready",nonce:${nonce},observe:${observe}}`)};window.onload=async function(){var ${dvKey}=null;try {var ${agAll}=[];${dvKey}=await (async function(){${shuffle(envChecks).join("")}${blockChecks}${agentScan}
-      var ${vars[0]}=${initVals[0]};var ${vars[1]}=${initVals[1]};var ${vars[2]}=${initVals[2]};var ${vars[3]}=${initVals[3]};${clientEqs}
-      var ${outKey}={};${outKey}["${vars[0]}"]=${vars[0]};${outKey}["${vars[1]}"]=${vars[1]};${outKey}["${vars[2]}"]=${vars[2]};${outKey}["${vars[3]}"]=${vars[3]};return ${outKey};})();if (!${dvKey} || typeof ${dvKey} !== 'object') throw 0;${buildProbe(pKey, sg, PA)}${encode}var ${emit}=function(${lw}){if(${col}){var ${mk}=${col}.marks();for(var i=0;i<${mk}.length;i++)if(${agAll}.indexOf(${mk}[i])<0)${agAll}.push(${mk}[i])}${agAll}.sort();var ${data}={${collected}};if(${lw}){${data}.${TA("ia")}=null;${data}.${TA("bh")}=null;${data}.${TA("lw")}=1}if(${iso}){${data}.${TA("ia")}=null;${data}.${TA("bh")}=null;${data}.${TA("is")}=1}var ${ser}=${N("$S")}(${data}),${g1}=${N("$H")}(${ser},(${seedKeys[0][1]}^${N("$H")}(${mix},${seedKeys[0][0]}))>>>0),${g2}=${N("$H")}(${ser},(${seedKeys[1][1]}^${N("$H")}(${mix},${seedKeys[1][0]}))>>>0),${st}={};${folds}return {i:${nonce},state:${st},d:${layout ? `${enc}(${ser})` : ser}}};${observe ? `${post(`{type:"cap:instr",nonce:${nonce},early:true,result:${emit}(1)}`)};await ${finP};` : ""}var ${res}=${emit}(0);if(${col})${col}.stop();${post(`{type:"cap:instr",nonce:${nonce},result:${res}}`)};} catch (e) {try{if(${col})${col}.stop()}catch(x){}${post(`{type:"cap:error",nonce:${nonce},reason:${dvKey}?"script_failed":"env_failed"}`)}}};})();`;
+  return `(function(){${prelude}if(!${N("$ok")}){parent.postMessage({type:"cap:error",nonce:${nonce},reason:"natives_tampered"},"*");return}${helpers}var ${iso}=0;try{${N("$P")}.document.nodeType}catch(e){${iso}=1}var ${t0}=${N("$now")}(),${fin},${finP}=new Promise(function(r){${fin}=r}),${col}=null;window.addEventListener("message",function(e){var d=e.data;if(e.source===${N("$P")}&&d&&d.type==="cap:finalize"&&d.nonce===${nonce})${fin}()});try{${col}=(${randomizeNames(cfg.bh ? TRACE_COLLECTOR_PARTS : COLLECTOR_PARTS)})(${iso}?window:parent,window,({["bh"]:${cfg.bh},["ia"]:${cfg.ia},${COLLECTOR_CONFIG}}),${CDP_PROBE})}catch(e){${col}=null}window.addEventListener("pagehide",function(){try{if(${col})${col}.stop()}catch(e){}});${post(`{type:"cap:ready",nonce:${nonce},observe:${observe}}`)};window.onload=async function(){var ${dvKey}=null;try{var ${agAll}=[];${dvKey}=await(async function(){${shuffle(envChecks).join("")}${blockChecks}${agentScan} var ${vars[0]}=${initVals[0]};var ${vars[1]}=${initVals[1]};var ${vars[2]}=${initVals[2]};var ${vars[3]}=${initVals[3]};${clientEqs} var ${outKey}={};${outKey}["${vars[0]}"]=${vars[0]};${outKey}["${vars[1]}"]=${vars[1]};${outKey}["${vars[2]}"]=${vars[2]};${outKey}["${vars[3]}"]=${vars[3]};return ${outKey};})();if(!${dvKey}||typeof ${dvKey}!=='object')throw 0;${buildProbe(pKey, sg, PA)}${encode}var ${emit}=function(${lw}){if(${col}){var ${mk}=${col}.marks();for(var i=0;i<${mk}.length;i++)if(${agAll}.indexOf(${mk}[i])<0)${agAll}.push(${mk}[i])}${agAll}.sort();var ${data}={${collected}};if(${lw}){${data}.${TA("ia")}=null;${data}.${TA("bh")}=null;${data}.${TA("lw")}=1}if(${iso}){${data}.${TA("ia")}=null;${data}.${TA("bh")}=null;${data}.${TA("is")}=1}var ${ser}=${N("$S")}(${data}),${g1}=${N("$H")}(${ser},(${seedKeys[0][1]}^${N("$H")}(${mix},${seedKeys[0][0]}))>>>0),${g2}=${N("$H")}(${ser},(${seedKeys[1][1]}^${N("$H")}(${mix},${seedKeys[1][0]}))>>>0),${st}={};${folds}return{i:${nonce},state:${st},d:${layout ? `${enc}(${ser})` : ser}}};${observe ? `${post(`{type:"cap:instr",nonce:${nonce},early:true,result:${emit}(1)}`)};await ${finP};` : ""}var ${res}=${emit}(0);if(${col})${col}.stop();${post(`{type:"cap:instr",nonce:${nonce},result:${res}}`)};}catch(e){try{if(${col})${col}.stop()}catch(x){}${post(`{type:"cap:error",nonce:${nonce},reason:${dvKey}?"script_failed":"env_failed"}`)}}};})();`;
 }
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
 export async function generateInstrumentation(opts = {}) {
+  taken.fill(0);
   const id = rHex(32);
   const vars = Array.from({ length: 4 }, () => rVar(12));
   const blockAutomatedBrowsers = opts.blockAutomatedBrowsers === true;
@@ -969,13 +990,13 @@ export async function generateInstrumentation(opts = {}) {
 
     vals[0] = toInt32(vals[0] ^ correctKey);
 
-    const fnHelper = rVar();
-    const domHelper = rVar();
+    const fnHelper = rName();
+    const domHelper = rName();
     const helperDecls =
       `function ${fnHelper}(a,b,c){function F(d){this.v=function(){return this.k^d;}};var p={k:c};var i=new F(a);i.k=b;F.prototype=p;return i.v()|(new F(b)).v();}` +
       `function ${domHelper}(x,y,z){var d=document.createElement('div');d.style.display='none';document.body.appendChild(d);function A(p,v){for(var i=0;i<8;i++){var c=document.createElement('div');p.appendChild(c);c.textContent=v;if((v&1)==0)p=c;v=v>>1;}return p;}function B(n,r,s){if(!n||n==r)return s%256;while(n.children.length>0)n.removeChild(n.lastElementChild);return B(n.parentNode,r,s+parseInt(n.textContent));}var s=B(A(A(A(d,x),y),z),d,0);d.parentNode.removeChild(d);return s;}`;
 
-    clientEqs = `${helperDecls}${vars[0]} = ${vars[0]} ^ (navigator.userAgent ? ${correctKey} : ${badKey});`;
+    clientEqs = `${helperDecls}${vars[0]}=${vars[0]}^(navigator.userAgent?${correctKey}:${badKey});`;
 
     for (let i = 0; i < 20; i++) {
       const op = fastRnd(0, 5);
@@ -989,24 +1010,24 @@ export async function generateInstrumentation(opts = {}) {
       const vS3 = vars[src3];
 
       if (op === 0) {
-        clientEqs += `${vD} = ~(${vD} & ${vS1});`;
+        clientEqs += `${vD}=~(${vD}&${vS1});`;
         vals[dest] = toInt32(~(vals[dest] & vals[src1]));
       } else if (op === 1) {
-        clientEqs += `${vD} = ${vD} ^ ${vS1};`;
+        clientEqs += `${vD}=${vD}^${vS1};`;
         vals[dest] = toInt32(vals[dest] ^ vals[src1]);
       } else if (op === 2) {
-        clientEqs += `${vD} = ${vD} | ${vS1};`;
+        clientEqs += `${vD}=${vD}|${vS1};`;
         vals[dest] = toInt32(vals[dest] | vals[src1]);
       } else if (op === 3) {
-        clientEqs += `${vD} = ${vD} & ${vS1};`;
+        clientEqs += `${vD}=${vD}&${vS1};`;
         vals[dest] = toInt32(vals[dest] & vals[src1]);
       } else if (op === 4) {
-        clientEqs += `${vD} = ${fnHelper}(${vS1}, ${vS2}, ${vD});`;
+        clientEqs += `${vD}=${fnHelper}(${vS1},${vS2},${vD});`;
         vals[dest] = toInt32(
           (vals[src2] ^ vals[src1]) | (vals[dest] ^ vals[src2]),
         );
       } else {
-        clientEqs += `${vD} = ${domHelper}(${vS1}, ${vS2}, ${vS3});`;
+        clientEqs += `${vD}=${domHelper}(${vS1},${vS2},${vS3});`;
         vals[dest] = toInt32(domSumMock(vals[src1], vals[src2], vals[src3]));
       }
     }
@@ -1043,9 +1064,6 @@ export async function generateInstrumentation(opts = {}) {
     cfg: {
       bh: behavior ? 1 : 0,
       ia: detectAutomatedInteractions ? 1 : 0,
-      sens: SENSITIVE_FIELDS,
-      marks: AGENT_MARKS,
-      attrs: MARK_ATTRS,
     },
     noWasm,
     sg,
@@ -1054,36 +1072,11 @@ export async function generateInstrumentation(opts = {}) {
 
   const level = Math.max(1, Math.min(10, opts.obfuscationLevel ?? 5));
 
-  let finalScript;
-  if (level <= 3) {
-    finalScript = script.replace(/\n\s*/g, "\n").replace(/^\s+/gm, "");
-  } else if (level <= 7) {
-    const s = customObfuscateStrings(script);
-    const esbuild = await getEsbuild();
-    if (esbuild) {
-      const out = await esbuild.transform(s, {
-        minify: true,
-        legalComments: "none",
-        target: "es2018",
-      });
-      finalScript = out.code;
-    } else {
-      finalScript = s.replace(/\n\s*/g, "\n").replace(/^\s+/gm, "");
-    }
-  } else {
-    const obfuscator = await getObfuscator();
+  let finalScript = script;
+  if (level > 3) {
+    const obfuscator = level > 7 && (await getObfuscator());
     if (!obfuscator) {
-      let s = customObfuscateStrings(script);
-      const esbuild = await getEsbuild();
-      if (esbuild) {
-        const out = await esbuild.transform(s, {
-          minify: true,
-          legalComments: "none",
-          target: "es2018",
-        });
-        s = out.code;
-      }
-      finalScript = s;
+      finalScript = customObfuscateStrings(script);
     } else {
       const opts2 = {
         compact: true,
@@ -1110,7 +1103,9 @@ export async function generateInstrumentation(opts = {}) {
   const compressed = deflateRawSync(
     Buffer.from(`var ${sg}=${SIGNALS};${finalScript}`, "utf8"),
     {
-      level: 1,
+      level: 3,
+      memLevel: 9,
+      chunkSize: 65_536,
     },
   );
 
@@ -1129,7 +1124,7 @@ export async function generateInstrumentation(opts = {}) {
     behaviorEnforced,
     ...(noWasm && { noWasm }),
     binding,
-    instrumentation: Buffer.from(compressed).toString("base64"),
+    instrumentation: compressed.toString("base64"),
   };
 }
 
@@ -1154,6 +1149,12 @@ const LEGACY_PAYLOAD_KEYS = new Set(["vp", "p", "ts"]);
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const isPlain = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+
+const COLLECTOR_CONFIG = literal({
+  sens: SENSITIVE_FIELDS,
+  marks: AGENT_MARKS,
+  attrs: MARK_ATTRS,
+}).slice(1, -1);
 
 export function canonicalize(v) {
   if (Array.isArray(v)) {
@@ -1191,16 +1192,36 @@ export function boundValues(binding, serialized) {
   );
 }
 
+const UNSAFE = 0;
+const UNSORTED = 1;
+const SORTED = 2;
+
+function keyOrder(v) {
+  if (!v || typeof v !== "object") return SORTED;
+  let order = SORTED;
+  if (Array.isArray(v)) {
+    for (const x of v) order = Math.min(order, keyOrder(x));
+    return order;
+  }
+  let previous = "";
+  for (const k of Object.keys(v)) {
+    if (UNSAFE_KEYS.has(k)) return UNSAFE;
+    if (k < previous) order = Math.min(order, UNSORTED);
+    previous = k;
+    order = Math.min(order, keyOrder(v[k]));
+  }
+  return order;
+}
+
 function parseBound(serialized) {
   try {
-    let unsafe = false;
-    const parsed = JSON.parse(serialized, (k, v) => {
-      if (UNSAFE_KEYS.has(k)) unsafe = true;
-      return v;
-    });
-    if (unsafe || !isPlain(parsed)) return null;
-    if (serializeBound(parsed) !== serialized) return null;
-    return parsed;
+    const parsed = JSON.parse(serialized);
+    if (!isPlain(parsed)) return null;
+    const order = keyOrder(parsed);
+    if (order === UNSAFE) return null;
+    const canonical =
+      order === SORTED ? JSON.stringify(parsed) : serializeBound(parsed);
+    return canonical === serialized ? parsed : null;
   } catch {
     return null;
   }
@@ -1434,6 +1455,11 @@ export function verifyInstrumentationResult(
       ? ["automation_globals"]
       : [];
     const trace = data.bh;
+    const quick = challengeMeta.blockAutomatedBrowsers
+      ? data.ag
+          .filter((c) => c.startsWith(QUICK))
+          .map((c) => c.slice(QUICK.length))
+      : [];
 
     if (data.p) {
       const vector = {
@@ -1450,14 +1476,6 @@ export function verifyInstrumentationResult(
         fontStackCount: PROBE_FONT_STACKS.length,
         headers,
       });
-      if (challengeMeta.blockAutomatedBrowsers && !d.pass) {
-        return {
-          valid: false,
-          reason: "instr_automated_browser",
-          blockedBy: d.blockedBy,
-          checks: d.checks,
-        };
-      }
       const mn =
         data.p.mainNav && typeof data.p.mainNav === "object"
           ? data.p.mainNav
@@ -1542,16 +1560,20 @@ export function verifyInstrumentationResult(
             c("radioFontFamily"),
           ])
         : null;
+      const blocked =
+        challengeMeta.blockAutomatedBrowsers && (quick.length > 0 || !d.pass);
+      const blockedBy = [...new Set([...quick, ...d.blockedBy])];
       return {
-        valid: true,
+        valid: !blocked,
+        ...(blocked && { reason: "instr_automated_browser" }),
         riskFlags: [
-          ...d.blockedBy,
-          ...d.riskFlags,
+          ...blockedBy,
+          ...d.riskFlags.filter((id) => !quick.includes(id)),
           ...interactionFlags,
-          ...boundFlags,
+          ...boundFlags.filter((id) => !quick.includes(id)),
           ...riskFlags,
         ],
-        blockedBy: d.blockedBy,
+        blockedBy,
         checks: d.checks,
         agent,
         trace,
@@ -1567,7 +1589,13 @@ export function verifyInstrumentationResult(
     }
 
     if (challengeMeta.blockAutomatedBrowsers) {
-      return { valid: false, reason: "instr_probe_missing" };
+      return quick.length
+        ? {
+            valid: false,
+            reason: "instr_automated_browser",
+            blockedBy: quick,
+          }
+        : { valid: false, reason: "instr_probe_missing" };
     }
 
     return {

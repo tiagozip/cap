@@ -369,6 +369,14 @@ function fail(reason, extra) {
   return { success: false, reason, ...(extra || {}) };
 }
 
+const blockedDetails = (r) => ({
+  instr_error: true,
+  ...(r.blockedBy && { blockedBy: r.blockedBy }),
+  ...(r.riskFlags?.length && { riskFlags: r.riskFlags }),
+  ...(r.traits && { traits: r.traits, touch: r.touch === true }),
+  ...(r.zone && { zone: r.zone }),
+});
+
 export async function validateChallenge(secret, body, opts = {}) {
   assertSecret(secret);
 
@@ -471,10 +479,7 @@ export async function validateChallenge(secret, body, opts = {}) {
         opts.request?.headers,
       );
       if (!r.valid) {
-        return fail(r.reason || "instr_failed", {
-          instr_error: true,
-          ...(r.blockedBy && { blockedBy: r.blockedBy }),
-        });
+        return fail(r.reason || "instr_failed", blockedDetails(r));
       }
       if (r.riskFlags?.length) riskFlags = [...riskFlags, ...r.riskFlags];
       if (r.agent) bound = r.agent;
@@ -717,10 +722,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       opts.request?.headers,
     );
     if (!r.valid) {
-      return fail(r.reason || "instr_failed", {
-        instr_error: true,
-        ...(r.blockedBy && { blockedBy: r.blockedBy }),
-      });
+      return fail(r.reason || "instr_failed", blockedDetails(r));
     }
     if (r.riskFlags?.length) riskFlags = [...riskFlags, ...r.riskFlags];
     if (r.agent) bound = r.agent;

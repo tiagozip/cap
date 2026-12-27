@@ -1,4 +1,8 @@
 (() => {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  const spent = new WeakMap();
+
   const reducedMotion = () =>
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -29,9 +33,11 @@
     }, 5);
 
     const triggerRect = element.getBoundingClientRect();
-    const containerRect = (
-      capWidget.offsetParent ?? document.documentElement
-    ).getBoundingClientRect();
+    const origin = document.createElement("div");
+    origin.style.cssText = "all:initial;position:absolute;left:0;top:0";
+    capWidget.before(origin);
+    const containerRect = origin.getBoundingClientRect();
+    origin.remove();
 
     const centeredLeft =
       triggerRect.left + (triggerRect.width - capWidget.offsetWidth) / 2;
@@ -54,7 +60,7 @@
       capWidget.style.top = `${clampedTop - containerRect.top}px`;
     }
 
-    capWidget.solve().catch(() => {});
+    return capWidget.solve();
   };
 
   const hideWidget = (element, capWidget) => {
@@ -97,25 +103,43 @@
         e.stopImmediatePropagation();
         e.preventDefault();
 
-        showWidget(element, capWidget);
-        if (waiting) return;
+        if (
+          !waiting &&
+          capWidget.token &&
+          spent.get(capWidget) === capWidget.token
+        )
+          capWidget.reset();
+        const solving = showWidget(element, capWidget);
+        if (waiting) {
+          solving.catch(() => {});
+          return;
+        }
         waiting = true;
 
-        const onSolve = ({ detail }) => {
-          waiting = false;
+        let solved = false;
+        const proceed = (token) => {
+          if (solved) return;
+          solved = true;
           capWidget.removeEventListener("solve", onSolve);
-          element.setAttribute("data-cap-token", detail.token);
+          element.setAttribute("data-cap-token", token);
           element.setAttribute("data-cap-progress", "done");
 
           setTimeout(() => {
+            waiting = false;
+            spent.set(capWidget, token);
             bypass = true;
             element.click();
           }, 500);
 
           hideWidget(element, capWidget);
         };
+        const onSolve = ({ detail }) => proceed(detail.token);
 
         capWidget.addEventListener("solve", onSolve);
+        solving.then(
+          ({ token }) => proceed(token),
+          () => {},
+        );
       },
       true,
     );

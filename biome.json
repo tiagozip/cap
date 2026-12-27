@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.4.13/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
     "includes": [
       "core/src/**",
@@ -14,6 +14,8 @@
       "capd/src/**",
       "capd/test/**",
       "capd/dashboard/src/**",
+      "capd/dashboard/frame/**",
+      "capd/dashboard/rule-code/**",
       "capd/vite.config.mjs",
       "demo-dashboard/src/**",
       "demo-dashboard/vite.config.mjs",
@@ -22,6 +24,7 @@
       "gate/test/**",
       "!gate/src/bundled.js",
       "!**/node_modules",
+      "!**/*.svg",
       "!**/cap_wasm.js",
       "!**/cap_wasm_bg.wasm.d.ts",
       "!**/.data",
@@ -62,6 +65,10 @@
           },
           "style": {
             "noDescendingSpecificity": "off"
+          },
+          "suspicious": {
+            "noDuplicateProperties": "off",
+            "noDuplicateCustomProperties": "off"
           }
         }
       }
@@ -81,7 +88,7 @@
       }
     },
     {
-      "includes": ["capd/dashboard/src/**/*.css"],
+      "includes": ["capd/dashboard/src/**/*.css", "examples/**/*.css"],
       "linter": {
         "rules": {
           "complexity": {
@@ -91,13 +98,22 @@
             "noDuplicateProperties": "off"
           },
           "correctness": {
-            "noUnknownMediaFeatureName": "off"
+            "noUnknownMediaFeatureName": "off",
+            "noUnknownProperty": "off"
+          },
+          "style": {
+            "noDescendingSpecificity": "off"
           }
         }
       }
     },
     {
-      "includes": ["capd/dashboard/src/lib/api.js"],
+      "includes": [
+        "capd/dashboard/src/lib/api.js",
+        "capd/dashboard/src/lib/ahead.js",
+        "capd/dashboard/src/lib/state.svelte.js",
+        "capd/dashboard/src/lib/view-cookie.js"
+      ],
       "linter": {
         "rules": {
           "suspicious": {

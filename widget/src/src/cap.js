@@ -1,13 +1,11 @@
 (() => {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
   const WASM_VERSION = "0.0.8";
   const WIDGET_VERSION = "%%widgetVersion%%";
   const _browserHasHaptics =
     "vibrate" in navigator &&
     !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  if (typeof window === "undefined") {
-    return;
-  }
 
   const _ctp = ["#f5c2e7","#cba6f7","#f38ba8","#fab387","#f9e2af","#a6e3a1","#94e2d5","#89dceb","#b4befe"];
   const _bg = (s) => {
@@ -51,6 +49,7 @@
 
   const raceAbort = (promise, signal) => {
     if (!signal) return promise;
+    promise.catch(() => {});
     if (signal.aborted) return Promise.reject(_err("aborted", "aborted"));
     return Promise.race([
       promise,
@@ -62,6 +61,16 @@
         ),
       ),
     ]);
+  };
+
+  const readClaims = (token) => {
+    try {
+      return JSON.parse(
+        atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+      );
+    } catch {
+      return null;
+    }
   };
 
   const I18N_KEYS = "%%i18nKeys%%".split(",");
@@ -120,6 +129,14 @@
 
     return result.substring(0, length);
   }
+
+  const expandChallenge = ({ challenge, token }) =>
+    Array.isArray(challenge)
+      ? challenge
+      : Array.from({ length: Math.min(challenge.c >>> 0, 10_000) }, (_, i) => [
+          prng(`${token}${i + 1}`, challenge.s),
+          prng(`${token}${i + 1}d`, challenge.d),
+        ]);
 
   let _pakoPromise = null;
   async function _decompress(format, bytes, trailerless) {
@@ -311,8 +328,6 @@
     return session;
   }
 
-  let wasmModulePromise = null;
-
   const wasmCompiles = (() => {
     try {
       return (
@@ -324,73 +339,57 @@
     }
   })();
 
-  const getWasmModule = () => {
-    if (wasmModulePromise) return wasmModulePromise;
+  const wasmModules = {};
+
+  const loadWasm = (name, file, override) => {
+    if (wasmModules[file]) return wasmModules[file];
 
     const wasmUrl =
-      pageString("CAP_CUSTOM_WASM_URL") ||
-      `https://cdn.jsdelivr.net/npm/@cap.js/wasm@${WASM_VERSION}/browser/cap_wasm_bg.wasm`;
+      pageString(override) ||
+      `https://cdn.jsdelivr.net/npm/@cap.js/wasm@${WASM_VERSION}/browser/${file}`;
 
     const t0 = performance.now();
     log.debug(T("wasm"), "fetching", wasmUrl);
-    wasmModulePromise = fetch(wasmUrl)
+    wasmModules[file] = fetch(wasmUrl)
       .then((r) => {
-        if (!r.ok) throw new Error(`Failed to fetch wasm: ${r.status}`);
+        if (!r.ok) throw new Error(`Failed to fetch ${name}wasm: ${r.status}`);
         return r.arrayBuffer();
       })
       .then((buf) => WebAssembly.compile(buf))
       .then((mod) => {
-        log.debug(T("wasm"), `ready in ${since(t0)}`);
+        log.debug(T("wasm"), `${name}ready in ${since(t0)}`);
         return mod;
       })
       .catch((e) => {
-        wasmModulePromise = null;
-        log.warn(T("wasm"), `load failed (${since(t0)}):`, e.message || e);
+        wasmModules[file] = null;
+        log.warn(T("wasm"), `${name}load failed (${since(t0)}):`, e.message || e);
         throw e;
       });
 
-    return wasmModulePromise;
+    return wasmModules[file];
   };
+
+  const getWasmModule = () =>
+    loadWasm("", "cap_wasm_bg.wasm", "CAP_CUSTOM_WASM_URL");
+  const getHashwxModule = () =>
+    loadWasm("hashwx ", "hashwx.wasm", "CAP_CUSTOM_HASHWX_URL");
 
   const MAX_HASHWX_DIFFICULTY = 1_000_000_000;
   const MAX_HASHWX_NONCES_PER_HASH = 1_048_576;
 
-  let hashwxModulePromise = null;
-
-  const getHashwxModule = () => {
-    if (hashwxModulePromise) return hashwxModulePromise;
-
-    const wasmUrl =
-      pageString("CAP_CUSTOM_HASHWX_URL") ||
-      `https://cdn.jsdelivr.net/npm/@cap.js/wasm@${WASM_VERSION}/browser/hashwx.wasm`;
-
-    const t0 = performance.now();
-    log.debug(T("wasm"), "fetching", wasmUrl);
-    hashwxModulePromise = fetch(wasmUrl)
-      .then((r) => {
-        if (!r.ok) throw new Error(`Failed to fetch hashwx wasm: ${r.status}`);
-        return r.arrayBuffer();
-      })
-      .then((buf) => WebAssembly.compile(buf))
-      .then((mod) => {
-        log.debug(T("wasm"), `hashwx ready in ${since(t0)}`);
-        return mod;
-      })
-      .catch((e) => {
-        hashwxModulePromise = null;
-        log.warn(T("wasm"), `hashwx load failed (${since(t0)}):`, e.message || e);
-        throw e;
-      });
-
-    return hashwxModulePromise;
-  };
-
-  if (
+  const canCompileWasm =
     typeof WebAssembly === "object" &&
-    typeof WebAssembly.compile === "function"
-  ) {
-    getWasmModule().catch(() => {});
-  }
+    typeof WebAssembly.compile === "function";
+  let prefetched = false;
+
+  const preloadSolver = (resp) => {
+    if (!canCompileWasm) return;
+    const v2 = resp.format === 2 && Array.isArray(resp.challenges);
+    const uses = (protocol) =>
+      v2 && resp.challenges.some((ch) => ch?.protocol === protocol);
+    if (uses("hashwx")) getHashwxModule().catch(() => {});
+    if (!v2 || uses("sha256-pow")) getWasmModule().catch(() => {});
+  };
 
   const prefersReducedMotion = () =>
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -399,6 +398,7 @@
   const SPECULATIVE_WORKERS = 1;
   const SPECULATIVE_YIELD_MS = 120;
   const MAX_IDLE_REFRESHES = 6;
+  const EXPIRY_CHECK_MS = 30_000;
 
   let _sharedWorkerUrl = null;
 
@@ -414,8 +414,7 @@
   const WORKER_STOP_GRACE_MS = 250;
 
   class WorkerPool {
-    constructor(size) {
-      this._size = size;
+    constructor() {
       this._workers = [];
       this._idle = [];
       this._queue = [];
@@ -430,7 +429,6 @@
     _spawn() {
       const url = _getSharedWorkerUrl();
       const w = new Worker(url);
-      w._busy = false;
       this._workers.push(w);
       this._idle.push(w);
       return w;
@@ -647,6 +645,55 @@
     return run;
   };
 
+  const attachRoot = Element.prototype.attachShadow;
+  const closedRoot = (el) => {
+    let attach = attachRoot;
+    if (!Function.prototype.toString.call(attach).includes("[native code]")) {
+      const frame = document.createElement("iframe");
+      frame.style.display = "none";
+      document.documentElement.append(frame);
+      attach = frame.contentWindow?.Element.prototype.attachShadow ?? attach;
+      frame.remove();
+    }
+    return attach.call(el, { mode: "closed" });
+  };
+  const LABEL_SPOTS = [
+    ["auto", "6px", "3.5px", "auto"],
+    ["3.5px", "6px", "auto", "auto"],
+    ["auto", "auto", "3.5px", "38%"],
+    ["3.5px", "auto", "auto", "38%"],
+  ];
+  const LABEL_LOCK = [
+    ["all", "initial"],
+    ["position", "absolute"],
+    ["display", "block"],
+    ["z-index", "2147483647"],
+    ["cursor", "pointer"],
+    ...[
+      "--cap-color",
+      "--cap-focus-ring",
+      "--cap-font",
+      "--_t-text",
+      "--_t-focus",
+    ].map((name) => [name, "inherit"]),
+  ];
+  const LABEL_CSS = `slot{display:contents}a{display:inline-flex;align-items:center;box-sizing:border-box;min-height:24px;padding:3px 4px;border-radius:4px;font:12px/1 var(--cap-font,system-ui,-apple-system,"BlinkMacSystemFont","Segoe UI","Roboto","Helvetica Neue",arial,sans-serif);color:var(--cap-color,var(--_t-text));opacity:.8;text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:.08em}a:focus-visible{outline:2px solid var(--cap-focus-ring,var(--_t-focus));opacity:1}@media (forced-colors:active){a{opacity:1}a:focus-visible{outline-color:Highlight}}`;
+
+  const lock = (el, rules) => {
+    for (const [name, value] of rules)
+      el.style.setProperty(name, value, "important");
+  };
+
+  const colorParts = (color) => {
+    const n = color.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) ?? [];
+    const alpha = color === "transparent" ? 0 : n[3] ?? 1;
+    if (!color.startsWith("rgb")) return { alpha, light: null };
+    const [r, g, b] = n.map((v) =>
+      v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+    );
+    return { alpha, light: 0.2126 * r + 0.7152 * g + 0.0722 * b };
+  };
+
   class CapWidget extends HTMLElement {
     static formAssociated = true;
     #resetTimer = null;
@@ -657,6 +704,18 @@
     #div;
     #trigger;
     #credits;
+    #creditsRoot;
+    #creditsLink;
+    #creditsWatch = null;
+    #creditsEyes = null;
+    #creditsTimer = null;
+    #creditsSoon = null;
+    #creditsSeen = new Map();
+    #creditsMisses = 0;
+    #creditsSpot = 0;
+    #creditsGhost = false;
+    #mendedAt = 0;
+    #style;
     #troubleshootLink;
     #lastServerFailure = null;
     #solveStartedAt = 0;
@@ -664,8 +723,8 @@
     #field;
     #solving = false;
     #inflight = null;
-    #callAction = null;
-    #eventHandlers;
+    #solveAction = null;
+    #eventHandlers = new Map();
     #internals;
 
     #speculative = null;
@@ -722,6 +781,7 @@
         fetchP: null,
         refreshTimer: null,
         redeemError: null,
+        failure: null,
         expired: false,
 
         notify() {
@@ -829,10 +889,21 @@
           throw _err("challenge_parse_error", "Failed to parse challenge response from server");
         }
         this.#challengeStatus = raw.status ?? 0;
-        if (resp.error) throw _err("network_error", resp.error);
+        if (resp.error) {
+          this.#lastServerFailure = {
+            status: raw.status ?? null,
+            error: resp.error,
+            reference: resp.reference ?? null,
+          };
+          throw _err("network_error", resp.error);
+        }
         resp._apiEndpoint = apiEndpoint;
+        const issuedAt = readClaims(resp.token)?.iat;
+        resp._skew = issuedAt > 1e12 ? issuedAt - Date.now() : 0;
         if (this.#speculative !== spec) return resp;
         spec.challengeResp = resp;
+        preloadSolver(resp);
+        if (resp.format !== 2) this.#warmPool();
         this.#startInstr(resp);
         this.#scheduleRefresh(spec, resp);
         return resp;
@@ -847,12 +918,9 @@
     #scheduleRefresh(spec, resp) {
       clearTimeout(spec.refreshTimer);
       let ttl = Number.NaN;
-      try {
-        const claims = JSON.parse(
-          atob(resp.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
-        );
+      const claims = readClaims(resp.token);
+      if (claims)
         ttl = Math.min(claims.exp, Number(resp.expires) || claims.exp) - claims.iat;
-      } catch {}
       if (!(ttl > 0)) ttl = Number(resp.expires) - Date.now();
       if (!(ttl > 60_000 && ttl < 86_400_000)) ttl = 300_000;
       const hashwx =
@@ -890,6 +958,7 @@
       const spec = this.#speculative;
       if (!spec || spec.challengeResp || spec.fetchP) return;
       if (!this.#endpoint() || !this.#isVisible()) return;
+      prefetched = true;
       this.#fetchChallenge().catch(() => {});
     }
 
@@ -960,40 +1029,28 @@
         if (this.#speculative !== spec) return;
 
         if (resp.format === 2 && Array.isArray(resp.challenges)) {
-          if (resp.challenges.some((ch) => ch?.protocol === "hashwx")) {
-            getHashwxModule().catch(() => {});
-          }
           spec.state = "idle";
           spec.notify();
           await this.#startEarly(spec, resp);
           return;
         }
 
-        const { challenge, token } = resp;
-        let challenges = challenge;
-        if (!Array.isArray(challenges)) {
-          let i = 0;
-          challenges = Array.from({ length: Math.min(challenge.c >>> 0, 10_000) }, () => {
-            i++;
-            return [
-              prng(`${token}${i}`, challenge.s),
-              prng(`${token}${i}d`, challenge.d),
-            ];
-          });
-        }
+        const challenges = expandChallenge(resp);
         spec.challenges = challenges;
         spec.state = "solving";
 
         spec.solvePromise = this.#speculativeSolveAll(
           challenges,
           spec,
-        ).catch(() => {
+        ).catch((err) => {
           if (this.#speculative !== spec) return;
+          spec.failure = err;
           spec.state = "error";
           spec.notify();
         });
-      } catch {
+      } catch (err) {
         if (this.#speculative !== spec) return;
+        spec.failure = err;
         spec.state = "error";
         spec.notify();
       }
@@ -1032,6 +1089,12 @@
       });
     }
 
+    #warmPool() {
+      if (this.#speculativePool) return;
+      this.#speculativePool = new WorkerPool();
+      this.#speculativePool._spawn();
+    }
+
     async #speculativeSolveAll(challenges, spec) {
       _getSharedWorkerUrl();
 
@@ -1041,10 +1104,7 @@
       } catch {}
 
       if (this.#speculative !== spec) return [];
-      if (!this.#speculativePool) {
-        this.#speculativePool = new WorkerPool(1);
-        this.#speculativePool._spawn();
-      }
+      this.#warmPool();
       this.#speculativePool.setWasm(wasmModule);
 
       const total = challenges.length;
@@ -1057,7 +1117,6 @@
         if (promoted || !this.#speculativePool) return;
         promoted = true;
         concurrency = fullCount;
-        this.#speculativePool._size = fullCount;
         this.#speculativePool._ensureSize(fullCount);
       };
 
@@ -1171,7 +1230,8 @@
         }
 
         spec.token = resp.token;
-        spec.tokenExpires = new Date(resp.expires).getTime();
+        spec.tokenExpires =
+          new Date(resp.expires).getTime() - challengeResp._skew;
         spec.state = "done";
         spec._invisibleElapsed = spec._t0 ? since(spec._t0) : "?";
         spec.notify();
@@ -1238,19 +1298,24 @@
       this.#announce(custom ? [custom] : parts);
     }
 
-    #commitSpeculativeToken() {
-      log.debug(T("solve"), `served from speculative cache (saved ${this.#speculative._invisibleElapsed || "?"})`);
-      this.dispatchEvent("progress", { progress: 100 });
+    #watchExpiry() {
+      clearTimeout(this.#resetTimer);
+      const left = this.#tokenExpires - Date.now();
+      if (left <= 0) return this.#expire();
+      this.#resetTimer = setTimeout(
+        () => this.#watchExpiry(),
+        Math.min(left, EXPIRY_CHECK_MS),
+      );
+    }
 
-      this.#setToken(this.#speculative.token);
-
-      this.dispatchEvent("solve", { token: this.#speculative.token });
-      this.token = this.#speculative.token;
-
-      this.#tokenExpires = this.#speculative.tokenExpires;
-      const expiresIn = this.#speculative.tokenExpires - Date.now();
-      if (this.#resetTimer) clearTimeout(this.#resetTimer);
-      this.#resetTimer = setTimeout(() => this.#expire(), expiresIn);
+    #accept(token, expires) {
+      this.#retireSpeculativeState();
+      this.#setToken(token);
+      this.token = token;
+      this.#tokenExpires = expires;
+      const expiresIn = expires - Date.now();
+      const valid = expiresIn > 0 && expiresIn < 24 * 60 * 60 * 1000;
+      if (valid) this.#watchExpiry();
 
       this.#nameTrigger("verified-aria-label");
       this.#announce([
@@ -1260,11 +1325,21 @@
         ),
       ]);
       if (this.#hasHaptics) navigator.vibrate([10, 50, 20, 30, 40]);
-
       this.#logInvisible();
-      this.#retireSpeculativeState();
-      this.#solving = false;
-      return { success: true, token: this.token };
+
+      this.dispatchEvent("solve", { token });
+      this.#speculativePool?.terminate();
+      this.#speculativePool = null;
+      if (!valid && this.token === token)
+        this.error("Invalid expiration time", "invalid_expires");
+      return { success: true, token };
+    }
+
+    #commitSpeculativeToken() {
+      const { token, tokenExpires, _invisibleElapsed } = this.#speculative;
+      log.debug(T("solve"), `served from speculative cache (saved ${_invisibleElapsed || "?"})`);
+      this.dispatchEvent("progress", { progress: 100 });
+      return this.#accept(token, tokenExpires);
     }
 
     #resolveI18n() {
@@ -1288,13 +1363,6 @@
 
     constructor() {
       super();
-      if (this.#eventHandlers) {
-        this.#eventHandlers.forEach((handler, eventName) => {
-          this.removeEventListener(eventName.slice(2), handler);
-        });
-      }
-
-      this.#eventHandlers = new Map();
       this.boundHandleProgress = this.handleProgress.bind(this);
       this.boundHandleSolve = this.handleSolve.bind(this);
       this.boundHandleError = this.handleError.bind(this);
@@ -1336,36 +1404,33 @@
     }
 
     initialize() {
-      _getSharedWorkerUrl();
       this.#abort = new AbortController();
       if (!this.#speculative) {
         this.#speculative = this.#makeSpeculativeState();
       }
-      if (!this.#speculativePool) {
-        this.#speculativePool = new WorkerPool(1);
-        this.#speculativePool._spawn();
+    }
+
+    #bindCallback(name) {
+      const eventName = name.slice(2);
+      const oldHandler = this.#eventHandlers.get(name);
+      if (oldHandler) {
+        this.removeEventListener(eventName, oldHandler);
+        this.#eventHandlers.delete(name);
       }
+      if (!this.getAttribute(name)) return;
+
+      const handler = (event) => {
+        const callback = this.getAttribute(name);
+        if (typeof window[callback] === "function") {
+          window[callback].call(this, event);
+        }
+      };
+      this.#eventHandlers.set(name, handler);
+      this.addEventListener(eventName, handler);
     }
 
     attributeChangedCallback(name, _, value) {
-      if (name.startsWith("on")) {
-        const eventName = name.slice(2);
-        const oldHandler = this.#eventHandlers.get(name);
-        if (oldHandler) {
-          this.removeEventListener(eventName, oldHandler);
-        }
-
-        if (value) {
-          const handler = (event) => {
-            const callback = this.getAttribute(name);
-            if (typeof window[callback] === "function") {
-              window[callback].call(this, event);
-            }
-          };
-          this.#eventHandlers.set(name, handler);
-          this.addEventListener(eventName, handler);
-        }
-      }
+      if (name.startsWith("on")) this.#bindCallback(name);
 
       if (name === "data-cap-worker-count") {
         this.setWorkersCount(parseInt(value, 10));
@@ -1373,7 +1438,6 @@
 
       if (
         name === "data-cap-i18n-initial-state" &&
-        this.#div &&
         this.#div?.querySelector(".label.active")
       ) {
         this.animateLabel(
@@ -1399,7 +1463,10 @@
         this.#shadow = this.shadowRoot;
       }
 
-      if (!this.#div) this.#div = document.createElement("div");
+      this.#div = document.createElement("div");
+      for (const name of ["onsolve", "onprogress", "onreset", "onerror"]) {
+        if (!this.#eventHandlers.has(name)) this.#bindCallback(name);
+      }
       this.#resolveI18n();
       this.createUI();
       this.addEventListeners();
@@ -1468,11 +1535,11 @@
     };
 
     solve(options) {
-      const fallback = this.getAttribute("data-cap-action") ?? "";
-      const want =
-        typeof options?.action === "string" ? options.action : fallback;
-      const action = want === fallback ? null : want;
-      if (action !== this.#callAction) {
+      const action =
+        typeof options?.action === "string"
+          ? options.action
+          : (this.getAttribute("data-cap-action") ?? "");
+      if (this.#solveAction !== null && action !== this.#solveAction) {
         if (this.#inflight)
           return this.#inflight.catch(() => {}).then(() => this.solve(options));
         if (this.token) this.reset();
@@ -1481,7 +1548,7 @@
         return Promise.resolve({ success: true, token: this.token });
       if (this.token) this.reset();
       if (this.#inflight) return this.#inflight;
-      this.#callAction = action;
+      this.#solveAction = action;
       const pending = this.#solve(false)
         .then(
           (result) =>
@@ -1489,7 +1556,7 @@
             Promise.reject(_err("solve_failed", "Cap couldn't get a token")),
         )
         .catch((e) => {
-          this.#callAction = null;
+          if (this.#inflight === pending) this.#solveAction = null;
           throw e;
         })
         .finally(() => {
@@ -1497,6 +1564,14 @@
         });
       this.#inflight = pending;
       return pending;
+    }
+
+    #cancelSolve() {
+      if (!this.#inflight) return;
+      this.#abort?.abort();
+      this.#abort = new AbortController();
+      this.#inflight = null;
+      this.#solving = false;
     }
 
     async #solve(retried) {
@@ -1532,22 +1607,19 @@
         this.dispatchEvent("progress", { progress: 0 });
 
         try {
-          let apiEndpoint = this.getAttribute("data-cap-api-endpoint");
-          if (!apiEndpoint && customFetch()) {
-            apiEndpoint = "/";
-          } else if (!apiEndpoint) {
+          const apiEndpoint = this.#endpoint();
+          if (!apiEndpoint) {
             throw _err(
               "missing_endpoint",
               "Missing API endpoint. Either custom fetch or an API endpoint must be provided.",
             );
           }
-          if (!apiEndpoint.endsWith("/")) apiEndpoint += "/";
 
           let solutions;
           let challengeResp;
 
           const fallbackAction = this.getAttribute("data-cap-action") || null;
-          const action = (this.#callAction ?? fallbackAction) || null;
+          const action = this.#solveAction || null;
           const specAction = this.#speculative.action;
           if ((specAction === undefined ? fallbackAction : specAction) !== action) {
             if (this.#speculativeTimer) {
@@ -1590,7 +1662,6 @@
                 clearTimeout(this.#speculativeTimer);
                 this.#speculativeTimer = null;
               }
-              this.#speculative.state = "waiting";
               this.#beginSpeculativeSolve();
             }
 
@@ -1641,7 +1712,7 @@
               );
             } else {
               if (this.#speculative.state !== "done") {
-                throw _err("solve_failed", "Unable to solve challenge, self-hosted instance likely down. This is not an issue with Cap.");
+                throw this.#speculative.failure ?? _err("solve_failed", "Unable to solve challenge");
               }
 
             if (
@@ -1684,19 +1755,10 @@
                 challengeResp,
               );
             } else {
-              const { challenge, token } = challengeResp;
-              let challenges = challenge;
-              if (!Array.isArray(challenges)) {
-                let i = 0;
-                challenges = Array.from({ length: Math.min(challenge.c >>> 0, 10_000) }, () => {
-                  i++;
-                  return [
-                    prng(`${token}${i}`, challenge.s),
-                    prng(`${token}${i}d`, challenge.d),
-                  ];
-                });
-              }
-              solutions = await this.solveChallenges(challenges, signal);
+              solutions = await this.solveChallenges(
+                expandChallenge(challengeResp),
+                signal,
+              );
             }
           }
 
@@ -1730,11 +1792,18 @@
               }),
               headers: { "Content-Type": "application/json" },
               signal,
-            }).catch(() => {});
+            })
+              .then((res) => res.json())
+              .then(({ reference }) => {
+                if (!reference || this.#lastServerFailure !== failure) return;
+                failure.reference = reference;
+                this.#troubleshootLink?.setAttribute("href", this.#troubleshootHref());
+              })
+              .catch(() => {});
 
             const csp = instrFail.__error === "csp_blocked";
             const timedOut = !instrFail.__error && !instrFail.__blocked;
-            this.#lastServerFailure = {
+            const failure = {
               instrFailure: {
                 error: instrFail.__error ?? null,
                 blocked: !!instrFail.__blocked,
@@ -1742,6 +1811,7 @@
                 blockReason: instrFail.blockReason ?? null,
               },
             };
+            this.#lastServerFailure = failure;
             if (timedOut) {
               this.#showRetry(
                 "error",
@@ -1758,6 +1828,7 @@
                 true,
               );
             }
+            this.#resetSpeculativeState();
             const instrCode = instrFail.__error
               ? `instr_${instrFail.__error}`
               : instrFail.__blocked
@@ -1785,7 +1856,6 @@
                 ? `[${instrCode}] ${instrMsg}. Set window.CAP_SCRIPT_NONCE to the nonce in your script-src before the widget loads, see ${CSP_DOCS}`
                 : `[${instrCode}] ${instrMsg}`,
             );
-            this.#resetSpeculativeState();
             reported = _err(instrCode, instrMsg);
             throw reported;
           }
@@ -1820,6 +1890,7 @@
               error: resp.error ?? null,
               instrError: resp.instr_error === true,
               blockedBy: resp.blockedBy ?? resp.flags ?? null,
+              reference: resp.reference ?? null,
             };
             throw _err(
               resp.reason === "expired" && !retried
@@ -1829,40 +1900,17 @@
             );
           }
 
-          this.#setToken(resp.token);
-
-          this.dispatchEvent("solve", { token: resp.token });
-          this.token = resp.token;
-
-          this.#retireSpeculativeState();
-
-          if (this.#resetTimer) clearTimeout(this.#resetTimer);
-          this.#tokenExpires = new Date(resp.expires).getTime();
-          const expiresIn = this.#tokenExpires - Date.now();
-          if (expiresIn > 0 && expiresIn < 24 * 60 * 60 * 1000) {
-            this.#resetTimer = setTimeout(() => this.#expire(), expiresIn);
-          } else {
-            this.error("Invalid expiration time", "invalid_expires");
-          }
-
-          this.#trigger.setAttribute(
-            "aria-label",
-            this.getI18nText(
-              "verified-aria-label",
-              "We have verified you're a human, you may now continue",
-            ),
-          );
-          if (this.#hasHaptics) navigator.vibrate([10, 50, 20, 30, 40]);
-
           log.debug(T("solve"), `verified in ${since(_solveT0)}`);
-          this.#logInvisible();
-          return { success: true, token: this.token };
+          return this.#accept(
+            resp.token,
+            new Date(resp.expires).getTime() - challengeResp._skew,
+          );
         } catch (err) {
-          if (signal?.aborted || !this.#speculative) return;
           if (err === reported) throw err;
+          if (signal?.aborted || !this.#speculative) return;
           if (err?.code !== "expired") {
-            this.error(err.message, err.code || "solve_failed");
             this.#resetSpeculativeState();
+            this.error(err.message, err.code || "solve_failed");
             throw err;
           }
           log.debug(T("solve"), "challenge expired, solving a fresh one");
@@ -1871,7 +1919,7 @@
         }
       } finally {
         usedResp?._instr?.stop();
-        this.#solving = false;
+        if (this.#abort?.signal === signal) this.#solving = false;
       }
       if (retry) return this.#solve(true);
     }
@@ -1920,20 +1968,25 @@
         hashwx = startHashwx(await getHashwxModule(), hashwxParts, this.#hashwxWidth());
       }
 
-      const poolSize = Math.max(1, Math.min(this.#workersCount, challenges.length));
-      const pool = new WorkerPool(poolSize);
+      const poolTasks = challenges.filter(
+        (ch) => ch.protocol === "sha256-pow" || ch.protocol === "rsw",
+      ).length;
+      const poolSize = Math.min(this.#workersCount, poolTasks);
+      const pool = new WorkerPool();
       pool.setWasm(wasmModule);
       pool._ensureSize(poolSize);
 
+      let closed = false;
+
       const TASK_TIMEOUT_MS = 60_000;
-      const withTimeout = (promise, label) => {
+      const withTimeout = (promise, label, ms = TASK_TIMEOUT_MS) => {
         let timer;
         return Promise.race([
           promise,
           new Promise((_, rej) => {
             timer = setTimeout(
-              () => rej(new Error(`[cap] ${label} timed out after ${TASK_TIMEOUT_MS}ms`)),
-              TASK_TIMEOUT_MS,
+              () => rej(new Error(`[cap] ${label} timed out after ${ms}ms`)),
+              ms,
             );
           }),
         ]).finally(() => clearTimeout(timer));
@@ -1941,6 +1994,7 @@
 
       const inFlight = new Array(challenges.length).fill(0);
       const emit = () => {
+        if (closed) return;
         let sum = inFlight.reduce((a, b) => a + b, 0) + completed;
         for (let i = 0; i < hashwxAt.length; i++) sum += hashwx.share(i);
         const visual = Math.min(99, Math.round((sum / total) * 100));
@@ -2003,6 +2057,7 @@
           }),
         ]), signal);
       } finally {
+        closed = true;
         pool.terminate();
         hashwx?.stop();
       }
@@ -2013,8 +2068,6 @@
     async solveChallenges(challenges, signal) {
       const total = challenges.length;
       let completed = 0;
-
-      const speculativeHead = 0;
 
       let wasmModule = null;
       const wasmSupported =
@@ -2047,7 +2100,7 @@
         }
       }
 
-      const pool = new WorkerPool(this.#workersCount);
+      const pool = new WorkerPool();
       pool.setWasm(wasmModule);
       pool._ensureSize(this.#workersCount);
 
@@ -2061,10 +2114,11 @@
           const chunkResults = await raceAbort(Promise.all(
             chunk.map(([salt, target]) =>
               pool.run(salt, target).then((nonce) => {
+                if (signal?.aborted) return nonce;
                 completed++;
                 const visual = Math.min(
                   99,
-                  Math.round(((speculativeHead + completed) / total) * 100),
+                  Math.round((completed / total) * 100),
                 );
                 this.dispatchEvent("progress", { progress: visual });
                 return nonce;
@@ -2120,19 +2174,8 @@
       this.#troubleshootLink.hidden = true;
       this.#div.appendChild(this.#troubleshootLink);
 
-      this.#credits = document.createElement("a");
-      this.#credits.className = "credits";
-      this.#credits.setAttribute("aria-label", "Secured by Cap");
-      this.#credits.setAttribute("href", "https://trycap.dev");
-      this.#credits.setAttribute("target", "_blank");
-      this.#credits.setAttribute("rel", "noopener");
-      this.#credits.setAttribute(
-        "title",
-        "Secured by Cap: The self-hosted CAPTCHA for the modern web.",
-      );
-      this.#credits.textContent = "Cap";
-      this.#credits.lang = "en";
-      this.#div.appendChild(this.#credits);
+      this.#creditsRoot = closedRoot(this.#div);
+      this.#makeCredits();
 
       this.#status = document.createElement("div");
       this.#status.className = "status";
@@ -2146,36 +2189,18 @@
       if (this.#tip.showPopover) this.#tip.popover = "manual";
       this.#shownState = "";
 
-      const style = document.createElement("style");
-      if (pageString("CAP_CSS_NONCE")) style.nonce = pageString("CAP_CSS_NONCE");
-      style.textContent = `%%capCSS%%`;
-      this.#shadow.replaceChildren(style, this.#div, this.#tip);
+      this.#style = document.createElement("style");
+      if (pageString("CAP_CSS_NONCE"))
+        this.#style.nonce = pageString("CAP_CSS_NONCE");
+      this.#style.textContent = `%%capCSS%%`;
+      this.#shadow.replaceChildren(this.#style, this.#div, this.#tip);
 
       this.#enforceCredits();
-      setTimeout(() => this.#enforceCredits(), 100);
+      this.#watchCredits();
     }
 
     addEventListeners() {
       if (!this.#trigger) return;
-
-      this.#credits.addEventListener("click", (e) => {
-        e.preventDefault();
-        window.open(
-          `https://trycap.dev/?${new URLSearchParams(
-            {
-              utm_source: "cap_widget",
-              utm_medium: "referral",
-              utm_campaign: "widget",
-              utm_content: window.CAP_DISABLE_WIDGET_REF
-                ? ""
-                : location.hostname,
-              ref: window.CAP_DISABLE_WIDGET_REF ? "" : location.origin || "",
-            },
-          ).toString()}`,
-          "_blank",
-          "noopener",
-        );
-      });
 
       this.#trigger.addEventListener("click", () => {
         if (!this.#trigger.hasAttribute("disabled")) this.solve().catch(() => {});
@@ -2214,28 +2239,216 @@
       return false;
     }
 
+    #makeCredits() {
+      const link = document.createElement("a");
+      this.#creditsLink = link;
+      link.href = "https://trycap.dev";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.lang = "en";
+      link.title = "Secured by Cap: The self-hosted CAPTCHA for the modern web.";
+      link.setAttribute("aria-label", "Secured by Cap");
+      link.textContent = "Cap";
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        window.open(
+          `https://trycap.dev/?${new URLSearchParams(
+            {
+              utm_source: "cap_widget",
+              utm_medium: "referral",
+              utm_campaign: "widget",
+              utm_content: window.CAP_DISABLE_WIDGET_REF
+                ? ""
+                : location.hostname,
+              ref: window.CAP_DISABLE_WIDGET_REF ? "" : location.origin || "",
+            },
+          ).toString()}`,
+          "_blank",
+          "noopener",
+        );
+      });
+
+      const style = document.createElement("style");
+      if (pageString("CAP_CSS_NONCE")) style.nonce = pageString("CAP_CSS_NONCE");
+      style.textContent = LABEL_CSS;
+
+      this.#credits = document.createElement("span");
+      this.#credits.append(link);
+      this.#creditsRoot.replaceChildren(
+        style,
+        document.createElement("slot"),
+        this.#credits,
+      );
+    }
+
     #enforceCredits() {
       if (!this.#credits || !this.#div || this.#hostIsHidden()) return;
-      if (!this.#credits.isConnected || this.#credits.parentNode !== this.#div) {
-        this.#div.appendChild(this.#credits);
+      this.#mendedAt = performance.now();
+      const [style, slot, label] = this.#creditsRoot.childNodes;
+      const link = this.#creditsLink;
+      const intact =
+        this.#creditsRoot.childNodes.length === 3 &&
+        style.textContent === LABEL_CSS &&
+        !slot.attributes.length &&
+        label === this.#credits &&
+        [...label.attributes].every(({ name }) => name === "style") &&
+        label.childNodes.length === 1 &&
+        label.firstChild === link &&
+        link.textContent === "Cap" &&
+        link.getAttribute("href") === "https://trycap.dev" &&
+        link.attributes.length === 6 &&
+        !this.#creditsRoot.adoptedStyleSheets?.length;
+      if (!intact) {
+        if (this.#creditsRoot.adoptedStyleSheets?.length)
+          this.#creditsRoot.adoptedStyleSheets = [];
+        this.#makeCredits();
+        this.#lookAtCredits();
       }
-      if (!this.#credits.textContent || !this.#credits.textContent.trim()) {
-        this.#credits.textContent = "Cap";
+
+      this.#credits.style.cssText = "";
+      const [top, end, bottom, start] = LABEL_SPOTS[this.#creditsSpot];
+      lock(this.#credits, [
+        ...LABEL_LOCK,
+        ["inset-block-start", top],
+        ["inset-inline-end", end],
+        ["inset-block-end", bottom],
+        ["inset-inline-start", start],
+      ]);
+      lock(this.#div, [
+        ["mask", "none"],
+        ["-webkit-mask", "none"],
+        ["clip-path", "none"],
+      ]);
+
+      const text = colorParts(getComputedStyle(this.#creditsLink).color);
+      const back = colorParts(getComputedStyle(this.#div).backgroundColor);
+      const solid = back.alpha > 0.5 && back.light !== null;
+      const faint =
+        text.alpha < 0.4 ||
+        (solid &&
+          text.light !== null &&
+          (Math.max(text.light, back.light) + 0.05) /
+            (Math.min(text.light, back.light) + 0.05) <
+            1.8);
+      if (faint)
+        lock(this.#credits, [
+          [
+            "--cap-color",
+            solid ? (back.light > 0.3 ? "#212121" : "#ececef") : "#767676",
+          ],
+        ]);
+      this.#creditsWatch?.takeRecords();
+    }
+
+    #watchCredits() {
+      this.#unwatchCredits();
+      this.#creditsWatch = new MutationObserver(() => {
+        if (performance.now() - this.#mendedAt > 50) return this.#enforceCredits();
+        this.#creditsSoon ??= setTimeout(() => {
+          this.#creditsSoon = null;
+          this.#enforceCredits();
+        }, 50);
+      });
+      this.#lookAtCredits();
+      this.#creditsTimer = setInterval(() => this.#checkCredits(), 1500);
+    }
+
+    #lookAtCredits() {
+      this.#creditsWatch?.disconnect();
+      this.#creditsWatch?.observe(this.#creditsRoot, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+      this.#creditsEyes?.disconnect();
+      this.#creditsSeen.clear();
+      if (!("isVisible" in (window.IntersectionObserverEntry?.prototype ?? {})))
+        return;
+      this.#creditsEyes = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries)
+            this.#creditsSeen.set(e.target, e.isIntersecting && e.isVisible);
+        },
+        { trackVisibility: true, delay: 500, threshold: [0, 0.5, 1] },
+      );
+      this.#creditsEyes.observe(this.#credits);
+      this.#creditsEyes.observe(this.#trigger.querySelector(".checkbox"));
+    }
+
+    #unwatchCredits() {
+      this.#creditsWatch?.disconnect();
+      this.#creditsEyes?.disconnect();
+      clearInterval(this.#creditsTimer);
+      clearTimeout(this.#creditsSoon);
+      this.#creditsSoon = null;
+      this.#creditsMisses = 0;
+    }
+
+    #reaches(el, x, y) {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+      const root = this.#host.getRootNode();
+      if (root.elementFromPoint?.(x, y) !== this.#host) return false;
+      const hit = this.#shadow.elementFromPoint(x, y);
+      return el === this.#credits
+        ? hit === this.#div &&
+            el.contains(this.#creditsRoot.elementFromPoint(x, y))
+        : el.contains(hit);
+    }
+
+    #checkCredits() {
+      if (document.hidden || !this.isConnected || this.#hostIsHidden()) return;
+      this.#enforceCredits();
+      const checkbox = this.#trigger.querySelector(".checkbox");
+      const middle = (el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      };
+      const sees = this.#reaches(this.#trigger, ...middle(checkbox));
+      const label = this.#reaches(this.#credits, ...middle(this.#credits));
+      if (!sees || label === null) return;
+      const ghost =
+        label &&
+        this.#creditsSeen.get(checkbox) === true &&
+        this.#creditsSeen.get(this.#credits) === false;
+      if (label && !ghost) {
+        this.#creditsMisses = 0;
+        if (this.#creditsSpot && !this.#creditsGhost) this.#tryFirstSpot();
+        return;
       }
-      if (this.#credits.getAttribute("href") !== "https://trycap.dev") {
-        this.#credits.setAttribute("href", "https://trycap.dev");
-      }
-      this.#credits.style.cssText = [
-        "display: inline-flex !important",
-        "visibility: visible !important",
-        "opacity: 0.8 !important",
-        "pointer-events: all !important",
-        "font-size: 12px !important",
-        "transform: none !important",
-        "clip-path: none !important",
-        "filter: none !important",
-        "position: absolute !important",
-      ].join("; ");
+      if (++this.#creditsMisses < 2) return;
+      this.#creditsGhost ||= ghost;
+      if (this.#creditsMisses === 2) this.#dropForeignStyles();
+      else if (this.#creditsMisses < 3 + LABEL_SPOTS.length)
+        this.#creditsSpot = (this.#creditsSpot + 1) % LABEL_SPOTS.length;
+      this.#enforceCredits();
+    }
+
+    #tryFirstSpot() {
+      const spot = this.#creditsSpot;
+      this.#creditsSpot = 0;
+      this.#enforceCredits();
+      const r = this.#credits.getBoundingClientRect();
+      if (
+        this.#reaches(
+          this.#credits,
+          r.left + r.width / 2,
+          r.top + r.height / 2,
+        )
+      )
+        return;
+      this.#creditsSpot = spot;
+      this.#enforceCredits();
+    }
+
+    #dropForeignStyles() {
+      if (this.#shadow.adoptedStyleSheets?.length)
+        this.#shadow.adoptedStyleSheets = [];
+      for (const el of this.#shadow.querySelectorAll("style, link"))
+        if (el !== this.#style) el.remove();
+      const own = [this.#trigger, this.#troubleshootLink, this.#status];
+      for (const el of [...this.#div.children])
+        if (!own.includes(el)) el.remove();
     }
 
     animateLabel(text) {
@@ -2560,9 +2773,9 @@
         this.getI18nText("solved-label", "You're a human"),
         true,
       );
-      this.executeAttributeCode("onsolve", event);
       this.#internals?.setValidity?.({});
       this.#div?.classList.remove("invalid");
+      this.executeAttributeCode("onsolve", event);
     }
 
     #troubleshootHref(extra = {}) {
@@ -2677,21 +2890,31 @@
 
     executeAttributeCode(attributeName, event) {
       const code = this.getAttribute(attributeName);
-      if (!code) {
-        return;
-      }
+      if (!code || typeof window[code] === "function") return;
 
       log.warn(
         T(),
         "inline `onxxx='…'` handlers are deprecated. use `addEventListener` callbacks instead.",
       );
 
-      new Function("event", code).call(this, event);
+      try {
+        new Function("event", code).call(this, event);
+      } catch (e) {
+        setTimeout(() => {
+          throw e;
+        });
+      }
     }
 
     error(message = "Unknown error", code = "unknown") {
       log.error(T("solve"), `[${code}] ${message}`);
-      this.dispatchEvent("error", { isCap: true, code, message });
+      const reference = this.#lastServerFailure?.reference;
+      this.dispatchEvent("error", {
+        isCap: true,
+        code,
+        message,
+        ...(reference && { reference }),
+      });
     }
 
     dispatchEvent(eventName, detail = {}) {
@@ -2712,12 +2935,13 @@
         clearTimeout(this.#speculativeTimer);
         this.#speculativeTimer = null;
       }
-      this.#callAction = null;
+      this.#cancelSolve();
+      this.#solveAction = null;
       if (this.#speculative) this.#resetSpeculativeState();
       this.token = null;
       this.#tokenExpires = 0;
-      this.dispatchEvent("reset");
       this.#setToken("");
+      this.dispatchEvent("reset");
     }
 
     get tokenValue() {
@@ -2728,6 +2952,7 @@
       this.#abort?.abort();
       clearTimeout(this.#slowTimer);
       this.#resizes?.disconnect();
+      this.#unwatchCredits();
       this.#pressWatch?.abort();
       this.#pressWatch = null;
       this.#hideTip();
@@ -2824,14 +3049,20 @@
 
   window.Cap = Cap;
 
-  if (!customElements.get("cap-widget") && !window?.CAP_DONT_SKIP_REDEFINE) {
-    customElements.define("cap-widget", CapWidget);
-  } else if (customElements.get("cap-widget")) {
+  if (!customElements.get("cap-widget") || window.CAP_DONT_SKIP_REDEFINE) {
+    try {
+      customElements.define("cap-widget", CapWidget);
+    } catch (e) {
+      log.error(T(), "couldn't define cap-widget again:", e.message);
+    }
+  } else {
     log.warn(
       T(),
       "cap-widget custom element already defined, skipping re-define. set window.CAP_DONT_SKIP_REDEFINE = true to override",
     );
   }
+
+  if (canCompileWasm && !prefetched) getWasmModule().catch(() => {});
 
   if (typeof exports === "object" && typeof module !== "undefined") {
     module.exports = Cap;

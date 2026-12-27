@@ -1,9 +1,7 @@
 function fnv1a(str) {
   let hash = 2166136261;
   for (let i = 0; i < str.length; i++) {
-    hash ^= str.charCodeAt(i);
-    hash +=
-      (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+    hash = Math.imul(hash ^ str.charCodeAt(i), 16777619);
   }
   return hash >>> 0;
 }
@@ -11,8 +9,7 @@ function fnv1a(str) {
 export function fnv1aResume(state, str) {
   let h = state;
   for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+    h = Math.imul(h ^ str.charCodeAt(i), 16777619);
   }
   return h >>> 0;
 }

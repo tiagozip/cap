@@ -5,14 +5,14 @@
     "test:unit": "bun test test/unit.test.js"
   },
   "dependencies": {
-    "lightningcss": "^1.31.1",
-    "playwright": "^1.52.0",
-    "terser": "^5.43.1"
+    "lightningcss": "^1.33.0",
+    "playwright": "^1.66.1",
+    "terser": "^5.51.4"
   },
   "devDependencies": {
     "@types/bun": "latest"
   },
   "peerDependencies": {
-    "typescript": "^5"
+    "typescript": "^5.8.3"
   }
 }

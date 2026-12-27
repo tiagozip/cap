@@ -76,6 +76,16 @@ describe("generateInstrumentation", () => {
     expect(decompressed).toContain("cap:instr");
   });
 
+  test("strings in the bundle are escaped to ASCII", async () => {
+    const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
+    const src = inflateRawSync(
+      Buffer.from(r.instrumentation, "base64"),
+    ).toString("utf8");
+    expect(src).not.toMatch(/[\u0080-\uffff]/);
+    expect(src).toContain("\\ud83d\\ude00");
+    expect(() => new Function(src)).not.toThrow();
+  });
+
   test("obfuscation levels 1-10 all generate working bundles", async () => {
     for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       const r = await generateInstrumentation({ obfuscationLevel: level });
@@ -217,7 +227,7 @@ describe("verifyInstrumentationResult", () => {
         Buffer.from(r.instrumentation, "base64"),
       ).toString("utf8");
       const list =
-        /var \w+ = (\[[\d,]+\]); for \(const k of Object\.getOwnPropertyNames\(window\)\) \{ if/.exec(
+        /var \w+=(\[[\d,]+\]);for\(const k of Object\.getOwnPropertyNames\(window\)\)\{if/.exec(
           src,
         );
       if (!list) continue;
