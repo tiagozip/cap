@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import { findAll, format, openSource, render } from "./source.mjs";
 
 const require = createRequire(import.meta.url);
 const capdDir = fileURLToPath(new URL("../../", import.meta.url));
+const repoCore = fileURLToPath(new URL("../../../core/src", import.meta.url));
 const REPO = "https://github.com/tiagozip/cap/blob";
 const BROWSER_LINES = 48;
 const WIDTH = 400;
@@ -81,7 +82,9 @@ const linker = (coreVersion, capdVersion) => {
 };
 
 export async function extractRuleCode({
-  core = path.dirname(require.resolve("capjs-core")),
+  core = existsSync(repoCore)
+    ? repoCore
+    : path.dirname(require.resolve("capjs-core")),
 } = {}) {
   const coreVersion = JSON.parse(
     readFileSync(path.join(core, "../package.json"), "utf8"),
