@@ -126,15 +126,50 @@ const agents = [
 ];
 const promptCopied = ref(false);
 let promptTimer = 0;
+const aiOpen = ref(false);
+const aiMenu = ref(null);
+const setupPrompt = "Read https://trycap.dev/prompt.md and follow it to add Cap to this project.";
+const chatPrompt = encodeURIComponent("Read https://trycap.dev/prompt.md and help me add Cap to my website.");
+const aiLinks = [
+  { name: "Claude", cta: "open_claude", icon: agents[0], href: `https://claude.ai/new?q=${chatPrompt}` },
+  { name: "ChatGPT", cta: "open_chatgpt", icon: agents[1], href: `https://chatgpt.com/?q=${chatPrompt}` },
+  {
+    name: "Cursor",
+    cta: "open_cursor",
+    icon: agents[2],
+    href: `https://cursor.com/link/prompt?text=${encodeURIComponent(setupPrompt)}`,
+  },
+];
+const hopping = ref(false);
+const hop = () => {
+  hopping.value = false;
+  requestAnimationFrame(() => {
+    hopping.value = true;
+  });
+};
+const toggleAi = () => {
+  aiOpen.value = !aiOpen.value;
+  hop();
+};
+const closeAi = () => {
+  aiOpen.value = false;
+  aiMenu.value?.querySelector(".prompt-btn").focus();
+};
+const onAiOutside = (e) => {
+  if (!aiMenu.value?.contains(e.target)) aiOpen.value = false;
+};
+onMounted(() => document.addEventListener("pointerdown", onAiOutside));
+cleanups.push(() => document.removeEventListener("pointerdown", onAiOutside));
 const copyPrompt = async () => {
-  const text = "Read https://trycap.dev/prompt.md and follow it to add Cap to this project.";
+  closeAi();
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(setupPrompt);
   } catch {
     window.open("/prompt.md", "_blank", "noopener");
     return;
   }
   track("cta_click", { cta: "copy_prompt", location: "hero" });
+  hop();
   promptCopied.value = false;
   requestAnimationFrame(() => {
     promptCopied.value = true;
@@ -326,19 +361,43 @@ onBeforeUnmount(() => {
                 </h1>
                 <p class="lead"><span>{{ t.heroLead }}</span> <span>{{ t.heroLeadEnd }}</span></p>
                 <div class="actions">
-                  <button type="button" class="btn btn-ghost prompt-btn" :class="{ 'is-copied': promptCopied }" @click="copyPrompt">
-                    <span class="pb-stack" aria-hidden="true">
-                      <span v-for="(a, n) in agents" :key="a.name" class="pb-agent" :style="{ '--n': n, '--fg': a.fg }"
-                        ><span class="pb-disc"><svg viewBox="0 0 24 24"><path :d="a.d" /></svg></span
-                      ></span>
-                    </span>
-                    <span class="prompt-label">
-                      <span class="pl-idle">{{ t.heroCtaPrompt }}</span>
-                      <span class="pl-done">{{ t.heroCtaCopied }}</span>
-                    </span>
-                    <CopyCheck class="pb-icon" :copied="promptCopied" :size="16" :stroke-width="1.6" />
-                    <span class="sr-only" role="status">{{ promptCopied ? t.heroCtaCopied : "" }}</span>
-                  </button>
+                  <div ref="aiMenu" class="ai-menu" @keydown.esc="aiOpen && closeAi()" @focusout="$event.relatedTarget && onAiOutside({ target: $event.relatedTarget })">
+                    <button type="button" class="btn btn-ghost prompt-btn" :class="{ 'is-copied': promptCopied, 'is-hopping': hopping }" :aria-expanded="aiOpen" aria-controls="ai-menu" @click="toggleAi">
+                      <span class="pb-stack" aria-hidden="true">
+                        <span v-for="(a, n) in agents" :key="a.name" class="pb-agent" :style="{ '--n': n, '--fg': a.fg }"
+                          ><span class="pb-disc"><svg viewBox="0 0 24 24"><path :d="a.d" /></svg></span
+                        ></span>
+                      </span>
+                      <span class="prompt-label">
+                        <span class="pl-idle">{{ t.heroAi }}</span>
+                        <span class="pl-done">{{ t.heroCtaCopied }}</span>
+                      </span>
+                      <svg class="pb-icon ai-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>
+                      <span class="sr-only" role="status">{{ promptCopied ? t.heroCtaCopied : "" }}</span>
+                    </button>
+                    <Transition name="ai">
+                      <ul v-if="aiOpen" id="ai-menu" class="ai-panel">
+                        <li>
+                          <button type="button" class="ai-item" @click="copyPrompt">
+                            <svg class="ai-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5" /><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8" /></svg>
+                            {{ t.heroAiCopy }}
+                          </button>
+                        </li>
+                        <li v-for="a in aiLinks" :key="a.name">
+                          <a class="ai-item" :href="a.href" target="_blank" rel="noopener" :data-cta="a.cta" data-cta-location="hero" @click="aiOpen = false">
+                            <svg viewBox="0 0 24 24" :style="{ color: a.icon.fg }" aria-hidden="true"><path :d="a.icon.d" /></svg>
+                            {{ t.heroAiOpen.replace("{name}", a.name) }}
+                          </a>
+                        </li>
+                        <li>
+                          <a class="ai-item" href="/llms.txt" target="_blank" data-cta="llms_txt" data-cta-location="hero" @click="aiOpen = false">
+                            <svg class="ai-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5Zm0 0v5h5M9 13h6M9 16.5h4" /></svg>
+                            {{ t.heroAiLlms }}
+                          </a>
+                        </li>
+                      </ul>
+                    </Transition>
+                  </div>
                   <a class="btn btn-primary" :href="`${lp}/guide/`" data-cta="start" data-cta-location="hero" aria-keyshortcuts="s">{{ t.heroCtaStart }}<kbd class="key" aria-hidden="true">S</kbd></a>
                 </div>
               </div>
@@ -874,21 +933,19 @@ html.home-v2-active main.main {
   outline-offset: 3px;
 }
 #homev2 .btn-primary {
-  color: var(--accent-ink);
-  --btn-fill: var(--text);
+  color: #fff;
+  text-shadow: 0 1px 1px #0a2a6b73;
+  --btn-fill: linear-gradient(#6ea3fb, #4880f3 20%, #2f68ea 44%, #2355d8 78%, #2c60e4);
   --btn-shadow:
-    inset 0 1px 0 #fffffff2,
-    inset 0 1px 2px -0.5px #fffc,
-    inset 0 12px 16px -10px #ffffffb3,
-    inset 0 -12px 16px -10px #0000003d,
-    inset 0 -1px 2px -1px #00000024,
-    0 0 0 1px #0006,
-    0 0.5px 0.5px #00000029,
-    0 2px 2px -1px #0000001f,
-    0 3px 3px -1.5px #0000001a,
-    0 5px 5px -2.5px #00000014,
-    0 8px 8px -3px #0000000f,
-    0 12px 12px -6px #0000000d;
+    inset 0 0 0 1px #1746bd,
+    inset 0 2px 0 #ffffff3d,
+    0 1px 1px #00000059;
+}
+#homev2 .btn-primary .key {
+  color: #fff;
+  text-shadow: none;
+  background: #ffffff26;
+  box-shadow: inset 0 0 0 1px #ffffff40;
 }
 #homev2 .btn-ghost {
   color: var(--text);
@@ -981,7 +1038,93 @@ html.home-v2-active main.main {
   color: var(--text-secondary);
   transition: color 160ms var(--ease-out);
 }
-#homev2 .prompt-btn.is-copied .pb-disc {
+#homev2 .ai-menu {
+  position: relative;
+  z-index: 5;
+  display: flex;
+}
+#homev2 .ai-chevron {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.07;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#homev2 .ai-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border-radius: 13px;
+  background: var(--ground);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-strong),
+    0 4px 8px -4px #0006,
+    0 16px 32px -12px #0009;
+  transform-origin: 24px 0;
+}
+#homev2 .ai-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#homev2 .ai-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#homev2 .ai-item svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+#homev2 .ai-item .ai-line {
+  color: var(--text-secondary);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (hover: hover) {
+  #homev2 .ai-item:hover {
+    background: #ffffff0f;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #homev2 .ai-enter-active,
+  #homev2 .ai-leave-active {
+    transition:
+      opacity 140ms var(--ease-out),
+      scale 140ms var(--ease-out);
+  }
+  #homev2 .ai-enter-from {
+    opacity: 0;
+    scale: 0.96;
+  }
+  #homev2 .ai-leave-to {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+#homev2 .prompt-btn.is-hopping .pb-disc {
   animation: agent-hop 520ms var(--ease-out) calc(var(--n) * 70ms);
 }
 @keyframes agent-hop {
@@ -1204,10 +1347,10 @@ html.home-v2-active main.main {
   #homev2 .hero .lead {
     animation: hero-rise 1000ms var(--ease-out) 520ms both;
   }
-  #homev2 .hero .actions > .btn {
+  #homev2 .hero .actions > * {
     animation: hero-rise 900ms var(--ease-out) 640ms both;
   }
-  #homev2 .hero .actions > .btn + .btn {
+  #homev2 .hero .actions > * + * {
     animation-delay: 710ms;
   }
   #homev2 .hero .pb-agent {
