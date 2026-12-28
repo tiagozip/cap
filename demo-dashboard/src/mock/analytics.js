@@ -1237,7 +1237,6 @@ function listPlan(plan, from, to, cursor, limit) {
   const top = cursor ? Math.min(to, cursor.ts + 1) : to;
   scan(plan, from, top, {
     descending: true,
-    settled: true,
     onRow: (v, e, ts) => {
       if (pastCursor(ts, v, e)) rows.push([v, e, ts]);
     },

@@ -218,7 +218,7 @@ const kindNote = (e) => {
 const PAGE = 60;
 const KEEP = 200;
 const PULL_GAP = 900;
-const SHOW_GAP = 40;
+const SHOW_GAP = 250;
 const LONGEST_SPREAD = 1500;
 const TABS = {
   all: ["All"],
@@ -480,9 +480,13 @@ const flush = () => {
   if (list.length) admit(list, cut);
 };
 
-const flash = (id) => (row) => {
-  if (!landed.delete(id) || calm()) return;
-  row.animate([{ backgroundColor: "var(--accent)" }, {}], 100);
+const flash = (events) => (row) => {
+  const fresh = events.filter((e) => landed.delete(e.id));
+  if (!fresh.length || calm()) return;
+  row.animate([{ backgroundColor: "var(--accent)" }, {}], {
+    duration: 400,
+    easing: "ease-out",
+  });
 };
 
 let releasing;
@@ -1912,7 +1916,7 @@ const outcomeIntent = (id) => (node) => {
     class="ev-row cursor-pointer {open ? 'ev-open' : ''} {picked(e.id) ? 'ev-chosen' : ''}"
     {@attach rowClick(e.id)}
 {@attach readyOnRest(e.site_key, e.id)}
-    {@attach flash(e.id)}
+    {@attach flash(g.events)}
   >
     <TableCell class="w-px pe-0! ps-4! md:ps-5!">
         <span
