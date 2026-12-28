@@ -65,7 +65,7 @@ export const behaviorPolicy = (config, reportOnly) =>
       }
     : false;
 
-export const noteSolve = (ctx, result) => {
+export const noteSolve = (ctx, result, handoff = []) => {
   const agent = result.behavior?.agent ?? result.agent;
   ctx.score = result.behavior?.score;
   ctx.verdict = result.behavior?.verdict;
@@ -77,6 +77,8 @@ export const noteSolve = (ctx, result) => {
       ...(result.riskFlags ?? []),
       "timezone_country_mismatch",
     ];
+  if (handoff.length)
+    result.riskFlags = [...(result.riskFlags ?? []), ...handoff];
   ctx.flags = result.riskFlags ?? [];
 };
 

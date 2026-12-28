@@ -110,6 +110,8 @@ export const SIGNAL_CHECKS = {
   replayed_device_data: (s) => s.flags.includes("bh_replayed"),
   missing_device_data: (s) => any(s.flags, MISSING_FLAGS),
   invalid_device_data: (s) => s.flags.includes("bh_malformed"),
+  solver_browser_changed: (s) => s.flags.includes("solver_browser_changed"),
+  solver_network_changed: (s) => s.flags.includes("solver_network_changed"),
   http_client_library: (s) => s.browser === "Non-browser",
   datacenter_ip: (s) => s.ip_kinds.includes("datacenter"),
   tor_ip: (s) => s.ip_kinds.includes("tor"),
@@ -214,6 +216,8 @@ export const SCORE_WEIGHTS = {
   replayed_device_data: [30, 30],
   missing_device_data: [10, 10],
   invalid_device_data: [20, 20],
+  solver_browser_changed: [25, 30],
+  solver_network_changed: [5, 5],
   http_client_library: [30, 40],
   datacenter_ip: [20, 30],
   tor_ip: [35, 35],
@@ -230,6 +234,7 @@ export const BOT_WEIGHTS = {
   bot_behavior: 0.7,
   replayed_device_data: 0.6,
   spoofed_device: 0.5,
+  solver_browser_changed: 0.5,
   invalid_device_data: 0.4,
   emulated_device: 0.3,
   missing_device_data: 0.15,
@@ -241,6 +246,7 @@ export const BOT_WEIGHTS = {
   tor_ip: 0.3,
   proxy_ip: 0.25,
   vpn_access: 0.1,
+  solver_network_changed: 0.05,
 };
 
 export const SOLVE_BOT_WEIGHTS = {

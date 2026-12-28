@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAst } from "vite";
-import { bare, findAll, format, openSource, render } from "./source.mjs";
+import { findAll, format, openSource, render } from "./source.mjs";
 
 const require = createRequire(import.meta.url);
 const capdDir = fileURLToPath(new URL("../../", import.meta.url));
@@ -109,6 +109,7 @@ export async function extractRuleCode({
   const accounts = fromCapd("account/routes.js");
   const judge = fromCapd("policy/decide.js");
   const timezone = fromCapd("policy/timezone.js");
+  const handoff = fromCapd("policy/handoff.js");
   const { SIGNAL_GROUPS, KNOWN_AGENTS } = await import(
     pathToFileURL(path.join(capdDir, "src/policy/signals.js"))
   );
@@ -161,26 +162,27 @@ export async function extractRuleCode({
       ];
     }),
   );
-  const codeNode =
-    findAll(
-      probeBuilder,
-      (n) => n.type === "VariableDeclarator" && n.id.name === "code",
-    )[0]?.node.init ??
-    bare(probeBuilder).body.body.findLast((n) => n.type === "ReturnStatement")
-      .argument;
-  const lateText = `async function late(){${render(codeNode, instrumentation)}}`;
+  const startsNode = inProbe("starts");
+  const lateText = `async function late(){${[
+    ...startsNode.elements,
+    ...inProbe("ends").elements,
+    ...inProbe("placed").elements.filter((n) => n.type === "TemplateLiteral"),
+  ]
+    .map((node) => render(node, instrumentation))
+    .join("\n")}}`;
   const lateBody = parseAst(lateText).body[0].body.body;
   const lateFields = new Map(
     lateBody.flatMap((statement) => {
       const { left, right } = statement.expression ?? {};
-      if (left?.object?.name !== "S" || !left.property.name) return [];
+      const field = left?.property?.value;
+      if (left?.object?.name !== "S" || typeof field !== "string") return [];
       const name = right.argument?.name;
       const made =
         name &&
         lateBody.find((s) => s.declarations?.some((d) => d.id.name === name));
       return [
         [
-          left.property.name,
+          field,
           [made, statement]
             .filter(Boolean)
             .map((s) => lateText.slice(s.start, s.end))
@@ -194,17 +196,21 @@ export async function extractRuleCode({
     (n) => n.type === "FunctionDeclaration" && n.id.name === "nat",
   )[0]?.node;
 
-  const collectorText = `(${["COLLECTOR_HEAD", "COLLECTOR_TRACE", "COLLECTOR_TAIL"].map((name) => render(instrumentation.initOf(name), instrumentation)).join("")})`;
+  const collectorText =
+    `(${["COLLECTOR_HEAD", "COLLECTOR_TRACE", "COLLECTOR_TAIL"].map((name) => render(instrumentation.initOf(name), instrumentation)).join("")})`.replace(
+      /^#[[\]()]\n?/gm,
+      "",
+    );
   const collector = parseAst(collectorText).body[0].expression;
   const collectorPart = (node) => collectorText.slice(node.start, node.end);
   const reported = (name) =>
     findAll(
       collector,
       (n) =>
-        n.type === "Property" &&
-        n.key.name === name &&
-        n.value.type === "FunctionExpression",
-    )[0]?.node.value ?? instrumentation.fail(`the page report's ${name}`);
+        n.type === "AssignmentExpression" &&
+        n.left.object?.name === "$out" &&
+        n.left.property.name === name,
+    )[0]?.node.right ?? instrumentation.fail(`the page report's ${name}`);
   const collectorAt = instrumentation.lineOf(
     instrumentation.declaration("COLLECTOR_HEAD").start,
   );
@@ -274,7 +280,9 @@ export async function extractRuleCode({
   ).map(({ node }) => ({ node, text: render(node, instrumentation) }));
   const scanPart = (code) => {
     const part = scanParts.find(
-      ({ text }) => text.startsWith("try{") && text.includes(`add("${code}")`),
+      ({ text }) =>
+        text.includes("try{") &&
+        text.includes(code === "automation" ? "auto=" : `add("${code}")`),
     );
     if (!part) instrumentation.fail(`the scan for ${code}`);
     return [
@@ -306,7 +314,7 @@ export async function extractRuleCode({
         `probe:${name}`,
         instrumentation,
         late,
-        instrumentation.lineOf(codeNode.start),
+        instrumentation.lineOf(startsNode.start),
       ]
     );
   };
@@ -518,7 +526,8 @@ export async function extractRuleCode({
         raised(behavior, id, FOCUS[id]) ??
           raised(instrumentation, id) ??
           raised(verify, id, { lines: 14 }) ??
-          raised(judge, id, { lines: 14 }),
+          raised(judge, id, { lines: 14 }) ??
+          raised(handoff, id, { lines: 14 }),
       ].filter(Boolean);
     return own.length ? [...(EXTRA[id]?.() ?? []), ...own] : [];
   };

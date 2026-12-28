@@ -199,6 +199,8 @@ export const SIGNALS = [
   "http_client_library",
   "web_crawler",
   "spoofed_device",
+  "solver_browser_changed",
+  "solver_network_changed",
   "emulated_device",
   "replayed_device_data",
   "missing_device_data",

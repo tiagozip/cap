@@ -13,11 +13,15 @@ const app = new Elysia()
     return { rows };
   })
   .get("/server/file", () => new Response("x".repeat(5000)))
-  .get("/key/rows", () => rows);
+  .get("/key/rows", () => rows)
+  .post("/key/challenge", () => ({ rows }))
+  .post("/key/redeem", () => ({ rows }))
+  .post("/server/rows", () => rows);
 
-const read = (path, encoding = "gzip, br") =>
+const read = (path, encoding = "gzip, br", method = "GET") =>
   app.handle(
     new Request(`http://localhost${path}`, {
+      method,
       headers: { "accept-encoding": encoding },
     }),
   );
@@ -50,5 +54,19 @@ test("everything else is sent as it is", async () => {
     const res = await read(path, encoding);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-encoding")).toBeNull();
+  }
+});
+
+test("a challenge is sent as gzip and other posts are not", async () => {
+  const res = await read("/key/challenge", "gzip", "POST");
+  expect(res.headers.get("content-encoding")).toBe("gzip");
+  expect(
+    JSON.parse(
+      new TextDecoder().decode(Bun.gunzipSync(await res.arrayBuffer())),
+    ),
+  ).toEqual({ rows });
+  for (const path of ["/key/redeem", "/server/rows"]) {
+    const plain = await read(path, "gzip", "POST");
+    expect(plain.headers.get("content-encoding")).toBeNull();
   }
 });

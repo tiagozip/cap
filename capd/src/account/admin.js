@@ -1196,6 +1196,14 @@ const SIGNAL_CATALOG = {
     "network",
     "The IP tried 10 or more accounts with most of them failing, or asked for 100 or more codes, within an hour",
   ],
+  solver_browser_changed: [
+    "device",
+    "One browser asked for the puzzle and another one solved it",
+  ],
+  solver_network_changed: [
+    "network",
+    "The puzzle was asked for on one network and solved on another, which also happens when a phone leaves Wi-Fi",
+  ],
   login_ip_mismatch: [
     "network",
     "The login came from a different network than the one that solved the puzzle",

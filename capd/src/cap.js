@@ -24,6 +24,7 @@ import {
   noteSolve,
   requestRefusal,
 } from "./policy/decide.js";
+import { askerMark, handoffFlags } from "./policy/handoff.js";
 import { evaluateRules, getRules } from "./policy/rules.js";
 import {
   agentIgnored,
@@ -349,13 +350,13 @@ export const capServer = new Elysia({
           ? query.action
           : null;
       const extra = {
+        o: askerMark(jwtSecret, ctx),
         ...(action && { a: action }),
         ...(deferred && { df: 1 }),
         ...(paid > 1 && { hx: paid }),
         ...(network.skipped && { hs: 1 }),
         ...(paid < factor - 0.05 && { hc: 1 }),
       };
-      const hasExtra = Object.keys(extra).length > 0;
       let challengeOpts;
       if (noWasm) {
         challengeOpts = {
@@ -382,7 +383,7 @@ export const capServer = new Elysia({
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
           behavior: behaviorOpts,
-          ...(hasExtra && { extra }),
+          extra,
         };
       } else {
         challengeOpts = {
@@ -393,7 +394,7 @@ export const capServer = new Elysia({
           scope: params.siteKey,
           instrumentation: instrumentationOpts,
           behavior: behaviorOpts,
-          ...(hasExtra && { extra }),
+          extra,
         };
       }
 
@@ -722,7 +723,7 @@ export const capServer = new Elysia({
           );
       }
 
-      noteSolve(ctx, result);
+      noteSolve(ctx, result, handoffFlags(jwtSecret, claims?.x?.o, ctx));
       ctx.solve_ms = base.solve_ms;
 
       let decision = { action: null, flags: [], matched: [] };

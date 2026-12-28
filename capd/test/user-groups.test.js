@@ -96,6 +96,7 @@ if (!redisAvailable) {
       ts: now - (i + 1) * HOUR,
     });
   await events.flush();
+  await events.flush();
 
   afterAll(async () => {
     const keys = await db.send("KEYS", ["*"]);

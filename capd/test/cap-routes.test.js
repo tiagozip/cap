@@ -184,6 +184,35 @@ if (!redisAvailable) {
       expect("reference" in (await r.json())).toBe(keepsEvents());
     });
 
+    test("flags a solve sent by another browser, and only that one", async () => {
+      const post = (path, ua, body) =>
+        app
+          .handle(
+            new Request(`http://localhost/${SITE_KEY}/${path}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "User-Agent": ua },
+              ...(body && { body: JSON.stringify(body) }),
+            }),
+          )
+          .then((r) => r.json());
+      const flagsFor = async (asker, solver) => {
+        const { token, challenge } = await post("challenge", asker);
+        const { c, s, d } = challenge;
+        const solved = await post("redeem", solver, {
+          token,
+          solutions: solve(token, c, s, d),
+        });
+        expect(solved.success).toBe(true);
+        return JSON.parse(await db.get(`token:${solved.token}`)).f;
+      };
+      expect(await flagsFor("Mozilla/5.0 meow", "Mozilla/5.0 meow")).toEqual(
+        [],
+      );
+      expect(await flagsFor("python-requests/3", "Mozilla/5.0 meow")).toEqual([
+        "solver_browser_changed",
+      ]);
+    }, 30_000);
+
     test("accepts valid solutions and returns a redeem token", async () => {
       const ch = await app
         .handle(

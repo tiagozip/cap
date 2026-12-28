@@ -152,6 +152,8 @@ export const SIGNAL_LABELS = {
   replayed_device_data: "Replayed device data",
   missing_device_data: "Missing device data",
   invalid_device_data: "Invalid device data",
+  solver_browser_changed: "Puzzle solved in another browser",
+  solver_network_changed: "Puzzle solved on another network",
   http_client_library: "HTTP library, not a browser",
   datacenter_ip: "Datacenter IP",
   tor_ip: "Tor",

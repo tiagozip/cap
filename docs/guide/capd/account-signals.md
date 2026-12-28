@@ -151,6 +151,7 @@ The device signals need your own `device` ID, a `fingerprint` you send, or the w
 | `replayed_device_data` | The interaction trace was recorded earlier and sent again |
 | `missing_device_data` | The interaction trace or a browser probe never arrived |
 | `invalid_device_data` | The interaction trace was malformed |
+| `solver_browser_changed` | One browser asked for the puzzle and another one solved it |
 | `http_client_library` | The user agent belongs to a script or HTTP library |
 
 ### Network
@@ -161,6 +162,7 @@ The device signals need your own `device` ID, a `fingerprint` you send, or the w
 | `tor_ip` | The IP is a Tor exit |
 | `vpn_access` | The IP belongs to a VPN service |
 | `proxy_ip` | The IP is a known proxy, or the request carried a proxy header |
+| `solver_network_changed` | The puzzle was asked for on one network and solved on another, which also happens when a phone leaves Wi-Fi |
 | `login_ip_mismatch` | The `remoteip` is on a different network from the one that solved the puzzle |
 
 ## Device pawprints

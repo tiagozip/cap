@@ -204,7 +204,7 @@ export function render(node, source) {
         const hole = node.expressions[i];
         if (!hole) return value.cooked;
         if (hole.callee?.name === "A" && hole.arguments[0]?.type === "Literal")
-          return value.cooked + hole.arguments[0].value;
+          return `${value.cooked}${JSON.stringify(hole.arguments[0].value)}`;
         const plain =
           hole.type === "CallExpression" &&
           hole.callee.object?.name === "JSON" &&

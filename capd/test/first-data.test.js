@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { RedisClient } from "bun";
 
@@ -53,6 +53,9 @@ if (!redisAvailable) {
       body: { name },
     })
   ).json();
+  afterAll(() =>
+    send("DELETE", `/server/keys/${siteKey}`, { headers: { authorization } }),
+  );
 
   const shell = `<!doctype html><html><head><script crossorigin type="module" src="./a.js"></script></head><body><div id="app"></div></body></html>`;
   const page = async (

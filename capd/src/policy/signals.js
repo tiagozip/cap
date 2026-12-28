@@ -45,6 +45,15 @@ export const SIGNAL_GROUPS = [
         "The browser's timezone doesn't fit the IP's country, as behind a proxy or VPN",
         "weak",
       ],
+      [
+        "solver_browser_changed",
+        "The browser that solved the puzzle isn't the one that asked for it",
+      ],
+      [
+        "solver_network_changed",
+        "The puzzle was solved on a different network from the one that asked for it",
+        "weak",
+      ],
       ["libc_mismatch", "The C library doesn't match the claimed OS"],
       ["editing_mismatch", "Text editing behaves like a different OS"],
       ["languages_inconsistent", "Browser languages are empty or disagree"],
@@ -63,6 +72,11 @@ export const SIGNAL_GROUPS = [
       [
         "canvas_noise",
         "Canvas reads back differently each time, as in Brave, private windows and noise extensions",
+        "weak",
+      ],
+      [
+        "drawing_mismatch",
+        "The browser drew Cap's random picture wrong, or didn't draw it",
         "weak",
       ],
       [
