@@ -28,6 +28,7 @@ import { ago } from "../../lib/format.js";
 import { flagUrl } from "../../lib/geo.js";
 import { locale, nf } from "../../lib/locale.js";
 import { app, go, pageHref, pageQuery, swap } from "../../lib/state.svelte.js";
+import BrowserIcon from "../activity/BrowserIcon.svelte";
 import OsIcon from "../activity/OsIcon.svelte";
 import NetworkLogo from "../events/NetworkLogo.svelte";
 import { PEOPLE_KINDS } from "../keyTabs.js";
@@ -36,7 +37,6 @@ import AccountListDialog from "./AccountListDialog.svelte";
 import { ask, recall, warm } from "./answers.js";
 import DataSearch from "./DataSearch.svelte";
 import { entitiesPath, GROUP_KINDS, groupsPath, pointer } from "./directory.js";
-import { BROWSER_LOGOS, LOGOS } from "./logos.js";
 import { RANGES } from "./profile.js";
 import { rangeIn, setAccountRange } from "./range.svelte.js";
 import TrendBars from "./TrendBars.svelte";
@@ -256,9 +256,7 @@ const shareOf = ({ blocked, users }) =>
                   {#if flagUrl(row.value)}<img src={flagUrl(row.value)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover" />{/if}
                 {:else if kind === "network"}<NetworkLogo asn={row.value} />
                 {:else if kind === "os"}<OsIcon name={row.value} />
-                {:else if kind === "browser"}
-                  {@const logo = LOGOS[BROWSER_LOGOS[row.value]]}
-                  {#if logo}<svg class="shrink-0 text-muted-foreground" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={logo} /></svg>{:else}<Icon name="globe" size={15} class="text-muted-foreground" />{/if}
+                {:else if kind === "browser"}<BrowserIcon name={row.value} />
                 {/if}
                 <a href={pageHref(usersPath(row))} title={row.name} class="truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline">{row.name}</a>
                 {#if kind === "network"}<span class="shrink-0 text-xs text-muted-foreground tabular-nums @max-[599px]:hidden">AS{row.value}</span>{/if}

@@ -63,9 +63,10 @@ import Who from "../../polish/event-detail/Who.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { entityHover } from "../accounts/entity/hover.svelte.js";
 import { lazy } from "../accounts/lazy.js";
-import { BROWSER_LOGOS, LOGOS, OS_LOGOS } from "../accounts/logos.js";
 import { loadMetricFields } from "../accounts/metrics.js";
 import Pawprint from "../accounts/Pawprint.svelte";
+import BrowserIcon from "../activity/BrowserIcon.svelte";
+import OsIcon from "../activity/OsIcon.svelte";
 import BlockBot from "../bots/BlockBot.svelte";
 import { riskLevel } from "../explore/fields.js";
 import { accountsOn } from "../keyTabs.js";
@@ -1037,8 +1038,8 @@ const shortcut = (ev) => {
                   {#if e.browser || e.os || e.platform}
                     {#snippet client()}
                       <span class="flex items-center gap-2">
-                        {#if LOGOS[BROWSER_LOGOS[e.browser]]}<svg class="shrink-0 text-muted-foreground" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={LOGOS[BROWSER_LOGOS[e.browser]]} /></svg>{/if}
-                        {#if LOGOS[OS_LOGOS[e.os]]}<svg class="shrink-0 text-muted-foreground" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={LOGOS[OS_LOGOS[e.os]]} /></svg>{/if}
+                        {#if e.browser}<BrowserIcon name={e.browser} />{/if}
+                        {#if e.os}<OsIcon name={e.os} />{/if}
                         <span class="min-w-0">{[e.browser, e.os, e.platform].filter(Boolean).join(", ")}</span>
                       </span>
                     {/snippet}

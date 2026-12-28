@@ -38,9 +38,9 @@ import ChangeMarks from "../../polish/overview/ChangeMarks.svelte";
 import LastHour from "../../polish/overview/LastHour.svelte";
 import { cameBack, kept } from "../../polish/overview/returning.js";
 import InsightCard from "../accounts/InsightCard.svelte";
-import { BROWSER_LOGOS, LOGOS } from "../accounts/logos.js";
 import AsnIcon from "./AsnIcon.svelte";
 import Breakdown from "./Breakdown.svelte";
+import BrowserIcon from "./BrowserIcon.svelte";
 import MetricTiles from "./MetricTiles.svelte";
 import Onboarding from "./Onboarding.svelte";
 import OsIcon from "./OsIcon.svelte";
@@ -51,6 +51,7 @@ import {
   readOverview,
   readTop,
 } from "./overview-data.js";
+import SiteIcon from "./SiteIcon.svelte";
 import TrafficChart from "./TrafficChart.svelte";
 
 const RANGES = [
@@ -634,12 +635,21 @@ const tabsFor = (t) => ({
       column: "Origin",
       field: "origin",
       rows: t?.origin,
-      name: (r) => r.value.replace(/^https?:\/\//, ""),
+      name: (r) => hostOf(r.value),
+      icon: siteIcon,
       risk: true,
       empty: "No origins recorded in this period",
     },
   ],
 });
+
+const hostOf = (origin) => origin.replace(/^https?:\/\//, "");
+const allowed = (host) =>
+  app.key.config?.corsOrigins?.some((o) =>
+    hostOf(o).startsWith("*.")
+      ? host.endsWith(hostOf(o).slice(1))
+      : hostOf(o) === host,
+  );
 
 const breakdowns = $derived(tabsFor(top));
 const showPlaces = $derived(geo || !top || top.lang?.length > 0);
@@ -710,10 +720,12 @@ const mapOf = (ins) => {
 {/snippet}
 
 {#snippet browserIcon(r)}
-  {@const logo = LOGOS[BROWSER_LOGOS[r.value]]}
-  <span class="flex w-4 shrink-0 justify-center text-muted-foreground" aria-hidden="true">
-    {#if logo}<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d={logo} /></svg>{:else}<Icon name="globe" size={15} />{/if}
-  </span>
+  <BrowserIcon name={r.value} />
+{/snippet}
+
+{#snippet siteIcon(r)}
+  {@const host = hostOf(r.value)}
+  <SiteIcon {host} trusted={allowed(host)} />
 {/snippet}
 
 {#snippet agentIcon(r)}

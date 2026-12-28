@@ -218,6 +218,8 @@ const kindNote = (e) => {
 const PAGE = 60;
 const KEEP = 200;
 const PULL_GAP = 900;
+const SHOW_GAP = 40;
+const LONGEST_SPREAD = 1500;
 const TABS = {
   all: ["All"],
   ...Object.fromEntries(
@@ -337,6 +339,10 @@ let listing = $state(null);
 let rate = $state(null);
 let beats = [];
 let gapped = false;
+let coming = [];
+let next = 0;
+let queued = 0;
+let landed = new Set();
 let hush = false;
 const rateText = (r) =>
   r >= 1000 ? compact(r) : r >= 10 ? String(Math.round(r)) : r.toFixed(1);
@@ -425,13 +431,58 @@ const drawn = firstRows(
   () => solves.length,
 );
 
-const flush = () => {
-  if (!pending.length) return;
-  const list = pending;
-  const cut = gapped;
+const forget = () => {
+  clearTimeout(next);
+  next = 0;
+  coming = [];
   pending = [];
   gapped = false;
+};
+
+const admit = (list, cut) => {
+  landed = new Set(list.map((e) => e.id));
   place(list, cut);
+};
+
+const wait = () => {
+  if (next) return;
+  next = setTimeout(show, Math.max(SHOW_GAP, coming[0].due - Date.now()));
+};
+
+const show = () => {
+  next = 0;
+  if (!coming.length) return;
+  if (reading()) {
+    pending = [...coming.map(({ e }) => e).reverse(), ...pending];
+    coming = [];
+    return;
+  }
+  const now = Date.now();
+  const later = coming.findIndex(({ due }) => due > now);
+  const list = coming.splice(0, later < 0 ? coming.length : later);
+  if (list.length) admit(list.map(({ e }) => e));
+  if (coming.length) wait();
+};
+
+const queue = (list) => {
+  const now = Date.now();
+  const apart = Math.min(now - queued, LONGEST_SPREAD) / list.length;
+  queued = now;
+  for (const [i, e] of list.toReversed().entries())
+    coming.push({ e, due: now + i * apart });
+  wait();
+};
+
+const flush = () => {
+  const list = [...coming.map(({ e }) => e).reverse(), ...pending];
+  const cut = gapped;
+  forget();
+  if (list.length) admit(list, cut);
+};
+
+const flash = (id) => (row) => {
+  if (!landed.delete(id) || calm()) return;
+  row.animate([{ backgroundColor: "var(--accent)" }, {}], 100);
 };
 
 let releasing;
@@ -877,8 +928,7 @@ async function load(slice = null) {
   custom = slice;
   zoomed = false;
   loading = true;
-  pending = [];
-  gapped = false;
+  forget();
   unpick();
   if (slice) live = false;
   if (view !== "list") loadBoard();
@@ -963,8 +1013,7 @@ async function goPage(i) {
     toast(res.error, "error");
     return false;
   }
-  pending = [];
-  gapped = false;
+  forget();
   before = near?.events ?? [];
   if (i > page) trail = [...trail.slice(0, i), at];
   rows = res.events;
@@ -1086,8 +1135,7 @@ const goBack = async (query) => {
   ({ rows, cursor, trail, page, before, expanded, overview, custom, zoomed } =
     place);
   if (custom) live = false;
-  pending = [];
-  gapped = false;
+  forget();
   unpick();
   failed = "";
   loading = false;
@@ -1354,8 +1402,7 @@ const reread = async () => {
   if (my !== seq || page || res.error) return;
   rows = res.events;
   cursor = res.next;
-  pending = [];
-  gapped = false;
+  forget();
   if (o?.series) overview = o;
 };
 onMount(() => onNewer(reread));
@@ -1558,7 +1605,11 @@ $effect(() => {
     again = false;
     last = Date.now();
     const my = seq;
-    const newest = pending[0]?.ts ?? rows[0]?.ts ?? Date.now() - 60_000;
+    const newest =
+      coming.at(-1)?.e.ts ??
+      pending[0]?.ts ??
+      rows[0]?.ts ??
+      Date.now() - 60_000;
     const res = await api(
       "GET",
       `/keys/${sk}/events${qs({ from: newest, to: Date.now() + 60_000, f: queryFilters, q, ...where, lists: withLists, limit: 100 })}`,
@@ -1566,7 +1617,9 @@ $effect(() => {
     busy = false;
     if (off) return;
     if (my === seq && !page) {
-      const known = new Set([...pending, ...rows].map((r) => r.id));
+      const known = new Set(
+        [...coming.map(({ e }) => e), ...pending, ...rows].map((r) => r.id),
+      );
       const list = (res?.events ?? []).filter((e) => !known.has(e.id));
       const cut = !!res?.next && !res.events.some((e) => known.has(e.id));
       if (list.length) {
@@ -1574,7 +1627,10 @@ $effect(() => {
           const next = cut ? list : [...list, ...pending];
           gapped ||= cut || next.length > 500;
           pending = next.slice(0, 500);
-        } else place(list, cut);
+        } else if (cut) {
+          forget();
+          admit(list, cut);
+        } else queue(list);
         absorb(list);
         if (cut || outcome !== "all" || view !== "list" || splitting) resync();
         beats.push([Date.now(), list.length]);
@@ -1856,6 +1912,7 @@ const outcomeIntent = (id) => (node) => {
     class="ev-row cursor-pointer {open ? 'ev-open' : ''} {picked(e.id) ? 'ev-chosen' : ''}"
     {@attach rowClick(e.id)}
 {@attach readyOnRest(e.site_key, e.id)}
+    {@attach flash(e.id)}
   >
     <TableCell class="w-px pe-0! ps-4! md:ps-5!">
         <span

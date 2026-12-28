@@ -33,6 +33,10 @@ export const url = (p) =>
     ? background
     : realUrl(p);
 
+const FAVICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#f97316"/><path d="M4 12 8 4l4 8M5.7 9.2h4.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>')}`;
+
+export const siteFile = () => FAVICON;
+
 export const authHeader = () => "";
 
 export const authHash = () => null;
@@ -147,7 +151,7 @@ export function liveEvents(_siteKey, onEvents) {
   let timer = null;
   const tick = () => {
     if (onScreen && !document.hidden) onEvents();
-    timer = setTimeout(tick, 1400 + Math.random() * 800);
+    timer = setTimeout(tick, 900);
   };
   timer = setTimeout(tick, 400);
   return () => clearTimeout(timer);

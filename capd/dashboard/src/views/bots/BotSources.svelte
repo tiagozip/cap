@@ -27,7 +27,7 @@ import { countryName, flagUrl } from "../../lib/geo.js";
 import { keyHref } from "../../lib/state.svelte.js";
 import { liftToasts } from "../../components/ui/toast.svelte.js";
 import { DURATIONS } from "../accounts/blocking.svelte.js";
-import { BROWSER_LOGOS, LOGOS } from "../accounts/logos.js";
+import BrowserIcon from "../activity/BrowserIcon.svelte";
 import NetworkLogo from "../events/NetworkLogo.svelte";
 import { guiseName } from "./bots.js";
 import {
@@ -297,9 +297,8 @@ const href = (r) =>
       <div class="flex h-9 items-center justify-between border-b border-border text-xs text-muted-foreground"><span>Claims to be</span><span>Attempts</span></div>
       <ul class="flex flex-col divide-y divide-border">
         {#each bot.guises as g (`${g.browser}|${g.os}`)}
-          {@const logo = LOGOS[BROWSER_LOGOS[g.browser === "HeadlessChrome" ? "Chrome" : g.browser]]}
           <li class="flex h-10 min-w-0 items-center gap-3 text-sm">
-            <span class="flex w-4.5 shrink-0 justify-center text-muted-foreground" aria-hidden="true">{#if logo}<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d={logo} /></svg>{:else}<Icon name="globe" size={15} />{/if}</span>
+            <BrowserIcon name={g.browser} />
             <span class="min-w-0 flex-1 truncate">{guiseName(g)}</span>
             <span class="tabular-nums">{nf.format(g.n)}</span>
           </li>

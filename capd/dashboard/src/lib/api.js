@@ -8,6 +8,8 @@ export const useReads = (hooks) => {
 export const url = (p) =>
   new URL(String(p).replace(/^\/+/, ""), document.baseURI).toString();
 
+export const siteFile = (host, file) => `https://${host}/${file}`;
+
 export const authHeader = () => {
   try {
     const auth = JSON.parse(localStorage.getItem("cap_auth"));
