@@ -6,7 +6,7 @@ import { app, keyHref } from "../../lib/state.svelte.js";
 const missing = $derived(app.route.error === "Key not found");
 </script>
 
-<PageHeader title="Site keys" />
+<PageHeader title="Site keys" bare={!app.route.error && !app.keysError} />
 
 {#if app.route.error}
   <div class="grid flex-1 place-items-center p-6">

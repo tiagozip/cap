@@ -10,8 +10,6 @@ import {
   Dialog,
   Field,
   Input,
-  Segmented,
-  Switch,
 } from "../components/cap/index.js";
 import Splash from "../components/cap/Splash.svelte";
 import SuccessMark from "../components/cap/SuccessMark.svelte";
@@ -19,19 +17,12 @@ import { writeClipboard } from "../components/ui/copy-check/clipboard.js";
 import { CopyCheck, createReceipt } from "../components/ui/index.js";
 import { api } from "../lib/api.js";
 import { app, loadKeys, navigate, projectOf } from "../lib/state.svelte.js";
-import OriginList from "./config/OriginList.svelte";
-import { normalizeOrigin } from "./config/origins.js";
-import { PRESETS } from "./config/presets.js";
 import { secret } from "./config/secret.svelte.js";
-import Unfold from "../polish/settings-c/Unfold.svelte";
+import KeyFields from "./KeyFields.svelte";
 
-let name = $state(draft.name ?? "");
-let level = $state(draft.level ?? "balanced");
-let corsOn = $state(draft.corsOn ?? false);
-let origins = $state(draft.origins ?? []);
-let originBad = $state({});
+let fields = $state(null);
+const kept = draft;
 let error = $state("");
-let nameInvalid = $state(false);
 let submitting = $state(false);
 let created = $state(null);
 let mainButton = $state(null);
@@ -82,21 +73,10 @@ const copyEnv = () =>
     "secret",
   );
 
-const preset = $derived(PRESETS.find((p) => p.id === level));
-const suggested = $derived.by(() => {
-  const first = corsOn && origins.map(normalizeOrigin).find(Boolean);
-  if (!first) return "";
-  try {
-    return new URL(first.replace("://*.", "://")).host;
-  } catch {
-    return "";
-  }
-});
-
 const close = () => {
   draft = created
     ? {}
-    : { name, level, corsOn, origins: $state.snapshot(origins), projectName };
+    : { ...draft, ...fields?.snapshot(), projectName };
   app.createKeyOpen = false;
   if (created) navigate({ view: "key", siteKey: created.siteKey });
 };
@@ -136,9 +116,27 @@ const arrive = async (result) => {
     );
 };
 
+const settle = async ({ siteKey, secretKey }) => {
+  secret.entry = {
+    siteKey,
+    value: secretKey,
+    error: "",
+    revealed: false,
+    busy: false,
+  };
+  await loadKeys();
+};
+
+if (app.createdKey) {
+  created = { ...app.createdKey, at: performance.now() };
+  app.createdKey = null;
+  draft = {};
+  settle(created);
+  tick().then(() => mainButton?.focus());
+}
+
 async function submit() {
   error = "";
-  nameInvalid = false;
   projectInvalid = false;
   const title = projectName.trim();
   if (newProject && !title) {
@@ -162,62 +160,27 @@ async function submit() {
     navigate({ view: "project", id: made.project.id });
     return;
   }
-  const finalName = name.trim() || suggested;
-  if (!finalName) {
-    error = "Give this key a name so you can find it later.";
-    nameInvalid = true;
-    document.getElementById("newKeyName")?.focus();
-    return;
-  }
-  const badIndex = corsOn
-    ? origins.findIndex((o) => o.trim() && !normalizeOrigin(o))
-    : -1;
-  const list = corsOn
-    ? [...new Set(origins.map(normalizeOrigin).filter(Boolean))]
-    : [];
-  if (corsOn && (badIndex >= 0 || !list.length)) {
-    error = "Add a website, or turn this off.";
-    originBad = { [Math.max(badIndex, 0)]: true };
-    document.getElementById(`newKeyOrigin-${Math.max(badIndex, 0)}`)?.focus();
-    return;
-  }
+  const key = fields.read();
+  if (!key) return;
   submitting = true;
   const res = await api("POST", "/keys", {
-    name: finalName,
-    ...preset.config,
-    ...(list.length && { corsOrigins: list }),
+    ...key.body,
     ...(project && { project }),
   });
   if (!res?.siteKey || !res?.secretKey) {
     submitting = false;
-    error = res?.error || "Couldn't create the key. Try again.";
+    fields.fail(res?.error || "Couldn't create the key. Try again.");
     return;
   }
   submitting = false;
-  const hosts = list.map((o) => {
-    try {
-      return new URL(o).host;
-    } catch {
-      return o;
-    }
-  });
   draft = {};
   await arrive({
     ...res,
     at: performance.now(),
-    name: finalName,
-    summary: hosts.length
-      ? `${preset.name} protection, ${hosts.length === 1 ? hosts[0] : `${hosts.length} websites`} only`
-      : `${preset.name} protection`,
+    name: key.name,
+    summary: key.summary,
   });
-  secret.entry = {
-    siteKey: res.siteKey,
-    value: res.secretKey,
-    error: "",
-    revealed: false,
-    busy: false,
-  };
-  await loadKeys();
+  await settle(res);
   if (app.route.view === "project")
     navigate({ view: "key", siteKey: res.siteKey, tab: "activity" });
 }
@@ -227,7 +190,7 @@ async function submit() {
 
 <Dialog
   bind:open
-  title={created ? "Your site key is ready" : newProject ? "Create project" : "Create site key"}
+  title={created ? "Your site key is ready!" : newProject ? "Create project" : "Create site key"}
   description={newProject && !created ? "Next, you create its first site key." : undefined}
   bare
   guard={!!created}
@@ -239,7 +202,7 @@ async function submit() {
   <div class="col-start-1 row-start-1 min-w-0" in:step={{ from: 24, duration: 180 }}>
     <div class="flex flex-col items-center text-center">
       <SuccessMark class="-mx-7 w-[calc(100%+3.5rem)]!" height={176} delay={LAND} origin={created.at} />
-      <h2 class="ck-in -mt-2 text-lg font-semibold text-balance" style:--d="120ms">Your site key is ready</h2>
+      <h2 class="ck-in -mt-2 text-lg font-semibold text-balance" style:--d="120ms">Your site key is ready!</h2>
       <p class="ck-in mt-1 max-w-full truncate text-sm text-muted-foreground" style:--d="160ms" title="{created.name}, {created.summary}">
         <span class="font-medium text-foreground">{created.name}</span>, {created.summary.charAt(0).toLowerCase()}{created.summary.slice(1)}
       </p>
@@ -298,53 +261,12 @@ async function submit() {
         </Field>
       {/if}
 
-      {#if !newProject}
-      <Field label="Name" for="newKeyName" error={nameInvalid ? error : ""}>
-        <Input
-          id="newKeyName"
-          type="text"
-          maxlength="600"
-          autocomplete="off"
-          placeholder={suggested || "My website"}
-          invalid={nameInvalid}
-          aria-describedby={nameInvalid ? "newKeyName-error" : undefined}
-          bind:value={name}
-          oninput={() => {
-            nameInvalid = false;
-            error = "";
-          }}
-        />
-      </Field>
-
-      <div class="flex flex-col gap-1.5">
-        <p class="text-sm font-medium">Protection level</p>
-        <Segmented
-          label="Protection level"
-          class="w-full"
-          bind:value={level}
-          options={PRESETS.map((p) => [p.id, p.name])}
-        />
-        <div class="grid">
-          {#each PRESETS as p (p.id)}
-            <p class="preset col-start-1 row-start-1 text-xs text-pretty text-muted-foreground" class:off={p.id !== level}>{p.text}</p>
-          {/each}
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-3 border-t border-border pt-4">
-        <div class="flex items-center justify-between gap-4">
-          <label for="newKeyCorsEnabled" class="min-w-0 flex-1 cursor-pointer py-1 text-sm font-medium">Only allow my websites</label>
-          <span class="grid min-h-11 min-w-11 items-center justify-items-end"><Switch id="newKeyCorsEnabled" bind:checked={corsOn} onchange={() => (error = "")} /></span>
-        </div>
-        <Unfold open={corsOn}>
-            <OriginList id="newKeyOrigin" bind:values={() => origins, (v) => { origins = v; error = ""; }} bind:bad={originBad} describedby="newKeyError" />
-        </Unfold>
-      </div>
-
-      {/if}
-
-      {#if error && !nameInvalid && !projectInvalid}
-        <p id="newKeyError" class="text-sm text-destructive" role="alert">{error}</p>
+      {#if newProject}
+        {#if error && !projectInvalid}
+          <p class="text-sm text-destructive" role="alert">{error}</p>
+        {/if}
+      {:else}
+        <KeyFields bind:this={fields} id="newKey" draft={kept} />
       {/if}
     </form>
   {/if}
@@ -378,16 +300,7 @@ async function submit() {
 </Dialog>
 
 <style>
-  .preset.off {
-    visibility: hidden;
-    opacity: 0;
-  }
-
   @media (prefers-reduced-motion: no-preference) {
-    .preset {
-      transition: opacity 180ms ease-out;
-    }
-
     :global(.ck-in) {
       animation: ck-in 180ms var(--ease-out) var(--d, 0ms) both;
     }

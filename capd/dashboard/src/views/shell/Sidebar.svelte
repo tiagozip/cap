@@ -105,6 +105,8 @@ const keyTabs = KEY_TABS.filter(
     !isAccountTab(t.id) &&
     !["bots", "lists", "project", "audit"].includes(t.id),
 );
+const keyLabel = (t) => (t.id === "configuration" ? "Key settings" : t.label);
+const fresh = $derived(!app.keys.length && !project && !waiting);
 const needsCare = (k) => k.secretOutdated || activity.sites[k.siteKey]?.status;
 let projectMenu = $state(false);
 let accountsOpen = $state(
@@ -234,6 +236,29 @@ const openCreate = () => {
   </SidebarMenuItem>
 {/snippet}
 
+{#snippet offItem(id, label)}
+  <SidebarMenuItem>
+    <SidebarMenuButton disabled class={NAV}>
+      <Icon name={ICONS[id]} size={16} />
+      <span class="flex-1">{label}</span>
+    </SidebarMenuButton>
+  </SidebarMenuItem>
+{/snippet}
+
+{#snippet createFirst()}
+  <SidebarMenu class="gap-px">
+    <SidebarMenuItem>
+      <SidebarMenuButton class={NAV} onclick={() => {
+        app.createKeyProject = project?.keys.length ? null : project?.id;
+        openCreate();
+      }}>
+        <Icon name="plus" size={16} />
+        <span>Create your first key</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  </SidebarMenu>
+{/snippet}
+
 {#snippet hint(letter, alert = false, count = 0)}
   <span class="sb-end">
     {#if alert}
@@ -301,6 +326,12 @@ const openCreate = () => {
         onclick={() => (switcher = true)}
       />
     {/if}
+  {:else if fresh}
+    {#if route.view === "home" && !route.error}
+      <SwitchTrigger name="No site keys" disabled />
+    {:else}
+      {@render createFirst()}
+    {/if}
   {/if}
 </SidebarHeader>
 
@@ -311,7 +342,7 @@ const openCreate = () => {
       <SidebarGroupLabel class="h-7 px-2 text-xs text-faint-foreground">Key</SidebarGroupLabel>
       <SidebarMenu class="gap-px">
         {#each keyTabs.filter((t) => t.id !== "gate" || current.gate) as t (t.id)}
-          {@render navItem(t.id, t.id === "configuration" ? "Key settings" : t.label, onKey && (tab === t.id || (t.id === "events" && tab === "bots")), { alert: t.id === "configuration" && current.secretOutdated })}
+          {@render navItem(t.id, keyLabel(t), onKey && (tab === t.id || (t.id === "events" && tab === "bots")), { alert: t.id === "configuration" && current.secretOutdated })}
         {/each}
       </SidebarMenu>
     </SidebarGroup>
@@ -346,20 +377,22 @@ const openCreate = () => {
         {@render navItem("project", "Project settings", onKey && onProjectPage)}
       </SidebarMenu>
     </SidebarGroup>
-  {:else}
+  {:else if fresh}
     <SidebarGroup class="p-0">
+      <SidebarGroupLabel class="h-7 px-2 text-xs text-faint-foreground">Key</SidebarGroupLabel>
       <SidebarMenu class="gap-px">
-        <SidebarMenuItem>
-          <SidebarMenuButton class={NAV} onclick={() => {
-            app.createKeyProject = project?.keys.length ? null : project?.id;
-            openCreate();
-          }}>
-            <Icon name="plus" size={16} />
-            <span>Create your first key</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
+        {#each keyTabs.filter((t) => t.id !== "gate") as t (t.id)}{@render offItem(t.id, keyLabel(t))}{/each}
       </SidebarMenu>
     </SidebarGroup>
+    <SidebarGroup class="p-0">
+      <SidebarGroupLabel class="h-7 px-2 text-xs text-faint-foreground">Project</SidebarGroupLabel>
+      <SidebarMenu class="gap-px">
+        {@render offItem("lists", "Lists")}
+        {@render offItem("project", "Project settings")}
+      </SidebarMenu>
+    </SidebarGroup>
+  {:else}
+    <SidebarGroup class="p-0">{@render createFirst()}</SidebarGroup>
   {/if}
 
   <SidebarGroup class="mt-auto p-0">

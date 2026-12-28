@@ -20,6 +20,7 @@ export const app = $state({
     ipdb: null,
   },
   createKeyOpen: false,
+  createdKey: null,
   createKeyProject: null,
   createProject: false,
   webhookPreset: null,
