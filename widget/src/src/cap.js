@@ -2282,7 +2282,7 @@
     }
 
     #enforceCredits() {
-      if (!this.#credits || !this.#div || this.#hostIsHidden()) return;
+      if (!this.#credits || !this.#div) return;
       this.#mendedAt = performance.now();
       const [style, slot, label] = this.#creditsRoot.childNodes;
       const link = this.#creditsLink;

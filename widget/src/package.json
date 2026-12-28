@@ -1,6 +1,6 @@
 {
   "name": "@cap.js/widget",
-  "version": "0.1.70",
+  "version": "0.1.71",
   "description": "The self-hosted CAPTCHA for the modern web.",
   "keywords": [
     "algorithm",

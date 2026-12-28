@@ -70,7 +70,7 @@
   ],
   "module": "src/index.js",
   "capAssets": {
-    "widget": "0.1.70",
+    "widget": "0.1.71",
     "wasm": "0.0.8"
   },
   "scripts": {

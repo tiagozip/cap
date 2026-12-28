@@ -35,7 +35,9 @@ const ATTACKS = {
     js: `const e=document.createElement("style");e.textContent=".credits{visibility:hidden!important;inset:auto auto -99px -99px!important}";root.append(e);`,
   },
   "transparent color variables": {
-    js: inShadow(".credits{--cap-color:transparent!important;--_t-text:transparent!important}"),
+    js: inShadow(
+      ".credits{--cap-color:transparent!important;--_t-text:transparent!important}",
+    ),
   },
   "transparent text for the whole widget": {
     css: "cap-widget{--cap-color:transparent}cap-widget::part(label){color:#000}",
@@ -64,7 +66,9 @@ const ATTACKS = {
     js: inShadow(".captcha{clip-path:inset(0 60px 0 0)!important}"),
   },
   "masking the widget from inside": {
-    js: inShadow(".captcha{mask:linear-gradient(90deg,#000 70%,transparent 75%)!important}"),
+    js: inShadow(
+      ".captcha{mask:linear-gradient(90deg,#000 70%,transparent 75%)!important}",
+    ),
   },
   "a cover drawn inside": {
     js: inShadow(
@@ -104,7 +108,10 @@ const find = async (tab) => {
   });
   const link = nodes.find((n) => n.attributes?.includes("Secured by Cap"));
   const model =
-    link && (await cdp.send("DOM.getBoxModel", { nodeId: link.nodeId }).catch(() => null));
+    link &&
+    (await cdp
+      .send("DOM.getBoxModel", { nodeId: link.nodeId })
+      .catch(() => null));
   await cdp.detach();
   if (!model) return null;
   const [x, y] = model.model.border;
@@ -167,7 +174,10 @@ beforeAll(async () => {
       );
       if (js)
         await tab.evaluate(
-          (code) => new Function("root", code)(document.getElementById("cap").shadowRoot),
+          (code) =>
+            new Function("root", code)(
+              document.getElementById("cap").shadowRoot,
+            ),
           js,
         );
       pages.set(name, { tab, errors });
@@ -195,7 +205,9 @@ for (const name of Object.keys(PLAIN))
         .toJSON(),
     );
     expect(box.bottom - at.y - at.height).toBeLessThan(6);
-    expect(Math.min(box.right - at.x - at.width, at.x - box.left)).toBeLessThan(9);
+    expect(Math.min(box.right - at.x - at.width, at.x - box.left)).toBeLessThan(
+      9,
+    );
   });
 
 for (const name of Object.keys(ATTACKS))
@@ -209,6 +221,36 @@ for (const name of Object.keys(ATTACKS))
     expect(seen).toBeGreaterThan(25);
     expect(errors).toEqual([]);
   }, 10_000);
+
+for (const hide of ["display:none", "visibility:hidden", "width:0;height:0"])
+  test(`the label is in place as soon as a hidden widget appears: ${hide}`, async () => {
+    const tab = await browser.newPage({
+      viewport: { width: 420, height: 200 },
+    });
+    await tab.goto(`${base}/p0`);
+    await tab.evaluate((style) => {
+      window.setInterval = () => 0;
+      const old = document.getElementById("cap");
+      const next = old.cloneNode();
+      next.style.cssText = `${style};min-width:0;overflow:hidden`;
+      old.replaceWith(next);
+    }, hide);
+    await tab.waitForFunction(() =>
+      document.getElementById("cap")?.shadowRoot?.querySelector(".captcha"),
+    );
+    const box = await tab.evaluate(() => {
+      const cap = document.getElementById("cap");
+      cap.style.cssText = "";
+      return cap.shadowRoot
+        .querySelector(".captcha")
+        .getBoundingClientRect()
+        .toJSON();
+    });
+    const at = await find(tab);
+    await tab.close();
+    expect(box.bottom - at.y - at.height).toBeLessThan(6);
+    expect(box.right - at.x - at.width).toBeLessThan(9);
+  });
 
 test("the label opens trycap.dev", async () => {
   const { tab } = pages.get("untouched");
