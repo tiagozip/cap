@@ -141,6 +141,8 @@ capd logs `Applied /etc/cap/settings.json` when it starts. Fields you leave out 
 | `server.webBotAuthHosts` | `[]` | Up to 50 hostnames for signed AI agents |
 | `server.duckdbMemoryLimit` | `256MB` | A size such as `512MB` or `1GB` |
 | `server.duckdbThreads` | `2` | 1 to 64 |
+| `server.disposableUpdates` | `true` | `false` stops the weekly download of [temporary email domains](./account-rules.md#disposable-email-domains) |
+| `server.disposableUrl` | Empty | Address of your own list, a text file with one domain per line |
 | `proxyAuth.mode` | `off` | `off`, `allow` or `require` for [proxy sign-in](#proxy-sign-in), which stays off until the server has a proxy secret |
 | `proxyAuth.header` | `X-Cap-Proxy-Secret` | Name of the header that carries the proxy secret |
 | `loginBackground.mode` | `default` | `default`, `color` or `flag` for the sign-in page. A background image isn't in the file |

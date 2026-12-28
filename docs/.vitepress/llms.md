@@ -118,5 +118,7 @@ Account protection is off by default and turned on per project. It may change be
 - [About Cap](https://trycap.dev/about.md): who builds Cap, its history, license and contact
 - [Best CAPTCHA alternatives](https://trycap.dev/guide/best-captcha-alternatives.md)
 - [Best open-source CAPTCHA options](https://trycap.dev/guide/open-source-captcha.md)
+- [Best open-source tools to block AI scrapers](https://trycap.dev/guide/open-source-anti-bot-tools.md): Cap Gate, Anubis, CrowdSec, BunkerWeb and Coraza
+- [Privacy-first bot protection](https://trycap.dev/guide/privacy-first-bot-protection.md): cookies, fingerprinting and where visitor data goes for each tool
 - [CAPTCHA conversion rate](https://trycap.dev/guide/captcha-conversion-rate.md)
 - [CAPTCHA for mobile forms](https://trycap.dev/guide/mobile-form-bot-protection.md)

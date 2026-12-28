@@ -1,6 +1,7 @@
 ---
+title: "Detecting Headless Browsers and AI Agents"
+description: "How Cap detects headless browsers, Playwright, Puppeteer, Selenium and AI agents with browser instrumentation: every check, its setting and its limits."
 outline: [2, 3]
-description: "How Cap's instrumentation check confirms a real browser, and how its automation, scripted click, behavior and AI agent checks work."
 ---
 
 # Instrumentation

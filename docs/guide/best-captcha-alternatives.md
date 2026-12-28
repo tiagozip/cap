@@ -162,6 +162,7 @@ Yes. Cap's `/siteverify` endpoint takes the same fields as reCAPTCHA's, so code 
 
 ## See also
 
+- [Privacy-first bot protection](./privacy-first-bot-protection.md)
 - [Feature comparison](./alternatives.md)
 - [CAPTCHA and conversion rate](./captcha-conversion-rate.md)
 - [Bot protection for mobile forms](./mobile-form-bot-protection.md)

@@ -1,10 +1,12 @@
 ---
-description: "Cap Gate shows a short verification page before visitors reach your site. It checks each request, and a visitor who passes gets a signed cookie bound to their browser."
+title: "Cap Gate: Open-Source, Self-Hosted AI Scraper Protection"
+description: "Cap Gate is a free, open-source verification page that you host in front of your site to stop AI scrapers and bots. It lets search engines through."
+
 ---
 
 # Cap Gate
 
-Cap Gate shows visitors a Cloudflare-style verification page before they reach your site. Browsers solve it in about a second without clicking anything. Every other client gets the page too, except search engines, link previews and signed bots that the gate can verify.
+Cap Gate is an open-source check that you host in front of a whole site to stop AI scrapers and other bots. It shows visitors a Cloudflare-style verification page before they reach your site. Browsers solve it in about a second without clicking anything. Every other client gets the page too, except search engines, link previews and signed bots that the gate can verify.
 
 <DocShot src="/shots/gate" alt="The gate's verification page with a site name, its domain and the Cap widget verifying" float bg="farallon" />
 

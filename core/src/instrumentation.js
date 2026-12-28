@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import loadObfuscator from "#obfuscator-load";
-import { detectAutomation } from "./detect.js";
+import { detectAutomation, isUlaa } from "./detect.js";
 import { SIGNALS } from "./signals.js";
 
 let _obfuscator = null;
@@ -444,7 +444,7 @@ function buildProbe(P, sg, A = (k) => k) {
   const nlP = rName();
   const mcP = rName();
   const kbP = rName();
-  const collect = `function(){var n=navigator,tz=null,b=null;try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}try{b=n.userAgentData?n.userAgentData.brands.map(function(x){return x.brand+"/"+x.version}).join(","):null}catch(e){}var gl=null;try{var c=new OffscreenCanvas(1,1).getContext("webgl");if(c){var x=c.getExtension("WEBGL_debug_renderer_info");gl=x?c.getParameter(x.UNMASKED_RENDERER_WEBGL):null;var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}}catch(e){}var cn=null;try{var oc=new OffscreenCanvas(96,32),ox=oc.getContext("2d");if(ox){var sd=Math.random()*1e9|0,dr=function(){ox.clearRect(0,0,96,32);var gr=ox.createLinearGradient(0,0,96,0);gr.addColorStop(0,"#9b5cff");gr.addColorStop(1,"#ff4fa3");ox.fillStyle=gr;ox.fillRect(0,0,96,32);var r=sd;for(var i=0;i<6;i++){r=(r*1103515245+12345)&2147483647;ox.fillStyle="rgba(255,"+(r&255)+","+(r>>8&255)+",.6)";ox.beginPath();ox.arc(r%96,(r>>4)%32,2+(r>>9)%5,0,6.2832);ox.fill()}ox.fillStyle="#fff";ox.font="bold 12px sans-serif";ox.fillText("cap =^.^=",4,14);ox.font="10px serif";ox.fillStyle="#2a003f";ox.fillText("nya "+(sd%9973),4,27);var d=ox.getImageData(0,0,96,32).data,h=0;for(var j=0;j<d.length;j++)h=(h*31+d[j])|0;return h};cn=dr()===dr()?1:0}}catch(e){}return {ua:n.userAgent,platform:n.platform,languages:(n.languages||[]).join(","),hc:n.hardwareConcurrency,tz:tz,brands:b,brave:!!n.brave,ddg:typeof n.duckduckgo==="object",gl:gl,cn:cn}}`;
+  const collect = `function(){var n=navigator,tz=null,b=null;try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}try{b=n.userAgentData?n.userAgentData.brands.map(function(x){return x.brand+"/"+x.version}).join(","):null}catch(e){}var gl=null;try{var c=new OffscreenCanvas(1,1).getContext("webgl");if(c){var x=c.getExtension("WEBGL_debug_renderer_info");gl=x?c.getParameter(x.UNMASKED_RENDERER_WEBGL):null;var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}}catch(e){}var cn=null;try{var oc=new OffscreenCanvas(96,32),ox=oc.getContext("2d");if(ox){var sd=Math.random()*1e9|0,dr=function(){ox.clearRect(0,0,96,32);var gr=ox.createLinearGradient(0,0,96,0);gr.addColorStop(0,"#9b5cff");gr.addColorStop(1,"#ff4fa3");ox.fillStyle=gr;ox.fillRect(0,0,96,32);var r=sd;for(var i=0;i<6;i++){r=(r*1103515245+12345)&2147483647;ox.fillStyle="rgba(255,"+(r&255)+","+(r>>8&255)+",.6)";ox.beginPath();ox.arc(r%96,(r>>4)%32,2+(r>>9)%5,0,6.2832);ox.fill()}ox.fillStyle="#fff";ox.font="bold 12px sans-serif";ox.fillText("cap =^.^=",4,14);ox.font="10px serif";ox.fillStyle="#2a003f";ox.fillText("nya "+(sd%9973),4,27);var d=ox.getImageData(0,0,96,32).data,h=0;for(var j=0;j<d.length;j++)h=(h*31+d[j])|0;return h};cn=dr()===dr()?1:0}}catch(e){}var ul=false;try{ul=typeof self.ulaa==="object"&&/\\[native code\\]/.test(Function.prototype.toString.call(self.ulaa.getVersion))}catch(e){}return {ua:n.userAgent,platform:n.platform,languages:(n.languages||[]).join(","),hc:n.hardwareConcurrency,tz:tz,brands:b,brave:!!n.brave,ddg:typeof n.duckduckgo==="object",ulaa:ul,gl:gl,cn:cn}}`;
   return (
     `var ${P}={},${slice}=performance.now(),${pause}=function(){if(performance.now()-${slice}<${SLICE_MS})return;return new Promise(function(r){var g=function(){${slice}=performance.now();r()};try{var c=new MessageChannel();c.port1.onmessage=function(){c.port1.close();g()};c.port2.postMessage(0)}catch(e){setTimeout(g,0)}})};async function ${sf}(k,f){await ${pause}();try{${P}[k]=await f()}catch(e){${P}[k]=null}}` +
     `function ${nat}(fn){try{return /\\{\\s*\\[native code\\]\\s*\\}/.test(Function.prototype.toString.call(fn))}catch(e){return true}}` +
@@ -1502,8 +1502,12 @@ export function verifyInstrumentationResult(
           ? data.p.workerNav
           : {};
       const farbled = mn.brave === true;
+      const ulaa = isUlaa(data.p);
       const coresNoised =
-        farbled || mn.ddg === true || c("hardwareConcurrency") !== wn.hc;
+        farbled ||
+        ulaa ||
+        mn.ddg === true ||
+        c("hardwareConcurrency") !== wn.hc;
       const traitNames = [
         "webglRenderer",
         "platform",
@@ -1535,7 +1539,7 @@ export function verifyInstrumentationResult(
       const gpu = c("webglRenderer");
       const traits = settled
         ? JSON.stringify([
-            typeof gpu === "string"
+            typeof gpu === "string" && !ulaa
               ? gpu
                   .slice(0, 200)
                   .replace(/\d+(?:\.\d+)+[\w.~+-]*/g, "")

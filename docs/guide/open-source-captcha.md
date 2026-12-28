@@ -1,5 +1,5 @@
 ---
-title: "Best Open-Source CAPTCHA Options in 2026"
+title: "Best Open-Source, Self-Hosted CAPTCHAs in 2026"
 description: "Open-source, self-hosted CAPTCHA options compared: Cap, ALTCHA, mCAPTCHA and Anubis, with their licenses, architecture and what each one protects."
 faq:
   - q: What is the best open-source CAPTCHA?
@@ -91,7 +91,7 @@ More detail is in [Cap vs Anubis](./alternatives/anubis.md).
 
 - If you want a service you deploy once and manage from a dashboard, use Cap with capd. The [quickstart](./index.md) sets it up.
 - If you want to verify solutions inside your own backend, use [capjs-core](./capjs-core.md) in JavaScript, or ALTCHA in one of its other languages.
-- If your problem is scrapers across a whole site rather than form spam, use [Cap Gate](./gate/index.md) or Anubis. Anubis can also let visitors through without JavaScript.
+- If your problem is scrapers across a whole site rather than form spam, use [Cap Gate](./gate/index.md) or Anubis. Anubis can also let visitors through without JavaScript, and there are more options in [open-source tools to block AI scrapers](./open-source-anti-bot-tools.md).
 - If you're leaving reCAPTCHA or hCaptcha, Cap's `/siteverify` takes the same fields, so you can [migrate from reCAPTCHA](./alternatives/migrate-from-recaptcha.md) by swapping the widget and the URL.
 
 ## FAQ

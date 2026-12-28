@@ -90,6 +90,23 @@ const typeOk = (value, kind) => {
   return false;
 };
 
+const SCRAMBLED_GL = /^[A-Za-z0-9\0]{10}$/;
+
+export function isUlaa(S) {
+  const mn = isPlainObject(S?.mainNav) ? S.mainNav : null;
+  const worker = isPlainObject(S?.workerNav) ? S.workerNav : null;
+  if (mn?.ulaa !== true || typeof mn.brands !== "string") return false;
+  const names = mn.brands.split(",").map((b) => b.replace(/\/[^/]*$/, ""));
+  return (
+    names.length === 2 &&
+    names.includes("Chromium") &&
+    names.some((name) => /^Not[^A-Za-z0-9]A[^A-Za-z0-9]Brand$/.test(name)) &&
+    [mn.gl, worker?.gl].every(
+      (gl) => typeof gl === "string" && SCRAMBLED_GL.test(gl),
+    )
+  );
+}
+
 export function isMobileVector(S) {
   if (S?.uaData?.mobile === true) return true;
   return MOBILE_UA.test(typeof S?.ua === "string" ? S.ua : "");
@@ -326,10 +343,12 @@ export function detectAutomation(S, opts = {}) {
       : v;
   const mn = isPlainObject(S.mainNav) ? S.mainNav : null;
   const wn = isPlainObject(S.workerNav) ? S.workerNav : null;
+  const ulaa = isUlaa(S);
   const mismatched = [];
   if (mn && wn) {
     const fields = ["ua", "platform", "tz", "brands"];
-    if (mn.brave !== true) fields.push("languages", "hc", "gl");
+    if (mn.brave !== true) fields.push("languages");
+    if (mn.brave !== true && !ulaa) fields.push("hc", "gl");
     const iosDesktop =
       mn.platform === "MacIntel" &&
       /^(iPad|iPhone|iPod)/.test(wn.platform ?? "") &&
@@ -527,7 +546,7 @@ export function detectAutomation(S, opts = {}) {
   if (hn && mn) {
     const fields = ["platform", "brands"];
     if (mn.brave !== true) fields.push("languages");
-    if (mn.brave !== true && mn.ddg !== true && hn.ddg !== true)
+    if (mn.brave !== true && !ulaa && mn.ddg !== true && hn.ddg !== true)
       fields.push("hc");
     for (const f of fields) {
       const a = mn[f];
@@ -580,24 +599,28 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
-  const gl = typeof S.mainNav?.gl === "string" ? S.mainNav.gl : "";
+  const gl = typeof S.mainNav?.gl === "string" && !ulaa ? S.mainNav.gl : "";
+  const gp =
+    Array.isArray(S.gp) && S.gp.length === 2 && S.gp.every(isNum) ? S.gp : null;
+  const softPixels = !!gp && SOFTWARE_GL_HASHES.has(gp[0]);
   const fallbackGpu = !mobile && S.gpu?.f === true;
-  const softGl = fallbackGpu || (!mobile && SOFT_GL.test(gl));
+  const hiddenSoftGl = ulaa && softPixels;
+  const softGl = fallbackGpu || hiddenSoftGl || (!mobile && SOFT_GL.test(gl));
   add(
     "software_renderer",
     !softGl,
-    gl || fallbackGpu
+    gl || softGl
       ? softGl
         ? fallbackGpu
           ? "WebGPU gave a fallback adapter"
-          : gl.slice(0, 80)
+          : hiddenSoftGl
+            ? "software renderer output"
+            : gl.slice(0, 80)
         : "hardware"
       : "not measured",
     false,
   );
 
-  const gp =
-    Array.isArray(S.gp) && S.gp.length === 2 && S.gp.every(isNum) ? S.gp : null;
   const glNoisy = gp?.[1] === 0;
   const cv = Array.isArray(S.cv) ? S.cv : null;
   const pageNoisy = cv?.[0] === 0 && isNum(cv[1]) && cv[1] > 64;
@@ -618,8 +641,7 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
-  const unmasked = typeof S.glsh?.r === "string" ? S.glsh.r : gl;
-  const softPixels = !!gp && SOFTWARE_GL_HASHES.has(gp[0]);
+  const unmasked = typeof S.glsh?.r === "string" && !ulaa ? S.glsh.r : gl;
   const renderLie = softPixels && !!unmasked && !SOFT_GL.test(unmasked);
   add(
     "webgl_render_mismatch",
@@ -707,7 +729,7 @@ export function detectAutomation(S, opts = {}) {
   );
 
   const glsh = isPlainObject(S.glsh) ? S.glsh : null;
-  const glRenderer = typeof glsh?.r === "string" ? glsh.r : gl;
+  const glRenderer = typeof glsh?.r === "string" && !ulaa ? glsh.r : gl;
   const claimsMetal = /Metal|^Apple GPU$/i.test(glRenderer);
   const translated = ["hlsl", "metal", "glsl"].includes(glsh?.t)
     ? glsh.t

@@ -510,6 +510,67 @@ describe("detectAutomation humans", () => {
     }
   });
 
+  const ulaaHuman = (page = {}, worker = {}) => {
+    const S = chromeHuman();
+    const brands = "Chromium/151,Not?A_Brand/8";
+    S.uaData = { mobile: false, brands: brands.split(",") };
+    S.mainNav = nav({ brands, hc: 3, ulaa: true, gl: "DSFDIH65te", ...page });
+    S.workerNav = nav({ brands, hc: 8, gl: "eQXKtaNmp\0", ...worker });
+    S.host = { nav: nav({ brands, hc: 5 }) };
+    S.glsh = { r: "dfrUXkWS0N", t: "metal" };
+    return S;
+  };
+
+  test("Ulaa's scrambled core counts and GPU names pass", () => {
+    const res = detectAutomation(ulaaHuman());
+    expect(res.pass).toBe(true);
+    for (const id of ["worker_mismatch", "frame_mismatch", "shader_mismatch"])
+      expect([...res.blockedBy, ...res.riskFlags]).not.toContain(id);
+  });
+
+  test("Ulaa on a software renderer is flagged but not blocked", () => {
+    const S = ulaaHuman();
+    S.gp = [-957424081, 1];
+    const res = detectAutomation(S);
+    expect(res.pass).toBe(true);
+    expect(res.checks.find((c) => c.id === "software_renderer").passed).toBe(
+      false,
+    );
+  });
+
+  test("scrambled values without the rest of Ulaa still block", () => {
+    for (const [page, worker] of [
+      [{ ulaa: false }],
+      [{ ulaa: undefined }],
+      [
+        { brands: "Google Chrome/151,Chromium/151,Not.A/Brand/99" },
+        { brands: null },
+      ],
+      [{ brands: "Chromium/151" }, { brands: null }],
+      [{ gl: "ANGLE (Intel, Intel(R) UHD Graphics 620)" }],
+      [{}, { gl: "ANGLE (Google, SwiftShader driver)" }],
+      [{}, { gl: "tooLongForUlaa" }],
+    ])
+      expect(detectAutomation(ulaaHuman(page, worker)).blockedBy).toContain(
+        "worker_mismatch",
+      );
+  });
+
+  test("Ulaa can't hide other worker differences or automation", () => {
+    for (const worker of [
+      { platform: "Linux x86_64" },
+      { ua: "Mozilla/5.0" },
+      { tz: "UTC" },
+      { languages: "ta-IN" },
+    ])
+      expect(detectAutomation(ulaaHuman({}, worker)).blockedBy).toContain(
+        "worker_mismatch",
+      );
+    const S = ulaaHuman();
+    S.webdriver = true;
+    expect(detectAutomation(S).pass).toBe(false);
+  });
+
   test("DuckDuckGo's fixed page core count passes", () => {
     const S = safariHuman();
     S.mainNav = nav({ ua: S.ua, brands: null, hc: 4, ddg: true });

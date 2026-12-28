@@ -32,6 +32,7 @@ If you already run Anubis in front of a site, you can still put Cap's widget on 
 ## See also
 
 - [Cap Gate](../gate/index.md)
+- [Open-source tools to block AI scrapers](../open-source-anti-bot-tools.md)
 - [Live demo](../demo.md)
 - [All alternatives](../alternatives.md)
 - [Open-source CAPTCHA options](../open-source-captcha.md)

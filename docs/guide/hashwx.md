@@ -1,4 +1,5 @@
 ---
+title: "HashWX: GPU-Resistant Proof of Work"
 outline: [2, 3]
 description: "How HashWX, the computation behind Cap's default challenge, keeps graphics cards from getting ahead, and what it costs on servers, browsers and phones."
 ---

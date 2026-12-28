@@ -56,6 +56,7 @@ const faq = computed(() => {
   const s = t.value;
   const p = lp.value;
   return [
+    { q: s.faqHowQ, a: s.faqHowA },
     { q: s.faqAgentsQ, a: s.faqAgentsA },
     { q: s.faqGdprQ, a: s.faqGdprA },
     { q: s.faqMigrateQ, a: s.faqMigrateA },

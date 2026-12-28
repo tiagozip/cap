@@ -1,4 +1,5 @@
 ---
+title: "How Proof-of-Work CAPTCHAs Work"
 description: "How Cap tells people from bots: the path from the widget to your server, what the browser check and the computation each catch, and what gets past both."
 ---
 
