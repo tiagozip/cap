@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { generateChallenge, validateChallenge } from "../../core/src/index.js";
 import { prng } from "../../core/src/prng.js";
 import wasmPkg from "../src/node/cap_wasm.js";
 
@@ -109,5 +110,23 @@ describe("solve_pow integration with capjs-core's prng", () => {
       const hash = sha256Hex(`${salt}${nonce}`);
       expect(hash.startsWith(target)).toBe(true);
     }
+  }, 30_000);
+
+  test("solves default format-2 sha256-pow challenges from capjs-core", async () => {
+    const secret = "wasm-format2-sha256-test-secret-32-bytes!";
+    const pub = await generateChallenge(secret, {
+      format: 2,
+      protocols: ["sha256-pow"],
+      challengeCount: 3,
+      challengeDifficulty: 2,
+    });
+    const solutions = pub.challenges.map(({ payload }) => ({
+      nonce: Number(solve_pow(payload.salt, payload.target)),
+    }));
+    const res = await validateChallenge(secret, {
+      token: pub.token,
+      solutions,
+    });
+    expect(res.success).toBe(true);
   }, 30_000);
 });

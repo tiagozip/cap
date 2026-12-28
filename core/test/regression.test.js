@@ -150,3 +150,45 @@ describe("regression: encrypted instrumentation cannot be read without server se
     expect(r.reason).toBe("invalid_token");
   }, 30_000);
 });
+
+describe("regression: format-2 sha256-pow challengeSize is in hex characters", () => {
+  test("default challengeSize emits 32-character hex salts matching format 1", async () => {
+    const pub = await generateChallenge(TEST_SECRET, {
+      format: 2,
+      protocols: ["sha256-pow"],
+      challengeCount: 3,
+      challengeDifficulty: 1,
+    });
+    expect(pub.challenges).toHaveLength(3);
+    for (const { payload } of pub.challenges) {
+      expect(payload.salt).toMatch(/^[0-9a-f]{32}$/);
+    }
+  });
+
+  test.each([1, 15, 16, 32])(
+    "respects explicit challengeSize=%i (including odd lengths) and validates",
+    async (challengeSize) => {
+      const pub = await generateChallenge(TEST_SECRET, {
+        format: 2,
+        protocols: ["sha256-pow"],
+        challengeCount: 2,
+        challengeSize,
+        challengeDifficulty: 1,
+      });
+      const solutions = pub.challenges.map(({ payload }) => {
+        expect(payload.salt).toHaveLength(challengeSize);
+        expect(payload.salt).toMatch(/^[0-9a-f]+$/);
+        for (let nonce = 0; ; nonce++) {
+          if (sha256Hex(`${payload.salt}${nonce}`).startsWith(payload.target)) {
+            return { nonce };
+          }
+        }
+      });
+      const res = await validateChallenge(TEST_SECRET, {
+        token: pub.token,
+        solutions,
+      });
+      expect(res.success).toBe(true);
+    },
+  );
+});
