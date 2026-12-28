@@ -110,6 +110,13 @@ const FIELDS = [
     "Let webhooks and feeds reach private addresses",
     onOff,
   ],
+  ["server", "disposableUpdates", "Update the temporary email list", onOff],
+  [
+    "server",
+    "disposableUrl",
+    "Temporary email list address",
+    (v) => v || "Built in",
+  ],
   ["server", "duckdbMemoryLimit", "DuckDB memory", String],
   ["server", "duckdbThreads", "DuckDB threads", String],
   ["proxyAuth", "mode", "Proxy sign-in", (v) => PROXY_MODES[v] ?? v],

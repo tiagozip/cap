@@ -1,5 +1,5 @@
 <script>
-import { LoadError, Row, Switch } from "../../components/cap/index.js";
+import { Input, LoadError, Row, Switch } from "../../components/cap/index.js";
 import { TagInput } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
 import {
@@ -10,9 +10,23 @@ import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
 import { serverSettings } from "../../polish/instance-settings/server.js";
 import Ready from "../../polish/settings-c/Ready.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
+import Unfold from "../../polish/settings-c/Unfold.svelte";
 
-let stored = $state({ hosts: [], allowPrivate: false });
-let form = $state({ hosts: [], allowPrivate: false });
+const LIST_URL =
+  "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
+
+let stored = $state({
+  hosts: [],
+  allowPrivate: false,
+  updates: true,
+  url: "",
+});
+let form = $state({
+  hosts: [],
+  allowPrivate: false,
+  updates: true,
+  url: "",
+});
 let ready = $state(false);
 let error = $state("");
 let loadError = $state("");
@@ -40,6 +54,8 @@ const show = (s, sent = JSON.stringify(form)) => {
   stored = {
     hosts: [...(s.webBotAuthHosts ?? [])],
     allowPrivate: !!s.webhookAllowPrivate,
+    updates: s.disposableUpdates !== false,
+    url: s.disposableUrl ?? "",
   };
   if (JSON.stringify(form) === sent)
     form = { ...stored, hosts: [...stored.hosts] };
@@ -50,7 +66,9 @@ load();
 
 const dirty = $derived(
   form.hosts.join() !== stored.hosts.join() ||
-    form.allowPrivate !== stored.allowPrivate,
+    form.allowPrivate !== stored.allowPrivate ||
+    form.updates !== stored.updates ||
+    form.url.trim() !== stored.url,
 );
 
 const changes = $derived(
@@ -71,6 +89,20 @@ const changes = $derived(
       from: onOff(stored.allowPrivate),
       to: onOff(form.allowPrivate),
     },
+    form.updates !== stored.updates && {
+      key: "updates",
+      label: "Update the temporary email list",
+      target: "list-updates",
+      from: onOff(stored.updates),
+      to: onOff(form.updates),
+    },
+    form.url.trim() !== stored.url && {
+      key: "url",
+      label: "Temporary email list address",
+      target: "list-url",
+      from: stored.url || "Built in",
+      to: form.url.trim() || "Built in",
+    },
   ].filter(Boolean),
 );
 
@@ -88,10 +120,20 @@ const discard = () => {
 
 const save = async () => {
   error = "";
+  const url = form.url.trim();
+  if (url && !/^https?:\/\/[^\s@]+$/.test(url)) {
+    error = "Enter a web address like https://example.com/domains.txt.";
+    form.updates = true;
+    document.getElementById("list-url")?.focus();
+    return false;
+  }
+  form.url = url;
   const sent = JSON.stringify(form);
   const r = await api("PUT", "/settings/server", {
     webBotAuthHosts: form.hosts,
     webhookAllowPrivate: form.allowPrivate,
+    disposableUpdates: form.updates,
+    disposableUrl: url,
   });
   if (!r?.success) {
     error = r?.error || "Couldn't save network settings";
@@ -112,6 +154,14 @@ const save = async () => {
     <Row label="Let webhooks and feeds reach private addresses" for="allow-private">
       <Switch id="allow-private" bind:checked={form.allowPrivate} />
     </Row>
+    <Row label="Update the temporary email list every week" for="list-updates">
+      <Switch id="list-updates" bind:checked={form.updates} />
+    </Row>
+    <Unfold open={form.updates}>
+      <Row label="Download the list from" for="list-url" help="A text file with one domain per line.">
+        <Input id="list-url" class="@2xl/row:max-w-80" type="url" inputmode="url" placeholder={LIST_URL} bind:value={form.url} />
+      </Row>
+    </Unfold>
     <SaveBar section="network" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
   </div>
 </Ready>

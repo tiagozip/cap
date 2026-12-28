@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { db, hgetall } from "#db";
 import { every, later, runtime } from "#platform";
+import { getServerSettings } from "../server-settings.js";
 import { unmapIpv4 } from "./address.js";
 import {
   canonicalCidr,
@@ -670,14 +671,32 @@ export const DISPOSABLE_LIST_ID = "l_disposable";
 const DISPOSABLE_URL =
   "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
 
-export async function refreshDisposableList() {
-  const res = await fetch(DISPOSABLE_URL, {
-    signal: AbortSignal.timeout(15_000),
+async function fetchDisposable(url) {
+  const signal = AbortSignal.timeout(15_000);
+  if (!url) return fetch(DISPOSABLE_URL, { signal });
+  const { allowPrivate, pinnedFetch } = await import("./webhooks.js");
+  if (!url.startsWith("https:") && !allowPrivate())
+    throw new Error("the address must use https");
+  return pinnedFetch(url, { redirect: "manual", signal }).catch((e) => {
+    throw e.message === "blocked"
+      ? new Error("the address is private or local")
+      : e;
   });
+}
+
+export async function refreshDisposableList() {
+  const url = getServerSettings().disposableUrl;
+  const host = url ? new URL(url).host : "GitHub";
+  const res = await fetchDisposable(url);
+  if (res.status >= 300 && res.status < 400)
+    return {
+      success: false,
+      error: `${host} redirected to another address. Use the final one instead`,
+    };
   if (!res.ok)
-    return { success: false, error: `GitHub answered ${res.status}` };
+    return { success: false, error: `${host} answered ${res.status}` };
   const text = await res.text();
-  if (text.length > 2_000_000)
+  if (text.length > 10_000_000)
     return { success: false, error: "The domain list is too large" };
   const args = [];
   const now = Date.now();
@@ -686,15 +705,15 @@ export async function refreshDisposableList() {
     const entry = normalizeEntry("email_domain", line.trim());
     if (entry && !line.startsWith("#")) args.push(entry, meta);
   }
-  if (args.length < 1000)
+  if (!args.length)
+    return { success: false, error: `${host} sent no email domains` };
+  if (!url && args.length < 1000)
     return { success: false, error: "The domain list looks truncated" };
   const id = DISPOSABLE_LIST_ID;
   if (!(await db.exists(`list:${id}`)))
     await createList({
       id,
       name: "Disposable email domains",
-      description:
-        "Throwaway email providers from the disposable-email-domains project",
     });
   const items = `list:${id}:items`;
   const fresh = new Set(args.filter((_, i) => i % 2 === 0));
@@ -710,6 +729,10 @@ export async function refreshDisposableList() {
     "disposable",
     "refreshed",
     String(now),
+    "from",
+    url,
+    "description",
+    `Throwaway email providers from ${url ? host : "the disposable-email-domains project"}`,
   ]);
   await changed(id);
   return { success: true, id, count: args.length / 2 };
@@ -719,10 +742,16 @@ const DISPOSABLE_MAX_AGE = 7 * 86_400_000;
 const DISPOSABLE_LOCK = "lock:disposable_refresh";
 
 export async function freshenDisposableList(now = Date.now()) {
-  const refreshed = Number(
-    await db.hget(`list:${DISPOSABLE_LIST_ID}`, "refreshed"),
-  );
-  if (refreshed && now - refreshed < DISPOSABLE_MAX_AGE) return null;
+  const { disposableUpdates, disposableUrl } = getServerSettings();
+  if (!disposableUpdates) return null;
+  const list = await hgetall(`list:${DISPOSABLE_LIST_ID}`);
+  const refreshed = Number(list?.refreshed);
+  if (
+    refreshed &&
+    now - refreshed < DISPOSABLE_MAX_AGE &&
+    (list.from ?? "") === disposableUrl
+  )
+    return null;
   const locked = await db.send("SET", [
     DISPOSABLE_LOCK,
     "1",

@@ -319,6 +319,71 @@ if (!redisAvailable) {
         }),
       ).toBe("email_domain:d7.example");
     });
+
+    test("the disposable list follows the address and switch in settings", async () => {
+      const { saveServerSettings } = await import("../src/server-settings.js");
+      const realFetch = globalThis.fetch;
+      const asked = [];
+      let answer = () => new Response("own.example\n# note\nsecond.example");
+      globalThis.fetch = async (url, init) => {
+        asked.push([String(url), init?.headers?.host]);
+        return answer();
+      };
+      const has = (domain) =>
+        lists.matchList(lists.DISPOSABLE_LIST_ID, { email_domain: domain });
+      try {
+        await db.del("lock:disposable_refresh");
+        await saveServerSettings({
+          disposableUpdates: false,
+          disposableUrl: "https://203.0.114.7/list.txt",
+        });
+        expect(await lists.freshenDisposableList()).toBeNull();
+        expect(asked).toEqual([]);
+
+        await saveServerSettings({ disposableUpdates: true });
+        expect(await lists.freshenDisposableList()).toMatchObject({
+          success: true,
+          count: 2,
+        });
+        expect(asked).toEqual([
+          ["https://203.0.114.7/list.txt", "203.0.114.7"],
+        ]);
+        expect(await has("own.example")).toBe("email_domain:own.example");
+        expect(await has("d7.example")).toBeNull();
+        await db.del("lock:disposable_refresh");
+        expect(await lists.freshenDisposableList()).toBeNull();
+
+        answer = () => new Response("<html>Sign in</html>");
+        expect((await lists.refreshDisposableList()).success).toBe(false);
+        answer = () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: "http://127.0.0.1/" },
+          });
+        expect((await lists.refreshDisposableList()).error).toContain(
+          "redirected",
+        );
+        expect(await has("own.example")).toBe("email_domain:own.example");
+
+        const before = asked.length;
+        for (const disposableUrl of [
+          "https://127.0.0.1/list.txt",
+          "http://203.0.114.7/list.txt",
+        ]) {
+          await saveServerSettings({ disposableUrl });
+          await expect(lists.refreshDisposableList()).rejects.toThrow(
+            "the address",
+          );
+        }
+        expect(asked.length).toBe(before);
+      } finally {
+        globalThis.fetch = realFetch;
+        await saveServerSettings({
+          disposableUpdates: true,
+          disposableUrl: "",
+        });
+      }
+    });
   });
 
   describe("rules", () => {

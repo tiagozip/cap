@@ -417,6 +417,8 @@ function seed() {
         webhookAllowPrivate: false,
         duckdbMemoryLimit: "256MB",
         duckdbThreads: 2,
+        disposableUpdates: true,
+        disposableUrl: "",
       },
       proxyAuth: {
         mode: "off",

@@ -7,6 +7,8 @@ const DEFAULTS = {
   webhookAllowPrivate: false,
   duckdbMemoryLimit: "256MB",
   duckdbThreads: 2,
+  disposableUpdates: true,
+  disposableUrl: "",
 };
 const FROM_ENV = [
   [

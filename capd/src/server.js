@@ -56,6 +56,7 @@ import {
   getList,
   keyBlocklistId,
   legacyEntry,
+  refreshDisposableList,
   removeItems,
 } from "./policy/lists.js";
 import { deleteRevisions } from "./policy/revisions.js";
@@ -1315,17 +1316,37 @@ export const server = new Elysia({
   })
   .put(
     "/settings/server",
-    async ({ body }) => ({
-      success: true,
-      settings: await saveServerSettings({
+    async ({ body, set }) => {
+      const before = getServerSettings();
+      const settings = await saveServerSettings({
         ...body,
         ...(body.webBotAuthHosts && {
           webBotAuthHosts: [
             ...new Set(body.webBotAuthHosts.map((h) => h.trim().toLowerCase())),
           ].filter(Boolean),
         }),
-      }),
-    }),
+      });
+      const moved = settings.disposableUrl !== before.disposableUrl;
+      if (moved && settings.disposableUrl) {
+        const res = await refreshDisposableList().catch((e) => ({
+          success: false,
+          error: e.message,
+        }));
+        if (!res.success) {
+          await saveServerSettings(before);
+          set.status = 400;
+          return {
+            success: false,
+            error: `Couldn't download the temporary email list: ${res.error}`,
+          };
+        }
+      } else if (
+        settings.disposableUpdates &&
+        (moved || !before.disposableUpdates)
+      )
+        refreshDisposableList().catch(() => {});
+      return { success: true, settings };
+    },
     { body: settingsSchemas.server, detail: { tags: ["Settings"] } },
   )
   .get(

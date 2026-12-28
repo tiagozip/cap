@@ -165,6 +165,10 @@ const SECTIONS = [
         "Let webhooks and feeds reach private addresses",
         "private loopback lan localhost n8n ssrf",
       ],
+      [
+        "Update the temporary email list every week",
+        "disposable temp mail throwaway domains download github mirror url",
+      ],
     ],
   },
   {

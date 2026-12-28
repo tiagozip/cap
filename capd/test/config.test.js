@@ -212,6 +212,16 @@ describe("server env fallback", () => {
       duckdbThreads: 3,
       duckdbMemoryLimit: "256MB",
     });
+    const moved = await server.call("PUT", "/server/settings/server", {
+      disposableUrl: "http://127.0.0.1:1/list.txt",
+      duckdbThreads: 4,
+    });
+    expect(moved.error).toContain("Couldn't download the temporary email list");
+    expect(await server.call("GET", "/server/settings/server")).toMatchObject({
+      disposableUpdates: true,
+      disposableUrl: "",
+      duckdbThreads: 3,
+    });
 
     const saved = await server.call("PUT", "/server/settings/analytics", {
       retentionDays: 14,
