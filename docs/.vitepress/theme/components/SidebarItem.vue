@@ -193,7 +193,7 @@ const press = (e) => {
   transition: transform 0.2s;
 }
 
-.VPSidebarItem.collapsed .caret-icon {
+.VPSidebarItem.collapsed > .item .caret-icon {
   transform: rotate(0);
 }
 
@@ -206,7 +206,7 @@ const press = (e) => {
   padding-left: 16px;
 }
 
-.VPSidebarItem.collapsed .items {
+.VPSidebarItem.collapsed > .items {
   display: none;
 }
 </style>

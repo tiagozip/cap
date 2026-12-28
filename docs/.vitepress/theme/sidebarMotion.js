@@ -33,7 +33,7 @@ export function watchSidebarMotion() {
         items.animate(
           [
             { height: `${height}px`, opacity: 1 },
-            { height: "0px", opacity: 0 },
+            { height: "0px", paddingTop: "0px", paddingBottom: "0px", opacity: 0 },
           ],
           { duration: 150, easing },
         ).onfinish = done;
@@ -41,7 +41,7 @@ export function watchSidebarMotion() {
         items.classList.remove("is-closing");
         items.animate(
           [
-            { height: "0px", opacity: 0 },
+            { height: "0px", paddingTop: "0px", paddingBottom: "0px", opacity: 0 },
             { height: `${items.scrollHeight}px`, opacity: 1 },
           ],
           { duration: 200, easing },
