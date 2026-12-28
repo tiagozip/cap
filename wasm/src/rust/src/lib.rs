@@ -244,18 +244,104 @@ fn sha256_top64_single_block(msg: &[u8]) -> (u32, u32) {
     (IV[0].wrapping_add(a), IV[1].wrapping_add(b))
 }
 
+#[inline(never)]
+fn sha256_compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
+    let mut w = [0u32; 64];
+    for i in 0..16 {
+        w[i] = u32::from_be_bytes([
+            block[4 * i],
+            block[4 * i + 1],
+            block[4 * i + 2],
+            block[4 * i + 3],
+        ]);
+    }
+    for i in 16..64 {
+        let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+        let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(s1);
+    }
+    let mut a = state[0];
+    let mut b = state[1];
+    let mut c = state[2];
+    let mut d = state[3];
+    let mut e = state[4];
+    let mut f = state[5];
+    let mut g = state[6];
+    let mut h = state[7];
+    for i in 0..64 {
+        let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let ch = (e & f) ^ ((!e) & g);
+        let t1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(K32[i])
+            .wrapping_add(w[i]);
+        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let maj = (a & b) ^ (a & c) ^ (b & c);
+        let t2 = s0.wrapping_add(maj);
+        h = g;
+        g = f;
+        f = e;
+        e = d.wrapping_add(t1);
+        d = c;
+        c = b;
+        b = a;
+        a = t1.wrapping_add(t2);
+    }
+    state[0] = state[0].wrapping_add(a);
+    state[1] = state[1].wrapping_add(b);
+    state[2] = state[2].wrapping_add(c);
+    state[3] = state[3].wrapping_add(d);
+    state[4] = state[4].wrapping_add(e);
+    state[5] = state[5].wrapping_add(f);
+    state[6] = state[6].wrapping_add(g);
+    state[7] = state[7].wrapping_add(h);
+}
+
+// Long salts (challengeSize accepts up to 256 hex chars) can span multiple SHA-256 blocks.
+#[inline(never)]
+fn sha256_top64_multiblock(msg: &[u8]) -> (u32, u32) {
+    let mut state = IV;
+    let mut chunks = msg.chunks_exact(64);
+    for chunk in &mut chunks {
+        let block: [u8; 64] = chunk.try_into().unwrap();
+        sha256_compress_block(&mut state, &block);
+    }
+
+    let remainder = chunks.remainder();
+    let mut tail = [0u8; 64];
+    tail[..remainder.len()].copy_from_slice(remainder);
+    tail[remainder.len()] = 0x80;
+    if remainder.len() >= 56 {
+        sha256_compress_block(&mut state, &tail);
+        tail = [0u8; 64];
+    }
+    let bit_len = (msg.len() as u64) * 8;
+    tail[56..64].copy_from_slice(&bit_len.to_be_bytes());
+    sha256_compress_block(&mut state, &tail);
+    (state[0], state[1])
+}
+
 #[inline(always)]
 fn check_full_match_scalar(salt: &[u8], nonce: u64, t: &Target) -> bool {
     let mut nbuf = [0u8; 20];
     let n = write_u64_decimal(nonce, &mut nbuf);
     let total = salt.len() + n;
-    if total >= 56 {
-        return false;
-    } // not reached with normal Cap params.
-    let mut msg = [0u8; 55];
-    msg[..salt.len()].copy_from_slice(salt);
-    msg[salt.len()..total].copy_from_slice(&nbuf[..n]);
-    let (w0, w1) = sha256_top64_single_block(&msg[..total]);
+    if total < 56 {
+        let mut msg = [0u8; 55];
+        msg[..salt.len()].copy_from_slice(salt);
+        msg[salt.len()..total].copy_from_slice(&nbuf[..n]);
+        let (w0, w1) = sha256_top64_single_block(&msg[..total]);
+        return target_matches(w0, w1, t);
+    }
+
+    let mut msg = Vec::with_capacity(total);
+    msg.extend_from_slice(salt);
+    msg.extend_from_slice(&nbuf[..n]);
+    let (w0, w1) = sha256_top64_multiblock(&msg);
     target_matches(w0, w1, t)
 }
 
