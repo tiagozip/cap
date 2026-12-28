@@ -22,6 +22,7 @@ if (!redisAvailable) {
 } else {
   const backend = new URL(REDIS_URL);
   let listener = null;
+  let connections = 0;
 
   function startProxy(port) {
     listener = Bun.listen({
@@ -30,6 +31,11 @@ if (!redisAvailable) {
       socket: {
         open(socket) {
           socket.data = { upstream: null, buffered: [] };
+          // Simulate a backend that is not ready on the first startup probe.
+          if (++connections === 1) {
+            socket.end();
+            return;
+          }
           Bun.connect({
             hostname: backend.hostname,
             port: Number(backend.port || 6379),
@@ -86,6 +92,11 @@ if (!redisAvailable) {
   });
 
   describe("db reconnect", () => {
+    test("retries a closed connection on startup", async () => {
+      expect(connections).toBeGreaterThan(1);
+      expect(await db.send("PING", [])).toBe("PONG");
+    });
+
     test("recovers after the redis connection drops", async () => {
       await db.set("test:reconnect", "before");
       expect(await db.get("test:reconnect")).toBe("before");

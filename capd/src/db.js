@@ -69,11 +69,28 @@ async function connect(options = clientOptions) {
   return next;
 }
 
+const CONNECTION_ERRORS = new Set([
+  "ERR_REDIS_CONNECTION_CLOSED",
+  "ERR_REDIS_CONNECTION_TIMEOUT",
+]);
+
+async function connectAtStartup() {
+  for (const delay of [500, 1000, 2000, 4000]) {
+    try {
+      return await connect();
+    } catch (e) {
+      if (!CONNECTION_ERRORS.has(e?.code)) throw e;
+      await Bun.sleep(delay);
+    }
+  }
+  return connect();
+}
+
 let client;
 let reconnecting = null;
 
 try {
-  client = await connect();
+  client = await connectAtStartup();
 } catch (e) {
   console.error(
     sentinels
@@ -82,11 +99,6 @@ try {
   );
   throw e;
 }
-
-const CONNECTION_ERRORS = new Set([
-  "ERR_REDIS_CONNECTION_CLOSED",
-  "ERR_REDIS_CONNECTION_TIMEOUT",
-]);
 
 const lostConnection = (error) =>
   CONNECTION_ERRORS.has(error?.code) ||
