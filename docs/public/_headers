@@ -1,6 +1,24 @@
 /*.md
-  X-Robots-Tag: noindex
-/llms.txt
-  X-Robots-Tag: noindex
-/llms-full.txt
-  X-Robots-Tag: noindex
+  Link: <https://trycap.dev/:splat>; rel="canonical"
+/guide.md
+  ! Link
+  Link: <https://trycap.dev/guide/>; rel="canonical"
+/guide/capd.md
+  ! Link
+  Link: <https://trycap.dev/guide/capd/>; rel="canonical"
+/guide/gate.md
+  ! Link
+  Link: <https://trycap.dev/guide/gate/>; rel="canonical"
+/:lang/guide.md
+  ! Link
+  Link: <https://trycap.dev/:lang/guide/>; rel="canonical"
+/:lang/guide/capd.md
+  ! Link
+  Link: <https://trycap.dev/:lang/guide/capd/>; rel="canonical"
+/:lang/guide/gate.md
+  ! Link
+  Link: <https://trycap.dev/:lang/guide/gate/>; rel="canonical"
+/agent.md
+  ! Link
+/prompt.md
+  ! Link

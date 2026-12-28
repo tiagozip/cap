@@ -103,7 +103,7 @@ const ORGANIZATION = {
   foundingDate: "2025-01-11",
   founder: { "@type": "Person", name: "tiago", url: "https://tiago.zip" },
   sameAs: ["https://github.com/tiagozip/cap", "https://x.com/tiagozip_"],
-  subjectOf: { "@id": "https://trycap.dev/about.html" },
+  subjectOf: { "@id": "https://trycap.dev/about" },
 };
 
 // FAQ JSON-LD is derived from the strings actually rendered by HomeV2 so the
@@ -651,6 +651,8 @@ const stripLocale = (relativePath) => {
   return loc === "root" ? relativePath : relativePath.slice(loc.length + 1);
 };
 
+const pageUrl = (rel) => `https://trycap.dev/${rel}`.replace(/index\.md$/, "").replace(/\.md$/, "");
+
 function breadcrumbList(pageData) {
   const loc = localeOf(pageData.relativePath);
   const t = UI[loc];
@@ -681,10 +683,12 @@ function breadcrumbList(pageData) {
           ? pageData.title
           : (t.segNames[seg] ?? humanize(seg));
     const item = isLast
-      ? acc + (rel.endsWith("index.md") ? "/" : ".html")
+      ? pageUrl(rel)
       : seg === "guide"
         ? `${acc}/`
-        : `${acc}.html`;
+        : existsSync(join(DOCS_ROOT, new URL(acc).pathname, "index.md"))
+          ? `${acc}/`
+          : acc;
     items.push({ "@type": "ListItem", position: i + 2, name, item });
   });
   return { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: items };
@@ -996,20 +1000,16 @@ export default {
       "link",
       {
         rel: "canonical",
-        href: `https://trycap.dev/${pageData.relativePath}`
-          .replace(/index\.md$/, "")
-          .replace(/\.md$/, ".html"),
+        href: pageUrl(pageData.relativePath),
       },
     ]);
   },
   transformHead({ title, description, pageData }) {
-    const canonical = `https://trycap.dev/${pageData.relativePath}`
-      .replace(/index\.md$/, "")
-      .replace(/\.md$/, ".html");
+    const canonical = pageUrl(pageData.relativePath);
     const baseRel = stripLocale(pageData.relativePath);
     const markdownHref = canonical.endsWith("/")
       ? "https://trycap.dev/llms.txt"
-      : canonical.replace(/\.html$/, ".md");
+      : `${canonical}.md`;
     const head = [
       ...(pageData.markdown || baseRel === "index.md"
         ? [["link", { rel: "alternate", type: "text/markdown", href: markdownHref }]]
@@ -1021,15 +1021,13 @@ export default {
       ["meta", { name: "twitter:title", content: title }],
       ["meta", { name: "twitter:description", content: description }],
     ];
-    const toUrl = (rel) =>
-      `https://trycap.dev/${rel}`.replace(/index\.md$/, "").replace(/\.md$/, ".html");
     head.push(
-      ["link", { rel: "alternate", hreflang: "en", href: toUrl(baseRel) }],
+      ["link", { rel: "alternate", hreflang: "en", href: pageUrl(baseRel) }],
       ...LOCALES.filter((loc) => isTranslated(loc, baseRel)).map((loc) => [
         "link",
-        { rel: "alternate", hreflang: LOCALE_INFO[loc].hreflang, href: toUrl(`${loc}/${baseRel}`) },
+        { rel: "alternate", hreflang: LOCALE_INFO[loc].hreflang, href: pageUrl(`${loc}/${baseRel}`) },
       ]),
-      ["link", { rel: "alternate", hreflang: "x-default", href: toUrl(baseRel) }],
+      ["link", { rel: "alternate", hreflang: "x-default", href: pageUrl(baseRel) }],
     );
     const dates = gitDates(pageData.relativePath);
     const published = pageData.frontmatter.datePublished || dates?.published;
@@ -1044,7 +1042,7 @@ export default {
     if (baseRel === "index.md") {
       head.push(jsonLd(softwareApplication(loc)), jsonLd(ORGANIZATION), jsonLd(faqPage(loc)));
     } else if (baseRel === "about.md") {
-      const aboutUrl = `https://trycap.dev${LOCALE_INFO[loc].prefix}/about.html`;
+      const aboutUrl = `https://trycap.dev${LOCALE_INFO[loc].prefix}/about`;
       head.push(
         jsonLd(ORGANIZATION),
         jsonLd({
@@ -1097,12 +1095,12 @@ export default {
             numberOfItems: 7,
             itemListElement: [
               ["Cap", "https://trycap.dev/"],
-              ["Cloudflare Turnstile", "https://trycap.dev/guide/alternatives/turnstile.html"],
-              ["ALTCHA", "https://trycap.dev/guide/alternatives/altcha.html"],
-              ["FriendlyCaptcha", "https://trycap.dev/guide/alternatives/friendlycaptcha.html"],
-              ["SilentShield", "https://trycap.dev/guide/alternatives/silentshield.html"],
-              ["hCaptcha", "https://trycap.dev/guide/alternatives/hcaptcha.html"],
-              ["reCAPTCHA", "https://trycap.dev/guide/alternatives/recaptcha.html"],
+              ["Cloudflare Turnstile", "https://trycap.dev/guide/alternatives/turnstile"],
+              ["ALTCHA", "https://trycap.dev/guide/alternatives/altcha"],
+              ["FriendlyCaptcha", "https://trycap.dev/guide/alternatives/friendlycaptcha"],
+              ["SilentShield", "https://trycap.dev/guide/alternatives/silentshield"],
+              ["hCaptcha", "https://trycap.dev/guide/alternatives/hcaptcha"],
+              ["reCAPTCHA", "https://trycap.dev/guide/alternatives/recaptcha"],
             ].map(([name, url], i) => ({ "@type": "ListItem", position: i + 1, name, url })),
           }),
         );
@@ -1391,11 +1389,18 @@ export default {
         "guide/capd/installation.html",
         "guide/capd/migrate-v3-v4.html",
       ];
-      return items.filter(
-        (item) =>
-          !item.url.includes("/public/") &&
-          !excluded.some((path) => item.url.endsWith(path)),
-      );
+      const clean = (url) => url.replace(/\.html$/, "");
+      return items
+        .filter(
+          (item) =>
+            !item.url.includes("/public/") &&
+            !excluded.some((path) => item.url.endsWith(path)),
+        )
+        .map((item) => ({
+          ...item,
+          url: clean(item.url),
+          ...(item.links && { links: item.links.map((link) => ({ ...link, url: clean(link.url) })) }),
+        }));
     },
   },
 };
