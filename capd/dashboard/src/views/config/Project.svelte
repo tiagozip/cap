@@ -60,7 +60,7 @@ const mcpUrl = $derived(
   {#if supported}
     <Row
       label="Account protection"
-      tag="Experimental beta"
+      tag="Beta"
       help={accountsOn(siteKey) ? "" : "Catches account takeovers and fake signups"}
     >
       {#if accountsOn(siteKey)}

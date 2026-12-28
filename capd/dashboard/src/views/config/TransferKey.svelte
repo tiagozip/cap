@@ -53,7 +53,7 @@ async function transfer() {
 
 {#if targets.length}
   <Row label="Transfer key">
-    <Button size="sm" class="self-start @2xl/row:self-auto" onclick={start}>Transfer key</Button>
+    <Button size="sm" class="self-start @2xl/row:self-auto" aria-label="Transfer key" onclick={start}>Transfer</Button>
   </Row>
 {/if}
 

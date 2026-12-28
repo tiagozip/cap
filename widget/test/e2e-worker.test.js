@@ -11,9 +11,7 @@ if (!SHOULD_RUN_E2E) {
   test.skip("worker e2e skipped", () => {});
 } else {
   const { widgetMin, wasmBytes } = await import("./test-server.js");
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "worker-e2e-secret-32-bytes-padding-junk-!";
 
@@ -52,10 +50,7 @@ if (!SHOULD_RUN_E2E) {
             scope: "worker",
           });
           if (!result.success) {
-            return Response.json(
-              { success: false, error: result.reason },
-              { status: 403 },
-            );
+            return Response.json({ success: false, error: result.reason }, { status: 403 });
           }
           return Response.json({
             success: true,
@@ -112,12 +107,8 @@ if (!SHOULD_RUN_E2E) {
       await page.goto(`${baseUrl}/page/multi`, { waitUntil: "load" });
       await page.waitForFunction(
         () =>
-          document
-            .getElementById("a")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger") &&
-          document
-            .getElementById("b")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+          document.getElementById("a")?.shadowRoot?.querySelector?.(".captcha-trigger") &&
+          document.getElementById("b")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -132,12 +123,8 @@ if (!SHOULD_RUN_E2E) {
         null,
         { timeout: 60_000 },
       );
-      const aTok = await page.evaluate(
-        () => document.getElementById("aRes").textContent,
-      );
-      const bTok = await page.evaluate(
-        () => document.getElementById("bRes").textContent,
-      );
+      const aTok = await page.evaluate(() => document.getElementById("aRes").textContent);
+      const bTok = await page.evaluate(() => document.getElementById("bRes").textContent);
       expect(aTok).not.toBe(bTok);
       await page.close();
     }, 90_000);
@@ -146,10 +133,7 @@ if (!SHOULD_RUN_E2E) {
       const page = await browser.newPage();
       await page.goto(`${baseUrl}/page/customcount`, { waitUntil: "load" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );

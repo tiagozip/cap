@@ -683,7 +683,11 @@ describe.each(["duckdb", "clickhouse", "d1"])("bots on %s", (name) => {
         ["4", 1, 0, 0],
       ]);
       expect(r.guises.filter((g) => g.id === "5")).toHaveLength(2);
-      expect(r.days.filter((d) => d.id === "5")).toHaveLength(2);
+      const daily = r.days.filter((d) => d.id === "5");
+      expect(daily).toHaveLength(2);
+      expect(daily.reduce((a, d) => a + d.passed, 0)).toBe(
+        r.seen.find((s) => s.id === "5").passed,
+      );
       expect(r.seen.find((s) => s.id === "5").before).toBe(NOW - 40 * DAY);
       expect(r.seen.find((s) => s.id === "4").before).toBeNull();
       expect(r.seen.find((s) => s.id === "5")).toMatchObject({

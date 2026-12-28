@@ -8,12 +8,8 @@ try {
 if (process.env.SKIP_E2E || !chromium) {
   test.skip("lifecycle e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "lifecycle-e2e-secret-32-bytes-padding!!!!";
   let server;
@@ -51,13 +47,10 @@ if (process.env.SKIP_E2E || !chromium) {
       hostname: "127.0.0.1",
       fetch: async (req) => {
         const url = new URL(req.url);
-        if (url.pathname === "/cap/challenge")
-          challenges.push(url.searchParams.get("action"));
+        if (url.pathname === "/cap/challenge") challenges.push(url.searchParams.get("action"));
         if (url.pathname === "/floating.js")
           return new Response(
-            Bun.file(
-              new URL("../src/cap-floating.min.js", import.meta.url).pathname,
-            ),
+            Bun.file(new URL("../src/cap-floating.min.js", import.meta.url).pathname),
           );
         const res = await base(req);
         if (url.pathname === "/" && url.searchParams.has("csp"))
@@ -94,8 +87,7 @@ if (process.env.SKIP_E2E || !chromium) {
         inside,
         after,
         second,
-        label: cap.widget.shadowRoot
-          .querySelector(".label.active").textContent,
+        label: cap.widget.shadowRoot.querySelector(".label.active").textContent,
       };
     });
     expect(r.first).toBeTruthy();
@@ -171,9 +163,7 @@ if (process.env.SKIP_E2E || !chromium) {
       const box = document.createElement("div");
       document.body.append(box);
       box.append(widget);
-      const state = widget.shadowRoot
-        .querySelector(".captcha")
-        .getAttribute("data-state");
+      const state = widget.shadowRoot.querySelector(".captcha").getAttribute("data-state");
       await widget.solve();
       return { state, calls: window.calls };
     });
@@ -232,9 +222,7 @@ if (process.env.SKIP_E2E || !chromium) {
       const tokens = [];
       const [send, save] = document.querySelectorAll("button");
       for (const b of [send, save])
-        b.addEventListener("click", () =>
-          tokens.push(b.getAttribute("data-cap-token")),
-        );
+        b.addEventListener("click", () => tokens.push(b.getAttribute("data-cap-token")));
       const script = document.createElement("script");
       script.src = "/floating.js";
       await new Promise((done) => {
@@ -245,8 +233,7 @@ if (process.env.SKIP_E2E || !chromium) {
       for (const b of [send, send, save]) {
         const before = tokens.length;
         b.click();
-        for (let i = 0; i < 30 && tokens.length === before; i++)
-          await wait(100);
+        for (let i = 0; i < 30 && tokens.length === before; i++) await wait(100);
         await wait(400);
       }
       return { tokens };
@@ -267,9 +254,7 @@ if (process.env.SKIP_E2E || !chromium) {
       const widget = document.querySelector("#w");
       const button = document.querySelector("button");
       const fields = [];
-      button.addEventListener("click", () =>
-        fields.push(widget.querySelector("input").value),
-      );
+      button.addEventListener("click", () => fields.push(widget.querySelector("input").value));
       const script = document.createElement("script");
       script.src = "/floating.js";
       await new Promise((done) => {
@@ -304,12 +289,7 @@ if (process.env.SKIP_E2E || !chromium) {
   }, 20_000);
 
   for (const [name, answer, code, message] of [
-    [
-      "a rate limit",
-      { status: 429, json: { error: "Slow down" } },
-      "network_error",
-      "Slow down",
-    ],
+    ["a rate limit", { status: 429, json: { error: "Slow down" } }, "network_error", "Slow down"],
     [
       "a page instead of JSON",
       { status: 200, body: "<h1>hi</h1>" },
@@ -332,9 +312,7 @@ if (process.env.SKIP_E2E || !chromium) {
         window.seen = [];
         document
           .querySelector("#w")
-          .addEventListener("error", (e) =>
-            window.seen.push([e.detail.code, e.detail.message]),
-          );
+          .addEventListener("error", (e) => window.seen.push([e.detail.code, e.detail.message]));
       });
       await page.mouse.move(200, 200);
       await page.mouse.move(220, 220);
@@ -355,22 +333,13 @@ if (process.env.SKIP_E2E || !chromium) {
 
   for (const [name, css] of [
     ["a body margin", "body{margin:40px}"],
-    [
-      "a positioned body with a border",
-      "body{margin:40px;position:relative;border:10px solid}",
-    ],
-    [
-      "a scrolled page",
-      "body{margin:40px;height:3000px}button{margin-top:900px}",
-    ],
+    ["a positioned body with a border", "body{margin:40px;position:relative;border:10px solid}"],
+    ["a scrolled page", "body{margin:40px;height:3000px}button{margin-top:900px}"],
   ])
     test(`the floating widget sits next to its button with ${name}`, async () => {
       const page = await open();
       const r = await page.evaluate(async (style) => {
-        document.head.insertAdjacentHTML(
-          "beforeend",
-          `<style>${style}</style>`,
-        );
+        document.head.insertAdjacentHTML("beforeend", `<style>${style}</style>`);
         document.body.insertAdjacentHTML(
           "beforeend",
           `<cap-widget id="w" data-cap-api-endpoint="/cap/"></cap-widget>

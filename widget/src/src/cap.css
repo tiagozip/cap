@@ -25,10 +25,7 @@
     --_t-track: light-dark(#ececef, #2f2f35);
     --_t-link: light-dark(#0b5cad, #7db3ff);
     --_t-focus: light-dark(#0066cc, #5aa2ff);
-    --_t-inner-hi: light-dark(
-      rgba(255, 255, 255, 0.9),
-      rgba(255, 255, 255, 0.06)
-    );
+    --_t-inner-hi: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.06));
     --_t-inner-lo: light-dark(rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.35));
     --_t-inner-press: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.45));
   }
@@ -319,8 +316,7 @@
 
 .captcha[data-state="verifying"] .label.active {
   color: transparent;
-  background:
-    linear-gradient(
+  background: linear-gradient(
       90deg,
       var(--_text) 35%,
       color-mix(in oklab, var(--_text) 38%, transparent) 50%,
@@ -571,8 +567,7 @@
 }
 
 .captcha.custom-done[data-state="done"] .checkbox,
-.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot)
-  .checkbox {
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot) .checkbox {
   border-radius: var(--cap-checkbox-border-radius, 7px);
   background-size: cover;
 }
@@ -581,16 +576,14 @@
   background-image: var(--cap-checkmark);
 }
 
-.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot)
-  .checkbox {
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot) .checkbox {
   background-image: var(--cap-error-cross);
 }
 
 .captcha.custom-done[data-state="done"] .mark,
 .captcha.custom-done[data-state="done"] .progress-ring,
 .captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot) .mark,
-.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot)
-  .progress-ring {
+.captcha.custom-error[data-state="error"]:not(.again, .has-troubleshoot) .progress-ring {
   display: none;
 }
 
@@ -635,10 +628,7 @@
   border-color: var(--cap-invalid-border-color, var(--_link));
   box-shadow: 0 0 0 3px var(--cap-invalid-ring-color, rgba(11, 92, 173, 0.22));
   box-shadow: 0 0 0 3px
-    var(
-      --cap-invalid-ring-color,
-      color-mix(in oklab, var(--_link) 22%, transparent)
-    );
+    var(--cap-invalid-ring-color, color-mix(in oklab, var(--_link) 22%, transparent));
 }
 
 .cap-tip {
@@ -756,11 +746,9 @@
   height: 12px;
   translate: 0 -0.5px;
   background: currentColor;
-  -webkit-mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5V8M9.5 2.5l-7 7'/%3E%3C/svg%3E")
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5V8M9.5 2.5l-7 7'/%3E%3C/svg%3E")
     center / contain no-repeat;
-  mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5V8M9.5 2.5l-7 7'/%3E%3C/svg%3E")
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5V8M9.5 2.5l-7 7'/%3E%3C/svg%3E")
     center / contain no-repeat;
   transition: translate 150ms ease-out;
 }

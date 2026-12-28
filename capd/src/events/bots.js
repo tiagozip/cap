@@ -152,9 +152,14 @@ export async function listBots(siteKey, { range, from, to } = {}) {
   const seenOf = grouped(seen);
   const bots = totals.map(({ id, ...row }) => {
     const history = Array(HISTORY_DAYS).fill(0);
-    for (const { day, n } of daysOf.get(id) ?? []) {
+    const passedHistory = Array(HISTORY_DAYS).fill(0);
+    const blockedHistory = Array(HISTORY_DAYS).fill(0);
+    for (const { day, n, passed, blocked } of daysOf.get(id) ?? []) {
       const at = Math.round((day - historyFrom) / DAY);
-      if (at >= 0 && at < HISTORY_DAYS) history[at] = n;
+      if (at < 0 || at >= HISTORY_DAYS) continue;
+      history[at] = n;
+      passedHistory[at] = passed;
+      blockedHistory[at] = blocked;
     }
     const past = seenOf.get(id)?.[0];
     const before = past?.before ?? null;
@@ -172,6 +177,8 @@ export async function listBots(siteKey, { range, from, to } = {}) {
       guises: guisesOf.get(id) ?? [],
       networks: (networksOf.get(id) ?? []).slice(0, 5),
       history,
+      passedHistory,
+      blockedHistory,
       block,
       setting: block ? null : stopsBot(config, marks),
     };

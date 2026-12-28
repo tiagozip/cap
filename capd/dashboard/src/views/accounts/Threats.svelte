@@ -24,7 +24,6 @@ let {
   range,
   rangeLong,
   eventsHref,
-  waiting = null,
   children,
 } = $props();
 
@@ -266,20 +265,10 @@ const findings = $derived([
       ]
     : []),
   ...signupFinding,
-  ...(waiting
-    ? [
-        {
-          id: "review",
-          text: `${plural(waiting, "user")} to review`,
-          href: pageHref(`/keys/${siteKey}/review`),
-        },
-      ]
-    : []),
 ]);
 
 const ready = $derived(
   !!(stuffing && takeover && fake) &&
-    waiting != null &&
     (!flagged || traced === range) &&
     (!signedUp || grouped === range) &&
     (!blockedAt || !!counted || listed === range),

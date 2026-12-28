@@ -1263,7 +1263,7 @@ export function createQueries(store) {
       const rows = await run((ps) => {
         const fields = "ip, country, asn, asn_org, browser, os";
         const marked = (from) =>
-          `SELECT mask, ${fields}, 1 AS tries, CASE WHEN outcome = 'pass' THEN 1 ELSE 0 END AS wins, ts AS since, ts AS until
+          `SELECT mask, ${fields}, 1 AS tries, CASE WHEN outcome = 'pass' THEN 1 ELSE 0 END AS wins, CASE WHEN outcome = 'block' THEN 1 ELSE 0 END AS stops, ts AS since, ts AS until
           FROM ${markedEvents(ps, { siteKey, from, to }, `${fields}, outcome, ts`)} WHERE mask != 0`;
         const since = (from) =>
           `(${d.once ? `SELECT * FROM marked WHERE since >= ${ps.add(from, "Int64")}` : marked(from)}) AS tried`;
@@ -1274,26 +1274,26 @@ export function createQueries(store) {
           .bucket(ps.add(86_400_000, "Int64"))
           .replace("ts", "since");
         return `${once}SELECT * FROM (
-          SELECT * FROM (SELECT 'totals' AS part, mask, 0 AS num, '' AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed,
+          SELECT * FROM (SELECT 'totals' AS part, mask, 0 AS num, '' AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed, 0 AS blocked,
             count(DISTINCT CASE WHEN ip != '' THEN ip END) AS ips,
             count(DISTINCT CASE WHEN country != '' THEN country END) AS countries,
             count(DISTINCT CASE WHEN asn != 0 THEN asn END) AS networks,
             min(since) AS first, max(until) AS last
           FROM ${since(ctx.from)} GROUP BY mask ORDER BY n DESC, mask LIMIT 200) AS totals
           UNION ALL
-          SELECT * FROM (SELECT 'networks' AS part, mask, asn AS num, max(asn_org) AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed,
+          SELECT * FROM (SELECT 'networks' AS part, mask, asn AS num, max(asn_org) AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed, 0 AS blocked,
             0 AS ips, 0 AS countries, 0 AS networks, 0 AS first, 0 AS last
           FROM ${since(ctx.from)} WHERE asn != 0 GROUP BY mask, asn ORDER BY n DESC, mask, asn LIMIT 1000) AS homes
           UNION ALL
-          SELECT * FROM (SELECT 'guises' AS part, mask, 0 AS num, browser AS a, os AS b, sum(tries) AS n, 0 AS passed,
+          SELECT * FROM (SELECT 'guises' AS part, mask, 0 AS num, browser AS a, os AS b, sum(tries) AS n, 0 AS passed, 0 AS blocked,
             0 AS ips, 0 AS countries, 0 AS networks, 0 AS first, 0 AS last
           FROM ${since(ctx.from)} GROUP BY mask, browser, os ORDER BY n DESC, mask, browser, os LIMIT 1000) AS guises
           UNION ALL
-          SELECT * FROM (SELECT 'days' AS part, mask, ${day} AS num, '' AS a, '' AS b, sum(tries) AS n, 0 AS passed,
+          SELECT * FROM (SELECT 'days' AS part, mask, ${day} AS num, '' AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed, sum(stops) AS blocked,
             0 AS ips, 0 AS countries, 0 AS networks, 0 AS first, 0 AS last
           FROM ${since(historyFrom)} GROUP BY mask, num ORDER BY num DESC, mask LIMIT 10000) AS days
           UNION ALL
-          SELECT 'seen' AS part, mask, 0 AS num, '' AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed,
+          SELECT 'seen' AS part, mask, 0 AS num, '' AS a, '' AS b, sum(tries) AS n, sum(wins) AS passed, 0 AS blocked,
             0 AS ips, 0 AS countries, 0 AS networks, min(since) AS first,
             coalesce(max(CASE WHEN since < ${ps.add(ctx.from, "Int64")} THEN until END), 0) AS last
           FROM ${since(historyFrom)} GROUP BY mask
@@ -1328,6 +1328,8 @@ export function createQueries(store) {
         days: telling(part("days"), (r) => ({
           day: Number(r.num),
           n: Number(r.n),
+          passed: Number(r.passed),
+          blocked: Number(r.blocked),
         })),
         seen: telling(part("seen"), (r) => ({
           n: Number(r.n),

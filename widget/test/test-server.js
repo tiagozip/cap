@@ -4,20 +4,9 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const widgetMin = fs.readFileSync(
-  path.join(__dirname, "..", "src", "cap.min.js"),
-  "utf-8",
-);
+export const widgetMin = fs.readFileSync(path.join(__dirname, "..", "src", "cap.min.js"), "utf-8");
 export const wasmBytes = fs.readFileSync(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "wasm",
-    "src",
-    "browser",
-    "cap_wasm_bg.wasm",
-  ),
+  path.join(__dirname, "..", "..", "wasm", "src", "browser", "cap_wasm_bg.wasm"),
 );
 
 export function makeBaseHandler({ onChallenge, onRedeem, html }) {

@@ -10,9 +10,7 @@ if (process.env.SKIP_E2E || !chromium) {
   test.skip("isolate e2e skipped", () => {});
 } else {
   const { makeBaseHandler } = await import("./test-server.js");
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "isolate-e2e-secret-32-bytes-padding-abc!";
   const NONCE = "aXNvbGF0ZW5vbmNl";
@@ -24,10 +22,7 @@ if (process.env.SKIP_E2E || !chromium) {
   let browser;
   let baseUrl;
 
-  const page = ({
-    isolate,
-    endpoint,
-  }) => `<!doctype html><html><head><title>victim</title>
+  const page = ({ isolate, endpoint }) => `<!doctype html><html><head><title>victim</title>
 <script nonce="${NONCE}">window.CAP_CUSTOM_WASM_URL = "/cap_wasm_bg.wasm";window.CAP_SCRIPT_NONCE = "${NONCE}";${isolate ? "window.CAP_ISOLATE = true;" : ""}</script>
 </head><body>
 <cap-widget id="cap" data-cap-api-endpoint="${endpoint}"></cap-widget>
@@ -87,9 +82,7 @@ w.addEventListener("error", (e) => { document.getElementById("code").textContent
             challengeDifficulty: 1,
             instrumentation: { obfuscationLevel: 1 },
           });
-          c.instrumentation = deflateRawSync(Buffer.from(EVIL)).toString(
-            "base64",
-          );
+          c.instrumentation = deflateRawSync(Buffer.from(EVIL)).toString("base64");
           return Response.json(c);
         }
         return base(req);
@@ -108,9 +101,7 @@ w.addEventListener("error", (e) => { document.getElementById("code").textContent
     const p = await browser.newPage();
     await p.goto(`${baseUrl}${path}`);
     await p.waitForFunction(() =>
-      document
-        .getElementById("cap")
-        ?.shadowRoot?.querySelector(".captcha-trigger"),
+      document.getElementById("cap")?.shadowRoot?.querySelector(".captcha-trigger"),
     );
     return p;
   };
@@ -145,9 +136,7 @@ w.addEventListener("error", (e) => { document.getElementById("code").textContent
             const look = () => {
               const f =
                 document.querySelector("iframe[sandbox]") ||
-                document
-                  .getElementById("cap")
-                  .shadowRoot.querySelector("iframe[sandbox]");
+                document.getElementById("cap").shadowRoot.querySelector("iframe[sandbox]");
               if (f) return resolve(f.getAttribute("sandbox"));
               requestAnimationFrame(look);
             };
@@ -164,8 +153,7 @@ w.addEventListener("error", (e) => { document.getElementById("code").textContent
       await until(
         p,
         () =>
-          document.getElementById("ok").textContent ||
-          document.getElementById("code").textContent,
+          document.getElementById("ok").textContent || document.getElementById("code").textContent,
         15_000,
       );
       expect(await p.textContent("#code")).toBe("");
@@ -198,8 +186,7 @@ w.addEventListener("error", (e) => { document.getElementById("code").textContent
       await until(
         p,
         () =>
-          document.getElementById("ok").textContent ||
-          document.getElementById("code").textContent,
+          document.getElementById("ok").textContent || document.getElementById("code").textContent,
         15_000,
       );
       expect(await p.textContent("#ok")).toBe("");

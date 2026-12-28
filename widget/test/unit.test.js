@@ -6,10 +6,7 @@ import { prng } from "../../core/src/prng.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const widgetSource = fs.readFileSync(
-  path.join(__dirname, "..", "src", "src", "cap.js"),
-  "utf-8",
-);
+const widgetSource = fs.readFileSync(path.join(__dirname, "..", "src", "src", "cap.js"), "utf-8");
 
 describe("widget source structure", () => {
   test("has prng function", () => {
@@ -21,9 +18,7 @@ describe("widget source structure", () => {
   });
 
   test("keeps no detection logic of its own", () => {
-    expect(widgetSource).not.toMatch(
-      /cap:observe|data-ag|bhState|\bbh\.(bind|report)/,
-    );
+    expect(widgetSource).not.toMatch(/cap:observe|data-ag|bhState|\bbh\.(bind|report)/);
     expect(widgetSource).toContain("cap:finalize");
   });
 
@@ -40,9 +35,7 @@ describe("widget source structure", () => {
   });
 
   test("data-cap-hidden-field-name default is 'cap-token'", () => {
-    expect(widgetSource).toMatch(
-      /getAttribute\("data-cap-hidden-field-name"\) \|\| "cap-token"/,
-    );
+    expect(widgetSource).toMatch(/getAttribute\("data-cap-hidden-field-name"\) \|\| "cap-token"/);
   });
 
   test("registers Cap as a custom element", () => {
@@ -73,8 +66,7 @@ describe("widget prng matches capjs-core prng", () => {
       let hash = 2166136261;
       for (let i = 0; i < str.length; i++) {
         hash ^= str.charCodeAt(i);
-        hash +=
-          (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+        hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
       }
       return hash >>> 0;
     }
@@ -98,14 +90,7 @@ describe("widget prng matches capjs-core prng", () => {
   }
 
   test("matches over many seed/length combos", () => {
-    const seeds = [
-      "abc",
-      "deadbeef",
-      "tokensampleX1",
-      "tokensampleX1d",
-      `${"f".repeat(50)}1`,
-      "0",
-    ];
+    const seeds = ["abc", "deadbeef", "tokensampleX1", "tokensampleX1d", `${"f".repeat(50)}1`, "0"];
     for (const seed of seeds) {
       for (const len of [1, 4, 8, 16, 32, 64, 128]) {
         expect(widgetPrng(seed, len)).toBe(prng(seed, len));
@@ -131,17 +116,13 @@ describe("worker script structure", () => {
 
 describe("regression: shadow root re-attach guard (#243-ish)", () => {
   test("connectedCallback checks if shadowRoot already exists", () => {
-    expect(widgetSource).toMatch(
-      /if \(!this\.shadowRoot\) \{[\s\S]*?attachShadow/,
-    );
+    expect(widgetSource).toMatch(/if \(!this\.shadowRoot\) \{[\s\S]*?attachShadow/);
   });
 });
 
 describe("regression: token sometimes not returned (widget@0.1.40)", () => {
   test("setToken writes the token into the hidden input", () => {
-    expect(widgetSource).toMatch(
-      /#setToken\(value\)\s*\{[\s\S]*?this\.#field\.value = value/,
-    );
+    expect(widgetSource).toMatch(/#setToken\(value\)\s*\{[\s\S]*?this\.#field\.value = value/);
   });
 
   test("hidden input is set before solve event is dispatched", () => {

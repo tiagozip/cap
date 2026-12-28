@@ -13,13 +13,10 @@ let lastBody;
 let lastResult;
 const secret = "interaction-browser-test-secret-32bytes";
 const counts = (body) => {
-  const p = JSON.parse(
-    Buffer.from(body.token.split(".")[1], "base64url").toString(),
-  );
+  const p = JSON.parse(Buffer.from(body.token.split(".")[1], "base64url").toString());
   const ly = decryptGcm(p.ei, secret)?.binding?.ly;
   const d = body.instr.d;
-  return (ly ? closeLayout(ly, JSON.parse(openLayout(ly, d))) : JSON.parse(d))
-    .ia;
+  return (ly ? closeLayout(ly, JSON.parse(openLayout(ly, d))) : JSON.parse(d)).ia;
 };
 
 beforeAll(async () => {
@@ -70,14 +67,10 @@ describe("passive interaction observation", () => {
         for (let i = 0; i < 4; i++) {
           document
             .getElementById("action")
-            .dispatchEvent(
-              new MouseEvent("click", { bubbles: true, detail: 1 }),
-            );
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
           document
             .getElementById("text")
-            .dispatchEvent(
-              new KeyboardEvent("keydown", { bubbles: true, key: "x" }),
-            );
+            .dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "x" }));
         }
         document.getElementById("cap").solve();
       });
@@ -107,14 +100,10 @@ describe("passive interaction observation", () => {
         const events = [];
         for (let i = 0; i < 4; i++) {
           events.push(
-            input.dispatchEvent(
-              new ClipboardEvent("paste", { bubbles: true, cancelable: true }),
-            ),
+            input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true })),
           );
           events.push(
-            input.dispatchEvent(
-              new ClipboardEvent("copy", { bubbles: true, cancelable: true }),
-            ),
+            input.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true })),
           );
           input.value = "autofilled";
           events.push(
@@ -127,14 +116,10 @@ describe("passive interaction observation", () => {
           );
           document
             .getElementById("password")
-            .dispatchEvent(
-              new KeyboardEvent("keydown", { bubbles: true, key: "x" }),
-            );
+            .dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "x" }));
           document
             .getElementById("otp")
-            .dispatchEvent(
-              new KeyboardEvent("keydown", { bubbles: true, key: "1" }),
-            );
+            .dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "1" }));
         }
         return events.every(Boolean);
       });
@@ -147,9 +132,7 @@ describe("passive interaction observation", () => {
       expect(counts(lastBody)).toEqual([0, 0]);
       expect(lastBody.instr.d).not.toContain("hello");
       expect(lastBody.instr.d).not.toContain("autofilled");
-      expect(
-        lastResult.riskFlags.filter((flag) => flag.startsWith("interaction_")),
-      ).toEqual([]);
+      expect(lastResult.riskFlags.filter((flag) => flag.startsWith("interaction_"))).toEqual([]);
     } finally {
       await page.close();
     }
@@ -166,9 +149,7 @@ describe("passive interaction observation", () => {
         const text = document.getElementById("text");
         action.click();
         action.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        action.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, detail: 1, ctrlKey: true }),
-        );
+        action.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, ctrlKey: true }));
         action.dispatchEvent(
           new PointerEvent("click", {
             bubbles: true,
@@ -189,9 +170,7 @@ describe("passive interaction observation", () => {
           { key: "v", ctrlKey: true },
           { key: "Enter" },
         ]) {
-          text.dispatchEvent(
-            new KeyboardEvent("keydown", { bubbles: true, ...init }),
-          );
+          text.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
         }
         document.getElementById("cap").solve();
       });
@@ -248,16 +227,12 @@ test("interaction blocking rejects repeated synthetic key events", async () => {
   try {
     await page.goto(`http://127.0.0.1:${server.port}`);
     await page.waitForFunction(() => window.observing);
-    const redeemed = page.waitForResponse((response) =>
-      response.url().endsWith("/cap/redeem"),
-    );
+    const redeemed = page.waitForResponse((response) => response.url().endsWith("/cap/redeem"));
     await page.evaluate(() => {
       for (let i = 0; i < 3; i++)
         document
           .getElementById("text")
-          .dispatchEvent(
-            new KeyboardEvent("keydown", { bubbles: true, key: "x" }),
-          );
+          .dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "x" }));
       document
         .getElementById("cap")
         .solve()

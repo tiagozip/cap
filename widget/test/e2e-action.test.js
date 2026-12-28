@@ -8,12 +8,8 @@ try {
 if (process.env.SKIP_E2E || !chromium) {
   test.skip("action e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "action-e2e-secret-32-bytes-padding!!!!";
   const actions = [];
@@ -30,8 +26,7 @@ if (process.env.SKIP_E2E || !chromium) {
         challengeSize: 16,
         challengeDifficulty: 1,
       }),
-    onRedeem: async (body) =>
-      Response.json(await validateChallenge(SECRET, body)),
+    onRedeem: async (body) => Response.json(await validateChallenge(SECRET, body)),
   });
 
   beforeAll(async () => {
@@ -40,8 +35,7 @@ if (process.env.SKIP_E2E || !chromium) {
       hostname: "127.0.0.1",
       fetch: (req) => {
         const url = new URL(req.url);
-        if (url.pathname === "/cap/challenge")
-          actions.push(url.searchParams.get("action"));
+        if (url.pathname === "/cap/challenge") actions.push(url.searchParams.get("action"));
         return base(req);
       },
     });
@@ -141,9 +135,7 @@ if (process.env.SKIP_E2E || !chromium) {
       await Bun.sleep(200);
       expect(actions).toEqual(["login"]);
       const token = await page.evaluate(
-        async () =>
-          (await document.getElementById("cap").solve({ action: "signup" }))
-            .token,
+        async () => (await document.getElementById("cap").solve({ action: "signup" })).token,
       );
       expect(token).toBeTruthy();
       expect(actions).toEqual(["login", "signup"]);

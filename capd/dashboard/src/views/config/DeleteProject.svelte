@@ -73,7 +73,7 @@ async function remove() {
 
 <Group id="cfgProjectDanger" title="Danger zone">
   <Row label="Delete project">
-    <Button size="sm" class="self-start text-destructive @2xl/row:self-auto" onpointerenter={count} onfocus={count} onclick={start}>Delete project</Button>
+    <Button size="sm" class="self-start text-destructive @2xl/row:self-auto" onpointerenter={count} onfocus={count} aria-label="Delete project" onclick={start}>Delete</Button>
   </Row>
 </Group>
 

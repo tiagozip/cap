@@ -8,12 +8,8 @@ try {
 if (process.env.SKIP_E2E || !chromium) {
   test.skip("account e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "account-e2e-secret-32-bytes-padding!!!";
   const used = new Set();
@@ -58,8 +54,7 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
         );
       }
       const result = await validateChallenge(SECRET, body, { consumeNonce });
-      if (!result.success)
-        return Response.json({ success: false }, { status: 403 });
+      if (!result.success) return Response.json({ success: false }, { status: 403 });
       return Response.json({
         success: true,
         token: `site:${crypto.randomUUID().slice(0, 8)}:secret`,

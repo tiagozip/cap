@@ -1530,7 +1530,7 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
     const blocker = blockers.find((b) => b.id === id);
     const since = blocker && times.get(id);
     const seen = compile(plan.model, [{ field: "bot", value: id }]);
-    const mine = (ev) => ev.outcome === "block" && ev.rule === blocker?.rule;
+    const mine = (ev) => blocker && ev.outcome === "block";
     const lets = (ev) => ev.outcome === "pass";
     const sum = (v, test) =>
       Math.round(
@@ -1540,15 +1540,23 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
         ),
       );
     const any = () => true;
-    const history = Array.from({ length: HISTORY_DAYS }, (_, i) =>
-      Math.round(
-        parts.reduce(
-          (a, { tp, x }) =>
-            a + daily[i * plan.model.classes.length + tp.t.p] * x,
-          0,
+    const perDay = (test) =>
+      Array.from({ length: HISTORY_DAYS }, (_, i) =>
+        Math.round(
+          parts.reduce(
+            (a, { tp, ev, x }) =>
+              a +
+              (test(ev)
+                ? daily[i * plan.model.classes.length + tp.t.p] * x
+                : 0),
+            0,
+          ),
         ),
-      ),
-    );
+      );
+    const history = perDay(any);
+    const beforeRule = (i) => since && historyFrom + (i + 1) * DAY <= since;
+    const stopsByRule = perDay(mine);
+    const open = since > from ? load(from, Math.min(since, to)) : null;
     const guises = new Map();
     const networks = new Map();
     const countries = new Set();
@@ -1558,7 +1566,7 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
     for (const { tp, ev, x } of parts) {
       const c = tp.cohort;
       const w = vol[tp.t.p] * x;
-      const through = lets(ev) ? w : 0;
+      const through = lets(ev) ? w : open && mine(ev) ? open[tp.t.p] * x : 0;
       n += w;
       passed += through;
       countries.add(c.country);
@@ -1592,9 +1600,12 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
     const nets = whole([...networks.values()]);
     const last = edge(seen, from, now, true) ?? now;
     const window = blocker && blockWindow(since, historyFrom, now);
-    const side = (a, b) => {
+    const side = (a, b, unruled) => {
       const v = load(a, b);
-      return { n: sum(v, any), passed: sum(v, lets) };
+      return {
+        n: sum(v, any),
+        passed: sum(v, (ev) => lets(ev) || (unruled && mine(ev))),
+      };
     };
     return {
       id,
@@ -1618,6 +1629,12 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
       guises: whole([...guises.values()]).slice(0, 5),
       networks: nets.slice(0, 5),
       history,
+      passedHistory: perDay(lets).map((n, i) =>
+        beforeRule(i) ? n + stopsByRule[i] : n,
+      ),
+      blockedHistory: perDay((ev) => ev.outcome === "block").map((n, i) =>
+        beforeRule(i) ? n - stopsByRule[i] : n,
+      ),
       block: blocker
         ? {
             ...blocker.info,
@@ -1628,7 +1645,7 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
             compare: window.days
               ? {
                   days: window.days,
-                  before: side(since - window.days * DAY, since),
+                  before: side(since - window.days * DAY, since, true),
                   after: side(since, since + window.days * DAY),
                 }
               : null,

@@ -493,7 +493,7 @@ const listHref = ({ value, reported }) => {
       </p>
     {/if}
 
-    <Threats login={insights.login} signup={insights.signup} {risk} error={Object.values(insightErrors)[0] ?? overviewError} onretry={retry} {siteKey} range={insightRange} rangeLong={rangeInfo.long} {eventsHref} {waiting}>
+    <Threats login={insights.login} signup={insights.signup} {risk} error={Object.values(insightErrors)[0] ?? overviewError} onretry={retry} {siteKey} range={insightRange} rangeLong={rangeInfo.long} {eventsHref}>
       <div class="flex h-full min-w-0 flex-col gap-5">
         <div class="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
           {#if insight}

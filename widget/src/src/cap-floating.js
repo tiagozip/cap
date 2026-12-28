@@ -7,10 +7,8 @@
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   const showWidget = (element, capWidget) => {
-    const offset =
-      parseInt(element.getAttribute("data-cap-floating-offset"), 10) || 8;
-    const position =
-      element.getAttribute("data-cap-floating-position") || "top";
+    const offset = parseInt(element.getAttribute("data-cap-floating-offset"), 10) || 8;
+    const position = element.getAttribute("data-cap-floating-position") || "top";
 
     Object.assign(capWidget.style, {
       display: "block",
@@ -21,9 +19,7 @@
       marginTop: "-4px",
       boxShadow: "rgba(0, 0, 0, 0.05) 0px 6px 24px 0px",
       borderRadius: "14px",
-      transition: reducedMotion()
-        ? "none"
-        : "opacity 0.15s, margin-top 0.2s, transform 0.2s",
+      transition: reducedMotion() ? "none" : "opacity 0.15s, margin-top 0.2s, transform 0.2s",
     });
 
     setTimeout(() => {
@@ -39,8 +35,7 @@
     const containerRect = origin.getBoundingClientRect();
     origin.remove();
 
-    const centeredLeft =
-      triggerRect.left + (triggerRect.width - capWidget.offsetWidth) / 2;
+    const centeredLeft = triggerRect.left + (triggerRect.width - capWidget.offsetWidth) / 2;
     const clampedLeft = Math.max(
       2,
       Math.min(centeredLeft, window.innerWidth - capWidget.offsetWidth),
@@ -53,10 +48,7 @@
       capWidget.style.top = `${clampedTop - containerRect.top}px`;
     } else {
       const idealTop = triggerRect.bottom + offset;
-      const clampedTop = Math.min(
-        idealTop,
-        window.innerHeight - capWidget.offsetHeight,
-      );
+      const clampedTop = Math.min(idealTop, window.innerHeight - capWidget.offsetHeight);
       capWidget.style.top = `${clampedTop - containerRect.top}px`;
     }
 
@@ -65,8 +57,7 @@
 
   const hideWidget = (element, capWidget) => {
     setTimeout(() => {
-      if (document.activeElement === capWidget)
-        element.focus({ preventScroll: true });
+      if (document.activeElement === capWidget) element.focus({ preventScroll: true });
       capWidget.style.transform = "scale(0.98)";
       capWidget.style.opacity = "0";
       capWidget.style.marginTop = "-4px";
@@ -83,9 +74,7 @@
 
     const capWidget = document.querySelector(capWidgetSelector);
     if (!capWidget) {
-      throw new Error(
-        `[cap floating] "${capWidgetSelector}" doesn't exist or isn't a Cap widget`,
-      );
+      throw new Error(`[cap floating] "${capWidgetSelector}" doesn't exist or isn't a Cap widget`);
     }
 
     capWidget.style.display = "none";
@@ -103,11 +92,7 @@
         e.stopImmediatePropagation();
         e.preventDefault();
 
-        if (
-          !waiting &&
-          capWidget.token &&
-          spent.get(capWidget) === capWidget.token
-        )
+        if (!waiting && capWidget.token && spent.get(capWidget) === capWidget.token)
           capWidget.reset();
         const solving = showWidget(element, capWidget);
         if (waiting) {

@@ -8,12 +8,8 @@ try {
 if (process.env.SKIP_E2E || !chromium) {
   test.skip("speculative e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "speculative-e2e-secret-32-bytes-padding!";
   const used = new Set();
@@ -56,11 +52,7 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
               return true;
             },
           });
-          const failed = !result.success
-            ? result.reason
-            : reject
-              ? "blocked_by_rule"
-              : null;
+          const failed = !result.success ? result.reason : reject ? "blocked_by_rule" : null;
           redeems.push({ token: body.token, failed });
           if (failed) {
             return Response.json(
@@ -108,11 +100,9 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
           .solve()
           .catch(() => {}),
       );
-      await page.waitForFunction(
-        () => document.getElementById("err").textContent,
-        null,
-        { timeout: 10_000 },
-      );
+      await page.waitForFunction(() => document.getElementById("err").textContent, null, {
+        timeout: 10_000,
+      });
       expect(await page.textContent("#err")).toBe("Blocked by a site rule");
       expect(redeems.length).toBe(1);
     } finally {
@@ -134,13 +124,10 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
       });
       const before = challenges;
       await page.goto(baseUrl);
-      for (let i = 0; i < 6; i++)
-        await page.mouse.move(20 + i * 30, 20 + i * 10);
+      for (let i = 0; i < 6; i++) await page.mouse.move(20 + i * 30, 20 + i * 10);
       await Bun.sleep(1500);
       expect(challenges).toBe(before);
-      await page.evaluate(() =>
-        document.getElementById("step").removeAttribute("hidden"),
-      );
+      await page.evaluate(() => document.getElementById("step").removeAttribute("hidden"));
       for (let i = 0; i < 6; i++) {
         await page.mouse.move(200 - i * 30, 100 - i * 10);
         await Bun.sleep(80);
@@ -159,14 +146,11 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
     try {
       await page.goto(baseUrl);
       await page.evaluate(() => document.getElementById("cap").solve());
-      await page.waitForFunction(
-        () => document.getElementById("ok").textContent,
-        null,
-        { timeout: 10_000 },
-      );
+      await page.waitForFunction(() => document.getElementById("ok").textContent, null, {
+        timeout: 10_000,
+      });
       const before = challenges;
-      for (let i = 0; i < 6; i++)
-        await page.mouse.move(20 + i * 30, 20 + i * 10);
+      for (let i = 0; i < 6; i++) await page.mouse.move(20 + i * 30, 20 + i * 10);
       await page.keyboard.press("Shift");
       await Bun.sleep(2500);
       expect(challenges).toBe(before);
@@ -196,8 +180,7 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
       await page.evaluate(() => document.getElementById("cap").solve());
       await page.waitForFunction(
         () =>
-          document.getElementById("ok").textContent ||
-          document.getElementById("err").textContent,
+          document.getElementById("ok").textContent || document.getElementById("err").textContent,
         null,
         { timeout: 15_000 },
       );

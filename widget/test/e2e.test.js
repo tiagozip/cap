@@ -10,12 +10,8 @@ const SHOULD_RUN_E2E = !process.env.SKIP_E2E && chromium;
 if (!SHOULD_RUN_E2E) {
   test.skip("e2e tests skipped (set SKIP_E2E=0 and `bun add playwright`)", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "e2e-test-secret-32-bytes-padding-junk-1234";
 
@@ -82,9 +78,7 @@ if (!SHOULD_RUN_E2E) {
               {
                 success: false,
                 error: result.reason || "validation failed",
-                ...(result.instr_error
-                  ? { instr_error: true, reason: result.reason }
-                  : {}),
+                ...(result.instr_error ? { instr_error: true, reason: result.reason } : {}),
               },
               { status: 403 },
             );
@@ -112,16 +106,11 @@ if (!SHOULD_RUN_E2E) {
   describe("widget e2e", () => {
     test("renders the widget", async () => {
       await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
-      const exists = await page.evaluate(
-        () => !!document.getElementById("cap"),
-      );
+      const exists = await page.evaluate(() => !!document.getElementById("cap"));
       expect(exists).toBe(true);
 
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -136,10 +125,7 @@ if (!SHOULD_RUN_E2E) {
     test("clicking solve runs PoW and dispatches solve event", async () => {
       await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -152,9 +138,7 @@ if (!SHOULD_RUN_E2E) {
         { timeout: 60_000 },
       );
 
-      const token = await page.evaluate(
-        () => document.getElementById("solveResult").textContent,
-      );
+      const token = await page.evaluate(() => document.getElementById("solveResult").textContent);
       expect(token).toMatch(/^[a-z0-9]+:[a-f0-9]+$/);
 
       const hiddenValue = await page.evaluate(() => {
@@ -167,10 +151,7 @@ if (!SHOULD_RUN_E2E) {
     test("speculative solve completes after interaction", async () => {
       await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -189,10 +170,7 @@ if (!SHOULD_RUN_E2E) {
     test("widget exposes token via .token property after solve", async () => {
       await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -202,9 +180,7 @@ if (!SHOULD_RUN_E2E) {
         null,
         { timeout: 60_000 },
       );
-      const tokenViaProp = await page.evaluate(
-        () => document.getElementById("cap").token,
-      );
+      const tokenViaProp = await page.evaluate(() => document.getElementById("cap").token);
       expect(typeof tokenViaProp).toBe("string");
       expect(tokenViaProp.length).toBeGreaterThan(0);
     }, 90_000);

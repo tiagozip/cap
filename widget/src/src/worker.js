@@ -13,8 +13,7 @@
   let stopRequested = false;
   let restMs = 0;
   let solvedParts = new Set();
-  const yieldChannel =
-    typeof MessageChannel === "function" ? new MessageChannel() : null;
+  const yieldChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
   const macrotask = () =>
     new Promise((resolve) => {
       if (!yieldChannel) return setTimeout(resolve, 0);
@@ -39,8 +38,7 @@
       targetBytes[k] = parseInt(paddedTarget.substring(k * 2, k * 2 + 2), 16);
     }
 
-    const partialMask =
-      remainingBits > 0 ? (0xff << (8 - remainingBits)) & 0xff : 0;
+    const partialMask = remainingBits > 0 ? (0xff << (8 - remainingBits)) & 0xff : 0;
 
     while (true) {
       try {
@@ -62,10 +60,7 @@
           }
 
           if (matches && remainingBits > 0) {
-            if (
-              (hashBytes[fullBytes] & partialMask) !==
-              (targetBytes[fullBytes] & partialMask)
-            ) {
+            if ((hashBytes[fullBytes] & partialMask) !== (targetBytes[fullBytes] & partialMask)) {
               matches = false;
             }
           }
@@ -115,17 +110,14 @@
   };
 
   const SHA_K = new Uint32Array([
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
   ]);
 
   const sha256Into = (bytes, out) => {
@@ -155,10 +147,8 @@
       for (let i = 16; i < 64; i++) {
         const x = w[i - 15],
           y = w[i - 2];
-        const s0 =
-          ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
-        const s1 =
-          ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+        const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+        const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
         w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
       }
       let a = h0,
@@ -170,16 +160,10 @@
         g = h6,
         h = h7;
       for (let i = 0; i < 64; i++) {
-        const S1 =
-          ((e >>> 6) | (e << 26)) ^
-          ((e >>> 11) | (e << 21)) ^
-          ((e >>> 25) | (e << 7));
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
         const ch = (e & f) ^ (~e & g);
         const t1 = (h + S1 + ch + SHA_K[i] + w[i]) >>> 0;
-        const S0 =
-          ((a >>> 2) | (a << 30)) ^
-          ((a >>> 13) | (a << 19)) ^
-          ((a >>> 22) | (a << 10));
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
         const maj = (a & bb) ^ (a & c) ^ (bb & c);
         const t2 = (S0 + maj) >>> 0;
         h = g;
@@ -238,9 +222,7 @@
       memPtr: compiled ? w.hashwx_memory(ctx) : 0,
       low: new Uint8Array(w.memory.buffer, 0, HASHWX_PAD_BYTES).slice(),
       grindModule: compiled
-        ? new WebAssembly.Module(
-            Uint8Array.from(atob(HASHWX_GRIND), (ch) => ch.charCodeAt(0)),
-          )
+        ? new WebAssembly.Module(Uint8Array.from(atob(HASHWX_GRIND), (ch) => ch.charCodeAt(0)))
         : null,
     };
     return hashwxRuntime;
@@ -250,12 +232,7 @@
     const out = code.slice();
     let loads = 0;
     for (let i = 0; i < out.length - 3; i++) {
-      if (
-        out[i] !== 0xa7 ||
-        out[i + 1] !== 0x20 ||
-        out[i + 2] !== 1 ||
-        out[i + 3] !== 0x6a
-      )
+      if (out[i] !== 0xa7 || out[i + 1] !== 0x20 || out[i + 2] !== 1 || out[i + 3] !== 0x6a)
         continue;
       out.fill(1, i + 1, i + 4);
       loads++;
@@ -283,10 +260,9 @@
     const codePtr = w.hashwx_module(ctx);
     const code = mem.subarray(codePtr, codePtr + w.hashwx_module_size(ctx));
     const rebased = rebaseHashwxPad(code);
-    const { exec } = new WebAssembly.Instance(
-      new WebAssembly.Module(rebased ?? code.slice()),
-      { env: { memory: w.memory } },
-    ).exports;
+    const { exec } = new WebAssembly.Instance(new WebAssembly.Module(rebased ?? code.slice()), {
+      env: { memory: w.memory },
+    }).exports;
     const { g } = new WebAssembly.Instance(runtime.grindModule, {
       h: { b: w.hashwx_exec_begin, x: exec, f: w.hashwx_exec_final },
     }).exports;
@@ -330,8 +306,7 @@
     const search = async (runtime, part) => {
       const { c, d, n } = parts[part];
       const target = ((1n << 64n) - 1n) / BigInt(d);
-      for (let i = 0; i < 32; i++)
-        seedInput[i] = parseInt(c.slice(i * 2, i * 2 + 2), 16);
+      for (let i = 0; i < 32; i++) seedInput[i] = parseInt(c.slice(i * 2, i * 2 + 2), 16);
 
       for (let block = workerIndex; ; block += workerCount) {
         let rest = block;
@@ -385,14 +360,8 @@
     }
   };
 
-  if (
-    typeof WebAssembly !== "object" ||
-    typeof WebAssembly?.instantiate !== "function"
-  ) {
-    wlog(
-      "warn",
-      "WebAssembly unavailable, using JS fallback solver (significantly slower)",
-    );
+  if (typeof WebAssembly !== "object" || typeof WebAssembly?.instantiate !== "function") {
+    wlog("warn", "WebAssembly unavailable, using JS fallback solver (significantly slower)");
 
     self.onmessage = async ({ data }) => {
       if (data?.kind === "stop") {
@@ -421,10 +390,7 @@
       let cachedUint8ArrayMemory = null;
 
       const getMemory = () => {
-        if (
-          cachedUint8ArrayMemory === null ||
-          cachedUint8ArrayMemory.byteLength === 0
-        ) {
+        if (cachedUint8ArrayMemory === null || cachedUint8ArrayMemory.byteLength === 0) {
           cachedUint8ArrayMemory = new Uint8Array(wasm.memory.buffer);
         }
         return cachedUint8ArrayMemory;
@@ -486,22 +452,11 @@
       if (wasm.__wbindgen_start) wasm.__wbindgen_start();
 
       solve_pow_function = (salt, target) => {
-        const saltPtr = passStringToWasm(
-          salt,
-          wasm.__wbindgen_malloc,
-          wasm.__wbindgen_realloc,
-        );
+        const saltPtr = passStringToWasm(salt, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const saltLen = WASM_VECTOR_LEN;
-        const targetPtr = passStringToWasm(
-          target,
-          wasm.__wbindgen_malloc,
-          wasm.__wbindgen_realloc,
-        );
+        const targetPtr = passStringToWasm(target, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const targetLen = WASM_VECTOR_LEN;
-        return BigInt.asUintN(
-          64,
-          wasm.solve_pow(saltPtr, saltLen, targetPtr, targetLen),
-        );
+        return BigInt.asUintN(64, wasm.solve_pow(saltPtr, saltLen, targetPtr, targetLen));
       };
 
       return true;
@@ -534,10 +489,7 @@
       }
     }
     const { salt, target, wasmModule } = data;
-    if (
-      wasmModule instanceof WebAssembly.Module &&
-      solve_pow_function === null
-    ) {
+    if (wasmModule instanceof WebAssembly.Module && solve_pow_function === null) {
       const ok = initFromModule(wasmModule);
       if (!ok) {
         wlog("warn", "wasm init failed, falling back to JS solver");

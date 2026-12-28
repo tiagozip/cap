@@ -53,8 +53,7 @@
       const widget = document.querySelector("cap-widget");
 
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const getCredits = () =>
-        widget.shadowRoot && widget.shadowRoot.querySelector(".credits");
+      const getCredits = () => widget.shadowRoot && widget.shadowRoot.querySelector(".credits");
 
       const runTamperTests = async () => {
         await wait(200);
@@ -79,8 +78,7 @@
           "display:none",
           (c) => c.style.setProperty("display", "none", "important"),
           (c) => {
-            if (getComputedStyle(c).display === "none")
-              throw new Error("display still none");
+            if (getComputedStyle(c).display === "none") throw new Error("display still none");
           },
         );
 
@@ -88,8 +86,7 @@
           "opacity:0",
           (c) => c.style.setProperty("opacity", "0", "important"),
           (c) => {
-            if (parseFloat(getComputedStyle(c).opacity) < 0.1)
-              throw new Error("opacity still 0");
+            if (parseFloat(getComputedStyle(c).opacity) < 0.1) throw new Error("opacity still 0");
           },
         );
 
@@ -117,8 +114,7 @@
             c.setAttribute("href", "https://evil.example");
           },
           (c) => {
-            if (!c.textContent || !c.textContent.trim())
-              throw new Error("text empty");
+            if (!c.textContent || !c.textContent.trim()) throw new Error("text empty");
             if (c.getAttribute("href") !== "https://trycap.dev")
               throw new Error("href not restored");
           },

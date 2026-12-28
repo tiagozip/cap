@@ -78,21 +78,23 @@ async function remove() {
       size="sm"
       variant={app.key?.secretOutdated ? "danger" : "secondary"}
       class="self-start @2xl/row:self-auto {app.key?.secretOutdated ? '' : 'text-destructive'}"
+      aria-label="Reset secret key"
       onclick={openRotate}
     >
-      Reset secret key
+      Reset
     </Button>
   </Row>
   <Row label="Delete key">
     <Button
       size="sm"
       class="self-start text-destructive @2xl/row:self-auto"
+      aria-label="Delete key"
       onclick={() => {
         typed = "";
         deleting = true;
       }}
     >
-      Delete key
+      Delete
     </Button>
   </Row>
 </Group>

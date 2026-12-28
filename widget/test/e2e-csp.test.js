@@ -9,9 +9,7 @@ if (process.env.SKIP_E2E || !chromium) {
   test.skip("csp e2e skipped", () => {});
 } else {
   const { makeBaseHandler } = await import("./test-server.js");
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "csp-e2e-secret-32-bytes-padding-abcdef!";
   const NONCE = "c2NyaXB0bm9uY2U";
@@ -90,9 +88,7 @@ w.addEventListener("error", (e) => {
       p.on("console", (m) => logs.push(m.text()));
       await p.goto(`${baseUrl}${path}`);
       await p.waitForFunction(() =>
-        document
-          .getElementById("cap")
-          ?.shadowRoot?.querySelector(".captcha-trigger"),
+        document.getElementById("cap")?.shadowRoot?.querySelector(".captcha-trigger"),
       );
       const t0 = Date.now();
       const settled = await p.evaluate(() =>
@@ -106,8 +102,7 @@ w.addEventListener("error", (e) => {
       );
       await p.waitForFunction(
         () =>
-          document.getElementById("ok").textContent ||
-          document.getElementById("err").textContent,
+          document.getElementById("ok").textContent || document.getElementById("err").textContent,
         null,
         { timeout: 15_000 },
       );
@@ -118,9 +113,8 @@ w.addEventListener("error", (e) => {
         code: await p.textContent("#code"),
         label: await p.evaluate(
           () =>
-            document
-              .getElementById("cap")
-              .shadowRoot.querySelector(".label.active")?.textContent ?? "",
+            document.getElementById("cap").shadowRoot.querySelector(".label.active")?.textContent ??
+            "",
         ),
         logs,
         settled,

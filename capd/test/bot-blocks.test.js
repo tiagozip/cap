@@ -139,6 +139,10 @@ if (!redisAvailable) {
         disguise: { n: 3, passed: 3, shared: 4, first: now - 8 * DAY },
       });
       expect(bot.block.last).toBe(now - 0.1 * DAY);
+      const count = (days) => days.reduce((a, n) => a + n, 0);
+      expect(
+        [bot.history, bot.passedHistory, bot.blockedHistory].map(count),
+      ).toEqual([7, 3, 4]);
       expect(bots.find((b) => b.marks[0] === "stealth_patches").block).toBe(
         null,
       );

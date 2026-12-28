@@ -3,12 +3,7 @@ import fs from "node:fs/promises";
 import { transform } from "lightningcss";
 import { chromium } from "playwright";
 import { minify } from "terser";
-import {
-  keys,
-  shipped,
-  shippedKeys,
-  translations,
-} from "./src/src/i18n/translations.mjs";
+import { keys, shipped, shippedKeys, translations } from "./src/src/i18n/translations.mjs";
 
 const minifyCSS = (input) => {
   const { code } = transform({
@@ -50,9 +45,7 @@ console.time("build");
 
 const rawMain = await fs.readFile("./src/src/cap.js", "utf-8");
 const rawCSS = await fs.readFile("./src/src/cap.css", "utf-8");
-const minifiedWorker = await minifyJS(
-  await fs.readFile("./src/src/worker.js", "utf-8"),
-);
+const minifiedWorker = await minifyJS(await fs.readFile("./src/src/worker.js", "utf-8"));
 const minifiedCSS = minifyCSS(rawCSS);
 
 const keepIdx = shippedKeys.map((k) => {
@@ -62,18 +55,14 @@ const keepIdx = shippedKeys.map((k) => {
 });
 const i18nRows = {};
 for (const code of shipped) {
-  if (!translations[code])
-    throw new Error(`shipped lang '${code}' missing from translations`);
+  if (!translations[code]) throw new Error(`shipped lang '${code}' missing from translations`);
   const vals = keepIdx.map((i) => translations[code][i]);
   const bad = vals.find((v) => v.includes("/"));
-  if (bad)
-    throw new Error(`'${code}' string contains the "/" delimiter: ${bad}`);
+  if (bad) throw new Error(`'${code}' string contains the "/" delimiter: ${bad}`);
   i18nRows[code] = vals.join("/");
 }
 const i18nJSON = JSON.stringify(i18nRows);
-console.log(
-  `i18n: ${shipped.length} langs x ${shippedKeys.length} keys, ${i18nJSON.length}B raw`,
-);
+console.log(`i18n: ${shipped.length} langs x ${shippedKeys.length} keys, ${i18nJSON.length}B raw`);
 
 const bundle = rawMain
   .replace("%%workerScript%%", () => JSON.stringify(minifiedWorker))

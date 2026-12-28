@@ -14,14 +14,10 @@ if (!SHOULD_RUN_E2E) {
   const path = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const { widgetMin, wasmBytes } = await import("./test-server.js");
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const dir = path.dirname(fileURLToPath(import.meta.url));
-  const hashwxWasm = fs.readFileSync(
-    path.join(dir, "..", "..", "core", "vendor", "hashwx.wasm"),
-  );
+  const hashwxWasm = fs.readFileSync(path.join(dir, "..", "..", "core", "vendor", "hashwx.wasm"));
 
   const SECRET = "wasm-fallback-e2e-secret-32-bytes-pad!!";
   const SCOPE = "fallback";
@@ -59,9 +55,7 @@ if (!SHOULD_RUN_E2E) {
           return Response.json(
             await generateChallenge(SECRET, {
               format: 2,
-              protocols: noWasm
-                ? ["sha256-pow", "instrumentation"]
-                : ["hashwx", "instrumentation"],
+              protocols: noWasm ? ["sha256-pow", "instrumentation"] : ["hashwx", "instrumentation"],
               challengeCount: 8,
               challengeDifficulty: 3,
               hashwxDifficulty: 20_000,
@@ -74,10 +68,7 @@ if (!SHOULD_RUN_E2E) {
           const body = await req.json();
           lastRedeem = await validateChallenge(SECRET, body, { scope: SCOPE });
           if (!lastRedeem.success) {
-            return Response.json(
-              { success: false, error: lastRedeem.reason },
-              { status: 403 },
-            );
+            return Response.json({ success: false, error: lastRedeem.reason }, { status: 403 });
           }
           return Response.json({
             success: true,
@@ -120,9 +111,7 @@ if (!SHOULD_RUN_E2E) {
       try {
         const r = await Promise.race([
           w.solve(),
-          new Promise((_, rej) =>
-            setTimeout(() => rej(new Error("HUNG")), 30000),
-          ),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("HUNG")), 30000)),
         ]);
         return { ok: !!r?.success };
       } catch (err) {

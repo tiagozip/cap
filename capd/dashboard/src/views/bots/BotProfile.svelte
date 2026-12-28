@@ -113,7 +113,7 @@ const saveRule = async (rule) => {
       {/if}
     </div>
     {#if bot.block?.unless}<p class="text-sm text-muted-foreground">The rule <span class="font-medium text-foreground">{bot.block.unless}</span> allows some of its attempts.</p>{/if}
-    <DayChart history={bot.history} from={history.from} first={bot.first} since={bot.block?.since} range={span} />
+    <DayChart history={bot.history} passed={bot.passedHistory} blocked={bot.blockedHistory} from={history.from} first={bot.first} since={bot.block?.since} range={span} />
   </div>
 
   {#if bot.block?.disguise}

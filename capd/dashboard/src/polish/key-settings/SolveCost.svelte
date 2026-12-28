@@ -58,7 +58,6 @@ const stats = $derived.by(() => {
   return {
     total,
     median,
-    p90: quantile(0.9),
     bins: bins.map((n) => n / peak),
     mid: at(median),
     from: Math.exp(lo),
@@ -79,7 +78,7 @@ const factor = $derived.by(() => {
 </script>
 
 <Row label="Solve time, past 7 days">
-  <div class="flex min-h-[4.625rem] w-full flex-col @2xl/row:max-w-sm justify-center gap-2">
+  <div class="flex min-h-13 w-full flex-col @2xl/row:max-w-sm justify-center gap-2">
     {#if stats?.total}
       <div class="flex h-7 items-end gap-px" aria-hidden="true">
         {#each stats.bins as v, i}
@@ -89,10 +88,7 @@ const factor = $derived.by(() => {
           ></span>
         {/each}
       </div>
-      <div class="-mt-1 flex justify-between text-xs text-faint-foreground tabular-nums" aria-hidden="true"><span>{latency(stats.from)}</span><span>{latency(stats.to)}</span></div>
-      <p class="text-sm text-muted-foreground tabular-nums">
-        Half finish within <span class="font-medium text-foreground">{latency(stats.median)}</span>, 90% within {latency(stats.p90)}.
-      </p>
+      <div class="relative -mt-1 flex justify-between text-xs text-faint-foreground tabular-nums"><span aria-hidden="true">{latency(stats.from)}</span><span class="absolute -translate-x-1/2 font-medium text-foreground" style="left: {Math.min(75, Math.max(25, ((stats.mid + 0.5) / BINS) * 100))}%">Median {latency(stats.median)}</span><span aria-hidden="true">{latency(stats.to)}</span></div>
       <Unfold open={factor !== 1}>
         <p class="text-sm tabular-nums {factor >= 4 ? 'text-warning-ink' : 'text-muted-foreground'}" role="status">
           About {latency(stats.median * factor)} after you save.

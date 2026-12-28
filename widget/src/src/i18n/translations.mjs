@@ -1,14 +1,4 @@
-export const shipped = [
-  "zh-cn",
-  "es",
-  "hi",
-  "ar",
-  "pt",
-  "ru",
-  "ja",
-  "de",
-  "fr",
-];
+export const shipped = ["zh-cn", "es", "hi", "ar", "pt", "ru", "ja", "de", "fr"];
 
 export const shippedKeys = [
   "initial-state",

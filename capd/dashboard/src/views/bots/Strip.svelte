@@ -1,22 +1,26 @@
 <script>
 import { compact } from "../../lib/format.js";
 import { barHeight, DAY, dayFmt } from "./days.js";
+import Outcomes from "./Outcomes.svelte";
 
 let {
   history,
+  passed,
+  blocked,
   from,
-  since = null,
   range,
   group = 3,
   height = 28,
   class: className = "",
 } = $props();
 
-const bars = $derived(
-  Array.from({ length: Math.ceil(history.length / group) }, (_, i) =>
-    history.slice(i * group, (i + 1) * group).reduce((a, b) => a + b, 0),
-  ),
-);
+const grouped = (days) =>
+  Array.from({ length: Math.ceil(days.length / group) }, (_, i) =>
+    days.slice(i * group, (i + 1) * group).reduce((a, b) => a + b, 0),
+  );
+const bars = $derived(grouped(history));
+const letIn = $derived(grouped(passed));
+const stopped = $derived(grouped(blocked));
 const peak = $derived(Math.max(1, ...bars));
 const days = $derived(history.filter(Boolean).length);
 let at = $state(null);
@@ -51,20 +55,20 @@ const point = (e) => {
 <span
   class="relative -my-4 flex items-end gap-px py-4 {className}"
   role="img"
-  aria-label="Seen on {days} of the last {history.length} days"
+  aria-label="Seen on {days} of the last {history.length} days, {compact(letIn.reduce((a, b) => a + b, 0))} let in and {compact(stopped.reduce((a, b) => a + b, 0))} blocked"
   onpointermove={point}
   onpointerleave={() => (at = null)}
 >
   {#if at != null}
-    <span class="pointer-events-none absolute start-0 top-0 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums" style:translate="{x}px 0" bind:clientWidth={label}>{dayFmt.formatRange(first, last)}<span class="ms-1.5 font-medium text-foreground">{bars[at] ? compact(bars[at]) : "None"}</span></span>
+    <span class="pointer-events-none absolute start-0 top-0 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums" style:translate="{x}px 0" bind:clientWidth={label}>{dayFmt.formatRange(first, last)}<span class="ms-1.5 font-medium text-foreground">{bars[at] ? compact(bars[at]) : "None"}</span>{#if letIn[at]}<span class="ms-1.5">{compact(letIn[at])} let in</span>{/if}</span>
   {/if}
   <span class="flex min-w-0 flex-1 items-end gap-px" style:height="{height}px">
     {#each bars as n, i (i)}
       <span
-        class="bar min-w-0 flex-1 rounded-[1px] {!n ? 'bg-border' : since != null && from + i * group * DAY >= since ? 'bg-foreground/30' : 'bg-(--chart-3)'}"
+        class="bar min-w-0 flex-1 overflow-hidden rounded-[1px] {n ? '' : 'bg-border'}"
         style:height="{barHeight(n, peak, height, 4)}px"
         style:opacity={(at == null || at === i ? 1 : 0.5) * (chosen(i) || !n ? 1 : 0.45)}
-      ></span>
+      >{#if n}<Outcomes {n} passed={letIn[i]} blocked={stopped[i]} />{/if}</span>
     {/each}
   </span>
 </span>

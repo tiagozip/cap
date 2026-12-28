@@ -4,10 +4,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { wasmBytes, widgetMin } from "./test-server.js";
 
-const floating = fs.readFileSync(
-  path.join(import.meta.dir, "../src/cap-floating.min.js"),
-  "utf-8",
-);
+const floating = fs.readFileSync(path.join(import.meta.dir, "../src/cap-floating.min.js"), "utf-8");
 const script = (body) =>
   new Response(body, { headers: { "Content-Type": "application/javascript" } });
 let browser;
@@ -110,9 +107,7 @@ describe("widget accessibility", () => {
   }, 20_000);
 
   test("a blocked submit focuses the widget and describes why", async () => {
-    const page = await open(
-      `<form>${widget("ok", "required")}<button id="b">Send</button></form>`,
-    );
+    const page = await open(`<form>${widget("ok", "required")}<button id="b">Send</button></form>`);
     await page.focus("#b");
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => document.activeElement.id)).toBe("cap");
@@ -127,9 +122,7 @@ describe("widget accessibility", () => {
   }, 20_000);
 
   test("reportValidity without a press still reaches the widget", async () => {
-    const page = await open(
-      `<form id="f"><input id="name">${widget("ok", "required")}</form>`,
-    );
+    const page = await open(`<form id="f"><input id="name">${widget("ok", "required")}</form>`);
     await page.focus("#name");
     await page.evaluate(() => document.getElementById("f").reportValidity());
     expect(await page.evaluate(() => document.activeElement.id)).toBe("cap");
@@ -152,9 +145,7 @@ describe("widget accessibility", () => {
     expect(await inWidget(page, "[role=status]", "el.textContent")).toBe(
       "Something went wrong. Retry",
     );
-    expect(
-      await inWidget(page, ".captcha-trigger", "el.getAttribute('aria-label')"),
-    ).toBeNull();
+    expect(await inWidget(page, ".captcha-trigger", "el.getAttribute('aria-label')")).toBeNull();
     await page.close();
   }, 20_000);
 
@@ -165,28 +156,23 @@ describe("widget accessibility", () => {
         'data-cap-i18n-verify-aria-label="Start check" data-cap-i18n-error-aria-label="Check failed"',
       ),
     );
-    const name = () =>
-      inWidget(page, ".captcha-trigger", "el.getAttribute('aria-label')");
+    const name = () => inWidget(page, ".captcha-trigger", "el.getAttribute('aria-label')");
     expect(await name()).toBe("Start check");
     await solve(page);
     expect(await name()).toBe("Check failed");
-    expect(await inWidget(page, "[role=status]", "el.textContent")).toBe(
-      "Check failed",
-    );
+    expect(await inWidget(page, "[role=status]", "el.textContent")).toBe("Check failed");
     await page.close();
   }, 20_000);
 
   test("text carries the language it is written in", async () => {
-    const page = await open(
-      widget("blocked", 'data-cap-i18n-blocked-label="Zablokowane"'),
-      { lang: "pl", context: { locale: "de" } },
-    );
+    const page = await open(widget("blocked", 'data-cap-i18n-blocked-label="Zablokowane"'), {
+      lang: "pl",
+      context: { locale: "de" },
+    });
     expect(await inWidget(page, ".label.active", "el.lang")).toBe("de");
     await solve(page);
     expect(await inWidget(page, ".label.active", "el.lang")).toBe("pl");
-    expect(await inWidget(page, ".cap-troubleshoot-link", "el.lang")).toBe(
-      "de",
-    );
+    expect(await inWidget(page, ".cap-troubleshoot-link", "el.lang")).toBe("de");
     await page.close();
   }, 20_000);
 
@@ -215,9 +201,7 @@ describe("widget accessibility", () => {
     await page.keyboard.press("Enter");
     await page.evaluate(() => document.getElementById("cap").focus());
     expect(await page.evaluate(() => document.activeElement.id)).toBe("cap");
-    await page.waitForFunction(
-      () => document.getElementById("cap").style.display === "none",
-    );
+    await page.waitForFunction(() => document.getElementById("cap").style.display === "none");
     expect(await page.evaluate(() => document.activeElement.id)).toBe("b");
     await page.close();
   }, 20_000);

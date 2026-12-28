@@ -99,7 +99,7 @@ const openRule = (r) => {
       <TrendBars {series} tone="var(--foreground)" class="h-9 min-w-0 flex-1 opacity-35" />
     </div>
   {:else}
-    <p class="mt-4 flex h-10 items-center justify-center rounded-lg bg-foreground/[0.04] text-[13px] text-muted-foreground">No matches in 7 days</p>
+    <p class="mt-4 flex h-10 flex-col text-muted-foreground"><span>No matches</span><span class="text-[13px]">Last 7 days</span></p>
   {/if}
 
   <div class="relative mt-auto pt-4"><ListChoice {list} {store} /></div>

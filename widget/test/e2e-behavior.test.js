@@ -10,16 +10,11 @@ const SHOULD_RUN_E2E = !process.env.SKIP_E2E && chromium;
 if (!SHOULD_RUN_E2E) {
   test.skip("behavior e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
   const { decryptGcm } = await import("../../core/src/crypto.js");
-  const { aliasLayout, closeLayout, encryptLayout, openLayout } = await import(
-    "../../core/src/instrumentation.js"
-  );
+  const { aliasLayout, closeLayout, encryptLayout, openLayout } =
+    await import("../../core/src/instrumentation.js");
 
   const SECRET = "behavior-e2e-secret-32-bytes-padding!!";
 
@@ -74,10 +69,7 @@ if (!SHOULD_RUN_E2E) {
           });
           last = { body, result };
           if (!result.success) {
-            return Response.json(
-              { success: false, error: result.reason },
-              { status: 403 },
-            );
+            return Response.json({ success: false, error: result.reason }, { status: 403 });
           }
           return Response.json({
             success: true,
@@ -104,10 +96,7 @@ if (!SHOULD_RUN_E2E) {
     if (before) await before(page, ctx);
     await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(
-      () =>
-        document
-          .getElementById("cap")
-          ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+      () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
       null,
       { timeout: 10_000 },
     );
@@ -121,12 +110,9 @@ if (!SHOULD_RUN_E2E) {
     return { ctx, page, box };
   }
 
-  const instrOf = (body) =>
-    body.instr ?? body.solutions?.find?.((x) => x?.instr)?.instr;
+  const instrOf = (body) => body.instr ?? body.solutions?.find?.((x) => x?.instr)?.instr;
   const metaOf = (body) => {
-    const p = JSON.parse(
-      Buffer.from(body.token.split(".")[1], "base64url").toString(),
-    );
+    const p = JSON.parse(Buffer.from(body.token.split(".")[1], "base64url").toString());
     if (p.ei) return decryptGcm(p.ei, SECRET);
     return decryptGcm(p.ev, SECRET, "cap:fmt2-v1").expected.find(
       (e) => e.protocol === "instrumentation",
@@ -192,11 +178,7 @@ if (!SHOULD_RUN_E2E) {
       expect(boundOf(body).bh.a.k).toBe(0);
       expect(result.success).toBe(true);
       expect(result.behavior.flags).toEqual(
-        expect.arrayContaining([
-          "bh_warp_click",
-          "bh_instant_press",
-          "bh_center_hit",
-        ]),
+        expect.arrayContaining(["bh_warp_click", "bh_instant_press", "bh_center_hit"]),
       );
       expect(result.behavior.score).toBeLessThanOrEqual(0.6);
       expect(result.behavior.verdict).toBe("agent");
@@ -228,10 +210,7 @@ if (!SHOULD_RUN_E2E) {
       policy = { block: true };
       const { ctx, page } = await open();
       await page.evaluate(() =>
-        document
-          .getElementById("cap")
-          .shadowRoot.querySelector(".captcha-trigger")
-          .click(),
+        document.getElementById("cap").shadowRoot.querySelector(".captcha-trigger").click(),
       );
       const { result } = await settle(page);
       expect(result.success).toBe(false);
@@ -245,8 +224,7 @@ if (!SHOULD_RUN_E2E) {
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       const focused = await page.evaluate(
-        () =>
-          document.getElementById("cap").shadowRoot.activeElement?.className,
+        () => document.getElementById("cap").shadowRoot.activeElement?.className,
       );
       expect(focused).toContain("captcha-trigger");
       await Bun.sleep(200);
@@ -335,11 +313,7 @@ if (!SHOULD_RUN_E2E) {
         const t = i / steps;
         const u = 1 - t;
         const pt = [0, 1].map(
-          (k) =>
-            u ** 3 * p0[k] +
-            3 * u * u * t * p1[k] +
-            3 * u * t * t * p2[k] +
-            t ** 3 * p3[k],
+          (k) => u ** 3 * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t ** 3 * p3[k],
         );
         await page.mouse.move(pt[0], pt[1]);
       }
@@ -484,44 +458,24 @@ if (!SHOULD_RUN_E2E) {
     }, 60_000);
 
     const artifactCases = [
-      [
-        "cic_legacy",
-        "claude-in-chrome",
-        "medium",
-        "#claude-agent-animation-styles",
-      ],
+      ["cic_legacy", "claude-in-chrome", "medium", "#claude-agent-animation-styles"],
       ["codex", "codex", "medium", "#codex-agent-overlay-root"],
       ["browserflow", "browserflow", "medium", ".browserflow-container"],
       ["thunderbit", "thunderbit", "medium", "#thunderbit-crx-side-bar"],
       ["fellou", "fellou", "medium", "window.__FELLOU_TAB_ID__"],
       ["stagehand", "stagehand", "high", "window.__stagehandV3__"],
-      [
-        "twocaptcha",
-        "2captcha-solver",
-        "medium",
-        "window.registerCaptchaWidget",
-      ],
+      ["twocaptcha", "2captcha-solver", "medium", "window.registerCaptchaWidget"],
       ["codex", "codex", "medium", "#codex-browser-sidebar-comments-root"],
       ["browser_use", "browser-use", "high", "#browser-use-demo-panel"],
       ["fellou", "fellou", "medium", "#eko-highlight-container"],
       ["stagehand", "stagehand", "high", "[data-stagehand-mask]"],
-      [
-        "comet",
-        "perplexity-comet",
-        "medium",
-        "#pplx-agent-overlay-stop-button",
-      ],
+      ["comet", "perplexity-comet", "medium", "#pplx-agent-overlay-stop-button"],
       ["genspark", "genspark", "medium", "navigator.genspark"],
       ["genspark", "genspark", "medium", "#genspark-float-bar"],
       ["sigma", "sigma", "medium", "window.__SIGMA__"],
       ["manus", "manus", "medium", "window.__manusOriginalPostMessage"],
       ["manus", "manus", "medium", "#manus-action-mask-host"],
-      [
-        "antigravity",
-        "google-antigravity",
-        "medium",
-        "html[data-jetski-tab-id]",
-      ],
+      ["antigravity", "google-antigravity", "medium", "html[data-jetski-tab-id]"],
       ["cursor", "cursor", "medium", "window.__cursorDialogConfig"],
       ["skyvern", "skyvern", "medium", "[data-skyvern-otp-box]"],
       ["skyvern", "skyvern", "medium", "window.GlobalSkyvernFrameIndex"],
@@ -563,8 +517,7 @@ if (!SHOULD_RUN_E2E) {
       const { ctx, page, box } = await open();
       await page.evaluate(() => {
         const st = document.createElement("style");
-        st.textContent =
-          "#pplx-agent-0_0-overlay-stop-button{z-index:2147483647;min-height:32px}";
+        st.textContent = "#pplx-agent-0_0-overlay-stop-button{z-index:2147483647;min-height:32px}";
         document.head.append(st);
       });
       await Bun.sleep(300);
@@ -576,9 +529,7 @@ if (!SHOULD_RUN_E2E) {
       });
       expect(result.behavior.agent.evidence).toContain("artifact:comet");
       expect(
-        await page.evaluate(
-          () => !document.getElementById("pplx-agent-0_0-overlay-stop-button"),
-        ),
+        await page.evaluate(() => !document.getElementById("pplx-agent-0_0-overlay-stop-button")),
       ).toBe(true);
       await ctx.close();
     }, 60_000);
@@ -588,16 +539,13 @@ if (!SHOULD_RUN_E2E) {
       const { ctx, page, box } = await open();
       await page.evaluate(() => {
         const st = document.createElement("style");
-        st.textContent =
-          "#pplx-agent-0_0-overlay-stop-button{z-index:2147483647}";
+        st.textContent = "#pplx-agent-0_0-overlay-stop-button{z-index:2147483647}";
         document.head.append(st);
       });
       await Bun.sleep(300);
       await humanishClick(page, box);
       const { result } = await settle(page);
-      expect(result.behavior.agent?.evidence ?? []).not.toContain(
-        "artifact:comet",
-      );
+      expect(result.behavior.agent?.evidence ?? []).not.toContain("artifact:comet");
       await ctx.close();
     }, 60_000);
 
@@ -697,9 +645,7 @@ if (!SHOULD_RUN_E2E) {
             delete body.instrumentation;
             delete body.behavior;
             if (body.challenges) {
-              body.challenges = body.challenges.filter(
-                (x) => x.protocol !== "instrumentation",
-              );
+              body.challenges = body.challenges.filter((x) => x.protocol !== "instrumentation");
             }
           }),
         );
@@ -750,12 +696,8 @@ if (!SHOULD_RUN_E2E) {
       const first = await settle(page);
       expect(first.result.behavior.flags).not.toContain("bh_replayed");
 
-      const { boundPayload, solveChallengeFromPublic } = await import(
-        "../../core/test/helpers.js"
-      );
-      const { generateInstrumentation } = await import(
-        "../../core/src/instrumentation.js"
-      );
+      const { boundPayload, solveChallengeFromPublic } = await import("../../core/test/helpers.js");
+      const { generateInstrumentation } = await import("../../core/src/instrumentation.js");
       let meta;
       const challenge = await generateChallenge(SECRET, {
         challengeCount: 1,
@@ -796,17 +738,13 @@ if (!SHOULD_RUN_E2E) {
           const { result } = await cdp.send("Runtime.evaluate", {
             expression: "window",
           });
-          const { listeners } = await cdp.send(
-            "DOMDebugger.getEventListeners",
-            { objectId: result.objectId },
-          );
+          const { listeners } = await cdp.send("DOMDebugger.getEventListeners", {
+            objectId: result.objectId,
+          });
           const tool = new Set(
-            listeners
-              .filter((l) => l.type.startsWith("__playwright"))
-              .map((l) => l.scriptId),
+            listeners.filter((l) => l.type.startsWith("__playwright")).map((l) => l.scriptId),
           );
-          return listeners.filter((l) => l.useCapture && !tool.has(l.scriptId))
-            .length;
+          return listeners.filter((l) => l.useCapture && !tool.has(l.scriptId)).length;
         };
         const until = Date.now() + 8_000;
         while ((await captured()) === 0 && Date.now() < until) {

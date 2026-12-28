@@ -323,7 +323,7 @@ const keys = (e) => {
       {#snippet action()}{#if custom || range !== "90d"}<Button size="sm" aria-busy={loading} onpointerenter={() => peekRange("90d")} onfocus={() => peekRange("90d")} onclick={() => setRange("90d")}>Show past 90 days</Button>{/if}{/snippet}
     </Empty>
   {:else}
-    <Card variant="layered" class="@container min-w-0" aria-busy={loading} role="region" aria-label="Bots">
+    <Card variant="layered" class="@container min-w-0" style={data && bots.every(isStopped) ? "--action: 0px" : undefined} aria-busy={loading} role="region" aria-label="Bots">
       {#each data ? groups : [{ title: "Bots", bots: [] }] as group, i (group.title)}
         <div class="cols px-4 py-2 text-xs font-medium text-muted-foreground">
           <h2 class="text-sm {group.bots.some(getsThrough) ? 'text-destructive' : 'text-foreground'}">{group.title}</h2>
@@ -358,10 +358,10 @@ const keys = (e) => {
                   {#if status && !isStopped(b)}<Tag tone={status.tone}>{status.label}</Tag>{/if}
                 </span>
                 <span class="tells line-clamp-2 leading-5 text-muted-foreground" title={signs.join(" / ")}>{signs.slice(0, 2).join(" / ")}</span>
-                <Strip history={b.history} from={data.history.from} since={b.block?.since} range={data.range} class="strip" />
+                <Strip history={b.history} passed={b.passedHistory} blocked={b.blockedHistory} from={data.history.from} range={data.range} class="strip" />
                 <span class="wide text-end tabular-nums">{compact(b.n)}</span>
                 <span class="text-end tabular-nums {through ? 'font-semibold text-destructive' : 'text-muted-foreground'}">{#if b.passed && b.passed === b.n}<span class="wide">All</span><span class="narrow">{compact(b.passed)}</span>{:else}{b.passed ? compact(b.passed) : "None"}{/if}</span>
-                {#if isStopped(b)}<span class="text-end text-muted-foreground">Blocked</span>{/if}
+                {#if isStopped(b)}<span class="sr-only">Blocked</span>{/if}
               </button>
               {#if !isStopped(b)}
                 <span class="pointer-events-none absolute inset-y-0 end-4 flex items-center">
@@ -424,7 +424,7 @@ const keys = (e) => {
 <style>
   .cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 2.5rem 3.5rem;
+    grid-template-columns: minmax(0, 1fr) 2.5rem var(--action, 3.5rem);
     align-items: center;
     column-gap: 0.5rem;
   }
@@ -437,7 +437,7 @@ const keys = (e) => {
   @container (min-width: 40rem) {
     .cols {
       column-gap: 1rem;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 5rem 3.75rem 4.5rem;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 5rem 3.75rem var(--action, 4.5rem);
     }
 
     .cols > .tells {
@@ -455,7 +455,7 @@ const keys = (e) => {
 
   @container (min-width: 58rem) {
     .cols {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 10rem 5rem 3.75rem 4.5rem;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 10rem 5rem 3.75rem var(--action, 4.5rem);
     }
 
     .cols > :global(.strip) {

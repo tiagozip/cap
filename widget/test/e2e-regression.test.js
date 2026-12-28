@@ -16,9 +16,7 @@ if (!SHOULD_RUN_E2E) {
   test.skip("regression e2e skipped", () => {});
 } else {
   const { widgetMin, wasmBytes } = await import("./test-server.js");
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const SECRET = "regression-secret-32-bytes-padding-junk-!";
 
@@ -191,19 +189,13 @@ if (!SHOULD_RUN_E2E) {
           try {
             body = await req.json();
           } catch {
-            return Response.json(
-              { success: false, error: "Bad JSON" },
-              { status: 400 },
-            );
+            return Response.json({ success: false, error: "Bad JSON" }, { status: 400 });
           }
           const result = await validateChallenge(SECRET, body, {
             scope: "regression",
           });
           if (!result.success) {
-            return Response.json(
-              { success: false, error: result.reason },
-              { status: 403 },
-            );
+            return Response.json({ success: false, error: result.reason }, { status: 403 });
           }
           return Response.json({
             success: true,
@@ -213,11 +205,7 @@ if (!SHOULD_RUN_E2E) {
         }
         if (url.pathname.startsWith("/page/")) {
           const html = fs.readFileSync(
-            path.join(
-              __dirname,
-              "fixtures",
-              `${url.pathname.split("/").pop()}.html`,
-            ),
+            path.join(__dirname, "fixtures", `${url.pathname.split("/").pop()}.html`),
             "utf-8",
           );
           return new Response(html, {
@@ -248,9 +236,7 @@ if (!SHOULD_RUN_E2E) {
       });
       await new Promise((r) => setTimeout(r, 500));
       expect(errors.filter((e) => /shadow|attachShadow/i.test(e))).toEqual([]);
-      const widgets = await page.evaluate(
-        () => document.querySelectorAll("cap-widget").length,
-      );
+      const widgets = await page.evaluate(() => document.querySelectorAll("cap-widget").length);
       expect(widgets).toBe(1);
       await page.close();
     }, 30_000);
@@ -261,10 +247,7 @@ if (!SHOULD_RUN_E2E) {
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(`${baseUrl}/page/disconnect`, { waitUntil: "load" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -272,9 +255,7 @@ if (!SHOULD_RUN_E2E) {
       const rejections = await page.evaluate(() => window.__startAndDetach());
 
       expect(rejections).toEqual([]);
-      expect(errors.filter((e) => /\bstate\b|null|undefined/i.test(e))).toEqual(
-        [],
-      );
+      expect(errors.filter((e) => /\bstate\b|null|undefined/i.test(e))).toEqual([]);
       await page.close();
     }, 30_000);
 
@@ -285,11 +266,9 @@ if (!SHOULD_RUN_E2E) {
       await page.goto(`${baseUrl}/page/speculative-disconnect`, {
         waitUntil: "load",
       });
-      await page.waitForFunction(
-        () => !!customElements.get("cap-widget"),
-        null,
-        { timeout: 10_000 },
-      );
+      await page.waitForFunction(() => !!customElements.get("cap-widget"), null, {
+        timeout: 10_000,
+      });
 
       const rejections = await page.evaluate(() => window.__cycle());
 
@@ -302,10 +281,7 @@ if (!SHOULD_RUN_E2E) {
       const page = await browser.newPage();
       await page.goto(`${baseUrl}/page/required`, { waitUntil: "load" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -322,17 +298,13 @@ if (!SHOULD_RUN_E2E) {
       const page = await browser.newPage();
       await page.goto(`${baseUrl}/page/hiddenfield`, { waitUntil: "load" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
 
       const fieldExists = await page.evaluate(
-        () =>
-          !!document.querySelector("cap-widget input[name='my-custom-token']"),
+        () => !!document.querySelector("cap-widget input[name='my-custom-token']"),
       );
       expect(fieldExists).toBe(true);
 
@@ -344,9 +316,7 @@ if (!SHOULD_RUN_E2E) {
       );
 
       const fieldValue = await page.evaluate(
-        () =>
-          document.querySelector("cap-widget input[name='my-custom-token']")
-            .value,
+        () => document.querySelector("cap-widget input[name='my-custom-token']").value,
       );
       expect(fieldValue.length).toBeGreaterThan(0);
       await page.close();
@@ -356,10 +326,7 @@ if (!SHOULD_RUN_E2E) {
       const page = await browser.newPage();
       await page.goto(`${baseUrl}/page/hiddenfield`, { waitUntil: "load" });
       await page.waitForFunction(
-        () =>
-          document
-            .getElementById("cap")
-            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -370,20 +337,14 @@ if (!SHOULD_RUN_E2E) {
         { timeout: 60_000 },
       );
 
-      const tokenBefore = await page.evaluate(
-        () => document.getElementById("cap").token,
-      );
+      const tokenBefore = await page.evaluate(() => document.getElementById("cap").token);
       expect(tokenBefore).toBeTruthy();
 
       await page.evaluate(() => document.getElementById("cap").reset());
-      const tokenAfter = await page.evaluate(
-        () => document.getElementById("cap").token,
-      );
+      const tokenAfter = await page.evaluate(() => document.getElementById("cap").token);
       expect(tokenAfter).toBeFalsy();
-      const label = await page.evaluate(() =>
-        document
-          .getElementById("cap")
-          .shadowRoot.querySelector(".label.active").textContent,
+      const label = await page.evaluate(
+        () => document.getElementById("cap").shadowRoot.querySelector(".label.active").textContent,
       );
       expect(label).toBe("Verify you're human");
       await page.close();

@@ -10,12 +10,8 @@ try {
 if (process.env.SKIP_E2E || !chromium) {
   test.skip("legacy widget e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import(
-    "./test-server.js"
-  );
-  const { generateChallenge, validateChallenge } = await import(
-    "../../core/src/index.js"
-  );
+  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
+  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
 
   const oldWidget = fs.readFileSync(
     path.join(import.meta.dir, "legacy", "cap-0.1.58.min.js"),
@@ -94,16 +90,13 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
       const p = await browser.newPage();
       await p.goto(url);
       await p.waitForFunction(() =>
-        document
-          .getElementById("cap")
-          ?.shadowRoot?.querySelector(".captcha-trigger"),
+        document.getElementById("cap")?.shadowRoot?.querySelector(".captcha-trigger"),
       );
       const t0 = Date.now();
       await act(p);
       await p.waitForFunction(
         () =>
-          document.getElementById("ok").textContent ||
-          document.getElementById("err").textContent,
+          document.getElementById("ok").textContent || document.getElementById("err").textContent,
         null,
         { timeout: 15_000 },
       );
@@ -147,9 +140,7 @@ w.addEventListener("error", (e) => { document.getElementById("err").textContent 
       await p.mouse.move(20, 20);
       await p.mouse.move(60, 40);
       await p.waitForFunction(
-        () =>
-          performance.getEntriesByName(`${location.origin}/cap/redeem`).length >
-          0,
+        () => performance.getEntriesByName(`${location.origin}/cap/redeem`).length > 0,
         null,
         { timeout: 10_000 },
       );
