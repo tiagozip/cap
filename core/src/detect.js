@@ -159,6 +159,13 @@ export function detectAutomation(S, opts = {}) {
     (typeof S.oscpu === "string" && S.oscpu !== "__undefined");
   const chromium = S.uaDataPresent === true || S.engine?.hasChrome === true;
   const mobile = isMobileVector(S);
+  const iosBrave =
+    !chromium &&
+    S.evalLen === 37 &&
+    S.productSub === "20030107" &&
+    S.mainNav?.brave === true &&
+    S.maxTouchPoints > 1 &&
+    /^(iPhone|iPad|iPod|MacIntel)/.test(S.mainNav?.platform ?? "");
 
   const geo = geometryStats(S.fontWidths);
   const dpr = isNum(S.screen?.dpr) ? S.screen.dpr : null;
@@ -674,7 +681,7 @@ export function detectAutomation(S, opts = {}) {
     forged.length ? `found: ${forged.join(", ")}` : "ok",
   );
   const patchedDesc = sd
-    .filter((k) => !forged.includes(k))
+    .filter((k) => !forged.includes(k) && !(iosBrave && k === "navigatorBrave"))
     .slice(0, MAX_TAMPER_KEYS);
   add(
     "stealth_descriptors",
@@ -1042,7 +1049,9 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
   const plugBad = Array.isArray(sgv("pluginIntegrity"))
-    ? sgv("pluginIntegrity").filter((x) => typeof x === "string")
+    ? sgv("pluginIntegrity").filter(
+        (x) => typeof x === "string" && !(iosBrave && x === "wrap"),
+      )
     : null;
   add(
     "plugin_list_forged",

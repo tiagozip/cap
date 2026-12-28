@@ -730,6 +730,39 @@ if (!SHOULD_RUN_E2E) {
       await ctx.close();
     }, 60_000);
 
+    test("keys stamped out of order by an input method keep the trace valid", async () => {
+      const { ctx, page, box } = await open();
+      try {
+        await page.focus("#field");
+        await Bun.sleep(1_200);
+        const cdp = await ctx.newCDPSession(page);
+        const at = Date.now() / 1000;
+        for (const [code, down, up] of [
+          ["KeyJ", 0, -0.005],
+          ["KeyI", 0.05, -40],
+          ["Digit3", 90_000, 90_000.05],
+        ]) {
+          for (const [type, offset] of [["keyDown", down], ["keyUp", up]]) {
+            await cdp.send("Input.dispatchKeyEvent", {
+              type,
+              code,
+              key: "Process",
+              windowsVirtualKeyCode: 229,
+              timestamp: at + offset,
+            });
+          }
+        }
+        await page.mouse.click(box.x + 25, box.y + 30);
+        await settle(page);
+        const { bh } = boundOf(last.body);
+        expect(bh.k.length).toBe(3);
+        expect(bh.k.every(([, held]) => held >= -1)).toBe(true);
+        expect(last.result.behavior.flags).not.toContain("bh_malformed");
+      } finally {
+        await ctx.close();
+      }
+    }, 20_000);
+
     test("removing the widget detaches the collector from the page", async () => {
       const { ctx, page } = await open();
       try {

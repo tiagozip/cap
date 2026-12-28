@@ -1845,6 +1845,31 @@ describe("plugin, RequestInit and header consistency", () => {
     "accept-language": "en-US,en;q=0.9",
   };
 
+  test("Brave on iPhone passes with its added plugins and core count", () => {
+    const S = {
+      ...firefoxHuman(),
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1 Brave",
+      productSub: "20030107",
+      evalLen: 37,
+      maxTouchPoints: 5,
+      sd: ["navigatorBrave"],
+    };
+    S.mainNav = { ...S.mainNav, brave: true, platform: "iPhone" };
+    S.sg.pluginIntegrity = ok(["wrap"]);
+    const found = fails(S);
+    expect(found).not.toContain("plugin_list_forged");
+    expect(found).not.toContain("stealth_descriptors");
+
+    const v8 = structuredClone(S);
+    v8.evalLen = 33;
+    expect(detectAutomation(v8).blockedBy).toContain("plugin_list_forged");
+    expect(fails(v8)).toContain("stealth_descriptors");
+
+    const other = structuredClone(S);
+    other.sg.pluginIntegrity = ok(["wrap", "proto"]);
+    expect(detectAutomation(other).blockedBy).toContain("plugin_list_forged");
+  });
+
   test("forged plugin list blocks", () => {
     const S = chromeHuman();
     S.sg.pluginIntegrity = ok(["wrap"]);
