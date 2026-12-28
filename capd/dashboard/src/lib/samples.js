@@ -72,5 +72,5 @@ export const samples = {
     updating: false,
     error: null,
   },
-  about: { ver: "3.1.17", bun: "1.3.12" },
+  about: { ver: "3.1.17", bun: "1.5.0" },
 };

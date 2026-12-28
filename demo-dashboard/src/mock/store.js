@@ -460,6 +460,6 @@ export const save = () => {
 
 export const about = {
   ver: version,
-  bun: "1.3.12",
+  bun: "1.5.0",
   capAssets,
 };
