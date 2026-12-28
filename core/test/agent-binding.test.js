@@ -288,7 +288,7 @@ describe("browser traits", () => {
     expect(traits(probe({ webglRenderer: { s: -1, v: null } }))).toBeNull();
     expect(traits(probe({ webgl2Limits: { s: -3, v: null } }))).toBeNull();
     expect(traits(probe({ webgl2Limits: { e: "Error: boom" } }))).toBeNull();
-    expect(traits(probe({ fontList: [] }))).toBeNull();
+    expect(traits(probe({ fontList: 5 }))).toBeNull();
     expect(traits({ ...probe(), workerNav: {} })).toBeNull();
     expect(traits({ mainNav: {}, maxTouchPoints: 0, sg: null })).toBeNull();
     expect(traits({ mainNav: {}, maxTouchPoints: 0 })).toBeNull();

@@ -5,6 +5,7 @@ const build = async (opts) => {
   const { instrumentation, ...meta } = await generateInstrumentation({
     blockAutomatedBrowsers: true,
     blockAutomatedInteractions: true,
+    compress: false,
     ttlMs: 3650 * 86_400_000,
     ...opts,
   });

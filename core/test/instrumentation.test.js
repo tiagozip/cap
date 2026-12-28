@@ -6,6 +6,47 @@ import {
 } from "../src/instrumentation.js";
 import { boundPayload } from "./helpers.js";
 
+test("two scripts put the same checks in a different order", async () => {
+  const landmarks = [
+    "zxqv cap missing",
+    "lastModified",
+    "requestAdapter",
+    "getVoices",
+    "getLayoutMap",
+    "applyConstraints",
+    "decodingInfo",
+    "getHighEntropyValues",
+    "pointermove",
+    "keyup",
+    "show-pointer-ani",
+    "__TAURI__",
+    "crypto.getRandomValues",
+    "Cascadia Code",
+    "bezierCurveTo",
+    "modelContextTesting",
+  ];
+  const orders = new Set();
+  for (let i = 0; i < 20; i++) {
+    const meta = await generateInstrumentation({
+      behavior: true,
+      detectAutomatedInteractions: true,
+      obfuscationLevel: 1,
+    });
+    const script = inflateRawSync(
+      Buffer.from(meta.instrumentation, "base64"),
+    ).toString();
+    const spots = landmarks.map((mark) => script.indexOf(mark));
+    expect(Math.min(...spots)).toBeGreaterThan(-1);
+    orders.add(
+      landmarks
+        .map((_, k) => k)
+        .sort((a, b) => spots[a] - spots[b])
+        .join(),
+    );
+  }
+  expect(orders.size).toBe(20);
+});
+
 describe("generateInstrumentation", () => {
   test("returns expected shape", async () => {
     const r = await generateInstrumentation();
@@ -226,10 +267,7 @@ describe("verifyInstrumentationResult", () => {
       const src = inflateRawSync(
         Buffer.from(r.instrumentation, "base64"),
       ).toString("utf8");
-      const list =
-        /var \w+=(\[[\d,]+\]);for\(const k of Object\.getOwnPropertyNames\(window\)\)\{if/.exec(
-          src,
-        );
+      const list = /if\(!\w+\)\w+=\w+\((\[[\d,]+\]),/.exec(src);
       if (!list) continue;
       const [, s1, s2] =
         /\(s\)\{return \w+\(s,(\d+)\)\*2097152\+\(\w+\(s,(\d+)\)&2097151\)\}/.exec(

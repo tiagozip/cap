@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import { build } from "esbuild";
 import * as api from "../src/index.js";
+import { PROBE_KEYS, TOP_KEYS } from "../src/seal.js";
 import { SIGNALS } from "../src/signals.js";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -23,23 +24,20 @@ describe("index.d.ts", () => {
     const facts = new Set(
       [
         ...source.matchAll(
-          /\$\{sf\}\("\$\{A\("(\w+)"\)\}"|\$\{P\}(?:\.\$\{A\("(\w+)"\)\}|\.(\w+))=/g,
+          /\$\{sf\}\(\$\{A\("(\w+)"\)\}|\$\{P\}\[\$\{A\("(\w+)"\)\}\]=/g,
         ),
-      ].map((m) => m[1] ?? m[2] ?? m[3]),
+      ].map((m) => m[1] ?? m[2]),
     );
     expect(facts.size).toBeGreaterThan(40);
+    expect([...facts].sort()).toEqual([...PROBE_KEYS].sort());
     const vector = block("ProbeVector");
     expect([...facts].filter((f) => !vector.includes(`  ${f}?:`))).toEqual([]);
   });
 
   test("BoundData has every key the server accepts", () => {
-    const source = read("src/instrumentation.js");
-    const keys = source
-      .match(/DATA_KEYS = new Set\(\[([^\]]+)/)[1]
-      .match(/\w+/g);
     const bound = block("BoundData");
     expect(
-      keys.filter((k) => !new RegExp(`^  ${k}\\??:`, "m").test(bound)),
+      TOP_KEYS.filter((k) => !new RegExp(`^  ${k}\\??:`, "m").test(bound)),
     ).toEqual([]);
   });
 

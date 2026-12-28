@@ -13,8 +13,8 @@ if (!SHOULD_RUN_E2E) {
   const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
   const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
   const { decryptGcm } = await import("../../core/src/crypto.js");
-  const { aliasLayout, closeLayout, encryptLayout, openLayout } =
-    await import("../../core/src/instrumentation.js");
+  const { closeLayout, openLayout } = await import("../../core/src/instrumentation.js");
+  const { packLayout, sealText } = await import("../../core/src/seal.js");
 
   const SECRET = "behavior-e2e-secret-32-bytes-padding!!";
 
@@ -127,7 +127,7 @@ if (!SHOULD_RUN_E2E) {
   const writeBound = (body, data) => {
     const ly = metaOf(body).binding?.ly;
     instrOf(body).d = ly
-      ? encryptLayout(ly, JSON.stringify(aliasLayout(ly, data)))
+      ? sealText(ly, JSON.stringify(packLayout(ly, data)))
       : JSON.stringify(data);
   };
   const boundOf = readBound;

@@ -5,6 +5,7 @@ const unavailable = () => {
 export const randomBytes = unavailable;
 export const randomInt = unavailable;
 export const deflateRawSync = unavailable;
+export const inflateSync = unavailable;
 export const createPublicKey = unavailable;
 export const verify = unavailable;
 

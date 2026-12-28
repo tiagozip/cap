@@ -13,6 +13,7 @@ export interface InstrumentationOptions {
   behavior?: boolean;
   behaviorEnforced?: boolean;
   noWasm?: boolean;
+  compress?: boolean;
 }
 
 export interface InstrumentationBinding {
@@ -20,7 +21,7 @@ export interface InstrumentationBinding {
   sl: number[];
   hs: [number, number];
   j: [number, number];
-  ly?: [number, number, number];
+  ly?: [number, string] | [number, number, number];
 }
 
 export interface GeneratedInstrumentation {
@@ -239,6 +240,7 @@ export interface ProbeVector {
   stealth?: { iframe: boolean; runtime: boolean } | null;
   lies?: string[] | null;
   cv?: [number, number] | null;
+  dr?: string | null;
   tzo?: number | null;
   ws?: number | null;
   na?: number | null;

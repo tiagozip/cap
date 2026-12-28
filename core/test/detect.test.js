@@ -4,11 +4,11 @@ import { detectAutomation, geometryStats } from "../src/detect.js";
 import { validateChallenge } from "../src/index.js";
 import {
   generateInstrumentation,
-  layoutAlias,
   verifyInstrumentationResult,
 } from "../src/instrumentation.js";
 import {
   boundPayload,
+  drawnFor,
   issue,
   solveChallengeFromPublic,
   TEST_SECRET,
@@ -956,9 +956,7 @@ describe("verifyInstrumentationResult with probe", () => {
     const js = inflateRawSync(
       Buffer.from(r.instrumentation, "base64"),
     ).toString("utf8");
-    const [seed] = r.binding.ly;
-    expect(js).toContain(`"${layoutAlias(seed, "p:", "fontWidths")}"`);
-    expect(js).not.toContain('"fontWidths"');
+    expect(js).not.toContain("fontWidths");
     expect(js).toContain("outerWidth");
     expect(js).toContain("native code");
   });
@@ -1049,6 +1047,7 @@ describe("verifyInstrumentationResult with probe", () => {
     const S = chromeHuman();
     S.webdriver = true;
     S.tamper.toDataURL = false;
+    S.dr = drawnFor(r);
     const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
     expect(v.valid).toBe(true);
     expect(v.riskFlags).toEqual(["webdriver_true", "native_tamper"]);

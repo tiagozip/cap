@@ -1,13 +1,13 @@
 import { sha256Hex } from "../src/crypto.js";
+import { drawingColors, makeDrawing } from "../src/drawing.js";
 import { generateChallenge } from "../src/index.js";
 import {
-  aliasLayout,
   boundValues,
-  encryptLayout,
   generateInstrumentation,
   serializeBound,
 } from "../src/instrumentation.js";
 import { prng } from "../src/prng.js";
+import { packLayout, sealText } from "../src/seal.js";
 
 export const TEST_SECRET =
   "meow-meow-meow-meow-dont-use-in-prod-meow-meow-meow-meow";
@@ -75,12 +75,12 @@ export function boundData(meta, data = {}) {
 export function boundPayload(meta, data = {}) {
   const ly = meta.binding?.ly;
   const bound = boundData(meta, data);
-  return rawPayload(meta, serializeBound(ly ? aliasLayout(ly, bound) : bound));
+  return rawPayload(meta, serializeBound(ly ? packLayout(ly, bound) : bound));
 }
 
 export function sealData(meta, data) {
   const ly = meta.binding?.ly;
-  return rawPayload(meta, serializeBound(ly ? aliasLayout(ly, data) : data)).d;
+  return rawPayload(meta, serializeBound(ly ? packLayout(ly, data) : data)).d;
 }
 
 export function rawPayload(meta, d) {
@@ -89,7 +89,7 @@ export function rawPayload(meta, d) {
   return {
     i: meta.id,
     state: Object.fromEntries(meta.vars.map((v, i) => [v, vals[i]])),
-    d: ly ? encryptLayout(ly, d) : d,
+    d: ly ? sealText(ly, d) : d,
   };
 }
 
@@ -108,3 +108,6 @@ export async function issue(opts = {}) {
   });
   return { challenge, meta };
 }
+
+export const drawnFor = (meta) =>
+  Buffer.from(drawingColors(makeDrawing(meta.binding.dr))).toString("base64");

@@ -421,6 +421,7 @@ Format 1 returns `{ challenge, token, expires, instrumentation? }`, and format 2
 | `detectAutomatedInteractions` | `false` | Adds `interaction_synthetic_clicks` and `interaction_synthetic_keydowns` to `riskFlags`. See [interaction detection](./instrumentation.md#interaction-detection). |
 | `blockAutomatedInteractions` | `false` | Fails those solves with `instr_automated_interaction`, and turns on detection too. |
 | `noWasm` | `false` | For SHA-256 challenges served to browsers without WebAssembly. Fails with `instr_wasm_available` if WebAssembly does compile, and adds the `wasm_fallback` risk flag otherwise. |
+| `compress` | `true` | Compresses the browser's answer before sending it. Set it to `false` if you verify somewhere without Node's `zlib`, such as in a browser. |
 | `obfuscationLevel` | `5` | From 1 to 10. Levels 1 to 3 strip whitespace, 4 to 7 also encode strings and minify, and 8 to 10 run `javascript-obfuscator` when it is installed. |
 
 ### Behavior options {.ref}

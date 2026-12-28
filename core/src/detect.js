@@ -1,3 +1,5 @@
+import { checkDrawing } from "./drawing.js";
+
 const MOBILE_UA =
   /Android|iPhone|iPad|iPod|IEMobile|BlackBerry|Mobile Safari|; Mobile|Silk|Kindle|Tizen|Opera Mini/i;
 
@@ -625,18 +627,38 @@ export function detectAutomation(S, opts = {}) {
   const cv = Array.isArray(S.cv) ? S.cv : null;
   const pageNoisy = cv?.[0] === 0 && isNum(cv[1]) && cv[1] > 64;
   const offscreenNoisy = wn?.cn === 0 || mn?.cn === 0;
-  const noisy = pageNoisy || offscreenNoisy || glNoisy;
+  const drawn = isNum(opts.drawing) ? checkDrawing(opts.drawing, S.dr) : null;
+  const blank = drawn === "blank";
+  const noisy = pageNoisy || offscreenNoisy || glNoisy || blank;
   add(
     "canvas_noise",
     !noisy,
-    cv || gp || wn?.cn === 1 || mn?.cn === 1 || offscreenNoisy
+    cv || gp || wn?.cn === 1 || mn?.cn === 1 || offscreenNoisy || blank
       ? noisy
         ? pageNoisy
           ? "two identical drawings read back differently"
           : offscreenNoisy
             ? "two identical offscreen drawings read back differently"
-            : "two WebGL readbacks of one frame differ"
+            : glNoisy
+              ? "two WebGL readbacks of one frame differ"
+              : "a drawing read back as one flat color"
         : "stable"
+      : "not measured",
+    false,
+  );
+
+  const misdrawn = !noisy && (drawn === "wrong" || drawn === "missing");
+  add(
+    "drawing_mismatch",
+    !misdrawn,
+    drawn
+      ? misdrawn
+        ? drawn === "missing"
+          ? "the drawing is missing"
+          : "the drawing's colors are wrong"
+        : noisy
+          ? "canvas reads are noisy"
+          : "matches"
       : "not measured",
     false,
   );

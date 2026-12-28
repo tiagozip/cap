@@ -8,7 +8,7 @@ import {
   serializeBound,
   verifyInstrumentationResult,
 } from "../src/instrumentation.js";
-import { SIGNALS } from "../src/signals.js";
+import { packLayout } from "../src/seal.js";
 import {
   boundData,
   boundPayload,
@@ -199,6 +199,9 @@ describe("server to client tampering", () => {
   });
 });
 
+const SIGNALS_CODE =
+  /^var \w+=function\(pause\)\{.*?return \w+\.default\(pause\)\};/s;
+
 describe("script hardening", () => {
   test("binding seeds are not literals in the script", async () => {
     for (const level of [1, 3, 5]) {
@@ -209,7 +212,7 @@ describe("script hardening", () => {
         });
         const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64"))
           .toString()
-          .replace(SIGNALS, "");
+          .replace(SIGNALS_CODE, "");
         for (const seed of meta.binding.hs) {
           expect(src).not.toContain(String(seed));
         }
@@ -231,7 +234,7 @@ describe("script hardening", () => {
     const meta = await generateInstrumentation({ obfuscationLevel: 1 });
     const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64"))
       .toString()
-      .replace(SIGNALS, "");
+      .replace(SIGNALS_CODE, "");
     const list = src.slice(src.indexOf("[native code]"), src.indexOf("for("));
     expect(list).not.toContain("EventTarget.prototype.addEventListener]");
     expect(list).toContain('(Event.prototype,"timeStamp").get]');
@@ -242,7 +245,7 @@ describe("script hardening", () => {
     const meta = await generateInstrumentation({ obfuscationLevel: 1 });
     const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64"))
       .toString()
-      .replace(SIGNALS, "");
+      .replace(SIGNALS_CODE, "");
     expect(src).not.toContain("JSON.parse");
   });
 });
@@ -380,10 +383,13 @@ describe("client to server tampering", () => {
   test("prototype pollution keys are rejected", async () => {
     const meta = await generateInstrumentation();
     for (const key of ["__proto__", "constructor", "prototype"]) {
-      const d = serializeBound(boundData(meta)).replace(
-        '"hp":{}',
-        `"hp":{"${key}":{"polluted":1}}`,
-      );
+      const data = boundData(meta, { hp: { spot: { polluted: 1 } } });
+      const text = serializeBound(packLayout(meta.binding.ly, data));
+      expect(
+        verifyInstrumentationResult(meta, rawPayload(meta, text)).valid,
+      ).toBe(true);
+      const d = text.replace('"spot"', `"${key}"`);
+      expect(d).not.toBe(text);
       const r = verifyInstrumentationResult(meta, rawPayload(meta, d));
       expect(r.valid).toBe(false);
       expect(r.reason).toBe("failed_challenge");
@@ -427,8 +433,10 @@ describe("client to server tampering", () => {
       { ...data, p: [] },
     ]) {
       expect(
-        verifyInstrumentationResult(meta, rawPayload(meta, serializeBound(bad)))
-          .valid,
+        verifyInstrumentationResult(
+          meta,
+          rawPayload(meta, serializeBound(packLayout(meta.binding.ly, bad))),
+        ).valid,
       ).toBe(false);
     }
   });
@@ -493,10 +501,13 @@ describe("client to server tampering", () => {
   test("a non-canonical serialization fails even with matching values", async () => {
     const meta = await generateInstrumentation();
     const data = boundData(meta);
-    const reordered = JSON.stringify({ ...data, v: undefined, ...{ v: 1 } });
-    const spaced = JSON.stringify(JSON.parse(serializeBound(data)), null, 1);
+    const { ly } = meta.binding;
+    const reordered = serializeBound(
+      packLayout(ly, { ...data, hp: { a: 1, b: 2 } }),
+    ).replace('"a":1,"b":2', '"b":2,"a":1');
+    const spaced = JSON.stringify(packLayout(ly, data), null, 1);
     for (const d of [reordered, spaced]) {
-      expect(d).not.toBe(serializeBound(data));
+      expect(d).not.toBe(serializeBound(JSON.parse(d)));
       expect(
         verifyInstrumentationResult(meta, rawPayload(meta, d)).reason,
       ).toBe("failed_challenge");
