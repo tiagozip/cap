@@ -46,7 +46,7 @@ Invisible solves have no click on a widget, so [behavior scoring](./instrumentat
 | Key | What it does |
 | --- | --- |
 | `apiEndpoint` | Your server's endpoint. Required unless you set [`CAP_CUSTOM_FETCH`](./widget.md#options), even when you pass an `element`. Without either, the constructor throws. |
-| `action` | The default [action](./index.md#actions) for `solve()`. |
+| `action` | The default [action](./capd/index.md#actions) for `solve()`. |
 | Any `data-cap-*` attribute | Set on the widget as an attribute. |
 
 For example, this limits the solve to 4 workers:
@@ -64,7 +64,7 @@ Without `element`, Cap creates a hidden `<cap-widget>`, adds it to the page and 
 
 | Member | What it does |
 | --- | --- |
-| `cap.solve(options?)` | Fetches and solves a challenge. Resolves to `{ success, token }`. `options.action` overrides the [action](./index.md#actions) for this call only, so one instance can serve several forms. A held token is only reused for the same action. |
+| `cap.solve(options?)` | Fetches and solves a challenge. Resolves to `{ success, token }`. `options.action` overrides the [action](./capd/index.md#actions) for this call only, so one instance can serve several forms. A held token is only reused for the same action. |
 | `cap.token` | The token from the last solve, or `null`. |
 | `cap.reset()` | Clears the token and cancels a solve that's still running. The canceled `solve()` promise rejects. |
 | `cap.widget` | The `<cap-widget>` element behind the instance. |

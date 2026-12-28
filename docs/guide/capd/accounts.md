@@ -5,7 +5,7 @@ description: "Protect logins and signups with capd account checks: the widget, s
 # Accounts
 
 ::: warning Beta feature
-Account protection is an experimental beta. It's off for every project until you turn on **Account protection** in the project's settings, and its fields, signals and API may change between releases.
+Account protection is off until you turn it on in a project's settings, and its fields, signals and API may change between releases.
 :::
 
 Account checks let capd watch logins, signups and password resets per account. When an attack hits your logins, capd makes the puzzle harder for the networks the attack comes from, and when one account is under attack it tells your server to ask for an email code. capd never locks an account, so an attacker who targets someone can't shut the owner out, and you can make any check stricter with [rules](./account-rules.md).
@@ -26,12 +26,12 @@ capd never sees passwords. It counts accounts by a keyed hash of the email or us
 
 You need a [running capd](../index.md) with Valkey or Redis, since the Workers build doesn't support account checks yet, and a form that already has the widget and checks its token.
 
-1. In **Project settings**, turn on **Account protection** under **Project**. The project starts in observe mode, where capd records what the built-in checks would have done and answers `allow`, so nobody notices while you build.
+1. In **Project settings**, turn on **Account protection** under **Project**. The project starts in observe mode, where capd records what the built-in checks would have done and answers `allow`, so you can build without affecting anyone.
 2. If capd is behind a proxy, set the [client IP header](./options.md#client-ips-behind-a-proxy). Otherwise every visitor seems to come from the proxy's address.
 
 ### Coding agent setup {#let-a-coding-agent-do-it}
 
-The **Insights** page under **Accounts** has an **Account integration** card with a prompt written for your key. Paste it into Claude Code, Codex or another coding agent, and the agent adds the steps below, adds [panels](./account-panels.md) for your site's own content and checks that capd receives its events.
+The **Account integration** card under **Accounts > Insights** has a prompt written for your key. Paste it into Claude Code, Codex or another coding agent to have it add the steps below and [panels](./account-panels.md) for your site's own content.
 
 ## Widget setup {#add-the-widget}
 
@@ -54,7 +54,7 @@ siteverify consumes the token, so reset the widget after each attempt. A plain H
 
 <span id="login-reports"></span>
 
-These steps use Express. The same calls for Next.js and for passkeys, OAuth and SMS are in the [recipes](./account-recipes.md). Start with a helper that posts to capd with your secret:
+These steps use Express, and there are [recipes](./account-recipes.md) for Next.js, passkeys, OAuth and SMS. Start with a helper that posts to capd with your secret:
 
 ```js
 const cap = async (path, body) => {
@@ -148,7 +148,7 @@ If your server already sets a secret "remember this device" cookie, send its val
 
 ## Signups
 
-A signup uses the same two calls. Here `challenge` means you should confirm the email address before the account can do anything that costs you:
+A signup uses the same two calls. On `challenge`, confirm the email address before the account can do anything that costs you:
 
 ```js
 app.post("/signup", async (req, res) => {
@@ -223,7 +223,7 @@ Test with an address on a real mail domain. `example.com` accepts no mail, so a 
 
 ## Enforce mode {#go-live}
 
-Watch the **Accounts** pages for a few days, and when the verdicts capd would have given look right, set the protection mode to **Act** under **Accounts > Protection**. From then on capd answers with real verdicts and makes puzzles harder for attacking networks.
+Watch the **Accounts** pages for a few days, and when the held-back verdicts look right, set the protection mode to **Act** under **Accounts > Protection**. capd then answers with real verdicts and makes puzzles harder for attacking networks.
 
 ### Observe mode exceptions {#what-acts-in-observe-mode}
 

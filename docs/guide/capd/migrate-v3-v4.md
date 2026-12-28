@@ -48,7 +48,7 @@ The Docker image stays the same, and so do your site keys and settings. Most of 
 
 4. Log in again with `ADMIN_KEY`. v4 signs out every v3 dashboard session.
 
-5. Reset each site key's secret. Until you do, `/siteverify` returns 403 for that key. Open the key's **Key settings** page, click **Reset secret key** under **Danger zone**, and put the new secret in your backend. The key switcher marks each key that still needs this with **Secret outdated**.
+5. Reset each site key's secret. Until you do, `/siteverify` returns 403 for that key. Open the key's **Key settings** page, reset the secret under **Danger zone**, and put the new secret in your backend. The key switcher marks each key that still needs this with **Secret outdated**.
 
 6. Replace your API keys. v3 API keys return 401. Create new ones under **Instance settings > API and MCP** and delete the old ones.
 

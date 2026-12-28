@@ -108,11 +108,9 @@ The setting is off by default because a bot can ask for SHA-256 too, where a GPU
 
 ## Limits
 
-An FPGA or ASIC built for HashWX would beat a CPU, but designing one costs millions, which solving CAPTCHAs can't earn back. This rests on cost alone, since HashWX has no cryptographic guarantee against custom hardware.
+An FPGA or ASIC built for HashWX would beat a CPU, but designing one costs millions, which solving CAPTCHAs can't earn back. HashWX has no cryptographic guarantee against custom hardware.
 
-A botnet spreads the work across many machines. Botnets built from cameras and routers solve HashWX slowly.
-
-A server can solve HashWX as well as a browser can. Pair it with the [browser check](./instrumentation.md) so that each solve also needs a real browser.
+A botnet can spread the work across many machines, though one built from cameras and routers solves HashWX slowly. A server can solve it as well as a browser can, so pair it with the [browser check](./instrumentation.md).
 
 <script setup>
 import HashwxBlocks from "../.vitepress/diagrams/HashwxBlocks.vue";

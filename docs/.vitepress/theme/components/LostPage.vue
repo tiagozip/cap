@@ -111,7 +111,6 @@ onMounted(() => {
         </ul>
       </nav>
     </div>
-    <img src="/assets/lost-cap.webp" :alt="t.alt" width="880" height="594" />
   </main>
 </template>
 

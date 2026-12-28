@@ -8,7 +8,7 @@ description: "How capd step-up works: which methods it offers, sending and check
 Account protection is experimental and currently in beta.
 :::
 
-Step-up is the extra proof your site asks for when capd answers `challenge`, such as a passkey or a one-time code, before it lets the person in. capd can make the email or SMS code for you, or you can run your own second factor and tell capd it passed.
+Step-up is the extra proof, such as a passkey or a one-time code, that your site asks for when capd answers `challenge`. capd can make the email or SMS code for you, or you can run your own second factor and tell capd it passed.
 
 ## Step-up methods {#which-methods-capd-offers}
 

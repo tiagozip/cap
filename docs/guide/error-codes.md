@@ -4,7 +4,7 @@ description: "Every error code the Cap widget, capjs-core and capd return, group
 
 # Error codes
 
-If real visitors are failing the check, start from [what the widget shows them](#what-the-visitor-sees). If you already have a code, search this page for it. The codes are grouped by the step where the error happens.
+If real visitors are failing the check, start from [what the widget shows them](#what-the-visitor-sees). If you already have a code, search this page for it.
 
 ## What the visitor sees {#what-the-visitor-sees}
 
@@ -24,11 +24,11 @@ The widget logs the code and message to the browser console, unless the page set
 
 ### Status of the challenge request {#challenge-status}
 
-If the code alone doesn't explain a failure, look at the challenge request. Open the browser's developer tools, go to **Network**, reload, click the widget and select the request that ends in `/challenge`:
+If the code doesn't explain a failure, open the browser's developer tools, go to **Network**, reload, click the widget and select the request that ends in `/challenge`:
 
 | `/challenge` | Cause |
 | --- | --- |
-| CORS error | Your site isn't in the key's **Restrict allowed domains** list, or the endpoint has no site key in it. |
+| CORS error | Your site isn't in the key's **Only allow my websites** list, or the endpoint has no site key in it. |
 | Blocked by CSP | Your policy's [`connect-src`](./widget.md#content-security-policy) doesn't list your Cap server. |
 | Connection refused, timed out, or a certificate error | Your Cap server is down or its address is wrong. |
 | `403` | A rule or filter on the key blocked the visitor. The attempt in capd's **Events** has the [code](#challenge-request). |
@@ -38,8 +38,6 @@ If the code alone doesn't explain a failure, look at the challenge request. Open
 | `200` with HTML | The endpoint points at another page or a proxy's error page. |
 
 ## Where codes appear {#where-codes-appear}
-
-Each code appears in one or more of these places:
 
 | Where | Field |
 | --- | --- |
@@ -111,7 +109,6 @@ These come from checking the [instrumentation](./instrumentation.md) result.
 | `instr_oversized` | The collected data is over 65,536 characters. |
 | `id_mismatch` | The result belongs to another challenge. |
 | `failed_challenge` | The result was edited, or the browser computed the script incorrectly. |
-| `id_mismatch` | The result belongs to another challenge. |
 | `invalid_state`, `missing_output`, `missing_meta`, `invalid_meta` | The result or the sealed challenge data is malformed. |
 | `instr_failed` | The widget reported a failure the server doesn't recognize, or the script's own checks failed on a key that doesn't block automation tools. |
 | `instr_csp_blocked`, `instr_natives_tampered`, `instr_env_failed`, `instr_script_failed`, `instr_timeout` | The widget reported the failure of the same name. See [widget errors](#widget-errors). |
@@ -152,7 +149,7 @@ A failed `/siteverify` check returns `success: false` and an `error` message. Th
 | `error` | Status | Event code | Meaning |
 | --- | --- | --- | --- |
 | `Missing required parameters` | `400` | `secret_missing` | The request has no `secret`. |
-| `Missing required parameters` | `400` | `token_missing` | The request has no `response`, or it isn't in Cap's format. The dashboard can only record this when the site key is in the address. |
+| `Missing required parameters` | `400` | `token_missing` | The request has no `response`, or it isn't in Cap's format. A form sent before the widget was solved ends up here. The dashboard can only record this when the site key is in the address. |
 | `Invalid site key or secret` | `403` | `secret_wrong` | The secret belongs to another key, or it was reset. |
 | `Invalid site key or secret` | `403` | `secret_is_site_key` | Your backend sent the site key as the secret. |
 | `Invalid site key or secret` | `403` | `secret_not_a_secret` | The secret doesn't start with `sk-`, so it could be the admin key or an API key. |
@@ -160,9 +157,9 @@ A failed `/siteverify` check returns `success: false` and an `error` message. Th
 | `Invalid site key or secret` | `404` | not recorded | The site key doesn't exist. |
 | `Token not found` | `404` | `token_not_found` | capd has no such token. It was already verified, is more than 2 hours old, or was never issued. |
 | `Token expired` | `403` | `token_expired` | The token ran out at the moment your backend checked it. An older token answers `Token not found`. |
-| `Action mismatch` | `403` | `action_mismatch` | Your backend sent an [`action`](./index.md#actions), and the token was solved for another one or for none. This check uses the token up. |
+| `Action mismatch` | `403` | `action_mismatch` | Your backend sent an [`action`](./capd/index.md#actions), and the token was solved for another one or for none. This check uses the token up. |
 
-A key whose secret was made by an older Cap release also gets a `403`, recorded as `secret_outdated`, with an error that asks you to reset the secret.
+A key whose secret was made by an older Cap release also gets a `403`, recorded as `secret_outdated`, with an error that asks you to reset the secret. You can do that on its **Key settings** page under **Danger zone**.
 
 Anyone can send a wrong secret, so the dashboard records each `secret_` and `token_missing` or `token_other_key` failure at most once a minute per site key, and webhooks ignore them.
 
@@ -173,7 +170,7 @@ When a [reverse proxy verifies the token](./capd/index.md#verify-from-a-proxy), 
 | `X-Cap-Error` | Meaning |
 | --- | --- |
 | `missing` | The request has no `X-Cap-Token`. |
-| `invalid` | The token isn't in Cap's format, or it was solved for another site key or [action](./index.md#actions). |
+| `invalid` | The token isn't in Cap's format, or it was solved for another site key or [action](./capd/index.md#actions). |
 | `expired` | The token ran out at the moment the proxy checked it. An older token answers `not_found`. |
 | `not_found` | capd has no such token. It was already verified, is more than 2 hours old, or was never issued. capd deletes a token when it's checked, so it can't tell these apart. |
 | `server` | The site key or secret in the proxy's config is wrong or missing, so a new token won't help. |

@@ -13,7 +13,7 @@ A wrong or missing answer always fails the solve. Signs of automation only add a
 
 ## Browser check
 
-The script is a short JavaScript program with random arithmetic that the server has never sent before. The widget runs it in an iframe while the browser does the [computation](./hashwx.md) part of the challenge. The program confirms that it runs in a real page rather than in Node, Bun or Deno, collects facts about the browser and, depending on the key's settings, about clicks, key presses and pointer movement, and hashes them into its answer. If a client edits the collected data, the answer no longer matches and the solve fails with `failed_challenge`.
+The script is a short JavaScript program with random arithmetic, different for every challenge, that the widget runs in an iframe during the [computation](./hashwx.md). It confirms that it runs in a real page rather than in Node, Bun or Deno, and collects facts about the browser and, depending on the key's settings, about clicks, key presses and pointer movement. These are hashed into its answer, so a solve with edited data fails with `failed_challenge`.
 
 By default the frame shares your page's origin, so it can see clicks and key presses on your form. On pages with a strict Content Security Policy, set [`CAP_SCRIPT_NONCE`](./widget.md#give-the-widget-your-nonce). On pages with an HTML injection bug, or when the endpoint is a server you don't control, [isolate the frame](./widget.md#pages-with-an-html-injection-bug) with `CAP_ISOLATE`.
 
@@ -95,7 +95,7 @@ Cap names AI agents from marks their tools leave in the page, from click and typ
 
 ## Limits
 
-The program runs on a machine the attacker controls. Cap makes faking it cost more than running it, and a failed check can never be turned into a pass. Cap still can't tell why a person is at the keyboard. It doesn't stop paid human solvers, agents whose input arrives as ordinary operating system events, or browsers rebuilt from source to hide automation. The computation still charges each of those solves, and capd's rate limits and rules stop the ones that keep coming back. You can also read [what else gets past Cap](./workings.md#what-cap-can-t-stop), or look up a failure in [error codes](./error-codes.md).
+The program runs on a machine the attacker controls, so it doesn't stop paid human solvers, agents whose input arrives as ordinary operating system events, or browsers rebuilt from source to hide automation. Each of those solves still costs them the computation, and capd's rate limits and rules stop the ones that keep coming back. See also [Cap's limits](./workings.md#what-cap-can-t-stop).
 
 ## Earlier widget releases {#widgets-from-earlier-releases}
 

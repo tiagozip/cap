@@ -8,7 +8,7 @@ Cap Gate shows visitors a Cloudflare-style verification page before they reach y
 
 <DocShot src="/shots/gate" alt="The gate's verification page with a site name, its domain and the Cap widget verifying" float bg="farallon" />
 
-The gate runs as its own service in front of your app, behind your web server, on Cloudflare Workers, or inside your app in JavaScript, Go, Rust, Python, PHP, Ruby, Java or .NET. It behaves the same way in all of them, so [pick the setup](#setup) that fits how you deploy.
+The gate runs as its own service in front of your app, behind your web server, on Cloudflare Workers, or inside your app in JavaScript, Go, Rust, Python, PHP, Ruby, Java or .NET. It behaves the same way in [every setup](#setup).
 
 ## Demo
 
@@ -22,7 +22,7 @@ docker run -d -p 8923:8923 \
   ghcr.io/tiagozip/cap-gate
 ```
 
-Open `http://localhost:8923` in a browser and you'll see the verification page before your app. On Linux, the app has to listen on `0.0.0.0` or the Docker bridge address, because a container can't reach a port bound to `127.0.0.1`. You can also [run it standalone](./reverse-proxy.md) with Compose, without Docker, or behind a TLS proxy.
+Open `http://localhost:8923` to see the verification page before your app. On Linux, the app has to listen on `0.0.0.0` or the Docker bridge address, because a container can't reach a port bound to `127.0.0.1`. You can also [run it standalone](./reverse-proxy.md) with Compose, without Docker, or behind a TLS proxy.
 
 ## Setup
 
@@ -36,9 +36,9 @@ If you're not sure, start with the [standalone setup](./reverse-proxy.md). It wo
 - [WordPress](./other-languages.md#wordpress){icon=brand-wordpress}
 {.platforms}
 
-Whichever setup you pick, set a fixed secret in `CAP_GATE_SECRET`, or in `secret` when you configure the gate in code. It signs the cookie that lets a visitor back in. The gate refuses to start with a secret shorter than 32 characters. Without any secret it makes a random one at startup, so every visitor has to solve again after a restart, and replicas don't accept each other's passes. On Cloudflare Workers a missing secret makes every request fail instead.
+In every setup, set a fixed secret in `CAP_GATE_SECRET`, or in `secret` when you configure the gate in code. It signs the cookie that lets a visitor back in. The gate refuses to start with a secret shorter than 32 characters. Without any secret it makes a random one at startup, so every visitor has to solve again after a restart, and replicas don't accept each other's passes. On Cloudflare Workers a missing secret makes every request fail instead.
 
-The gate serves its page, the widget and the widget's API under `/.cap/`. Requests for that path have to reach the gate without being checked, which each guide shows how to do.
+The gate serves its page, the widget and the widget's API under `/.cap/`. Requests for that path have to reach the gate without being checked.
 
 ## Before you go live {#going-live}
 
@@ -72,7 +72,7 @@ Every request goes through a [policy](./policies.md), an ordered list of rules t
 
 A challenged page load gets the verification page. A challenged `fetch`, form post or other request that isn't a page load gets a 401, because the gate can't show a page in answer to it. Behind nginx, Caddy or Traefik [forward auth](./web-servers.md#forward-auth), those requests are redirected to the page instead. Once the visitor has a pass, both kinds of request go through.
 
-Browsers send some requests without cookies, so they never carry a pass. Cross-origin `OPTIONS` preflights are the common case, and an API that other origins call needs an `ALLOW` rule for them.
+Browsers send cross-origin `OPTIONS` preflights without cookies, so they never carry a pass. An API that other origins call needs an `ALLOW` rule for them.
 
 AI crawlers are challenged rather than blocked by default. You can [turn them away with a 403](./policies.md#imports) instead, and the optional [maze](./maze.md) gives crawlers that ignore your rules an endless set of worthless pages.
 
@@ -88,9 +88,7 @@ The cookie is tied to the browser's user agent, so a scraper can't solve once in
 | Different addresses in 10 minutes | 8 | `CAP_PASS_IPS` |
 | Lifetime | 7 days | `COOKIE_EXPIRATION_TIME` |
 
-Past the budget, every request from that pass is challenged until the window resets, `fetch` and form requests included. Page loads get the verification page and other requests get a 401.
-
-You can make the check stricter. `CAP_BLOCK_AUTOMATED_BROWSERS` fails solves from Playwright, Puppeteer and Selenium, and `CAP_BLOCK_AGENTS` fails solves from [AI browser agents](../instrumentation.md#ai-agent-detection). Both are [configuration options](./options.md#check).
+To make the check stricter, `CAP_BLOCK_AUTOMATED_BROWSERS` fails solves from Playwright, Puppeteer and Selenium, and `CAP_BLOCK_AGENTS` fails solves from [AI browser agents](../instrumentation.md#ai-agent-detection). Both are [configuration options](./options.md#check).
 
 ## Errors and troubleshooting
 

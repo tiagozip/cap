@@ -4,32 +4,26 @@ description: "How Cap tells people from bots: the path from the widget to your s
 
 # How Cap works
 
-Cap makes the visitor's browser do two things for each submission. The browser runs a small script that your server wrote for that one challenge, and it does a computation that takes about half a second on a laptop. The script shows that a real browser is there, and the computation makes sending thousands of submissions expensive.
-
-Neither one shows that a person is there. Cap makes bots easier to recognize and more expensive to run, and some still [get past it](#what-cap-can-t-stop).
+For each submission, the visitor's browser runs a small script made for that one challenge and does a computation that takes about half a second on a laptop. The script shows that a real browser is there, and the computation makes thousands of submissions expensive. [Some bots still get past both](#what-cap-can-t-stop).
 
 ## Request flow
 
 <RequestFlow />
 
-1. When the widget is visible on the page, it asks your Cap server for a challenge. The server replies with a signed challenge and, in most setups, a script it has just generated. The widget starts that script in an iframe.
+1. When the widget is visible on the page, it asks your Cap server for a challenge. The server replies with a signed challenge and, unless you turned the browser check off, a script it just generated, which the widget runs in an iframe.
 2. The browser does the computation in background threads, starting [shortly after the visitor's first interaction](./widget.md#when-it-fetches-and-solves) or on the click.
 3. The widget sends both answers to the Cap server, which checks them.
-4. If they pass, the server issues a token, and the widget puts it in a hidden `cap-token` field in your form.
-5. When the form arrives, your backend sends the token to `/siteverify` before it does anything with the submission. A token works once.
-
-The last step is what protects you. A bot can skip the widget and post straight to your form, and only your backend can notice that the token is missing.
+4. If they pass, the server issues a one-time token, and the widget puts it in a hidden `cap-token` field in your form.
+5. Your backend sends the token to `/siteverify` before it accepts the form. Without this step, a bot can skip the widget and post straight to your form.
 
 ## Checks
-
-Each check covers a gap in the other:
 
 | Check | What it shows | What passes it alone |
 | --- | --- | --- |
 | [Browser check](./instrumentation.md) | The script ran in a real browser page. It can also look for automation tools and AI agents, and record how the pointer and keyboard reached the widget. | A real browser, at almost no cost, so a bot could run it all day. |
 | [Computation](./hashwx.md) | The device spent the processing time. A consumer graphics card gains only about 2 times over a desktop CPU on HashWX, Cap's default, against about 150 times on SHA-256. | A script with no browser, if it does the work. |
 
-With both, an attacker has to run a real browser and pay for the computation on every solve.
+Together, they make an attacker run a real browser and pay for the computation on every solve:
 
 | Who sends the form | What happens |
 | --- | --- |
@@ -42,17 +36,15 @@ With both, an attacker has to run a real browser and pay for the computation on 
 
 ## Cost to a spammer {#proof-of-work-economics}
 
-Any CAPTCHA can be solved, by models or by paid people, so Cap also controls what each solve costs.
+Any CAPTCHA can be solved by models or by paid people, so Cap also controls what each solve costs. Suppose a spammer pays $1 to send 10,000 messages and earns $10 from them. If Cap raises the cost of those 10,000 messages to $100, the campaign loses money. A visitor filling in one form pays about half a second of CPU time on a laptop, and never sees a puzzle.
 
-Suppose a spammer pays $1 to send 10,000 messages and earns $10 from them. If Cap raises the cost of those 10,000 messages to $100, the campaign loses money. A visitor filling in one form pays about half a second of CPU time on a laptop, and never sees a puzzle.
-
-This technique is called proof of work. [Hashcash](https://www.researchgate.net/publication/2482110_Hashcash_-_A_Denial_of_Service_Counter-Measure) proposed the same trade for email in 1997.
+This technique is called proof of work, and [Hashcash](https://www.researchgate.net/publication/2482110_Hashcash_-_A_Denial_of_Service_Counter-Measure) proposed the same trade for email in 1997.
 
 ## Limits {#what-cap-can-t-stop}
 
-Everything Cap checks runs on the visitor's machine, so an attacker who is willing to pay can pass every check. A farm of people solving by hand does, and so does an automated real browser that someone has rebuilt to hide its automation. The computation still charges each of those solves, which is often enough to make the attack unprofitable, but it doesn't make it impossible.
+Everything Cap checks runs on the visitor's machine, so an attacker who is willing to pay can pass every check, with people solving by hand or with a browser rebuilt to hide its automation. The computation still charges for each solve, which is often enough to make the attack unprofitable.
 
-What holds up against a paying attacker is reputation, which means noticing that one network, one account or one device is behind too many submissions, and making its challenges harder or blocking it. [capd](./capd/index.md), the Cap server, does this with rate limits, rules, IP and network data, and [account checks](./capd/accounts.md) that raise difficulty for the networks behind failed logins. If you use the [core library](./capjs-core.md) without capd, that part is up to your own backend.
+Against a paying attacker you need reputation, which means noticing that one network, account or device is behind too many submissions and slowing it down or blocking it. [capd](./capd/index.md) does this with rate limits, rules, IP and network data, and [account checks](./capd/accounts.md). With the [core library](./capjs-core.md), that part is up to your own backend.
 
 ## Privacy
 

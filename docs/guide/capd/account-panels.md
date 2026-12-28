@@ -14,14 +14,7 @@ capd asks your server for the panel each time someone opens the user, and draws 
 
 ## What to put in a panel
 
-A panel should show what you would open your own admin page for before blocking someone:
-
-- what they made or sent, such as posts, messages, listings or uploads
-- what they bought or claimed, such as orders, refunds, payouts or trials
-- what others reported about them, such as reports, support tickets and past moderation decisions
-- the buttons your admin page has for those, such as deleting a post or suspending the account
-
-Make one panel per subject and name it after what it shows, such as "Orders".
+A panel should show what you would open your own admin page for before blocking someone, such as their posts, orders, refunds or reports, with the buttons your admin page has for those. Make one panel per subject and name it after what it shows, such as "Orders".
 
 Some things work better somewhere else:
 
@@ -33,7 +26,7 @@ Some things work better somewhere else:
 | Private messages | A button that opens them in a modal, so the audit log shows who read them |
 | Passwords, tokens, API keys, full card numbers and ID documents | Never in a panel |
 
-A coding agent can choose and build panels for you. The prompt on the [**Account integration**](./accounts.md#let-a-coding-agent-do-it) card covers them, and the MCP server has an `add_panels` prompt.
+A coding agent can choose and build panels for you with the prompt on the [**Account integration**](./accounts.md#let-a-coding-agent-do-it) card or the MCP server's `add_panels` prompt.
 
 ## Add a panel
 

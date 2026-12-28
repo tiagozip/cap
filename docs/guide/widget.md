@@ -7,7 +7,7 @@ description: "Install the Cap widget, use it in a form or a framework, and confi
 
 The widget is a `<cap-widget>` custom element that you place in your page. It fetches a challenge from your Cap server, solves it in Web Workers with WebAssembly, and hands you a token that your backend checks with `/siteverify`.
 
-Because it's a standard web component, the same element works in plain HTML and in every framework. To solve without showing anything, use [invisible mode](./invisible.md). To show the widget only when someone presses a button, use [floating mode](./floating.md). If it fails for you or your visitors, [find the cause from what the widget shows](./error-codes.md#what-the-visitor-sees).
+The same element works in plain HTML and in every framework. [Invisible mode](./invisible.md) solves without showing anything, and [floating mode](./floating.md) shows the widget only when someone presses a button. If a solve fails, [find the cause from what the widget shows](./error-codes.md#what-the-visitor-sees).
 
 ## Install
 
@@ -25,7 +25,7 @@ npm i cap-widget
 
 :::
 
-The CDN snippets on this page pin the latest release. Check [what changed since](https://github.com/tiagozip/cap/releases) before you upgrade. The same code is also published as `@cap.js/widget`.
+The CDN snippets on this page pin the latest [release](https://github.com/tiagozip/cap/releases). The same code is also published as `@cap.js/widget`.
 
 jsDelivr is blocked in parts of China. If your visitors are there, install from npm or [self-host the widget](#self-hosting-the-widget).
 
@@ -44,7 +44,7 @@ Put the widget inside a form:
 </form>
 ```
 
-When the visitor solves the widget, it writes the token into a hidden input named `cap-token`, and the browser submits it with the other fields. Your server reads `cap-token` from the request and [verifies it](./index.md#_3-verify-the-token).
+A solved widget writes the token into a hidden input named `cap-token`, which your server reads from the form and [verifies](./index.md#_3-verify-the-token).
 
 The `required` attribute stops the form from submitting before the widget is solved. If the visitor presses **Submit** too early, the browser scrolls to the widget and shows "Please verify you're human".
 
@@ -92,7 +92,7 @@ widget.addEventListener("solve", (e) => {
 
 ### Frameworks
 
-Import `cap-widget` once in your client code to register the element, then render `<cap-widget>` like any other tag. Only the way you listen for the `solve` event differs between frameworks.
+Import `cap-widget` once in your client code to register the element, then render `<cap-widget>` like any other tag:
 
 <Tabs labels="React, Vue, Svelte, Other">
 <template #react>
@@ -243,7 +243,7 @@ In plain HTML, you can put the name of a global function in the `onsolve`, `onpr
 | `data-cap-api-endpoint` | None | Your server's endpoint. Required unless you set [`CAP_CUSTOM_FETCH`](#options). |
 | `data-cap-worker-count` | The number of CPU cores, or 8 if the browser doesn't report it | Number of Web Workers that solve in parallel. Values above the number of cores or above 16 are ignored. |
 | `data-cap-hidden-field-name` | `cap-token` | Name of the hidden form input. |
-| `data-cap-action` | None | Names the form, such as `login` or `signup`. capd signs it into the token, so `/siteverify` can [reject a token solved on another form](./index.md#actions). Letters, digits, `_`, `.`, `/` and `-`, up to 64 characters. |
+| `data-cap-action` | None | Names the form, such as `login` or `signup`. capd signs it into the token, so `/siteverify` can [reject a token solved on another form](./capd/index.md#actions). Letters, digits, `_`, `.`, `/` and `-`, up to 64 characters. |
 | `data-cap-lang` | The browser's language | Forces a [language](#languages), such as `de`. |
 | `data-cap-i18n-<key>` | | Replaces one [label](#labels). |
 | `data-cap-troubleshooting-url` | Cap's troubleshooting page | Where the **Get help** link points when a solve is blocked or rejected. Your own page can show the visitor `reference` from the `error` event when the server rejected them. Failures with an `instr_` code have no `reference`. |

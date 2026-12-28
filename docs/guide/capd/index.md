@@ -24,7 +24,7 @@ Then open `http://localhost:3000`, log in with the `ADMIN_KEY` from `.env` and c
 
 This compose file runs the `cap` and `cap-valkey` containers and keeps analytics events in a DuckDB file inside the `cap` container's volume. To share events between several capd containers, store them in [ClickHouse](#analytics-storage) instead.
 
-These go in `.env`, and everything else is in the dashboard or in [Configuration](./options.md):
+These settings go in `.env`, and the rest are in the dashboard or in [Configuration](./options.md):
 
 - `ADMIN_KEY` is the dashboard password. It needs at least 12 characters, and capd warns when it's shorter than 32. If your own key contains spaces, `#` or `$`, wrap it in single quotes.
 - `CAP_PORT` changes the port on the host, by default 3000.
@@ -36,7 +36,7 @@ If the dashboard doesn't open, `docker compose logs cap` shows why. A server tha
 
 The widget calls capd from your visitors' browsers, so capd needs a public HTTPS URL. Put it behind the reverse proxy or tunnel you already use and keep port 3000 closed to the internet.
 
-Then configure [client IPs behind a proxy](./options.md#client-ips-behind-a-proxy). Without it, capd sees your proxy's IP for every request, so all visitors share a single rate limit.
+Then configure [client IPs behind a proxy](./options.md#client-ips-behind-a-proxy), or all visitors share a single rate limit.
 
 Live mode on the **Events** page uses a WebSocket. With nginx, add these lines to the location block for capd, or live mode refreshes less often:
 
@@ -48,11 +48,9 @@ proxy_set_header Connection "upgrade";
 
 ## Site keys
 
-A project groups the site keys of one site or app, such as a login form and a newsletter form. Its keys share their users, account checks, account rules, lists and blocks, so an IP you block on one key is blocked on all of them.
+A project groups the site keys of one site or app, such as a login form and a newsletter form. Each key has its own secret, request rules, stats and settings, while users, account rules, lists and blocks are shared, so an IP you block on one key is blocked on all of them.
 
-Settings live in three places. **Instance settings** apply to the whole server, **Project settings** to every key in a project, and a key's **Protection** and **Key settings** pages to that key.
-
-Each site key has its own secret, request rules, stats and settings. New keys use the [HashWX](../hashwx.md) protocol with [instrumentation](../instrumentation.md) turned on. A key's **Key settings** page has the site key, the secret key and a `.env` snippet with both under **Add Cap to your site**.
+New keys use the [HashWX](../hashwx.md) protocol with [instrumentation](../instrumentation.md) turned on. You can find a key's secret again under **Key settings > Add Cap to your site**.
 
 With a site key `abc123` and capd on `cap.example.com`, these are the URLs you use:
 
@@ -70,11 +68,21 @@ curl https://cap.example.com/abc123/siteverify \
   -d '{"secret": "<secret key>", "response": "<token from the widget>"}'
 ```
 
-A valid token returns `{ "success": true }`. A token can be verified once, and it expires 2 hours after the visitor solves the challenge. When verification fails, capd returns `success: false` with an `error`, and the [table of verification errors](../index.md#verification-errors) has the cause of each one.
+A valid token returns `{ "success": true }`. Each token works once, within 2 hours of the solve. A failed check returns `success: false` and a [verification error](../error-codes.md#siteverify).
+
+### Actions {#actions}
+
+Without an action, a token solved on your newsletter form also passes `/siteverify` on your login endpoint. Give each widget a [`data-cap-action`](../widget.md#attributes), such as `data-cap-action="login"`, and send the action you expect with the check:
+
+```json
+{ "secret": "<secret key>", "response": "<token>", "action": "login" }
+```
+
+A token solved for another action, or for none, fails with `Action mismatch`.
 
 ### Verify from a reverse proxy {#verify-from-a-proxy}
 
-Auth hooks like nginx `auth_request`, Envoy `ext_authz`, Traefik `forwardAuth` and Caddy `forward_auth` can't build a JSON body, so `/siteverify` also takes the secret and the token as headers, with `GET` or `POST`. The proxy adds `X-Cap-Secret` from its own config, and your page sends the widget's token as `X-Cap-Token` with the protected request. In this mode every failure is a 403, so the hook denies it. The [`X-Cap-Error`](../error-codes.md#x-cap-error) response header has the reason. To accept only tokens solved for one [action](../index.md#actions), the proxy also adds `X-Cap-Action`.
+Auth hooks like nginx `auth_request`, Envoy `ext_authz`, Traefik `forwardAuth` and Caddy `forward_auth` can't build a JSON body, so `/siteverify` also takes the secret and the token as headers, with `GET` or `POST`. The proxy adds `X-Cap-Secret` from its own config, and your page sends the widget's token as `X-Cap-Token` with the protected request. Every failure is a 403 with the reason in the [`X-Cap-Error`](../error-codes.md#x-cap-error) header. To accept only tokens solved for one [action](#actions), the proxy also adds `X-Cap-Action`.
 
 ```nginx
 location = /_cap {
@@ -110,7 +118,7 @@ docker compose pull && docker compose up -d
 
 ## Backups
 
-Site keys, settings, rules, lists and API keys are in the `valkey` container, and analytics events are in the `cap` container. Stop both while you copy them so the files don't change halfway through. Your sites can't get challenges until capd is back up.
+Site keys, settings, rules, lists and API keys are in the `valkey` container, and analytics events are in the `cap` container. These commands stop both while they copy, so your sites can't get challenges until capd is back up.
 
 ```bash
 BACKUP="backup-$(date +%F-%H%M)"
@@ -122,7 +130,7 @@ docker compose up -d
 cp .env "$BACKUP/.env"
 ```
 
-Keep `.env` with the backup, because capd needs the same `ADMIN_KEY` to read the secrets it stored. Anyone who has the backup can sign in to your dashboard, so store it like a password.
+capd needs the `ADMIN_KEY` in `.env` to read the secrets it stored, and anyone who has the backup can sign in to your dashboard, so store it like a password.
 
 To restore on a new server, put `docker-compose.yml`, the saved `.env` and the backup folder, renamed to `backup`, in one place. Copy the files in before capd starts for the first time:
 
@@ -200,19 +208,21 @@ When capd turns a visitor away, the widget's **Get help** link opens a page with
 
 If capd stopped a real person, choose **Allow** on the attempt. It opens a rule that lets them in and shows how much past traffic it would have allowed before you save. The rule matches the visitor's [pawprint](./account-signals.md#device-pawprints), a hash of their browser's traits, when it can. It matches their IP when the puzzle never loaded, or when **Disguised bots**, **Scripted clicks** or **Robotic movement** stopped them, because capd decides on those before it knows the pawprint.
 
-The search covers the key you have open, at any age your retention keeps. Visitors get no code with `ANALYTICS=redis` or `ANALYTICS=off`, since capd doesn't store events then.
+The search only covers the key you have open. With `ANALYTICS=redis` or `ANALYTICS=off`, visitors don't get a code.
 
 ### Let a detection through {#allow-a-detection}
 
 Every detection on the **Protection** page can also be set to **Allow**, such as **HeadlessChrome** for your own uptime checks. A visitor with that mark still solves the puzzle and then skips the key's other detections. Your block rules and lists still stop them, and Events shows what let them in.
 
-A visitor can fake most marks, so anyone who fakes an allowed one also skips those detections. When you know the IP, network or pawprint, use an **Allow** rule for it instead.
+Bots can fake most marks to skip those detections too, so when you know the IP, network or pawprint, use an **Allow** rule for it instead.
 
 ## Recognize returning bots {#bots}
 
 **Events > Bots** groups a site key's attempts by the marks an automation tool leaves in the browser, such as a missing window or a faked window size. A bot keeps its name when it changes its IP address, language or claimed browser, and the same tool setup has the same name on every capd server.
 
-Each bot shows how many times it tried, how many attempts were let in, the networks it used and the last 90 days it was active. **Block this bot** adds a rule made from its marks, either to the key you have open or to every key in the project, and **Edit rule** lets you change that rule first. Once the rule is on, the bot's profile counts the attempts it stopped and compares the days before and after the block. If a bot with nearly the same marks shows up on the same network within 30 days, the profile links to it, because it may be the same bot with a changed setup. Two people running the same tool with the same setup share a name, and tools that leave no clear marks, such as Puppeteer with its stealth plugin, don't get a name. Their attempts are still on the **Events** page.
+Each bot shows how many times it tried, how many attempts were let in, the networks it used and the last 90 days it was active. **Block this bot** adds a rule made from its marks, either to the key you have open or to every key in the project, and **Edit rule** lets you change that rule first. Once the rule is on, the bot's profile counts the attempts it stopped and compares the days before and after the block. If a bot with nearly the same marks shows up on the same network within 30 days, the profile links to it.
+
+Two people running the same tool with the same setup share a name. Tools that leave no clear marks, such as Puppeteer with its stealth plugin, don't get one, and only show up on the **Events** page.
 
 ## Adaptive difficulty {#adaptive-difficulty}
 
@@ -223,17 +233,9 @@ Adaptive difficulty gives harder puzzles to traffic you don't trust, such as an 
 | HashWX | Difficulty | 1,000,000 | 5,000,000, or 4 times the key's own difficulty if that is more, up to 22,500,000 |
 | SHA-256 | Number of challenges | 80 | 500 |
 
-The maximum caps the result, so on a HashWX key at the default difficulty, any factor above 5 has the same effect as 5.
-
 ### Example rule
 
-This rule gives a puzzle 4 times harder to any IP that asks for more than 20 challenges in one minute.
-
-1. Open the site key and go to **Protection**.
-2. Click **New rule**, open **Presets** and pick **Fast repeat visitors**.
-3. Click **Add rule**.
-
-Through the [API](./options.md#api), the same rule looks like this:
+The **Fast repeat visitors** preset under **Protection > New rule** gives a puzzle 4 times harder to any IP that asks for more than 20 challenges in one minute. Through the [API](./options.md#api), the same rule looks like this:
 
 ```json
 {
@@ -245,23 +247,23 @@ Through the [API](./options.md#api), the same rule looks like this:
 }
 ```
 
-On a HashWX key at the default difficulty, that IP's 21st challenge in a minute has a difficulty of 4,000,000. On a SHA-256 key, it has 320 challenges instead of 80. The **Events** page shows these requests with the reason **Puzzle ×4**.
+The **Events** page shows these requests with the reason **Puzzle ×4**.
 
 ### Allowed conditions
 
 **Harder puzzle** works in rules, on detections, on single signals and on AI agents. When capd can tell before the puzzle, for example from the IP address, country, network, browser, request headers, a list or challenges per minute, the visitor gets one longer puzzle.
 
-Some things only show once the visitor has solved a puzzle, such as the interaction score, the pawprint, a risk flag or an AI agent. capd then refuses that solve and the widget fetches a second puzzle by itself, twice as hard for detections or by the rule's factor. The visitor waits longer but doesn't have to click again. The first solve shows in **Events** as failed with the reason **Asked to solve a harder puzzle**. Rules that check account fields can't use this action.
+Some things only show once the visitor has solved a puzzle, such as the interaction score, the pawprint, a risk flag or an AI agent. capd then refuses that solve and the widget fetches a second puzzle by itself, twice as hard for detections or by the rule's factor. The visitor doesn't have to click again. The first solve shows in **Events** as failed with the reason **Asked to solve a harder puzzle**. Rules that check account fields can't use this action.
 
 capd remembers who owes the second puzzle by IP address and user agent for 15 minutes, so a visitor whose IP changes between the two puzzles has to try again.
 
- When several match, capd uses the highest factor. An Allow rule on any of these conditions runs first and skips your **Harder puzzle** rules, as [rule order](./account-rules.md#rule-order) explains.
+When several match, capd uses the highest factor. An Allow rule on any of these conditions runs first and skips your **Harder puzzle** rules, as [rule order](./account-rules.md#rule-order) explains.
 
 If [account protection](./accounts.md) is on and enforcing, capd also raises difficulty during a site-wide login attack, for IPs and networks with many failed logins, and for Tor exits, hosting providers and proxies. Rules and account protection together never go above a factor of 10.
 
 ## Strict for a while {#temporary-strict}
 
-If bots are getting through right now, you can make one key stricter for a few hours without touching its saved settings. On the key's **Protection** page, open **Strict for** and pick 1, 8 or 24 hours. Until then, the key:
+To make a key stricter for a few hours without touching its saved settings, open **Strict for** on its **Protection** page and pick 1, 8 or 24 hours. Until then, the key:
 
 - gives harder puzzles, with a difficulty of at least 3,000,000 on HashWX or 3 times as many challenges on SHA-256
 - runs the [instrumentation](../instrumentation.md) check

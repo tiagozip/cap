@@ -57,6 +57,8 @@ const ok = (await res.json()).success === true;
 - Call it from the server only. A valid result may carry `riskFlags`, `behavior`, `agent` and `rules`, so the app can add friction for an `agent:` flag. Error strings are listed at https://trycap.dev/guide/error-codes
 - With capjs-core there is no `/siteverify`. Make `consumeNonce` atomic (Redis `SET NX` or a unique constraint, never Workers KV), delete the token when you read it, use the same `scope` in both calls, keep `CAP_SECRET` out of bundles, and set `requireInteraction: false` on invisible or floating routes.
 
+If the user also wants account protection, which catches account takeovers and fake signups, connect the capd MCP server and run its `check_account_integration` operation, or call `GET /server/keys/<site key>/accounts/integration`, and follow the `prompt` in the answer. It covers logins, signups, step-up codes, syncing users and which of the site's data to show reviewers in panels.
+
 ## 5. Migrating
 
 The verify call takes the same `secret` and `response` fields as reCAPTCHA, hCaptcha and Turnstile, so code that only reads `success` needs a new URL and secret. The token arrives in `cap-token`, or set `data-cap-hidden-field-name="g-recaptcha-response"` to leave the backend alone during rollout. Errors come as one `error` string, not an `error-codes` array. reCAPTCHA v3 scores and actions have no equivalent, so replace `score >= 0.5` with `success === true`. Backend SDKs that hardcode a provider's URL get replaced by the direct call above. For zero downtime, accept either provider's token for one deploy and watch the pass rate on the dashboard. More: https://trycap.dev/guide/alternatives/migrate-from-recaptcha
