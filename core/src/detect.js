@@ -187,6 +187,8 @@ export function detectAutomation(S, opts = {}) {
     S.mainNav?.brave === true &&
     S.maxTouchPoints > 1 &&
     /^(iPhone|iPad|iPod|MacIntel)/.test(S.mainNav?.platform ?? "");
+  const androidBrave =
+    chromium && S.mainNav?.brave === true && mobile && /\bAndroid\b/.test(ua);
 
   const geo = geometryStats(S.fontWidths);
   const dpr = isNum(S.screen?.dpr) ? S.screen.dpr : null;
@@ -248,9 +250,30 @@ export function detectAutomation(S, opts = {}) {
     isNum(S.maxTouchPoints) &&
     S.maxTouchPoints > 0 &&
     isNum(sc.width) &&
-    sc.width < 600;
+    isNum(sc.height) &&
+    Math.min(sc.width, sc.height) < 600;
+  const samsungScreen =
+    /\bWindows NT\b.*\bSamsungBrowser\//.test(ua) &&
+    S.uaData?.brands?.some?.((b) => /^Samsung Browser\//.test(b)) === true &&
+    S.sm === 0 &&
+    sc.width === 1440 &&
+    sc.height === 900;
+  const scaledLinux =
+    /\bX11; Linux\b/.test(ua) &&
+    dpr !== null &&
+    dpr < Math.round(dpr) &&
+    isNum(ow[0]) &&
+    ow[0] === iw[0] &&
+    ow[0] * dpr <= sc.width * Math.round(dpr) + OUTER_HEIGHT_SLACK &&
+    ow[1] * dpr <= sc.height * Math.round(dpr) + OUTER_HEIGHT_SLACK;
   const exceeds =
-    !mobile && !desktopModePhone && !appWindow && outerTaller && singleMonitor;
+    !mobile &&
+    !desktopModePhone &&
+    !samsungScreen &&
+    !scaledLinux &&
+    !appWindow &&
+    outerTaller &&
+    singleMonitor;
   add(
     "window_exceeds_screen",
     !exceeds,
@@ -382,7 +405,7 @@ export function detectAutomation(S, opts = {}) {
       );
     })();
     const vivoCores =
-      /\bAndroid [\d.]+; V\d{4}[A-Z]{0,2}\b/.test(ua) &&
+      /\bAndroid [\d.]+; (V\d{4}[A-Z]{0,2}|vivo \w+)\b/.test(ua) &&
       Number.isInteger(mn.hc) &&
       Number.isInteger(wn.hc) &&
       mn.hc <= 2 &&
@@ -1108,7 +1131,10 @@ export function detectAutomation(S, opts = {}) {
   );
   const plugBad = Array.isArray(sgv("pluginIntegrity"))
     ? sgv("pluginIntegrity").filter(
-        (x) => typeof x === "string" && !(iosBrave && x === "wrap"),
+        (x) =>
+          typeof x === "string" &&
+          !(iosBrave && x === "wrap") &&
+          !(androidBrave && x !== "clone"),
       )
     : null;
   add(
@@ -1139,7 +1165,9 @@ export function detectAutomation(S, opts = {}) {
   );
   const blinkReads = members.some((k) => BLINK_INIT_MEMBERS.has(k));
   const chromeUa = /Chrom(e|ium)\//.test(ua);
-  const initEngineLie = !!reads && blinkReads && !!ua && !chromeUa;
+  const namesEngine =
+    /AppleWebKit|Gecko|Firefox|Safari|Trident|MSIE|Presto/i.test(ua);
+  const initEngineLie = !!reads && blinkReads && namesEngine && !chromeUa;
   add(
     "request_init_engine",
     !initEngineLie,

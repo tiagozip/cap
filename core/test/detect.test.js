@@ -433,6 +433,7 @@ describe("detectAutomation humans", () => {
       [vivo, 1, false],
       [vivo, 2, false],
       [vivo, 3, true],
+      [vivo.replace("V2307A", "vivo X20A"), 1, false],
       [vivo.replace("V2307A", "SM-S918B"), 1, true],
     ]) {
       const S = chromeHuman();
@@ -754,6 +755,62 @@ describe("detectAutomation bots", () => {
     );
     S.maxTouchPoints = 0;
     expect(detectAutomation(S).blockedBy).toContain("window_exceeds_screen");
+  });
+
+  test("Samsung Internet in desktop mode on a rotated phone passes", () => {
+    const S = chromeHuman();
+    S.ua =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/148.0.0.0 Safari/537.36";
+    S.maxTouchPoints = 5;
+    S.screen = { width: 800, height: 360, dpr: 2.8125 };
+    S.outerWH = [832, 384];
+    expect(detectAutomation(S).blockedBy).not.toContain(
+      "window_exceeds_screen",
+    );
+  });
+
+  test("Samsung Internet on Windows passes with its fixed screen size", () => {
+    const S = chromeHuman();
+    S.ua =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/157.0.0.0 Safari/537.36";
+    S.uaData = {
+      mobile: false,
+      brands: ["Samsung Browser/31.0", "Chromium/157", "Not?A_Brand/99"],
+    };
+    S.sm = 0;
+    S.screen = { width: 1440, height: 900, dpr: 1 };
+    S.innerWH = [1872, 956];
+    S.outerWH = [1920, 1032];
+    expect(detectAutomation(S).blockedBy).not.toContain(
+      "window_exceeds_screen",
+    );
+    for (const over of [
+      { screen: { width: 800, height: 600, dpr: 1 } },
+      { sm: 1 },
+      { uaData: chromeHuman().uaData },
+    ])
+      expect(detectAutomation({ ...S, ...over }).blockedBy).toContain(
+        "window_exceeds_screen",
+      );
+  });
+
+  test("Chrome on Linux with a scaled down window passes", () => {
+    const S = chromeHuman();
+    S.ua =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+    for (const [width, height, dpr, outer, inner, blocked] of [
+      [1440, 900, 1.8125, [1585, 930], [1585, 809], false],
+      [1920, 1080, 0.90625, [2119, 1160], [2119, 1073], false],
+      [1440, 900, 1, [1870, 1058], [1870, 881], true],
+      [800, 600, 0.90625, [1920, 1080], [1920, 960], true],
+    ]) {
+      S.screen = { width, height, dpr };
+      S.outerWH = outer;
+      S.innerWH = inner;
+      expect(
+        detectAutomation(S).blockedBy.includes("window_exceeds_screen"),
+      ).toBe(blocked);
+    }
   });
 
   test("a window taller than an odd screen still blocks outside Brave", () => {
@@ -1959,6 +2016,30 @@ describe("plugin, RequestInit and header consistency", () => {
     const other = structuredClone(S);
     other.sg.pluginIntegrity = ok(["wrap", "proto"]);
     expect(detectAutomation(other).blockedBy).toContain("plugin_list_forged");
+  });
+
+  test("Brave on Android passes with its randomized plugin list", () => {
+    const S = chromeHuman();
+    S.ua =
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36";
+    S.uaData = { mobile: true, brands: ["Brave/139", "Chromium/139"] };
+    S.mainNav = nav({ ua: S.ua, brave: true });
+    S.sg.pluginIntegrity = ok(["back_ref"]);
+    expect(fails(S)).not.toContain("plugin_list_forged");
+    S.sg.pluginIntegrity = ok(["clone"]);
+    expect(detectAutomation(S).blockedBy).toContain("plugin_list_forged");
+    S.sg.pluginIntegrity = ok(["back_ref"]);
+    S.mainNav = nav({ ua: S.ua });
+    expect(detectAutomation(S).blockedBy).toContain("plugin_list_forged");
+  });
+
+  test("a desktop app with its own user agent passes the engine check", () => {
+    const S = chromeHuman();
+    S.sg.requestInitReads = ok(CHROME_READS);
+    S.ua = "VoKino Desktop App";
+    expect(fails(S)).not.toContain("request_init_engine");
+    S.ua = firefoxHuman().ua;
+    expect(detectAutomation(S).blockedBy).toContain("request_init_engine");
   });
 
   test("forged plugin list blocks", () => {
