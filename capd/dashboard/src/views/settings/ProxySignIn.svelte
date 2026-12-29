@@ -151,7 +151,7 @@ const rotate = async () => {
     {/snippet}
   </Row>
 
-  <Unfold open={mode !== "off"}>
+  <Unfold nested open={mode !== "off"}>
   <Row label="Header and secret">
     <div class="flex w-full flex-col @2xl/row:max-w-sm">
       <Field label="Header name" for="proxy-header">

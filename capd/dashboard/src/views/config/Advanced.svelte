@@ -45,7 +45,7 @@ let { form = $bindable(), errors = {}, baseline } = $props();
     </Row>
   </Unfold>
 
-  <Unfold open={form.protocol === "sha256-pow" || form.sha256Fallback} class="divide-y divide-border">
+  <Unfold nested={form.protocol === "hashwx"} open={form.protocol === "sha256-pow" || form.sha256Fallback} class="divide-y divide-border">
     <Row label="Difficulty" for="cfgDifficulty" hint="Each step is about 16 times harder">
       <div class="flex w-full flex-col @2xl/row:max-w-sm">
         <Input
