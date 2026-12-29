@@ -8,7 +8,7 @@
         "@anthropic-ai/sdk": "1.25.0",
         "@duckdb/node-api": "1.5.6-r.2",
         "@elysiajs/openapi": "1.4.17",
-        "capjs-core": "^0.1.28",
+        "capjs-core": "^0.1.29",
         "duckdb-v2": "npm:@duckdb/node-api@2.0.1-r.2",
         "elysia": "^1.4.34",
         "libphonenumber-js": "1.13.19",
@@ -342,7 +342,7 @@
 
     "call-bound": ["call-bound@1.0.4", "", { "dependencies": { "call-bind-apply-helpers": "^1.0.2", "get-intrinsic": "^1.3.0" } }, "sha512-+ys997U96po4Kx/ABpBCqhA9EuxJaQWDQg7295H4hBphv3IZg0boBKuwYpt4YXp6MZ5AmZQnU/tyMTlRpaSejg=="],
 
-    "capjs-core": ["capjs-core@0.1.28", "", { "optionalDependencies": { "javascript-obfuscator": "^5.12.2" } }, "sha512-FNKYkTMvf0IQXbC+8oh7v8cz3YrG2+6wVE6kKXWBQo8UjbIRgjAHc9sYGyPCjhkkmxiAWqpNLzdBhFW9WdD1CQ=="],
+    "capjs-core": ["capjs-core@0.1.29", "", { "optionalDependencies": { "javascript-obfuscator": "^5.12.2" } }, "sha512-yVwzteTBVds6wHWtqKkZWlc2dVuPDSDGIIt8Afe7pVc3ISUD9wCkngO3imWkRPfbwFFkUExPV5nUVKKMcKVVsA=="],
 
     "chalk": ["chalk@4.1.2", "", { "dependencies": { "ansi-styles": "^4.1.0", "supports-color": "^7.1.0" } }, "sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA=="],
 

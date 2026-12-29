@@ -28,7 +28,7 @@ These settings go in `.env`, and the rest are in the dashboard or in [Configurat
 
 - `ADMIN_KEY` is the dashboard password. It needs at least 12 characters, and capd warns when it's shorter than 32. If your own key contains spaces, `#` or `$`, wrap it in single quotes.
 - `CAP_PORT` changes the port on the host, by default 3000.
-- `CAP_IMAGE` changes the image, by default `tiago2/cap:4`. Set it to an exact version such as `tiago2/cap:4.2.1` if you want upgrades to happen only when you change it.
+- `CAP_IMAGE` changes the image, by default `tiago2/cap:4`. Set it to an exact version such as `tiago2/cap:4.3.0` if you want upgrades to happen only when you change it.
 
 If the dashboard doesn't open, `docker compose logs cap` shows why. A server that started logs `Cap running on http://0.0.0.0:3000`.
 
