@@ -104,3 +104,14 @@ describe("drawing_mismatch", () => {
     );
   });
 });
+
+test("the docs site can check a drawing in the browser", () => {
+  const { Buffer } = globalThis;
+  const answer = Buffer.from(drawingColors(makeDrawing(7))).toString("base64");
+  try {
+    globalThis.Buffer = undefined;
+    expect(checkDrawing(7, answer)).toBe("match");
+  } finally {
+    globalThis.Buffer = Buffer;
+  }
+});

@@ -171,7 +171,7 @@ export function checkDrawing(seed, answer) {
   if (typeof answer !== "string" || !/^[A-Za-z0-9+/]{192}$/.test(answer)) {
     return "missing";
   }
-  const got = Buffer.from(answer, "base64");
+  const got = Uint8Array.from(atob(answer), (c) => c.charCodeAt(0));
   if (got.every((v, i) => v === got[i % 3])) return "blank";
   const wanted = drawingColors(makeDrawing(seed));
   return wanted.every((v, i) => Math.abs(v - got[i]) <= TOLERANCE)
