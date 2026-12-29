@@ -845,6 +845,7 @@ onMounted(async () => {
     checkMs: Math.round(performance.now() - started),
     widgetError: out.widgetError ?? null,
     verdict: r && { valid: r.valid, reason: r.reason ?? null, riskFlags: r.riskFlags ?? [], checks: r.checks ?? null },
+    failed: (r?.checks ?? []).filter((c) => !c.passed).map((c) => [c.id, `${c.detail ?? ""}`.slice(0, 200)]),
     runs: r?.runs ?? null,
     agentSummary: agent,
     telemetry: await collect().catch((e) => ({ error: `${e?.message ?? e}` })),
