@@ -16,7 +16,7 @@ export const troubleshootStrings = {
     },
     leads: {
       checking: "This takes a few seconds.",
-      tamper: "Something in this browser, most likely an extension, stopped {host} from checking that you're a person.",
+      tamper: "Something in this browser, most likely an extension, got in the way when {host} checked that you're a person.",
       site: "Cap is having a problem right now. Your browser is fine.",
       unfinished: "Your device was too busy to finish the check in time.",
       passed: "Whatever stopped you on {host} was probably temporary.",
@@ -59,7 +59,7 @@ export const troubleshootStrings = {
     },
     tamperAfter: "If it works there, one of your extensions was the cause.",
     footDone: "Done? See if it works now.",
-    extensionsNoticed: "Extensions found in this browser: {list}",
+    extensionsNoticed: "Extensions found in this browser",
     illo: {
       incognitoItem: "New Incognito tab",
       private: "Private",
@@ -165,7 +165,7 @@ export const troubleshootStrings = {
     },
     tamperAfter: "如果在那里能用，说明是某个扩展造成的。",
     footDone: "完成了？看看现在能不能用。",
-    extensionsNoticed: "在这个浏览器里发现的扩展：{list}",
+    extensionsNoticed: "在这个浏览器里发现的扩展",
     illo: {
       incognitoItem: "新建无痕式标签页",
       private: "无痕浏览",
@@ -271,7 +271,7 @@ export const troubleshootStrings = {
     },
     tamperAfter: "Wenn es dort klappt, lag es an einer Erweiterung.",
     footDone: "Fertig? Schau, ob es jetzt klappt.",
-    extensionsNoticed: "Erweiterungen in diesem Browser: {list}",
+    extensionsNoticed: "Erweiterungen in diesem Browser",
     illo: {
       incognitoItem: "Neuer Inkognito-Tab",
       private: "Privat",
@@ -381,7 +381,7 @@ export const troubleshootStrings = {
     },
     tamperAfter: "Si ça marche là-bas, une extension était en cause.",
     footDone: "C'est fait ? Voyez si ça marche maintenant.",
-    extensionsNoticed: "Extensions trouvées dans ce navigateur : {list}",
+    extensionsNoticed: "Extensions trouvées dans ce navigateur",
     illo: {
       incognitoItem: "Nouvel onglet de navigation privée",
       private: "Privé",
@@ -487,7 +487,7 @@ export const troubleshootStrings = {
     },
     tamperAfter: "ถ้าใช้ได้ในหน้าต่างนั้น แสดงว่าส่วนขยายเป็นสาเหตุ",
     footDone: "เสร็จแล้ว? ลองดูว่าตอนนี้ใช้ได้หรือยัง",
-    extensionsNoticed: "ส่วนขยายที่พบในเบราว์เซอร์นี้: {list}",
+    extensionsNoticed: "ส่วนขยายที่พบในเบราว์เซอร์นี้",
     illo: {
       incognitoItem: "แท็บใหม่ที่ไม่ระบุตัวตน",
       private: "ส่วนตัว",

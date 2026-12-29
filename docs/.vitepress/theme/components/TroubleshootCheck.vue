@@ -305,10 +305,15 @@ const lead = computed(() => {
 
 const urlText = computed(() => fromUrl.value?.replace(/^https?:\/\//, "") ?? "");
 
-const extensionsLine = computed(() => {
-  const names = kind.value === "tamper" ? (extensions.value ?? []).map((e) => e.name).slice(0, 3) : [];
-  return names.length ? t.value.extensionsNoticed.replace("{list}", new Intl.ListFormat(lang.value, { type: "conjunction" }).format(names)) : null;
-});
+const iconless = ref(new Set());
+const shownExtensions = computed(() =>
+  kind.value === "tamper"
+    ? (extensions.value ?? []).map(({ id, name }) => {
+        const iconId = id ?? domSignatures.find(([known]) => known === name)?.[2];
+        return { name, icon: iconId && !iconless.value.has(name) ? `/assets/extensions/${iconId}.webp` : null };
+      })
+    : [],
+);
 
 const steps = computed(() => {
   const { steps: s, hints } = t.value;
@@ -957,7 +962,18 @@ onBeforeUnmount(() => {
           <section class="ts-hero" role="status" aria-live="polite">
             <h1 class="ts-headline"><template v-for="(part, i) in headline" :key="i"><span v-if="part.host" class="ts-headline-host">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></h1>
             <p v-if="lead" class="ts-lead">{{ lead }}</p>
-            <p v-if="extensionsLine" class="ts-ext">{{ extensionsLine }}</p>
+            <template v-if="shownExtensions.length">
+              <p id="ts-ext-label" class="ts-ext-label">{{ t.extensionsNoticed }}</p>
+              <ul class="ts-exts" role="list" aria-labelledby="ts-ext-label">
+                <li v-for="e in shownExtensions" :key="e.name" class="ts-ext">
+                  <img v-if="e.icon" class="ts-ext-icon" :src="e.icon" alt="" width="24" height="24" @error="iconless.add(e.name)" />
+                  <svg v-else class="ts-ext-icon ts-ext-puzzle" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M10 5.5a2 2 0 1 1 4 0V7h3a1.5 1.5 0 0 1 1.5 1.5V11H17a2 2 0 1 0 0 4h1.5v3a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 18v-3H7a2 2 0 1 0 0-4H5.5V8.5A1.5 1.5 0 0 1 7 7h3Z" />
+                  </svg>
+                  <span>{{ e.name }}</span>
+                </li>
+              </ul>
+            </template>
           </section>
 
         </div>
@@ -1660,11 +1676,47 @@ onBeforeUnmount(() => {
   text-wrap: pretty;
 }
 
-.ts-ext {
+.ts-ext-label {
+  margin: 20px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.ts-exts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 20px;
   margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ts-ext {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
   font-size: 15px;
   line-height: 22px;
-  font-weight: 600;
+  font-weight: 500;
+  text-align: left;
+}
+
+.ts-ext-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.ts-ext-puzzle {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
 }
 
 .ts-ghost[aria-busy="true"] {
@@ -2662,6 +2714,10 @@ onBeforeUnmount(() => {
 
   .ts-lead {
     margin-left: 0;
+  }
+
+  .ts-exts {
+    justify-content: flex-start;
   }
 
   .ts-page {
