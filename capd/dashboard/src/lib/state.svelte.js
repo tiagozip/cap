@@ -31,6 +31,10 @@ export const hasGeoSource = () =>
   !app.settings.known ||
   !!(app.settings.headers?.countryHeader || app.settings.ipdb?.mode);
 
+export const hasNetworkSource = () =>
+  !app.settings.known ||
+  !!(app.settings.headers?.asnHeader || app.settings.ipdb?.mode);
+
 const decodeSegment = (s) => {
   try {
     return decodeURIComponent(s);

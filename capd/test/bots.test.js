@@ -6,6 +6,8 @@ import {
   botId,
   botMarks,
   disguisesOf,
+  isSoftBot,
+  namedBotId,
   sharedMarks,
 } from "../src/policy/bots.js";
 
@@ -28,6 +30,23 @@ const rule = (extra) => ({
   action: "block",
   conditions: MARKS.map(has),
   ...extra,
+});
+
+test("one soft flag alone doesn't name a bot", () => {
+  for (const flags of [
+    ["stealth_descriptors"],
+    ["geometry_quantized"],
+    ["stealth_descriptors", "native_tamper"],
+  ]) {
+    expect(botId(flags)).not.toBeNull();
+    expect(isSoftBot(botId(flags))).toBe(true);
+    expect(namedBotId(flags)).toBeNull();
+  }
+  expect(
+    namedBotId(["stealth_descriptors", "geometry_quantized"]),
+  ).not.toBeNull();
+  expect(namedBotId(["webdriver_true"])).not.toBeNull();
+  expect(namedBotId([])).toBeNull();
 });
 
 describe("blockedBy", () => {

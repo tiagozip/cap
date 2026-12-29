@@ -1,0 +1,1 @@
+ALTER TABLE events ADD COLUMN flag_details TEXT NOT NULL DEFAULT '[]';

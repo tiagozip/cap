@@ -600,6 +600,9 @@ export const capServer = new Elysia({
         agent: agent?.detected ? agent.name : "",
         agent_confidence: agent?.detected ? agent.confidence : "",
         agent_verified: agent?.verified ? 1 : 0,
+        flag_details: Object.entries(result.flagDetails ?? {}).map(
+          ([id, detail]) => `${id}: ${detail}`,
+        ),
       };
 
       const deny = (status, response, reason, extra = {}) => {

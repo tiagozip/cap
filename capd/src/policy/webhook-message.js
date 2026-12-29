@@ -4,7 +4,7 @@ import {
   splitAction,
 } from "../account/policy.js";
 import { tell } from "./bot-tells.js";
-import { botId, botMarks, botName } from "./bots.js";
+import { botMarks, botName, namedBotId } from "./bots.js";
 import { EVENT_LABELS, reasonLabel, SIGNAL_LABELS } from "./reasons.js";
 import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
 
@@ -150,7 +150,7 @@ const DID = {
   fail: "failed",
   limit: "was rate limited",
 };
-const botIdOf = (e) => (e.type === "redeem" ? botId(e.flags) : null);
+const botIdOf = (e) => (e.type === "redeem" ? namedBotId(e.flags) : null);
 const what = (e) =>
   e.outcome === "pass" && (e.agent || e.flags?.length)
     ? "was flagged"

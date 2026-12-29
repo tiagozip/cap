@@ -1,7 +1,7 @@
 <script>
 import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
-import { botId, botMarks, botName } from "../../../../src/policy/bots.js";
+import { botMarks, botName, namedBotId } from "../../../../src/policy/bots.js";
 import { pawName } from "../../../../src/policy/pawname.js";
 import {
   FACTOR_LABELS,
@@ -482,6 +482,20 @@ $effect(() => {
   metricsFor = siteKey;
   loadCatalog().then(() => loadMetricFields(siteKey));
 });
+const SELF_EXPLAINED = new Set([
+  "webdriver_true",
+  "headless_token",
+  "chrome_object_missing",
+  "cdp_console_trap",
+]);
+const flagDetails = $derived(
+  Object.fromEntries(
+    (e?.flag_details ?? []).map((d) => {
+      const at = d.indexOf(": ");
+      return [d.slice(0, at), d.slice(at + 2)];
+    }),
+  ),
+);
 const signals = $derived(
   (e?.flags ?? [])
     .filter(
@@ -498,6 +512,7 @@ const signals = $derived(
           text: `Matched your rule ${ruleLabel(f.slice(5))}`,
         }),
         id: f,
+        detail: SELF_EXPLAINED.has(f) ? null : flagDetails[f],
         w: w == null ? null : Math.round(w * 100),
       };
     })
@@ -549,7 +564,7 @@ const place = $derived(
     : "",
 );
 
-const bot = $derived(e?.type === "redeem" ? botId(e.flags) : null);
+const bot = $derived(e?.type === "redeem" ? namedBotId(e.flags) : null);
 const DRAFTED = new Set(["challenge", "redeem"]);
 const decider = $derived(
   solve?.events.find(
@@ -750,7 +765,7 @@ const nearMap = (node) => {
       mapFor = want;
       ipMap ??= loadMap();
     },
-    { root: top.parentElement, rootMargin: "240px 0px" },
+    { root: top?.parentElement, rootMargin: "240px 0px" },
   );
   watch.observe(node);
   return () => watch.disconnect();

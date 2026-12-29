@@ -1,12 +1,12 @@
 import { getQueries, getSettings, keepsEvents } from "../events/index.js";
-import { botId, botMarks, botName } from "./bots.js";
+import { botMarks, botName, namedBotId } from "./bots.js";
 
 const DAY = 86_400_000;
 
 export const HISTORY_DAYS = 90;
 
 export const botOf = (event) => {
-  const id = event.type === "redeem" ? botId(event.flags) : null;
+  const id = event.type === "redeem" ? namedBotId(event.flags) : null;
   return id && { id, name: botName(id), marks: botMarks(id) };
 };
 

@@ -1,6 +1,12 @@
 import { RE2JS } from "re2js";
 import { scopeOf } from "../account/scope.js";
-import { botMarks, botMask, tellingMask } from "../policy/bots.js";
+import {
+  botMarks,
+  botMask,
+  isSoftBot,
+  MIN_SOFT_SOLVES,
+  tellingMask,
+} from "../policy/bots.js";
 import { marksOf } from "./marks.js";
 import {
   COLUMN_NAMES,
@@ -1313,7 +1319,9 @@ export function createQueries(store) {
           networkCount: Number(r.networks),
           first: Number(r.first),
           last: Number(r.last),
-        })).slice(0, limit),
+        }))
+          .filter((b) => b.n >= MIN_SOFT_SOLVES || !isSoftBot(b.id))
+          .slice(0, limit),
         networks: telling(part("networks"), (r) => ({
           asn: Number(r.num),
           org: r.a,

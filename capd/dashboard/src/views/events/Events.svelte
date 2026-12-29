@@ -1,7 +1,7 @@
 <script>
 import { onMount, tick, untrack } from "svelte";
 import { cubicOut } from "svelte/easing";
-import { botId, botName } from "../../../../src/policy/bots.js";
+import { botName, namedBotId } from "../../../../src/policy/bots.js";
 import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import {
   Button,
@@ -61,6 +61,7 @@ import { locale, nf } from "../../lib/locale.js";
 import {
   addEntry,
   app,
+  hasNetworkSource,
   navigate,
   projectOf,
   setQuery,
@@ -85,12 +86,7 @@ import { ruleDraft } from "../rules/draft.svelte.js";
 import AddToListModal, { prefetchLists } from "./AddToListModal.svelte";
 import { asRule } from "./asRule.js";
 import Cell from "./Cell.svelte";
-import {
-  COLUMN_LABELS,
-  columnsFor,
-  defaultColumns,
-  inOrder,
-} from "./columns.js";
+import { columnLabel, columnsFor, defaultColumns, inOrder } from "./columns.js";
 import EventDrawer from "./EventDrawer.svelte";
 import {
   fromView,
@@ -849,7 +845,6 @@ const toggleColumn = (id, on) => {
   if (id === "lists" && on) refresh();
 };
 
-const placed = $derived(shownColumns.includes("location"));
 const HEADS = {
   time: "w-px min-w-31 ps-10 max-lg:hidden",
   policy: "w-px min-w-28 max-lg:hidden",
@@ -1901,7 +1896,7 @@ const outcomeIntent = (id) => (node) => {
   {@const note = g.timedOut ? "" : withoutVerb(decisionNote(g.events.find((x) => x.outcome !== "pass" && x.outcome === g.decision) ?? e), d)}
   {@const who = g.client}
   {@const flag = flagUrl(who.country)}
-  {@const bot = e.type === "redeem" ? botId(e.flags) : null}
+  {@const bot = e.type === "redeem" ? namedBotId(e.flags) : null}
   {@const about = e.rule ? ["rule", e.rule] : [e.agent && "agent", e.agent]}
   {@const agent = !e.rule && !bot && e.agent}
   {@const title = g.events.length > 1 && !g.timedOut ? g.title : kind[0]}
@@ -2007,14 +2002,14 @@ const outcomeIntent = (id) => (node) => {
                 src={flag}
                 alt={countryName(who.country)}
                 title={countryName(who.country)}
-                class="h-2.5 w-3.5 shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 {placed ? 'min-[1360px]:hidden' : ''} dark:outline-white/10"
+                class="h-2.5 w-3.5 shrink-0 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
                 width="14"
                 height="10"
               />
             {/if}
             {@render ipButton()}
           </span>
-          {#if who.browser}<span class="ev-sub truncate text-xs text-muted-foreground {flag ? (placed ? 'max-[1359px]:ps-5' : 'ps-5') : ''}">{who.browser}{who.os ? ` on ${who.os}` : ""}</span>{/if}
+          {#if who.browser}<span class="ev-sub truncate text-xs text-muted-foreground {flag ? 'ps-5' : ''}">{who.browser}{who.os ? ` on ${who.os}` : ""}</span>{/if}
         </span>
       {:else}
         <span class="text-muted-foreground">{who.type === "siteverify" ? "Your server" : "No IP"}</span>
@@ -2027,8 +2022,8 @@ const outcomeIntent = (id) => (node) => {
         <span class="flex items-center gap-2.5">
           {#if who.asn}
             <span class="flex shrink-0" {@attach entityHover(people && "network", who.asn, { siteKey: who.site_key, known: { org: who.asn_org, country: who.country } })}><NetworkLogo asn={who.asn} size={22} /></span>
-          {:else if flag}
-            <span class="flex w-[22px] shrink-0 justify-center"><img src={flag} alt="" class="h-3 w-4 rounded-[2px] object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10" width="16" height="12" /></span>
+          {:else if hasNetworkSource()}
+            <span class="w-[22px] shrink-0"></span>
           {/if}
           <span class="ev-place flex min-w-0 flex-col">
             {#if network}
@@ -2165,7 +2160,7 @@ const outcomeIntent = (id) => (node) => {
       <div class="max-lg:hidden">
         <MenuSub label="Columns" width="w-48">
           {#each possible.filter((id) => id !== "time" && id !== "event") as id (id)}
-            <DropdownMenuCheckboxItem bind:checked={() => shownColumns.includes(id), (v) => toggleColumn(id, v)} closeOnSelect={false}>{COLUMN_LABELS[id]}</DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem bind:checked={() => shownColumns.includes(id), (v) => toggleColumn(id, v)} closeOnSelect={false}>{columnLabel(id)}</DropdownMenuCheckboxItem>
           {/each}
           <MenuSeparator />
           <DropdownMenuCheckboxItem bind:checked={dense} closeOnSelect={false}>Compact rows</DropdownMenuCheckboxItem>
@@ -2451,7 +2446,7 @@ const outcomeIntent = (id) => (node) => {
               </span>
             </TableHead>
             {#each shownColumns as col (col)}
-              <TableHead class={(tight && TIGHT[col]) || HEADS[col] || `w-px min-w-24 ${seen(col)}`} title={col === "scores" ? "Risk score from 0 to 100" : undefined}>{COLUMN_LABELS[col]}</TableHead>
+              <TableHead class={(tight && TIGHT[col]) || HEADS[col] || `w-px min-w-24 ${seen(col)}`} title={col === "scores" ? "Risk score from 0 to 100" : undefined}>{columnLabel(col)}</TableHead>
             {/each}
           </TableRow>
         </TableHeader>

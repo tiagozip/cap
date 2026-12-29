@@ -15,6 +15,8 @@ import {
   botMarks,
   botName,
   disguisesOf,
+  isSoftBot,
+  MIN_SOFT_SOLVES,
 } from "../../../capd/src/policy/bots.js";
 import {
   cohortsByPrefix,
@@ -1683,6 +1685,8 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
   return {
     range: { from, to },
     history: { from: historyFrom, days: HISTORY_DAYS },
-    bots: list.filter((b) => b.n > 0).sort((a, b) => b.n - a.n),
+    bots: list
+      .filter((b) => b.n >= (isSoftBot(b.id) ? MIN_SOFT_SOLVES : 1))
+      .sort((a, b) => b.n - a.n),
   };
 }

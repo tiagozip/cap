@@ -1,5 +1,5 @@
 <script>
-import { botId } from "../../../../src/policy/bots.js";
+import { namedBotId } from "../../../../src/policy/bots.js";
 
 let { signals, onfilter } = $props();
 
@@ -10,7 +10,7 @@ const LEVELS = [
   ["Low impact", "bg-muted-foreground"],
 ];
 const rank = (s) => {
-  if (s.strength === "strong" || s.w >= 40 || botId([s.id])) return 0;
+  if (s.strength === "strong" || s.w >= 40 || namedBotId([s.id])) return 0;
   if (s.w >= 15) return 1;
   return s.w == null && s.strength !== "weak" ? 2 : 3;
 };
@@ -31,7 +31,10 @@ const sorted = $derived(signals.toSorted((a, b) => rank(a) - rank(b)));
             onclick={() => onfilter(`flag:${s.id}`)}
           >
             <span class="flex h-lh items-center" title={level || undefined}><span class="size-2 rounded-full {tone}" aria-hidden="true"></span></span>
-            <span class="min-w-0 flex-1 text-pretty">{s.text}{#if level}<span class="sr-only">, {level.toLowerCase()}</span>{/if}</span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="text-pretty">{s.text}{#if level}<span class="sr-only">, {level.toLowerCase()}</span>{/if}</span>
+              {#if s.detail}<span class="text-xs break-words text-muted-foreground">{s.detail.charAt(0).toUpperCase()}{s.detail.slice(1)}</span>{/if}
+            </span>
             {#if s.w != null}<span class="flex h-lh shrink-0 items-center text-xs whitespace-nowrap text-muted-foreground tabular-nums">Weight {s.w}</span>{/if}
           </button>
         </li>

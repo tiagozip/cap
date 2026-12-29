@@ -38,6 +38,9 @@ const TELLING = new Set([
   "geometry_quantized",
 ]);
 
+const SOFT = new Set(["stealth_descriptors", "geometry_quantized"]);
+export const MIN_SOFT_SOLVES = 10;
+
 const LIMIT = 2 ** BOT_MARKS.length;
 
 export const tellingMask = BOT_MARKS.reduce(
@@ -57,6 +60,16 @@ export const botId = (flags) => {
     0,
   );
   return mask & tellingMask ? mask.toString(16) : null;
+};
+
+export const isSoftBot = (id) => {
+  const telling = botMarks(id).filter((mark) => TELLING.has(mark));
+  return telling.length === 1 && SOFT.has(telling[0]);
+};
+
+export const namedBotId = (flags) => {
+  const id = botId(flags);
+  return id && !isSoftBot(id) ? id : null;
 };
 
 export const botMarks = (id) => {

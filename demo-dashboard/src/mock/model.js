@@ -1554,6 +1554,23 @@ export function materialize(v, e) {
   };
 }
 
+const FLAG_DETAILS = {
+  stealth_descriptors: "redefined: navigator.webdriver, navigator.plugins",
+  geometry_quantized: "17/17 whole-px, 7 distinct",
+  webdriver_true: "webdriver=true",
+  headless_token: "HeadlessChrome present",
+  chrome_object_missing: "chromium without window.chrome",
+  native_tamper: "JS-overridden: Navigator.webdriver",
+  os_mismatch: "claims Windows but renders like Linux or macOS",
+};
+
+const flagDetails = (ev) =>
+  ev.type === "redeem"
+    ? ev.flags
+        .filter((f) => FLAG_DETAILS[f])
+        .map((f) => `${f}: ${FLAG_DETAILS[f]}`)
+    : [];
+
 export function rowOf(v, e) {
   const { model, t, cohort } = v;
   const ev = t.events[e];
@@ -1587,6 +1604,7 @@ export function rowOf(v, e) {
     agent_confidence: ev.agent_confidence || null,
     agent_verified: ev.agent_verified,
     flags: ev.flags,
+    flag_details: flagDetails(ev),
     rule: ev.rule || null,
   };
 }

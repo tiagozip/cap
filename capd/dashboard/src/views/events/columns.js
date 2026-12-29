@@ -1,4 +1,4 @@
-import { hasGeoSource } from "../../lib/state.svelte.js";
+import { hasGeoSource, hasNetworkSource } from "../../lib/state.svelte.js";
 import { COLUMNS } from "../explore/fields.js";
 import { BASE_COLUMNS } from "./filter.js";
 
@@ -23,6 +23,9 @@ export const COLUMN_LABELS = {
       .map(([id, c]) => [id, id === "asn" ? "AS number" : c.label]),
   ),
 };
+
+export const columnLabel = (id) =>
+  id === "location" && !hasNetworkSource() ? "Country" : COLUMN_LABELS[id];
 
 const ORDER = Object.keys(COLUMN_LABELS);
 

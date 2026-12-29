@@ -36,6 +36,7 @@ export const COLUMNS = [
   ["risk_abuse", "nint"],
   ["path", "string"],
   ["tz", "string"],
+  ["flag_details", "array"],
 ];
 
 export const COLUMN_NAMES = COLUMNS.map(([name]) => name);
