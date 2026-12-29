@@ -301,7 +301,6 @@ fn sha256_compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
     state[7] = state[7].wrapping_add(h);
 }
 
-// Long salts (challengeSize accepts up to 256 hex chars) can span multiple SHA-256 blocks.
 #[inline(never)]
 fn sha256_top64_multiblock(msg: &[u8]) -> (u32, u32) {
     let mut state = IV;
