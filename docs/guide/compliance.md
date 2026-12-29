@@ -25,4 +25,6 @@ The first two settings are under **Instance settings > Data and storage**. In ma
 
 capd also asks `updates.trycap.dev` for new versions once a day and sends anonymous usage counts and scrubbed crash reports with it. No visitor data is included, and you can [turn it off](./capd/options.md#update-checks).
 
+When you open an event in the dashboard, your browser loads a map of the visitor's area from OpenFreeMap. The request doesn't include the visitor's IP address, and you can [turn the map off or use your own map server](./capd/options.md#event-map).
+
 <Compliance />

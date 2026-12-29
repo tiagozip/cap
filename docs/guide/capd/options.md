@@ -143,6 +143,8 @@ capd logs `Applied /etc/cap/settings.json` when it starts. Fields you leave out 
 | `server.duckdbThreads` | `2` | 1 to 64 |
 | `server.disposableUpdates` | `true` | `false` stops the weekly download of [temporary email domains](./account-rules.md#disposable-email-domains) |
 | `server.disposableUrl` | Empty | Address of your own list, a text file with one domain per line |
+| `server.eventMap` | `true` | `false` hides the [map on events](#event-map) and stops its requests to OpenFreeMap |
+| `server.eventMapUrl` | Empty | Address of your own MapLibre style for that map |
 | `proxyAuth.mode` | `off` | `off`, `allow` or `require` for [proxy sign-in](#proxy-sign-in), which stays off until the server has a proxy secret |
 | `proxyAuth.header` | `X-Cap-Proxy-Secret` | Name of the header that carries the proxy secret |
 | `loginBackground.mode` | `default` | `default`, `color` or `flag` for the sign-in page. A background image isn't in the file |
@@ -171,6 +173,12 @@ location / {
 ::: warning
 Once a header is set, don't expose port 3000 directly, or anyone can send any IP they like in that header.
 :::
+
+## Map on events {#event-map}
+
+An event with a known location shows a small map, which your browser loads from [OpenFreeMap](https://openfreemap.org). OpenFreeMap sees your IP address and which area you're looking at, but not the visitor's IP address or anything else about the event.
+
+To stop these requests, turn off **Show a map on events** under **Instance settings > Network**. To use your own map server, enter the address of its MapLibre style there. The style's tiles, fonts and icons have to come from the same address, and the server has to allow requests from your dashboard with CORS.
 
 ## Proxy sign-in {#proxy-sign-in}
 
@@ -215,7 +223,7 @@ After 10 wrong admin keys from one IP in 10 minutes, that IP can try once a seco
 
 The widget loads its script and WebAssembly from jsDelivr unless you turn on **Instance settings > Widget files > Serve widget files from this server**, which serves them under `/assets/` and points each key's snippet at them.
 
-capd then updates them by itself once the newest widget and WebAssembly releases on npm are at least a day old. A release that comes out during that day starts the wait again, so a version that gets fixed quickly never reaches your site. Servers that already serve the files get this too when you upgrade capd. To stay on one version, turn off **Update automatically** and pick it there.
+capd then updates them by itself once the newest widget and WebAssembly releases on npm are at least a day old. A release that comes out during that day starts the wait again, so a version that gets fixed quickly never reaches your site. Servers that already serve the files get this too when you upgrade capd. Versions that can break things, such as going from 0.1 to 0.2 or from 1.x to 2.0, are never installed by themselves. To install one, or to stay on one version, open **Advanced** there, turn off updates and pick the version. The sidebar shows a warning while automatic updates are off.
 
 capd checks `registry.npmjs.org` once an hour and downloads the files from `cdn.jsdelivr.net`, so allow both if your firewall limits outgoing traffic.
 
