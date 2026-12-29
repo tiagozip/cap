@@ -4,6 +4,11 @@ const MOBILE_UA =
   /Android|iPhone|iPad|iPod|IEMobile|BlackBerry|Mobile Safari|; Mobile|Silk|Kindle|Tizen|Opera Mini/i;
 
 const MAX_FONT_WIDTHS = 64;
+const IDENTITY_PROPERTIES = new Set(
+  "navigator.appCodeName navigator.appName navigator.appVersion navigator.buildID navigator.deviceMemory navigator.hardwareConcurrency navigator.language navigator.languages navigator.maxTouchPoints navigator.mimeTypes navigator.oscpu navigator.pdfViewerEnabled navigator.permissions navigator.platform navigator.plugins navigator.product navigator.productSub navigator.userAgent navigator.userAgentData navigator.vendor navigator.vendorSub navigator.webdriver screen.availHeight screen.availLeft screen.availTop screen.availWidth screen.colorDepth screen.height screen.orientation screen.pixelDepth screen.width".split(
+    " ",
+  ),
+);
 const MAX_TAMPER_KEYS = 8;
 const MAX_TAMPER_KEY_LENGTH = 32;
 const MAX_DETAIL_FIELDS = 6;
@@ -750,7 +755,12 @@ export function detectAutomation(S, opts = {}) {
     forged.length ? `found: ${forged.join(", ")}` : "ok",
   );
   const patchedDesc = sd
-    .filter((k) => !forged.includes(k) && !(iosBrave && k === "navigatorBrave"))
+    .filter(
+      (k) =>
+        !forged.includes(k) &&
+        (!k.includes(".") || IDENTITY_PROPERTIES.has(k)) &&
+        !(iosBrave && k === "navigator.hardwareConcurrency"),
+    )
     .slice(0, MAX_TAMPER_KEYS);
   add(
     "stealth_descriptors",

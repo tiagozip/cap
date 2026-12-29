@@ -26,6 +26,7 @@ async function getObfuscator() {
   return _obfuscator;
 }
 
+const MAX_FLAG_DETAIL = 200;
 const STRING_LITERAL = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'/g;
 function decodeJsString(quoted, body) {
   let safe = "";
@@ -443,7 +444,7 @@ function buildProbe(P, sg, A, drawing, definitions) {
     `${sf}(${A("ws")},function(){var s=getSelection();if(!s||!s.modify)return null;var k=[];for(var i=0;i<s.rangeCount;i++)k.push(s.getRangeAt(i));var p=document.createElement("span");p.style.cssText="position:absolute;left:-9999px;top:-9999px;white-space:pre";p.textContent="abc def";document.body.appendChild(p);var o=null;try{s.collapse(p.firstChild,0);s.modify("move","forward","word");o=s.focusNode===p.firstChild?s.focusOffset:null}finally{p.remove();s.removeAllRanges();for(var j=0;j<k.length;j++)s.addRange(k[j])}return o});`,
     `${sf}(${A("na")},function(){var f=new Float32Array(1),u=new Uint8Array(f.buffer);f[0]=Infinity;f[0]=f[0]-f[0];return u[3]});`,
     `${sf}(${A("ig")},function(){var f=document.createElement("iframe");f.style.display="none";document.body.appendChild(f);try{var w=f.contentWindow,k=Object.getOwnPropertyNames(w),i=k.lastIndexOf("webkitResolveLocalFileSystemURL"),o=[];if(i<0)return null;for(var j=i+1;j<k.length&&o.length<12;j++){var n=k[j],v=null;if(n==="chrome")continue;try{v=w[n]}catch(e){}if(typeof v==="function"&&/\\[native code\\]/.test(Function.prototype.toString.call(v)))continue;o.push(n.slice(0,40))}return o}finally{f.remove()}});`,
-    `${sf}(${A("sd")},function(){var o=[],gd=Object.getOwnPropertyDescriptor,gn=Object.getOwnPropertyNames;try{if(gn(screen).length)o.push("screen")}catch(e){}try{var nn=gn(navigator).filter(function(k){return k!=="credentials"}),nb=nn.filter(function(k){return k==="brave"||k==="hardwareConcurrency"});if(nb.length)o.push("navigatorBrave");if(nn.length>nb.length)o.push("navigator")}catch(e){}try{if(gd(document,"createElement"))o.push("createElement")}catch(e){}try{var l=gd(Navigator.prototype,"languages");if(l&&(!l.get||"value" in l||l.set))o.push("languages")}catch(e){}try{if(new Event("x").isTrusted!==false)o.push("isTrusted")}catch(e){}try{if(typeof objectToInspect!=="undefined")o.push("objectToInspect")}catch(e){}try{var fr=document.createElement("iframe");fr.style.display="none";document.body.appendChild(fr);try{var w=fr.contentWindow,ts=w.Function.prototype.toString,g=gd(w.Navigator.prototype,"hardwareConcurrency").get,bad=false;delete w.Function;delete w.Object;try{ts.call(g)}catch(e){bad=true}if(bad)o.push("toStringProxy")}finally{fr.remove()}}catch(e){}return o});`,
+    `${sf}(${A("sd")},function(){var o=[],gd=Object.getOwnPropertyDescriptor,gn=Object.getOwnPropertyNames;try{gn(screen).slice(0,12).forEach(function(k){o.push("screen."+k.slice(0,40))})}catch(e){}try{gn(navigator).slice(0,24).forEach(function(k){o.push("navigator."+k.slice(0,40))})}catch(e){}try{if(gd(document,"createElement"))o.push("createElement")}catch(e){}try{var l=gd(Navigator.prototype,"languages");if(l&&(!l.get||"value" in l||l.set))o.push("languages")}catch(e){}try{if(new Event("x").isTrusted!==false)o.push("isTrusted")}catch(e){}try{if(typeof objectToInspect!=="undefined")o.push("objectToInspect")}catch(e){}try{var fr=document.createElement("iframe");fr.style.display="none";document.body.appendChild(fr);try{var w=fr.contentWindow,ts=w.Function.prototype.toString,g=gd(w.Navigator.prototype,"hardwareConcurrency").get,bad=false;delete w.Function;delete w.Object;try{ts.call(g)}catch(e){bad=true}if(bad)o.push("toStringProxy")}finally{fr.remove()}}catch(e){}return o});`,
     `${sf}(${A("no")},function(){var k=Object.getOwnPropertyNames(Navigator.prototype),c=k.indexOf("constructor"),w=["webdriver","userAgent","platform","languages","language","plugins","mimeTypes","hardwareConcurrency","vendor","appVersion"],o=[];if(c<0)return null;for(var i=0;i<w.length;i++)if(k.indexOf(w[i])>c)o.push(w[i]);return o});`,
     `${sf}(${A("glsh")},function(){var c=document.createElement("canvas").getContext("webgl");if(!c)return null;var o={r:null,t:null};try{var x=c.getExtension("WEBGL_debug_renderer_info");o.r=x?String(c.getParameter(x.UNMASKED_RENDERER_WEBGL)).slice(0,120):null;var ds=c.getExtension("WEBGL_debug_shaders");if(ds){var s=c.createShader(c.VERTEX_SHADER);c.shaderSource(s,"attribute vec4 p;void main(){gl_Position=p;}");c.compileShader(s);var t=ds.getTranslatedShaderSource(s)||"";o.t=/metal_stdlib/.test(t)?"metal":/\\bfloat4\\b|SV_Position/.test(t)?"hlsl":/#version|gl_Position/.test(t)?"glsl":t?"other":""}}finally{var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}return o});`,
     `${sf}(${A("fm")},function(){var sp=document.createElement("span");sp.style.cssText="position:absolute;left:-9999px;top:-9999px;font-size:72px;white-space:nowrap;font-family:'zxqv cap missing'";sp.textContent="mmmmmmmmmmlli WwWwGg @#Xj";document.body.appendChild(sp);var w=Math.round(sp.getBoundingClientRect().width*100)/100;sp.remove();return w});`,
@@ -1717,6 +1718,11 @@ export function verifyInstrumentationResult(
       const blocked =
         challengeMeta.blockAutomatedBrowsers && (quick.length > 0 || !d.pass);
       const blockedBy = [...new Set([...quick, ...d.blockedBy])];
+      const flagDetails = Object.fromEntries(
+        d.checks
+          .filter((c) => !c.passed && c.detail)
+          .map((c) => [c.id, String(c.detail).slice(0, MAX_FLAG_DETAIL)]),
+      );
       return {
         valid: !blocked,
         ...(blocked && { reason: "instr_automated_browser" }),
@@ -1728,6 +1734,7 @@ export function verifyInstrumentationResult(
           ...riskFlags,
         ],
         blockedBy,
+        flagDetails,
         checks: d.checks,
         runs: readRuns(binding?.ly, data.p),
         agent,

@@ -1515,6 +1515,35 @@ describe("fingerprint consistency checks", () => {
     expect(detectAutomation(S).riskFlags).toContain("navigator_order");
   });
 
+  test("privacy extensions that add their own navigator properties pass", () => {
+    const S = {
+      ...real(),
+      sd: [
+        "navigator.globalPrivacyControl",
+        "navigator.doNotTrack",
+        "navigator.credentials",
+        "navigator.duckduckgo",
+      ],
+    };
+    expect(detectAutomation(S).riskFlags).not.toContain("stealth_descriptors");
+  });
+
+  test("redefined identity properties flag by name", () => {
+    const S = {
+      ...real(),
+      sd: [
+        "navigator.globalPrivacyControl",
+        "navigator.webdriver",
+        "screen.width",
+      ],
+    };
+    const r = detectAutomation(S);
+    expect(r.riskFlags).toContain("stealth_descriptors");
+    expect(r.checks.find((c) => c.id === "stealth_descriptors").detail).toBe(
+      "redefined: navigator.webdriver, screen.width",
+    );
+  });
+
   test("a Direct3D renderer compiling Metal shaders flags", () => {
     const S = real();
     S.glsh = {
@@ -2000,7 +2029,7 @@ describe("plugin, RequestInit and header consistency", () => {
       productSub: "20030107",
       evalLen: 37,
       maxTouchPoints: 5,
-      sd: ["navigatorBrave"],
+      sd: ["navigator.brave", "navigator.hardwareConcurrency"],
     };
     S.mainNav = { ...S.mainNav, brave: true, platform: "iPhone" };
     S.sg.pluginIntegrity = ok(["wrap"]);

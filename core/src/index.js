@@ -373,6 +373,7 @@ const blockedDetails = (r) => ({
   instr_error: true,
   ...(r.blockedBy && { blockedBy: r.blockedBy }),
   ...(r.riskFlags?.length && { riskFlags: r.riskFlags }),
+  ...(r.flagDetails && { flagDetails: r.flagDetails }),
   ...(r.traits && { traits: r.traits, touch: r.touch === true }),
   ...(r.zone && { zone: r.zone }),
 });
@@ -453,6 +454,7 @@ export async function validateChallenge(secret, body, opts = {}) {
   let traits = null;
   let touch = false;
   let zone = null;
+  let flagDetails = null;
   if (payload.ei) {
     const instrMeta = decryptGcm(payload.ei, secret);
     if (!instrMeta) return fail("instr_corrupted", { instr_error: true });
@@ -487,6 +489,7 @@ export async function validateChallenge(secret, body, opts = {}) {
       traits = r.traits ?? null;
       touch = r.touch === true;
       zone = r.zone ?? null;
+      flagDetails = r.flagDetails ?? null;
     } else {
       return fail("instr_missing", { instr_error: true });
     }
@@ -522,6 +525,7 @@ export async function validateChallenge(secret, body, opts = {}) {
       scope: payload.sk ?? null,
       iat: payload.iat,
       riskFlags,
+      ...(flagDetails && { flagDetails }),
       ...(behavior && { behavior }),
       ...(agent && { agent }),
       ...(traits && { traits, touch }),
@@ -540,6 +544,7 @@ export async function validateChallenge(secret, body, opts = {}) {
     scope: payload.sk ?? null,
     iat: payload.iat,
     riskFlags,
+    ...(flagDetails && { flagDetails }),
     ...(behavior && { behavior }),
     ...(agent && { agent }),
     ...(traits && { traits, touch }),
@@ -654,6 +659,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
   let traits = null;
   let touch = false;
   let zone = null;
+  let flagDetails = null;
 
   if (!Array.isArray(solutions) || solutions.length !== expected.length)
     return fail("invalid_solutions");
@@ -730,6 +736,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     traits = r.traits ?? null;
     touch = r.touch === true;
     zone = r.zone ?? null;
+    flagDetails = r.flagDetails ?? null;
   }
 
   let behavior;
@@ -762,6 +769,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
       scope: payload.sk ?? null,
       iat: payload.iat,
       riskFlags,
+      ...(flagDetails && { flagDetails }),
       ...(behavior && { behavior }),
       ...(agent && { agent }),
       ...(traits && { traits, touch }),
@@ -780,6 +788,7 @@ async function validateChallengeV2(secret, body, payload, opts = {}) {
     scope: payload.sk ?? null,
     iat: payload.iat,
     riskFlags,
+    ...(flagDetails && { flagDetails }),
     ...(behavior && { behavior }),
     ...(agent && { agent }),
     ...(traits && { traits, touch }),

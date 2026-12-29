@@ -464,6 +464,7 @@ On success, the result has these fields:
 | `scope` | The challenge's scope, or `null`. |
 | `iat` | When the challenge was issued. |
 | `riskFlags` | Signals that don't block on their own, such as `native_tamper` or `legacy_widget`. |
+| `flagDetails` | What each failed browser check found, keyed by flag, such as `{ stealth_descriptors: "redefined: navigator.webdriver" }`. |
 | `behavior` | The score, verdict, flags and agent, when behavior scoring is on. |
 | `agent` | The detected agent, when behavior scoring is off and there is evidence. |
 | `traits`, `touch`, `zone` | Stable browser traits as a JSON string, whether the device has a touch screen, and the time zone, when the browser check collected them. |

@@ -327,6 +327,7 @@ export interface InstrumentationVerdict {
   valid: boolean;
   reason?: string;
   riskFlags?: string[];
+  flagDetails?: Record<string, string>;
   blockedBy?: string[];
   checks?: DetectionCheck[];
   runs?: CheckRun[];
@@ -434,6 +435,7 @@ export interface ValidateChallengeSuccess {
   scope: string | null;
   iat?: number;
   riskFlags: string[];
+  flagDetails?: Record<string, string>;
   behavior?: BehaviorResult;
   agent?: AgentResult;
   traits?: string;
@@ -447,6 +449,7 @@ export interface ValidateChallengeFailure {
   instr_error?: boolean;
   blockedBy?: string[];
   riskFlags?: string[];
+  flagDetails?: Record<string, string>;
   traits?: string;
   touch?: boolean;
   zone?: string;
