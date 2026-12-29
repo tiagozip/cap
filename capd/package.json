@@ -88,7 +88,7 @@
     "@anthropic-ai/sdk": "1.25.0",
     "@duckdb/node-api": "1.5.6-r.2",
     "@elysiajs/openapi": "1.4.17",
-    "capjs-core": "^0.1.29",
+    "capjs-core": "^0.1.30",
     "duckdb-v2": "npm:@duckdb/node-api@2.0.1-r.2",
     "elysia": "^1.4.34",
     "libphonenumber-js": "1.13.19",
