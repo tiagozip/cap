@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import {
   generateInstrumentation,
@@ -349,5 +350,51 @@ describe("check runs", () => {
     ]) {
       expect(await runsOf({ ...present, tm })).toEqual([]);
     }
+  });
+});
+
+describe("chromedriver trap", () => {
+  const source = readFileSync(
+    new URL("../src/instrumentation.js", import.meta.url),
+    "utf8",
+  );
+  const trap = source.match(/^try\{\["Array","Promise".*$/m)[0];
+  const plant = new Function(
+    "$W",
+    `var $ap=Reflect.apply,$gopd=Object.getOwnPropertyDescriptor,$au=0,$offs=[];${trap};return {caught:function(){return $au===2},stop:function(){$offs.forEach(function(off){off()})}}`,
+  );
+  const name = "cdc_adoQpoasnfa76pfcZLmcfl_Array";
+
+  test("two widgets on one page don't flag each other", () => {
+    const win = {};
+    const first = plant(win);
+    const second = plant(win);
+    expect([first.caught(), second.caught()]).toEqual([false, false]);
+    first.stop();
+    second.stop();
+    expect(Object.getOwnPropertyNames(win)).toEqual([]);
+  });
+
+  test("every running widget catches a read", () => {
+    const win = {};
+    const first = plant(win);
+    const second = plant(win);
+    void win[name];
+    expect([first.caught(), second.caught()]).toEqual([true, true]);
+  });
+
+  test("a widget keeps its trap when an earlier one stops", () => {
+    const win = {};
+    const first = plant(win);
+    const second = plant(win);
+    first.stop();
+    void win[name];
+    expect(second.caught()).toBe(true);
+  });
+
+  test("globals chromedriver already left are caught", () => {
+    expect(plant({ [name]: Array }).caught()).toBe(true);
+    const locked = Object.defineProperty({}, name, { get: () => Array });
+    expect(plant(locked).caught()).toBe(true);
   });
 });
