@@ -150,7 +150,8 @@ const DID = {
   fail: "failed",
   limit: "was rate limited",
 };
-const botIdOf = (e) => (e.type === "redeem" ? namedBotId(e.flags) : null);
+const botIdOf = (e) =>
+  e.type === "redeem" ? namedBotId(e.flags, e.outcome) : null;
 const what = (e) =>
   e.outcome === "pass" && (e.agent || e.flags?.length)
     ? "was flagged"

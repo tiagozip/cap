@@ -1686,7 +1686,13 @@ export async function bots(siteKey, opts, retention, { rules, revisions }) {
     range: { from, to },
     history: { from: historyFrom, days: HISTORY_DAYS },
     bots: list
-      .filter((b) => b.n >= (isSoftBot(b.id) ? MIN_SOFT_SOLVES : 1))
+      .filter(
+        (b) =>
+          b.n >=
+          (isSoftBot(b.id) && !b.blockedHistory.some(Boolean)
+            ? MIN_SOFT_SOLVES
+            : 1),
+      )
       .sort((a, b) => b.n - a.n),
   };
 }

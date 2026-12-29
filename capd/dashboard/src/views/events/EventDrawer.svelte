@@ -564,7 +564,9 @@ const place = $derived(
     : "",
 );
 
-const bot = $derived(e?.type === "redeem" ? namedBotId(e.flags) : null);
+const bot = $derived(
+  e?.type === "redeem" ? namedBotId(e.flags, e.outcome) : null,
+);
 const DRAFTED = new Set(["challenge", "redeem"]);
 const decider = $derived(
   solve?.events.find(

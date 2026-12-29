@@ -6,7 +6,8 @@ const DAY = 86_400_000;
 export const HISTORY_DAYS = 90;
 
 export const botOf = (event) => {
-  const id = event.type === "redeem" ? namedBotId(event.flags) : null;
+  const id =
+    event.type === "redeem" ? namedBotId(event.flags, event.outcome) : null;
   return id && { id, name: botName(id), marks: botMarks(id) };
 };
 

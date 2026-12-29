@@ -675,6 +675,7 @@ describe.each(["duckdb", "clickhouse", "d1"])("bots on %s", (name) => {
         solve([], { outcome: "pass" }),
         solve(["stealth_descriptors"], { ip: "1.1.1.3", outcome: "pass" }),
         solve(["stealth_descriptors"], { ip: "1.1.1.3", outcome: "pass" }),
+        solve(["geometry_quantized", "native_tamper"], { ip: "1.1.1.5" }),
         ...Array.from({ length: 10 }, () =>
           solve(["geometry_quantized"], { ip: "1.1.1.4", outcome: "pass" }),
         ),
@@ -688,6 +689,7 @@ describe.each(["duckdb", "clickhouse", "d1"])("bots on %s", (name) => {
         ["40000", 10, 10, 1],
         ["5", 2, 1, 2],
         ["4", 1, 0, 0],
+        ["44000", 1, 0, 1],
       ]);
       expect(r.guises.filter((g) => g.id === "5")).toHaveLength(2);
       const daily = r.days.filter((d) => d.id === "5");

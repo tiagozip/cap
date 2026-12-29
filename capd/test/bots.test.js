@@ -46,7 +46,9 @@ test("one soft flag alone doesn't name a bot", () => {
     namedBotId(["stealth_descriptors", "geometry_quantized"]),
   ).not.toBeNull();
   expect(namedBotId(["webdriver_true"])).not.toBeNull();
-  expect(namedBotId([])).toBeNull();
+  expect(namedBotId(["geometry_quantized"], "pass")).toBeNull();
+  expect(namedBotId(["geometry_quantized"], "block")).not.toBeNull();
+  expect(namedBotId([], "block")).toBeNull();
 });
 
 describe("blockedBy", () => {

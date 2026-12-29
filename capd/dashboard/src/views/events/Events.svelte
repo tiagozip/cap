@@ -1880,9 +1880,9 @@ const outcomeIntent = (id) => (node) => {
   </span>
 {/snippet}
 
-{#snippet steps(g, title)}
+{#snippet steps(g)}
   {@const r = g.events.find((x) => x.type === "redeem")}
-  {@const note = [title, r?.outcome === "pass" && r.solve_ms && `in ${latency(r.solve_ms)}`].filter(Boolean).join(" ")}
+  {@const note = r?.outcome === "pass" && r.solve_ms ? `Solved in ${latency(r.solve_ms)}` : ""}
   {#if note}<span class="ev-sub truncate text-xs text-muted-foreground max-lg:hidden" title={note}>{note}</span>{/if}
 {/snippet}
 
@@ -1893,10 +1893,10 @@ const outcomeIntent = (id) => (node) => {
   {@const account = accountOf(e, g)}
   {@const kind = g.timedOut ? ["Challenge expired", "clock", "bg-muted text-faint-foreground"] : e.outcome === "block" && e.type !== "account" ? [STEP_NAMES[e.type] ?? "Request", "ban", "bg-destructive/12 text-destructive"] : e.outcome === "limit" ? [STEP_NAMES[e.type] ?? "Request", "hourglass", "bg-violet/12 text-violet"] : failedKind(e) ?? (account ? accountKind(account) : null) ?? (KINDS[e.type] ?? [e.type, "events", "bg-muted text-muted-foreground"])}
   {@const score = e.score == null ? null : Math.round(e.score * 100)}
-  {@const note = g.timedOut ? "" : withoutVerb(decisionNote(g.events.find((x) => x.outcome !== "pass" && x.outcome === g.decision) ?? e), d)}
   {@const who = g.client}
   {@const flag = flagUrl(who.country)}
-  {@const bot = e.type === "redeem" ? namedBotId(e.flags) : null}
+  {@const bot = e.type === "redeem" ? namedBotId(e.flags, e.outcome) : null}
+  {@const note = g.timedOut || (bot && !e.rule) ? "" : withoutVerb(decisionNote(g.events.find((x) => x.outcome !== "pass" && x.outcome === g.decision) ?? e), d)}
   {@const about = e.rule ? ["rule", e.rule] : [e.agent && "agent", e.agent]}
   {@const agent = !e.rule && !bot && e.agent}
   {@const title = g.events.length > 1 && !g.timedOut ? g.title : kind[0]}
@@ -1968,13 +1968,14 @@ const outcomeIntent = (id) => (node) => {
         </span>
         <span class="flex min-w-0 flex-col">
           <span class="line-clamp-3 leading-[15.5px] lg:line-clamp-2 wrap-anywhere whitespace-normal {plain ? 'text-muted-foreground' : ''}">
-            <span class={note && lead !== note ? "me-1" : ""} {@attach entityHover(...(bot ? ["bot", bot] : lead === note ? about : []), { siteKey: e.site_key })}>{lead}</span>{#if lead !== title}<span class="sr-only">, {title}</span>{/if}
+            {#if lead !== title}<span class="me-1 text-muted-foreground">{title}</span>{/if}
+            <span class={note && lead !== note ? "me-1" : ""} {@attach entityHover(...(bot ? ["bot", bot] : lead === note ? about : []), { siteKey: e.site_key })}>{lead}</span>
             {#if note && lead !== note}<span class="text-muted-foreground" {@attach entityHover(...about, { siteKey: e.site_key })}>{note}</span>{/if}
           </span>
           {#if g.events.length > 1}
-            {@render steps(g, lead !== title && title)}
+            {@render steps(g)}
           {:else}
-            {@const sub = [lead !== title && title, (lead === title || e.type !== "siteverify") && kindNote(e)].filter(Boolean).join(" ")}
+            {@const sub = lead === title || e.type !== "siteverify" ? kindNote(e) : ""}
             {#if sub}<span class="ev-sub truncate text-xs text-muted-foreground max-lg:hidden" title={sub}>{sub}</span>{/if}
           {/if}
           <span class="truncate text-xs lg:hidden"><span class={plain ? "text-muted-foreground" : decision[1]}>{decision[0]}</span><span class="text-muted-foreground">, {clock.format(new Date(g.ts))}{project ? `, ${keyName(e.site_key)}` : ""}</span></span>

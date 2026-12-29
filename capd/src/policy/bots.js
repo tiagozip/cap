@@ -67,9 +67,9 @@ export const isSoftBot = (id) => {
   return telling.length === 1 && SOFT.has(telling[0]);
 };
 
-export const namedBotId = (flags) => {
+export const namedBotId = (flags, outcome) => {
   const id = botId(flags);
-  return id && !isSoftBot(id) ? id : null;
+  return id && (outcome === "block" || !isSoftBot(id)) ? id : null;
 };
 
 export const botMarks = (id) => {
