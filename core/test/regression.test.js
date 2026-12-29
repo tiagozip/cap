@@ -51,6 +51,60 @@ describe("regression: nonce 0 is a valid solution (server@3.0.1)", () => {
   });
 });
 
+describe("regression: format 2 sha256-pow salt respects challengeSize", () => {
+  test.each([1, 7, 32, 33, 256])(
+    "generates exactly challengeSize=%d hex characters",
+    async (challengeSize) => {
+      const pub = await generateChallenge(TEST_SECRET, {
+        format: 2,
+        protocols: ["sha256-pow"],
+        challengeCount: 1,
+        challengeSize,
+        challengeDifficulty: 1,
+      });
+      const { salt } = pub.challenges[0].payload;
+      expect(salt).toMatch(new RegExp(`^[0-9a-f]{${challengeSize}}$`));
+    },
+  );
+
+  test("default 32-character salts solve and validate", async () => {
+    const pub = await generateChallenge(TEST_SECRET, {
+      format: 2,
+      protocols: ["sha256-pow"],
+      challengeCount: 1,
+      challengeDifficulty: 2,
+    });
+    const { salt, target } = pub.challenges[0].payload;
+    expect(salt).toMatch(/^[0-9a-f]{32}$/);
+    let nonce = 0;
+    while (!sha256Hex(salt + nonce).startsWith(target)) nonce++;
+    const r = await validateChallenge(TEST_SECRET, {
+      token: pub.token,
+      solutions: [{ nonce }],
+    });
+    expect(r.success).toBe(true);
+  });
+
+  test("maximum 256-character salts solve and validate", async () => {
+    const pub = await generateChallenge(TEST_SECRET, {
+      format: 2,
+      protocols: ["sha256-pow"],
+      challengeCount: 1,
+      challengeSize: 256,
+      challengeDifficulty: 1,
+    });
+    const { salt, target } = pub.challenges[0].payload;
+    expect(salt).toMatch(/^[0-9a-f]{256}$/);
+    let nonce = 0;
+    while (!sha256Hex(salt + nonce).startsWith(target)) nonce++;
+    const r = await validateChallenge(TEST_SECRET, {
+      token: pub.token,
+      solutions: [{ nonce }],
+    });
+    expect(r.success).toBe(true);
+  });
+});
+
 describe("regression: stateless, no fs, no signal handlers", () => {
   test("module load does not register signal handlers", async () => {
     const beforeSig = process.listenerCount("SIGINT");

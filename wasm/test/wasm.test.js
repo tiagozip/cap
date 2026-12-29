@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { generateChallenge } from "../../core/src/index.js";
 import { prng } from "../../core/src/prng.js";
 import wasmPkg from "../src/node/cap_wasm.js";
 
@@ -86,6 +87,17 @@ describe("solve_pow", () => {
     expect(hash.startsWith("ab")).toBe(true);
   });
 
+  test.each([55, 64, 256])(
+    "solves salts whose input spans multiple SHA-256 blocks (%d bytes)",
+    (length) => {
+      const salt = "a".repeat(length);
+      const nonce = solve_pow(salt, "ab");
+      const hash = sha256Hex(`${salt}${nonce}`);
+      expect(hash.startsWith("ab")).toBe(true);
+    },
+    30_000,
+  );
+
   test("multiple invocations with same input give consistent valid output", () => {
     const salt = "consistencycheck";
     const target = "ab";
@@ -93,6 +105,25 @@ describe("solve_pow", () => {
     const b = solve_pow(salt, target);
     expect(sha256Hex(`${salt}${a}`).startsWith(target)).toBe(true);
     expect(sha256Hex(`${salt}${b}`).startsWith(target)).toBe(true);
+  });
+});
+
+describe("solve_pow integration with capjs-core format 2", () => {
+  test("solves a default sha256-pow challenge", async () => {
+    const pub = await generateChallenge(
+      "cap-test-secret-with-at-least-32-characters",
+      {
+        format: 2,
+        protocols: ["sha256-pow"],
+        challengeCount: 1,
+        challengeDifficulty: 2,
+      },
+    );
+    const { salt, target } = pub.challenges[0].payload;
+    expect(salt).toHaveLength(32);
+    const nonce = solve_pow(salt, target);
+    const hash = sha256Hex(`${salt}${nonce}`);
+    expect(hash.startsWith(target)).toBe(true);
   });
 });
 

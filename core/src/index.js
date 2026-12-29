@@ -588,7 +588,7 @@ async function generateChallengeV2(secret, opts) {
       }
       const target = "0".repeat(d);
       for (let i = 0; i < c; i++) {
-        const salt = randomHex(s);
+        const salt = randomHex(Math.ceil(s / 2)).slice(0, s);
         challenges.push({ protocol: "sha256-pow", payload: { salt, target } });
         expected.push({ protocol: "sha256-pow", salt, target });
       }
