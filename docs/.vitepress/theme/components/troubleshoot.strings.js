@@ -13,6 +13,7 @@ export const troubleshootStrings = {
       unfinished: "The check didn't finish in time.",
       passed: "Your browser passed the check.",
       siteFault: "{host} has a problem with its check.",
+      siteRule: "{host} turned you away.",
     },
     leads: {
       checking: "This takes a few seconds.",
@@ -21,6 +22,7 @@ export const troubleshootStrings = {
       unfinished: "Your device was too busy to finish the check in time.",
       passed: "Whatever stopped you on {host} was probably temporary.",
       siteFault: "{host}'s check isn't set up correctly. Your browser is fine, so try again later.",
+      siteRule: "Your browser passed the check, but one of {host}'s own rules blocked you. If you use a VPN, turn it off and try again. Otherwise, only {host} can let you in.",
     },
     why: {
       agent: "The site's owners chose to block AI assistants. Nothing is wrong with your browser or your account.",
@@ -119,6 +121,7 @@ export const troubleshootStrings = {
       unfinished: "检查没能及时完成。",
       passed: "你的浏览器通过了检查。",
       siteFault: "{host} 的检查出了问题。",
+      siteRule: "{host} 拒绝了你的访问。",
     },
     leads: {
       checking: "需要几秒钟。",
@@ -127,6 +130,7 @@ export const troubleshootStrings = {
       unfinished: "你的设备太忙，没能及时完成检查。",
       passed: "之前在 {host} 上拦住你的问题可能只是暂时的。",
       siteFault: "{host} 的检查没有正确设置。你的浏览器没有问题，请稍后再试。",
+      siteRule: "你的浏览器通过了检查，但 {host} 自己设置的规则拦下了你。如果你在使用 VPN，请关闭后重试。否则，只有 {host} 能让你通过。",
     },
     why: {
       agent: "网站的所有者选择了屏蔽 AI 助手。你的浏览器和账号都没有问题。",
@@ -225,6 +229,7 @@ export const troubleshootStrings = {
       unfinished: "Die Prüfung wurde nicht rechtzeitig fertig.",
       passed: "Dein Browser hat die Prüfung bestanden.",
       siteFault: "{host} hat ein Problem mit seiner Prüfung.",
+      siteRule: "{host} hat dich abgewiesen.",
     },
     leads: {
       checking: "Das dauert ein paar Sekunden.",
@@ -233,6 +238,7 @@ export const troubleshootStrings = {
       unfinished: "Dein Gerät war zu ausgelastet, um die Prüfung rechtzeitig abzuschließen.",
       passed: "Was dich auf {host} gestoppt hat, war wahrscheinlich nur vorübergehend.",
       siteFault: "Die Prüfung von {host} ist nicht richtig eingerichtet. Dein Browser ist in Ordnung, versuch es später noch mal.",
+      siteRule: "Dein Browser hat die Prüfung bestanden, aber eine eigene Regel von {host} hat dich blockiert. Wenn du ein VPN nutzt, schalte es aus und versuch es noch mal. Sonst kann dich nur {host} durchlassen.",
     },
     why: {
       agent: "Die Betreiber der Website haben sich entschieden, KI-Assistenten zu blockieren. Mit deinem Browser und deinem Konto ist alles in Ordnung.",
@@ -331,6 +337,7 @@ export const troubleshootStrings = {
       unfinished: "La vérification n'a pas fini à temps.",
       passed: "Votre navigateur a réussi la vérification.",
       siteFault: "{host} a un problème avec sa vérification.",
+      siteRule: "{host} vous a refusé l'accès.",
     },
     leads: {
       checking: "Cela prend quelques secondes.",
@@ -339,6 +346,7 @@ export const troubleshootStrings = {
       unfinished: "Votre appareil était trop occupé pour finir la vérification à temps.",
       passed: "Ce qui vous a bloqué sur {host} était sans doute passager.",
       siteFault: "La vérification de {host} est mal configurée. Votre navigateur va bien, réessayez plus tard.",
+      siteRule: "Votre navigateur a réussi la vérification, mais une règle propre à {host} vous a bloqué. Si vous utilisez un VPN, désactivez-le et réessayez. Sinon, seul {host} peut vous laisser passer.",
     },
     why: {
       agent: "Les responsables du site ont choisi de bloquer les assistants IA. Votre navigateur et votre compte n'ont aucun problème.",
@@ -441,6 +449,7 @@ export const troubleshootStrings = {
       unfinished: "การตรวจเสร็จไม่ทันเวลา",
       passed: "เบราว์เซอร์ของคุณผ่านการตรวจแล้ว",
       siteFault: "การตรวจของ {host} มีปัญหา",
+      siteRule: "{host} ปฏิเสธการเข้าใช้งานของคุณ",
     },
     leads: {
       checking: "ใช้เวลาไม่กี่วินาที",
@@ -449,6 +458,7 @@ export const troubleshootStrings = {
       unfinished: "อุปกรณ์ของคุณยุ่งเกินไปจนตรวจไม่เสร็จทันเวลา",
       passed: "สิ่งที่หยุดคุณไว้บน {host} น่าจะเกิดขึ้นชั่วคราว",
       siteFault: "การตรวจของ {host} ตั้งค่าไว้ไม่ถูกต้อง เบราว์เซอร์ของคุณไม่มีปัญหา ลองใหม่ภายหลัง",
+      siteRule: "เบราว์เซอร์ของคุณผ่านการตรวจแล้ว แต่กฎของ {host} เองบล็อกคุณไว้ หากใช้ VPN ให้ปิดแล้วลองใหม่ ไม่เช่นนั้นมีเพียง {host} เท่านั้นที่ให้คุณผ่านได้",
     },
     why: {
       agent: "เจ้าของเว็บไซต์เลือกที่จะบล็อกผู้ช่วย AI เบราว์เซอร์และบัญชีของคุณไม่มีปัญหาอะไร",

@@ -282,7 +282,7 @@ const chain = computed(() => {
   if (k === "tamper") return [you, node("browser", n.browser, "bad"), site];
   if (k === "unfinished") return [you, node("browser", n.browser, "wait"), site];
   if (k === "site") return [you, browser, node("cap", "Cap", "bad")];
-  if (k === "siteFault") return [you, browser, { ...site, state: "bad" }];
+  if (k === "siteFault" || k === "siteRule") return [you, browser, { ...site, state: "bad" }];
   if (k === "checking") return [you, node("browser", n.browser, "pending"), site];
   return [you, browser, { ...site, state: "ok" }];
 });
@@ -822,7 +822,9 @@ onMounted(async () => {
       server?.instrFailure?.error === "csp_blocked" ||
       ["instr_csp_blocked", "instr_isolated", "instr_host_unreachable", "instr_widget_outdated"].includes(server?.reason)
         ? "siteFault"
-        : "passed";
+        : ["rule", "signal"].includes(server?.reason)
+          ? "siteRule"
+          : "passed";
     return;
   }
 
