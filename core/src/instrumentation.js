@@ -388,6 +388,7 @@ const WEBGL_RENDERER_MARKER = "Mesa OffScreen";
 const SEQUENTUM_MARKER = "Sequentum";
 
 const SLICE_MS = 6;
+const QUIET_MS = 4;
 
 const PROBE_FONT_STACKS = [
   "sans-serif",
@@ -465,20 +466,24 @@ function buildProbe(P, sg, A, drawing, definitions) {
   const waits = rName();
   const began = rName();
   const late = rName();
+  const runs = rName();
+  const codes = rName();
+  const miss = rName();
+  const done = rName();
   const collect = `function(){var n=navigator,tz=null,b=null;try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}try{b=n.userAgentData?n.userAgentData.brands.map(function(x){return x.brand+"/"+x.version}).join(","):null}catch(e){}var gl=null;try{var c=new OffscreenCanvas(1,1).getContext("webgl");if(c){var x=c.getExtension("WEBGL_debug_renderer_info");gl=x?c.getParameter(x.UNMASKED_RENDERER_WEBGL):null;var lc=c.getExtension("WEBGL_lose_context");if(lc)lc.loseContext()}}catch(e){}var cn=null;try{var oc=new OffscreenCanvas(96,32),ox=oc.getContext("2d",{willReadFrequently:true});if(ox){var sd=Math.random()*1e9|0,dr=function(){ox.clearRect(0,0,96,32);var gr=ox.createLinearGradient(0,0,96,0);gr.addColorStop(0,"#9b5cff");gr.addColorStop(1,"#ff4fa3");ox.fillStyle=gr;ox.fillRect(0,0,96,32);var r=sd;for(var i=0;i<6;i++){r=(r*1103515245+12345)&2147483647;ox.fillStyle="rgba(255,"+(r&255)+","+(r>>8&255)+",.6)";ox.beginPath();ox.arc(r%96,(r>>4)%32,2+(r>>9)%5,0,6.2832);ox.fill()}ox.fillStyle="#fff";ox.font="bold 12px sans-serif";ox.fillText("cap =^.^=",4,14);ox.font="10px serif";ox.fillStyle="#2a003f";ox.fillText("nya "+(sd%9973),4,27);var d=ox.getImageData(0,0,96,32).data,h=0;for(var j=0;j<d.length;j++)h=(h*31+d[j])|0;return h};cn=dr()===dr()?1:0}}catch(e){}var ul=false;try{ul=typeof self.ulaa==="object"&&/\\[native code\\]/.test(Function.prototype.toString.call(self.ulaa.getVersion))}catch(e){}return {ua:n.userAgent,platform:n.platform,languages:(n.languages||[]).join(","),hc:n.hardwareConcurrency,tz:tz,brands:b,brave:!!n.brave,ddg:typeof n.duckduckgo==="object",ulaa:ul,gl:gl,cn:cn}}`;
   fields.push(
     `${sf}(${A("mainNav")},${collect});`,
     `${sf}(${A("sg")},async function(){return Object.values(await ${sg}(${pause}))});`,
   );
   const starts = [
-    `var ${gpP}=new Promise(function(r){try{var g=navigator.gpu;if(!g){r(null);return}${late}(function(){r(null)},900);g.requestAdapter().then(function(a){if(!a){r({v:"",a:"",f:false,n:true});return}var i=a.info||{};r({v:String(i.vendor||"").slice(0,32),a:String(i.architecture||"").slice(0,32),f:!!(i.isFallbackAdapter||a.isFallbackAdapter),n:false})},function(){r(null)})}catch(e){r(null)}});`,
-    `var ${vcP}=new Promise(function(r){try{var s=speechSynthesis,f=function(){var v=s.getVoices();if(!v.length)return false;var g=0;for(var i=0;i<v.length;i++)if(/^Google /.test(v[i].name))g++;r([v.length,g]);return true};if(f())return;${late}(function(){r(null)},900);s.addEventListener("voiceschanged",function(){f()})}catch(e){r(null)}});`,
-    `var ${lcP}=new Promise(function(r){var t,k;function d(v){try{k&&k.stop()}catch(x){}r(v)}${late}(function(){d(null)},800);try{var c=document.createElement("canvas");if(!c.captureStream){d(null);return}k=c.captureStream().getVideoTracks()[0];var h="1.00000000000000011102230246251565404236316680908203125";var f=h+Array(850-h.length).join("0")+"1";k.applyConstraints({mandatory:{maxWidth:"99999999999"}}).then(function(){var w=k.getConstraints().width;return k.applyConstraints({mandatory:{maxAspectRatio:f}}).then(function(){var a=k.getConstraints().aspectRatio;d([w&&typeof w.max==="number"?w.max:null,a&&typeof a.max==="number"?a.max>1:null])})}).catch(function(){d(null)})}catch(e){d(null)}});`,
-    `var ${nlP}=new Promise(function(r){try{new Blob(["a\\nb"],{endings:"native"}).text().then(function(t){r(t==="a\\r\\nb"?1:t==="a\\nb"?0:null)},function(){r(null)})}catch(e){r(null)}});`,
-    `var ${mcP}=new Promise(function(r){var t;try{var cp=document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E"')?1:0,m=navigator.mediaCapabilities;if(!m||typeof m.decodingInfo!=="function"){r([null,cp]);return}${late}(function(){r([null,cp])},900);m.decodingInfo({type:"file",video:{contentType:'video/mp4; codecs="avc1.42E01E"',width:1280,height:720,bitrate:2000000,framerate:30}}).then(function(i){r([i&&i.supported?1:0,cp])},function(){r([null,cp])})}catch(e){r(null)}});`,
-    `var ${kbP}=new Promise(function(r){var t;try{var kb=navigator.keyboard;if(!kb||typeof kb.getLayoutMap!=="function"){r(null);return}${late}(function(){r(null)},600);kb.getLayoutMap().then(function(m){r(m&&m.size?[String(m.get("KeyQ")||"").slice(0,2),String(m.get("KeyZ")||"").slice(0,2)]:null)},function(){r(null)})}catch(e){r(null)}});`,
-    `var ${hvP}=new Promise(function(r){var u=navigator.userAgentData;if(!u||!u.getHighEntropyValues){r(null);return}${late}(function(){r(null)},1000);u.getHighEntropyValues(["platformVersion","architecture","uaFullVersion","bitness","fullVersionList"]).then(function(v){r({pv:v.platformVersion||"",ar:v.architecture||"",fv:v.uaFullVersion||"",bi:v.bitness||"",fl:(v.fullVersionList||[]).map(function(x){return x.brand}).join(",")})},function(){r(null)})});`,
-    `var ${wkP}=new Promise(function(r){var w,t,u;function d(v){try{if(w)w.terminate()}catch(x){}try{if(u)URL.revokeObjectURL(u)}catch(x){}r(v)}try{u=URL.createObjectURL(new Blob([${JSON.stringify(`postMessage((${collect})())`)}],{type:"text/javascript"}));w=new Worker(u)}catch(e){d(null);return}${late}(function(){d(null)},1500);w.onmessage=function(e){d(e.data&&typeof e.data==="object"?e.data:null)};w.onerror=function(){d(null)}});`,
+    `var ${gpP}=new Promise(function(r){try{var g=navigator.gpu;if(!g){r(null);return}${late}(function(){${miss}(${A("gpu")},1);r(null)},900);g.requestAdapter().then(function(a){if(!a){r({v:"",a:"",f:false,n:true});return}var i=a.info||{};r({v:String(i.vendor||"").slice(0,32),a:String(i.architecture||"").slice(0,32),f:!!(i.isFallbackAdapter||a.isFallbackAdapter),n:false})},function(){${miss}(${A("gpu")},2);r(null)})}catch(e){${miss}(${A("gpu")},2);r(null)}});${done}(${A("gpu")},${gpP});`,
+    `var ${vcP}=new Promise(function(r){try{var s=speechSynthesis,f=function(){var v=s.getVoices();if(!v.length)return false;var g=0;for(var i=0;i<v.length;i++)if(/^Google /.test(v[i].name))g++;r([v.length,g]);return true};if(f())return;${late}(function(){${miss}(${A("voices")},1);r(null)},900);s.addEventListener("voiceschanged",function(){f()})}catch(e){${miss}(${A("voices")},2);r(null)}});${done}(${A("voices")},${vcP});`,
+    `var ${lcP}=new Promise(function(r){var t,k;function d(v){try{k&&k.stop()}catch(x){}r(v)}${late}(function(){${miss}(${A("lc")},1);d(null)},800);try{var c=document.createElement("canvas");if(!c.captureStream){d(null);return}k=c.captureStream().getVideoTracks()[0];var h="1.00000000000000011102230246251565404236316680908203125";var f=h+Array(850-h.length).join("0")+"1";k.applyConstraints({mandatory:{maxWidth:"99999999999"}}).then(function(){var w=k.getConstraints().width;return k.applyConstraints({mandatory:{maxAspectRatio:f}}).then(function(){var a=k.getConstraints().aspectRatio;d([w&&typeof w.max==="number"?w.max:null,a&&typeof a.max==="number"?a.max>1:null])})}).catch(function(){${miss}(${A("lc")},2);d(null)})}catch(e){${miss}(${A("lc")},2);d(null)}});${done}(${A("lc")},${lcP});`,
+    `var ${nlP}=new Promise(function(r){try{new Blob(["a\\nb"],{endings:"native"}).text().then(function(t){r(t==="a\\r\\nb"?1:t==="a\\nb"?0:null)},function(){${miss}(${A("nl")},2);r(null)})}catch(e){${miss}(${A("nl")},2);r(null)}});${done}(${A("nl")},${nlP});`,
+    `var ${mcP}=new Promise(function(r){var t;try{var cp=document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E"')?1:0,m=navigator.mediaCapabilities;if(!m||typeof m.decodingInfo!=="function"){r([null,cp]);return}${late}(function(){${miss}(${A("mc")},1);r([null,cp])},900);m.decodingInfo({type:"file",video:{contentType:'video/mp4; codecs="avc1.42E01E"',width:1280,height:720,bitrate:2000000,framerate:30}}).then(function(i){r([i&&i.supported?1:0,cp])},function(){${miss}(${A("mc")},2);r([null,cp])})}catch(e){${miss}(${A("mc")},2);r(null)}});${done}(${A("mc")},${mcP});`,
+    `var ${kbP}=new Promise(function(r){var t;try{var kb=navigator.keyboard;if(!kb||typeof kb.getLayoutMap!=="function"){r(null);return}${late}(function(){${miss}(${A("kbd")},1);r(null)},600);kb.getLayoutMap().then(function(m){r(m&&m.size?[String(m.get("KeyQ")||"").slice(0,2),String(m.get("KeyZ")||"").slice(0,2)]:null)},function(){${miss}(${A("kbd")},2);r(null)})}catch(e){${miss}(${A("kbd")},2);r(null)}});${done}(${A("kbd")},${kbP});`,
+    `var ${hvP}=new Promise(function(r){var u=navigator.userAgentData;if(!u||!u.getHighEntropyValues){r(null);return}${late}(function(){${miss}(${A("hev")},1);r(null)},1000);u.getHighEntropyValues(["platformVersion","architecture","uaFullVersion","bitness","fullVersionList"]).then(function(v){r({pv:v.platformVersion||"",ar:v.architecture||"",fv:v.uaFullVersion||"",bi:v.bitness||"",fl:(v.fullVersionList||[]).map(function(x){return x.brand}).join(",")})},function(){${miss}(${A("hev")},2);r(null)})});${done}(${A("hev")},${hvP});`,
+    `var ${wkP}=new Promise(function(r){var w,t,u;function d(v){try{if(w)w.terminate()}catch(x){}try{if(u)URL.revokeObjectURL(u)}catch(x){}r(v)}try{u=URL.createObjectURL(new Blob([${JSON.stringify(`postMessage((${collect})())`)}],{type:"text/javascript"}));w=new Worker(u)}catch(e){${miss}(${A("workerNav")},2);d(null);return}${late}(function(){${miss}(${A("workerNav")},1);d(null)},1500);w.onmessage=function(e){d(e.data&&typeof e.data==="object"?e.data:null)};w.onerror=function(){${miss}(${A("workerNav")},2);d(null)}});${done}(${A("workerNav")},${wkP});`,
   ];
   const ends = [
     `${P}[${A("hev")}]=await ${hvP};`,
@@ -515,12 +520,14 @@ function buildProbe(P, sg, A, drawing, definitions) {
   for (const item of placed)
     steps.splice((Math.random() * (steps.length + 1)) | 0, 0, item);
   return [
-    `var ${P}=[],${slice}=performance.now(),${pause}=function(){if(performance.now()-${slice}<${SLICE_MS})return;return new Promise(function(r){var g=function(){${slice}=performance.now();r()};try{var c=new MessageChannel();c.port1.onmessage=function(){c.port1.close();g()};c.port2.postMessage(0)}catch(e){setTimeout(g,0)}})};async function ${sf}(k,f){await ${pause}();try{${P}[k]=await f()}catch(e){${P}[k]=null}}`,
+    `var ${P}=[],${slice}=performance.now(),${pause}=function(){if(performance.now()-${slice}<${SLICE_MS})return;return new Promise(function(r){var g=function(){${slice}=performance.now();r()};try{var c=new MessageChannel();c.port1.onmessage=function(){c.port1.close();g()};c.port2.postMessage(0)}catch(e){setTimeout(g,0)}})};async function ${sf}(k,f){await ${pause}();var c=0,b=performance.now();try{${P}[k]=await f()}catch(e){${P}[k]=null;c=2}b=Math.round(performance.now()-b);if(c||b>${QUIET_MS})${runs}.push([k,c,b])}`,
     `var ${waits}=[],${began}=performance.now(),${late}=function(f,ms){${waits}.push(function(){setTimeout(f,Math.max(250,ms-performance.now()+${began}))})};`,
+    `var ${runs}=[],${codes}=[],${miss}=function(k,c){${codes}[k]=c},${done}=function(k,p){p.then(function(){var b=Math.round(performance.now()-${began});if(${codes}[k]||b>${QUIET_MS})${runs}.push([k,${codes}[k]||0,b])})};`,
     ...shuffle(starts),
     ...steps,
     `await ${pause}();${waits}.forEach(function(f){f()});`,
     ...shuffle(ends),
+    `${P}[${A("tm")}]=${runs};`,
   ].join("");
 }
 
@@ -1391,6 +1398,40 @@ function boundDataValid(d) {
 
 const failed = { valid: false, reason: "failed_challenge" };
 
+const RUN_ISSUES = [null, "timeout", "error"];
+const MAX_RUNS = 100;
+const WAITING = ["gpu", "voices", "lc", "nl", "mc", "kbd", "hev", "workerNav"];
+
+function readRuns(ly, probe) {
+  if (!isLayout(ly) || !Array.isArray(probe.tm)) return [];
+  const names = new Map(
+    Object.entries(layoutSlots(ly).probe).map(([name, slot]) => [slot, name]),
+  );
+  const runs = probe.tm.slice(0, MAX_RUNS).flatMap((run) => {
+    if (!Array.isArray(run)) return [];
+    const [slot, code, ms] = run;
+    const check = names.get(slot);
+    const issue = RUN_ISSUES[code];
+    if (!check || issue === undefined || !Number.isInteger(ms) || ms < 0)
+      return [];
+    return [{ check, ms, ...(issue && { issue }) }];
+  });
+  const signals = Object.entries(isPlain(probe.sg) ? probe.sg : {})
+    .filter(([, signal]) => isPlain(signal) && "e" in signal)
+    .map(([name]) => ({ check: `sg.${name}`, issue: "error" }));
+  const failing = new Set(runs.filter((r) => r.issue).map((r) => r.check));
+  const unavailable = WAITING.filter(
+    (check) =>
+      !failing.has(check) &&
+      (check === "mc" ? probe.mc?.[0] : probe[check]) == null,
+  ).map((check) => ({ check, issue: "unavailable" }));
+  return [
+    ...runs.filter(({ check }) => !unavailable.some((u) => u.check === check)),
+    ...signals,
+    ...unavailable,
+  ].sort((a, b) => (b.ms ?? 0) - (a.ms ?? 0));
+}
+
 export function verifyInstrumentationResult(
   challengeMeta,
   payload,
@@ -1688,6 +1729,7 @@ export function verifyInstrumentationResult(
         ],
         blockedBy,
         checks: d.checks,
+        runs: readRuns(binding?.ly, data.p),
         agent,
         trace,
         traits,

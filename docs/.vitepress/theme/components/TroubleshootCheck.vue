@@ -843,6 +843,7 @@ onMounted(async () => {
     checkMs: Math.round(performance.now() - started),
     widgetError: out.widgetError ?? null,
     verdict: r && { valid: r.valid, reason: r.reason ?? null, riskFlags: r.riskFlags ?? [], checks: r.checks ?? null },
+    runs: r?.runs ?? null,
     agentSummary: agent,
     telemetry: await collect().catch((e) => ({ error: `${e?.message ?? e}` })),
     instr: evaluation?.sent ?? null,
