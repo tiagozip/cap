@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { Elysia } from "elysia";
+import { eventMapOrigin } from "../server-settings.js";
 
 const WIDGET_CDN = "https://cdn.jsdelivr.net/npm/@cap.js/";
 const PAKO = "https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako_inflate.min.js";
@@ -13,7 +14,7 @@ const pagePolicy = (nonce) =>
     "img-src 'self' data: blob: https:",
     "media-src 'self' https: http://localhost:* http://127.0.0.1:*",
     "font-src 'self' data:",
-    `connect-src 'self' ${WIDGET_CDN} https://tiles.openfreemap.org`,
+    `connect-src 'self' ${WIDGET_CDN} ${eventMapOrigin()}`.trim(),
     "worker-src 'self' blob:",
     "frame-src https: http://localhost:* http://127.0.0.1:*",
     "frame-ancestors 'none'",

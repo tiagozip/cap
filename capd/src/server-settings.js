@@ -9,6 +9,8 @@ const DEFAULTS = {
   duckdbThreads: 2,
   disposableUpdates: true,
   disposableUrl: "",
+  eventMap: true,
+  eventMapUrl: "",
 };
 const FROM_ENV = [
   [
@@ -62,6 +64,17 @@ export async function loadServerSettings() {
 }
 
 export const getServerSettings = () => current;
+
+export const eventMapOrigin = () =>
+  current.eventMap
+    ? (URL.parse(current.eventMapUrl || "https://tiles.openfreemap.org")
+        ?.origin ?? "")
+    : "";
+
+export const eventMapPage = () => {
+  if (!current.eventMap) return { eventMap: false };
+  return current.eventMapUrl ? { eventMap: current.eventMapUrl } : undefined;
+};
 
 export async function saveServerSettings(patch) {
   current = { ...current, ...patch };

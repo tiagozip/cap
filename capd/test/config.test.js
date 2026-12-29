@@ -223,6 +223,48 @@ describe("server env fallback", () => {
       duckdbThreads: 3,
     });
 
+    const page = async () => {
+      const res = await fetch(`${server.base}/`, {
+        headers: { cookie: "cap_authed=yes" },
+      });
+      const [connect] = res.headers
+        .get("content-security-policy")
+        .match(/connect-src [^;]*/);
+      return { connect, html: await res.text() };
+    };
+    const setMap = (body) =>
+      server.call("PUT", "/server/settings/server", body);
+    if (existsSync(join(CAPD, "public/dist/index.html"))) {
+      const standard = await page();
+      expect(standard.connect).toEndWith(" https://tiles.openfreemap.org");
+      expect(standard.html).not.toContain("CAP_PAGE");
+      await setMap({ eventMapUrl: "http://[::1]:8080/dark/style.json" });
+      const own = await page();
+      expect(own.connect).toEndWith(" http://[::1]:8080");
+      expect(own.connect).not.toContain("openfreemap");
+      expect(own.html).toContain(
+        'CAP_PAGE={"eventMap":"http://[::1]:8080/dark/style.json"}',
+      );
+      await setMap({ eventMap: false });
+      const off = await page();
+      expect(off.connect).toEndWith("/@cap.js/");
+      expect(off.html).toContain('CAP_PAGE={"eventMap":false}');
+      await setMap({ eventMap: true, eventMapUrl: "" });
+    }
+    for (const eventMapUrl of [
+      "https://a;script-src/style.json",
+      "https://a,b/style.json",
+      "https://user@a.example/style.json",
+      "javascript:alert(1)",
+      "https://maps.example.com:99999/style.json",
+      "https://1.2.3.999/style.json",
+    ])
+      expect((await setMap({ eventMapUrl })).success).not.toBe(true);
+    expect(await server.call("GET", "/server/settings/server")).toMatchObject({
+      eventMap: true,
+      eventMapUrl: "",
+    });
+
     const saved = await server.call("PUT", "/server/settings/analytics", {
       retentionDays: 14,
     });

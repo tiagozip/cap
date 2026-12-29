@@ -419,6 +419,8 @@ function seed() {
         duckdbThreads: 2,
         disposableUpdates: true,
         disposableUrl: "",
+        eventMap: true,
+        eventMapUrl: "",
       },
       proxyAuth: {
         mode: "off",

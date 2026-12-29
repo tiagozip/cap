@@ -117,6 +117,8 @@ const FIELDS = [
     "Temporary email list address",
     (v) => v || "Built in",
   ],
+  ["server", "eventMap", "Show a map on events", onOff],
+  ["server", "eventMapUrl", "Map style address", (v) => v || "OpenFreeMap"],
   ["server", "duckdbMemoryLimit", "DuckDB memory", String],
   ["server", "duckdbThreads", "DuckDB threads", String],
   ["proxyAuth", "mode", "Proxy sign-in", (v) => PROXY_MODES[v] ?? v],

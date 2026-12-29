@@ -1144,7 +1144,7 @@ const shortcut = (ev) => {
                 </History>
               {/if}
 
-              {#if e.lat != null && e.lon != null && mapFailed !== e.id}
+              {#if window.CAP_PAGE?.eventMap !== false && e.lat != null && e.lon != null && mapFailed !== e.id}
                 <section class="-mx-5 border-t border-border px-5 py-4" aria-label="Map">
                   <div {@attach nearMap} class="relative h-40 overflow-hidden rounded-lg border border-border bg-foreground/[0.03]">
                     {#if mapFor === e.id}

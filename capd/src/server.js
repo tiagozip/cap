@@ -1317,6 +1317,10 @@ export const server = new Elysia({
   .put(
     "/settings/server",
     async ({ body, set }) => {
+      if (body.eventMapUrl && !URL.canParse(body.eventMapUrl)) {
+        set.status = 400;
+        return { success: false, error: "Enter a valid map style address." };
+      }
       const before = getServerSettings();
       const settings = await saveServerSettings({
         ...body,

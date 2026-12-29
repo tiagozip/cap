@@ -67,6 +67,20 @@ export const settingsSchemas = {
           "Where to download that list from, as text with one domain per line. Empty uses the disposable-email-domains project on GitHub.",
       }),
     ),
+    eventMap: t.Optional(
+      t.Boolean({
+        description: "Show a map of the visitor's area on events.",
+      }),
+    ),
+    eventMapUrl: t.Optional(
+      t.String({
+        pattern:
+          "^(https?://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{1,5})?(/[^\\s]*)?)?$",
+        maxLength: 2048,
+        description:
+          "Address of a MapLibre style for that map. Empty uses OpenFreeMap.",
+      }),
+    ),
   }),
   proxyAuth: t.Object({
     mode: t.Optional(t.Union(PROXY_MODES.map((m) => t.Literal(m)))),

@@ -11,6 +11,7 @@ let places = $state.raw([]);
 let ready = $state(false);
 
 const styleUrl = () =>
+  window.CAP_PAGE?.eventMap ||
   `https://tiles.openfreemap.org/styles/${document.documentElement.classList.contains("dark") ? "dark" : "positron"}`;
 
 $effect(() => {

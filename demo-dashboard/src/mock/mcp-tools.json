@@ -176,7 +176,7 @@
         },
         {
           "name": "get_server_settings",
-          "summary": "Read the signed AI agent hostnames, whether webhooks may reach private addresses, the DuckDB limits and where the temporary email list comes from."
+          "summary": "Read the signed AI agent hostnames, whether webhooks may reach private addresses, the DuckDB limits, where the temporary email list comes from and which map events show."
         },
         {
           "name": "get_proxy_sign_in",

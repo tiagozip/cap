@@ -1,6 +1,7 @@
 <script>
 import { Input, LoadError, Row, Switch } from "../../components/cap/index.js";
 import { TagInput } from "../../components/ui/index.js";
+import { toast } from "../../components/ui/toast.svelte.js";
 import { api } from "../../lib/api.js";
 import {
   listChange,
@@ -20,12 +21,16 @@ let stored = $state({
   allowPrivate: false,
   updates: true,
   url: "",
+  map: true,
+  mapUrl: "",
 });
 let form = $state({
   hosts: [],
   allowPrivate: false,
   updates: true,
   url: "",
+  map: true,
+  mapUrl: "",
 });
 let ready = $state(false);
 let error = $state("");
@@ -56,6 +61,8 @@ const show = (s, sent = JSON.stringify(form)) => {
     allowPrivate: !!s.webhookAllowPrivate,
     updates: s.disposableUpdates !== false,
     url: s.disposableUrl ?? "",
+    map: s.eventMap !== false,
+    mapUrl: s.eventMapUrl ?? "",
   };
   if (JSON.stringify(form) === sent)
     form = { ...stored, hosts: [...stored.hosts] };
@@ -68,7 +75,9 @@ const dirty = $derived(
   form.hosts.join() !== stored.hosts.join() ||
     form.allowPrivate !== stored.allowPrivate ||
     form.updates !== stored.updates ||
-    form.url.trim() !== stored.url,
+    form.url.trim() !== stored.url ||
+    form.map !== stored.map ||
+    form.mapUrl.trim() !== stored.mapUrl,
 );
 
 const changes = $derived(
@@ -103,6 +112,20 @@ const changes = $derived(
       from: stored.url || "Built in",
       to: form.url.trim() || "Built in",
     },
+    form.map !== stored.map && {
+      key: "map",
+      label: "Show a map on events",
+      target: "event-map",
+      from: onOff(stored.map),
+      to: onOff(form.map),
+    },
+    form.mapUrl.trim() !== stored.mapUrl && {
+      key: "map-url",
+      label: "Map style address",
+      target: "event-map-url",
+      from: stored.mapUrl || "OpenFreeMap",
+      to: form.mapUrl.trim() || "OpenFreeMap",
+    },
   ].filter(Boolean),
 );
 
@@ -127,18 +150,41 @@ const save = async () => {
     document.getElementById("list-url")?.focus();
     return false;
   }
+  const mapUrl = form.mapUrl.trim();
+  if (
+    mapUrl &&
+    !/^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d{1,5})?(\/\S*)?$/i.test(
+      mapUrl,
+    )
+  ) {
+    error = "Enter a web address like https://maps.example.com/style.json.";
+    form.map = true;
+    document.getElementById("event-map-url")?.focus();
+    return false;
+  }
   form.url = url;
+  form.mapUrl = mapUrl;
+  const mapHidden = !form.map;
+  const mapMoved = form.map && (!stored.map || mapUrl !== stored.mapUrl);
   const sent = JSON.stringify(form);
   const r = await api("PUT", "/settings/server", {
     webBotAuthHosts: form.hosts,
     webhookAllowPrivate: form.allowPrivate,
     disposableUpdates: form.updates,
     disposableUrl: url,
+    eventMap: form.map,
+    eventMapUrl: mapUrl,
   });
   if (!r?.success) {
     error = r?.error || "Couldn't save network settings";
     return false;
   }
+  if (mapHidden) window.CAP_PAGE = { ...window.CAP_PAGE, eventMap: false };
+  if (mapMoved)
+    toast.success("Reload the page to use the new map", {
+      lifetime: 12_000,
+      action: { label: "Reload page", run: () => location.reload() },
+    });
   await load(sent);
 };
 </script>
@@ -157,9 +203,17 @@ const save = async () => {
     <Row label="Update the temporary email list every week" for="list-updates">
       <Switch id="list-updates" bind:checked={form.updates} />
     </Row>
-    <Unfold open={form.updates}>
+    <Unfold nested open={form.updates}>
       <Row label="Download the list from" for="list-url" help="A text file with one domain per line.">
         <Input id="list-url" class="@2xl/row:max-w-80" type="url" inputmode="url" placeholder={LIST_URL} bind:value={form.url} />
+      </Row>
+    </Unfold>
+    <Row label="Show a map on events" for="event-map" help={form.mapUrl.trim() ? undefined : "Your browser loads the visitor's area from OpenFreeMap."}>
+      <Switch id="event-map" bind:checked={form.map} />
+    </Row>
+    <Unfold nested open={form.map}>
+      <Row label="Map style address" for="event-map-url">
+        <Input id="event-map-url" class="@2xl/row:max-w-80" type="url" inputmode="url" placeholder="https://tiles.openfreemap.org/styles/positron" bind:value={form.mapUrl} />
       </Row>
     </Unfold>
     <SaveBar section="network" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
