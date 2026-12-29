@@ -1848,6 +1848,37 @@ describe("render output and pointer geometry", () => {
     expect(fails(S)).not.toContain("gecko_window_geometry");
   });
 
+  test("gecko window positions wrapped by the duckduckgo extension pass", () => {
+    for (const [width, height, mz] of [
+      [2304, 1296, [0, 125, 2297, 1289]],
+      [1920, 1080, [0, 126, 0, 1072]],
+      [2560, 1440, [385, 130, 2553, 1433]],
+      [1470, 956, [27, 143, 1456, 58]],
+      [2560, 1440, [1, 142, 2553, 0]],
+    ]) {
+      const S = firefoxHuman();
+      S.screen = { ...S.screen, width, height };
+      S.mz = mz;
+      expect(fails(S)).not.toContain("gecko_window_geometry");
+    }
+  });
+
+  test("gecko windows that fit on the screen can't claim a wrapped position", () => {
+    for (const [width, height, mz] of [
+      [1366, 768, [4, 89, 66, 32]],
+      [1920, 1080, [4, 89, 640, 180]],
+      [1920, 1080, [4, 89, 1100, 35]],
+      [1920, 1080, [4, 89, 4, 600]],
+      [1920, 1080, [-900, 89, 1912, 35]],
+      [0, 0, [4, 89, 340, 35]],
+    ]) {
+      const S = firefoxHuman();
+      S.screen = { ...S.screen, width, height };
+      S.mz = mz;
+      expect(detectAutomation(S).blockedBy).toContain("gecko_window_geometry");
+    }
+  });
+
   test("gecko with a zeroed inner screen position passes", () => {
     const S = firefoxHuman();
     S.mz = [0, 0, 340, 35];

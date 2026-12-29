@@ -22,6 +22,8 @@ const SOFTWARE_GL_HASHES = new Set([-957424081]);
 const SOFT_GL =
   /SwiftShader|llvmpipe|softpipe|Mesa OffScreen|Microsoft Basic Render/i;
 const OFFSET_SLACK = 3;
+const MAX_CHROME_LEFT = 500;
+const MAX_CHROME_TOP = 300;
 const BLINK_INIT_MEMBERS = new Set([
   "adAuctionHeaders",
   "attributionReporting",
@@ -940,11 +942,23 @@ export function detectAutomation(S, opts = {}) {
 
   const mz =
     Array.isArray(S.mz) && S.mz.length === 4 && S.mz.every(isNum) ? S.mz : null;
+  const outsideWindow = (content, edge, size, maxChrome) => {
+    if (content >= edge - OFFSET_SLACK) return false;
+    const unwrapped = edge - size;
+    const chrome = content - unwrapped;
+    const wrapped =
+      size > 0 &&
+      unwrapped < 0 &&
+      chrome >= -OFFSET_SLACK &&
+      chrome <= maxChrome;
+    return !wrapped;
+  };
   const mzLie =
     gecko &&
     !!mz &&
     (mz[0] !== 0 || mz[1] !== 0) &&
-    (mz[0] < mz[2] - OFFSET_SLACK || mz[1] < mz[3] - OFFSET_SLACK);
+    (outsideWindow(mz[0], mz[2], S.screen?.width, MAX_CHROME_LEFT) ||
+      outsideWindow(mz[1], mz[3], S.screen?.height, MAX_CHROME_TOP));
   add(
     "gecko_window_geometry",
     !mzLie,
