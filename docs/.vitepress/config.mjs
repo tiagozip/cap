@@ -72,6 +72,26 @@ const jsonLd = (obj) => [
   JSON.stringify(obj).replace(/</g, "\\u003c"),
 ];
 
+const RELOAD_ON_MISSING_FILES = `(function(){
+  var pending = false;
+  function reload(){
+    if (pending) return;
+    try {
+      var now = Date.now();
+      var recent = JSON.parse(sessionStorage.getItem('cap-reloads') || '[]').filter(function(at){ return now - at < 180000; });
+      if (recent.length >= 6) return;
+      sessionStorage.setItem('cap-reloads', JSON.stringify(recent.concat(now)));
+      pending = true;
+      setTimeout(function(){ location.reload(); }, recent.length ? 5000 * recent.length : 500);
+    } catch (e) {}
+  }
+  addEventListener('error', function(e){
+    var el = e.target;
+    if (el && el.tagName === 'SCRIPT' && el.src.indexOf(location.origin + '/assets/') === 0) reload();
+  }, true);
+  addEventListener('vite:preloadError', reload);
+})();`;
+
 const SOFTWARE_APPLICATION = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -1124,6 +1144,7 @@ export default {
     }
     return head;
   },
+  transformHtml: (html) => html.replace("<head>", () => `<head>\n    <script>${RELOAD_ON_MISSING_FILES}</script>`),
   head: [
     ["link", { rel: "icon", href: "/logo.png" }],
     ["link", { rel: "preload", href: "/assets/fonts/inter-variable.woff2", as: "font", type: "font/woff2", crossorigin: "" }],

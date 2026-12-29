@@ -27,6 +27,7 @@ export async function demoInstrumentation() {
     skipNext = false;
     return {};
   }
+  import("./components/DemoVerdictCard.vue").catch(() => {});
   return instrumentationFor("demo");
 }
 
