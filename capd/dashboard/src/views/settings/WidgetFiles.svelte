@@ -1,20 +1,28 @@
 <script>
+import { untrack } from "svelte";
 import {
   Button,
   CodeBlock,
+  Dialog,
+  Icon,
   Input,
   LoadError,
   Row,
   Switch,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
-import { fullFmt, until } from "../../lib/format.js";
+import { ago, fullFmt, offFor, until } from "../../lib/format.js";
 import { highlight } from "../../lib/highlight.js";
 import { samples } from "../../lib/samples.js";
+import { app } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import { onOff } from "../../polish/instance-settings/dirty.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
 import Health from "../../polish/settings-c/Health.svelte";
+import { lastMonth, reliance } from "../../polish/settings-c/impact.js";
+import SlideOff from "../../polish/settings-c/SlideOff.svelte";
+import StopRisks from "../../polish/settings-c/StopRisks.svelte";
+import StopStats from "../../polish/settings-c/StopStats.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { setWidgetFiles, widgetScript } from "../integration/embed.svelte.js";
@@ -37,6 +45,10 @@ let downloading = $state(false);
 let checking = $state(false);
 let latest = $state(null);
 let error = $state("");
+let stopping = $state(false);
+let switching = $state(false);
+let sure = $state(false);
+let impact = $state(null);
 
 const apply = (s) => {
   const keep = ready && dirty;
@@ -62,13 +74,12 @@ const load = async () => {
   apply(remember("/settings/assets", r));
 };
 
-const automatic = $derived(form.enabled && form.autoUpdate);
+const pinned = $derived(form.enabled && !form.autoUpdate);
 const dirty = $derived(
   !!form &&
     !!status &&
     (form.enabled !== status.enabled ||
-      form.autoUpdate !== status.autoUpdate ||
-      (!automatic &&
+      (pinned &&
         (form.widget.trim() !== status.widget ||
           form.wasm.trim() !== status.wasm))),
 );
@@ -103,14 +114,7 @@ const changes = $derived(
       from: onOff(status.enabled),
       to: onOff(form.enabled),
     },
-    form.autoUpdate !== status.autoUpdate && {
-      key: "autoUpdate",
-      label: "Update automatically",
-      target: "assets-auto",
-      from: onOff(status.autoUpdate),
-      to: onOff(form.autoUpdate),
-    },
-    !automatic &&
+    pinned &&
       form.widget.trim() !== status.widget && {
         key: "widget",
         label: "Widget version",
@@ -118,7 +122,7 @@ const changes = $derived(
         from: status.widget,
         to: form.widget.trim() || "Empty",
       },
-    !automatic &&
+    pinned &&
       form.wasm.trim() !== status.wasm && {
         key: "wasm",
         label: "WebAssembly version",
@@ -150,7 +154,7 @@ const save = async () => {
   error = "";
   const widget = form.widget.trim();
   const wasm = form.wasm.trim();
-  if (!automatic && (!VERSION.test(widget) || !VERSION.test(wasm))) {
+  if (pinned && (!VERSION.test(widget) || !VERSION.test(wasm))) {
     error = "Use version numbers such as 0.1.58.";
     document
       .getElementById(VERSION.test(widget) ? "assets-wasm" : "assets-widget")
@@ -160,15 +164,68 @@ const save = async () => {
   const r = await api("PUT", "/settings/assets", {
     enabled: form.enabled,
     autoUpdate: form.autoUpdate,
-    ...(automatic ? {} : { widget, wasm }),
+    ...(pinned && { widget, wasm }),
   });
   if (!r?.success) {
     error = r?.error || "Couldn't save widget file settings";
     return false;
   }
   if (r.status) apply(r.status);
+  refreshNotice();
   if (form.enabled) setTimeout(load, 3000);
 };
+
+const RISKS = [
+  [
+    "shield",
+    "Security fixes won't reach your site",
+    "If a flaw lets bots through the widget, your visitors keep loading the version that has it.",
+  ],
+  [
+    "bot",
+    "Bots keep getting smarter",
+    "Some of Cap's bot checks run inside the widget, and they only improve when it updates.",
+  ],
+  [
+    "alert",
+    "Your captcha can stop working",
+    "If a new browser breaks an old widget, visitors get stuck until someone updates it by hand.",
+  ],
+];
+
+const askToStop = async () => {
+  sure = false;
+  stopping = true;
+  const r = await api("GET", "/settings/update-check?impact=1");
+  if (r?.impact) impact = r.impact;
+};
+
+const refreshNotice = async () => {
+  const r = await api("GET", "/settings/updates");
+  if (r && "advisories" in r) app.updates = r;
+};
+
+const setAuto = async (autoUpdate) => {
+  stopping = false;
+  form.autoUpdate = autoUpdate;
+  switching = true;
+  const r = await api("PUT", "/settings/assets", { autoUpdate });
+  switching = false;
+  if (!r?.success) {
+    form.autoUpdate = status.autoUpdate;
+    toast(r?.error || "Couldn't save the setting", "error");
+    return;
+  }
+  apply(remember("/settings/assets", r.status));
+  refreshNotice();
+};
+
+$effect(() => {
+  if (!app.updates || app.updates.widget) return;
+  untrack(() => {
+    if (ready && status.enabled && !status.autoUpdate) load();
+  });
+});
 
 const download = async () => {
   downloading = true;
@@ -203,18 +260,18 @@ const check = async () => {
       <Switch id="assets-enabled" bind:checked={form.enabled} />
     </Row>
 
-    <Unfold open={form.enabled} class="divide-y divide-border">
-      <Row label="Update automatically" help="Waits until a release is a day old." for="assets-auto">
-        <Switch id="assets-auto" bind:checked={form.autoUpdate} />
+    <Unfold nested open={pinned}>
+      <Row label="Automatic updates">
+        <div class="flex w-full items-center justify-between gap-4 @2xl/row:w-auto">
+          <span class="flex items-center gap-2 text-sm font-medium whitespace-nowrap text-destructive tabular-nums"><Icon name="alert" size={16} />Off{offFor(status.manualSince)}</span>
+          <Button variant="primary" class="px-6" disabled={switching} onclick={() => setAuto(true)}>Turn on</Button>
+        </div>
       </Row>
     </Unfold>
 
-    <Unfold open={!automatic} class="py-3">
-      <Row
-        label="Versions"
-        help={builtIn ? "" : `Built with widget ${status.builtWith.widget} and WebAssembly ${status.builtWith.wasm}.`}
-      >
-        <div class="flex w-full flex-col gap-3 @2xl/row:max-w-xs">
+    <Unfold nested open={pinned}>
+      <Row label="Versions">
+        <div class="flex w-full flex-col gap-3 @2xl/row:max-w-sm">
           <div class="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-2">
             <label for="assets-widget" class="text-sm text-muted-foreground">Widget</label>
             <Input id="assets-widget" mono bind:value={form.widget} invalid={!!error} />
@@ -222,21 +279,20 @@ const check = async () => {
             <Input id="assets-wasm" mono bind:value={form.wasm} invalid={!!error} />
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @2xl/row:justify-end">
+            <Button loading={checking} onclick={check}>
+              Check for newer versions
+            </Button>
             {#if !builtIn}
               <Button
                 variant="ghost"
-                size="sm"
                 onclick={() => {
                   form.widget = status.builtWith.widget;
                   form.wasm = status.builtWith.wasm;
                 }}
               >
-                Use built-in versions
+                Reset to default
               </Button>
             {/if}
-            <Button size="sm" loading={checking} onclick={check}>
-              Check for newer versions
-            </Button>
           </div>
           <Unfold open={!!newer}>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm @2xl/row:justify-end">
@@ -257,7 +313,7 @@ const check = async () => {
       </Row>
     </Unfold>
 
-    <Unfold open={status.enabled} class="divide-y divide-border">
+    <Unfold nested open={form.enabled && status.enabled} class="divide-y divide-border">
       <Row
         label="Downloaded files"
       >
@@ -285,8 +341,43 @@ const check = async () => {
       <Disclosure id="assets-usage" label="Usage">
             <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={usage} html={highlight(usage)} />
       </Disclosure>
+
+      {#if !pinned}
+        <Disclosure id="assets-advanced" label="Advanced">
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p class="text-sm">Pick versions yourself</p>
+            <Button size="sm" onclick={askToStop}>Turn off updates</Button>
+          </div>
+        </Disclosure>
+      {/if}
     </Unfold>
 
     <SaveBar section="widget" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
   </div>
 </Ready>
+
+<Dialog bind:open={stopping} title={sure ? "What you'd be giving up" : "Stop updating your captcha?"} dim>
+  {#snippet action()}
+    {#if !sure}
+      <Button size="sm" onclick={() => (sure = true)}>Next</Button>
+    {/if}
+  {/snippet}
+  {#if sure}
+    <StopRisks risks={RISKS} />
+  {:else}
+    <p class="text-sm text-pretty text-muted-foreground">{reliance(impact)} Updates already wait a day and skip versions that could break your site.</p>
+    <StopStats
+      label="Every visitor would be stuck on"
+      value="Widget {status.widget}"
+      rows={[...(status.cached ? [["Last updated", ago(status.cached.at).replace(/^j/, "J")]] : []), ...lastMonth(impact)]}
+    />
+  {/if}
+  {#snippet footer()}
+    <div class="flex w-full flex-col gap-2.5">
+      <Button variant="primary" class="w-full" onclick={() => (stopping = false)}>Keep updates on</Button>
+      {#if sure}
+        <SlideOff label="Slide to turn off updates" hint="Slide to the end to turn off widget updates" onoff={() => setAuto(false)} />
+      {/if}
+    </div>
+  {/snippet}
+</Dialog>

@@ -93,6 +93,7 @@ export async function loadAssetSettings() {
     autoUpdate: saved?.autoUpdate !== false,
     widget: validVersion(saved?.widget) ? saved.widget : BUILT_WITH.widget,
     wasm: validVersion(saved?.wasm) ? saved.wasm : BUILT_WITH.wasm,
+    manualSince: saved?.manualSince ?? null,
   };
   return settings;
 }
@@ -105,6 +106,11 @@ export async function saveAssetSettings(patch) {
     widget: patch.widget ?? settings.widget,
     wasm: patch.wasm ?? settings.wasm,
   };
+  next.manualSince = next.autoUpdate
+    ? null
+    : settings.autoUpdate
+      ? Date.now()
+      : (settings.manualSince ?? null);
   if (!validVersion(next.widget) || !validVersion(next.wasm))
     return { error: "Use a version number such as 0.1.58" };
   settings = next;
@@ -117,6 +123,11 @@ const isNewer = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
   const at = x.findIndex((n, i) => n !== y[i]);
   return at === -1 ? b.includes("-") && !a.includes("-") : x[at] > y[at];
+};
+
+const compatible = (next, now) => {
+  const [major, minor] = now.split(".");
+  return next.startsWith(major === "0" ? `0.${minor}.` : `${major}.`);
 };
 
 const registry = async (path) => {
@@ -134,6 +145,7 @@ export async function findUpdate(current, now = Date.now()) {
       if (
         !validVersion(latest) ||
         latest.includes("-") ||
+        !compatible(latest, current[name]) ||
         !isNewer(latest, current[name])
       )
         return { name, version: current[name], at: 0 };
@@ -276,6 +288,17 @@ export async function assetStatus() {
     failedAt: cache.failedAt ?? null,
   };
 }
+
+export const manualWidget = () =>
+  settings.enabled && !settings.autoUpdate
+    ? {
+        since: settings.manualSince ?? null,
+        version: settings.widget,
+        newer: isNewer(BUILT_WITH.widget, settings.widget)
+          ? BUILT_WITH.widget
+          : null,
+      }
+    : null;
 
 export async function latestVersions() {
   const resolve = async (name) => {

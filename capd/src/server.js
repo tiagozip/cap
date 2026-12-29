@@ -32,6 +32,7 @@ import { keysOf, projectConfig, scopeOf, storeOf } from "./account/scope.js";
 import {
   assetStatus,
   latestVersions,
+  manualWidget,
   refreshAssets,
   saveAssetSettings,
 } from "./assets.js";
@@ -1635,9 +1636,11 @@ export const server = new Elysia({
     },
     { detail: { tags: ["Settings"] } },
   )
-  .get("/settings/updates", () => updateNotices(), {
-    detail: { tags: ["Settings"] },
-  })
+  .get(
+    "/settings/updates",
+    async () => ({ ...(await updateNotices()), widget: manualWidget() }),
+    { detail: { tags: ["Settings"] } },
+  )
   .get(
     "/settings/update-check",
     ({ query }) => updateCheckStatus({ impact: query.impact === "1" }),

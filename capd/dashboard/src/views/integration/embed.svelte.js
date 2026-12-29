@@ -11,7 +11,7 @@ export const widgetFiles = $state({
 export const setWidgetFiles = (s) => {
   if (!s || s.error) return;
   widgetFiles.selfHosted = !!s.enabled;
-  widgetFiles.widget = s.widget || capAssets.widget;
+  widgetFiles.widget = (s.enabled && s.widget) || capAssets.widget;
 };
 
 let fetching = null;

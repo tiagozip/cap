@@ -15,6 +15,10 @@ import { highlight } from "../../lib/highlight.js";
 import { app, navigate } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import Health from "../../polish/settings-c/Health.svelte";
+import { lastMonth, reliance } from "../../polish/settings-c/impact.js";
+import SlideOff from "../../polish/settings-c/SlideOff.svelte";
+import StopRisks from "../../polish/settings-c/StopRisks.svelte";
+import StopStats from "../../polish/settings-c/StopStats.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 
@@ -36,7 +40,6 @@ let choice = $state("daily");
 let never = $state(false);
 let impact = $state(null);
 let sure = $state(false);
-let slide = $state(0);
 let stopped = false;
 
 const loadNotices = async () => {
@@ -156,24 +159,6 @@ const lastCheck = $derived.by(() => {
   if (days < 31) return told(days, "day");
   return days < 365 ? told(months, "month") : "Over a year ago";
 });
-const meanwhile = $derived(
-  [
-    ["Logins in the last 30 days", impact?.logins],
-    ["Solves in the last 30 days", impact?.solves],
-  ].filter(([, n]) => n > 0),
-);
-const reliance = $derived.by(() => {
-  const part = (n, one, many) =>
-    n ? `${n.toLocaleString()} ${n === 1 ? one : many}` : "";
-  const who = [
-    part(impact?.sites, "site", "sites"),
-    part(impact?.users, "person", "people"),
-  ].filter(Boolean);
-  if (!who.length) return "";
-  const single = who.length === 1 && /^1 /.test(who[0]);
-  return `${who.join(" and ")} ${single ? "relies" : "rely"} on this server.`;
-});
-
 const loadImpact = async () => {
   const r = await api("GET", "/settings/update-check?impact=1");
   if (r?.impact) impact = r.impact;
@@ -182,7 +167,6 @@ const loadImpact = async () => {
 const pick = () => {
   if (choice === "paused") return;
   if (choice === "never") {
-    slide = 0;
     sure = false;
     stopped = false;
     never = true;
@@ -226,27 +210,7 @@ const pause = () => {
   save({ pauseDays: 30 });
 };
 
-const springBack = () => {
-  const from = slide;
-  if (!from) return;
-  if (!matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-    slide = 0;
-    return;
-  }
-  const start = performance.now();
-  const step = (now) => {
-    const p = Math.min(1, (now - start) / 420);
-    slide = from * (1 - p) ** 3;
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-};
-
-const release = () => {
-  if (slide < 95) {
-    springBack();
-    return;
-  }
+const turnOff = () => {
   stopped = true;
   never = false;
   save({ enabled: false });
@@ -377,58 +341,16 @@ const release = () => {
       {/if}
     {/snippet}
     {#if sure}
-      <ul class="flex flex-col gap-4 pt-1">
-        {#each RISKS as [icon, head, body] (icon)}
-          <li class="flex gap-3">
-            <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-destructive/12 text-destructive" aria-hidden="true"><Icon name={icon} size={16} /></span>
-            <span class="flex flex-col gap-0.5">
-              <span class="text-sm font-medium">{head}</span>
-              <span class="text-sm text-pretty text-muted-foreground">{body}</span>
-            </span>
-          </li>
-        {/each}
-      </ul>
+      <StopRisks risks={RISKS} />
     {:else}
-      <p class="text-sm text-pretty text-muted-foreground">{reliance} If a flaw lets bots past your captcha or into this dashboard, capd won't tell you.</p>
-      <div class="rounded-xl bg-foreground/5 px-4 pt-3.5 pb-1.5">
-        <p class="text-[13px] text-muted-foreground">Last security check</p>
-        <p class="pb-2 text-[26px] leading-9 font-semibold tracking-tight tabular-nums">{lastCheck}</p>
-        {#if meanwhile.length}
-          <dl class="text-sm">
-            {#each meanwhile as [label, value] (label)}
-              <div class="line flex items-baseline justify-between gap-4 py-2">
-                <dt class="text-muted-foreground">{label}</dt>
-                <dd class="font-medium tabular-nums">{value.toLocaleString()}</dd>
-              </div>
-            {/each}
-          </dl>
-        {/if}
-      </div>
+      <p class="text-sm text-pretty text-muted-foreground">{reliance(impact)} If a flaw lets bots past your captcha or into this dashboard, capd won't tell you.</p>
+      <StopStats label="Last security check" value={lastCheck} rows={lastMonth(impact)} />
     {/if}
     {#snippet footer()}
       <div class="flex w-full flex-col gap-2.5">
         <Button variant="primary" class="w-full" onclick={keepChecking}>Keep checks on</Button>
         {#if sure}
-          <div class="slide relative h-9 overflow-hidden rounded-lg ring-1 ring-destructive/25 ring-inset" style:--slide={slide / 100}>
-            <div class="slide-fill pointer-events-none absolute inset-y-[3px] start-[3px] rounded-[calc(var(--radius-lg)-3px)] bg-destructive/15"></div>
-            <span class="pointer-events-none absolute inset-0 grid place-items-center ps-9 text-sm font-medium text-destructive" style:opacity={Math.max(0, 1 - slide / 30)}>Slide to turn off for good</span>
-            <span class="pointer-events-none absolute inset-0 grid place-items-center pe-9 text-sm font-medium text-destructive" style:opacity={Math.max(0, (slide - 90) / 10)}>Let go to turn off</span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              aria-label="Slide to the end to turn off security checks"
-              class="slide-input absolute inset-[3px] cursor-grab rounded-[calc(var(--radius-lg)-3px)] appearance-none bg-transparent active:cursor-grabbing"
-              bind:value={slide}
-              onpointerup={release}
-              onkeyup={() => slide === 100 && release()}
-              onblur={() => slide < 95 && springBack()}
-            />
-            <span class="slide-arrow pointer-events-none absolute inset-y-[3px] z-10 grid w-[30px] place-items-center text-white">
-              <Icon name="right" size={16} />
-            </span>
-          </div>
+          <SlideOff hint="Slide to the end to turn off security checks" onoff={turnOff} />
         {:else if !status.pausedUntil}
           <Button class="w-full" onclick={pause}>Pause for 30 days</Button>
         {/if}
@@ -445,40 +367,3 @@ const release = () => {
   <dt class="font-medium">Updates</dt>
   <dd class="h-8" aria-busy="true"></dd>
 {/if}
-
-<style>
-  .slide-fill {
-    width: calc(var(--slide) * (100% - 36px) + 30px);
-  }
-
-  .slide-arrow {
-    inset-inline-start: calc(var(--slide) * (100% - 36px) + 3px);
-  }
-
-  .line {
-    border-top: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
-  }
-
-  .slide-input::-webkit-slider-thumb {
-    appearance: none;
-    width: 30px;
-    height: 30px;
-    border-radius: calc(var(--radius-lg) - 3px);
-    corner-shape: squircle;
-    background: var(--destructive);
-  }
-
-  .slide-input::-moz-range-thumb {
-    width: 30px;
-    height: 30px;
-    border: 0;
-    border-radius: calc(var(--radius-lg) - 3px);
-    corner-shape: squircle;
-    background: var(--destructive);
-  }
-
-  .slide-input:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-</style>

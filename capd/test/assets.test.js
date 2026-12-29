@@ -159,6 +159,29 @@ describe("automatic updates", () => {
     expect(await assets.findUpdate(have, NOW)).toBe(null);
   });
 
+  test("a release that can break things is never installed by itself", async () => {
+    for (const [from, to, installs] of [
+      ["0.1.69", "0.1.70", true],
+      ["0.1.69", "0.2.0", false],
+      ["0.1.69", "0.10.0", false],
+      ["0.1.69", "1.0.0", false],
+      ["1.0.0", "1.2.0", true],
+      ["1.2.0", "2.0.0", false],
+      ["1.2.0", "10.0.0", false],
+    ]) {
+      publish("widget", to, 48);
+      const next = await assets.findUpdate({ ...have, widget: from }, NOW);
+      expect(next?.widget ?? from).toBe(installs ? to : from);
+    }
+    publish("widget", "0.2.0", 48);
+    publish("wasm", "0.0.9", 48);
+    await assets.updateAssets({ check: true });
+    expect(await assets.assetStatus()).toMatchObject({
+      widget: "0.1.69",
+      wasm: "0.0.9",
+    });
+  });
+
   test("a server saved before the setting existed updates by itself", async () => {
     publish("widget", "0.1.70", 25);
     expect((await assets.assetStatus()).autoUpdate).toBe(true);
@@ -226,5 +249,23 @@ describe("automatic updates", () => {
     expect(
       (await assets.saveAssetSettings({ enabled: false })).settings.autoUpdate,
     ).toBe(true);
+  });
+
+  test("the dashboard is told how long updates have been off", async () => {
+    expect(assets.manualWidget()).toBe(null);
+    await assets.saveAssetSettings({ autoUpdate: false, widget: "0.0.1" });
+    expect(assets.manualWidget()).toEqual({
+      since: NOW,
+      version: "0.0.1",
+      newer: assets.BUILT_WITH.widget,
+    });
+    setSystemTime(new Date(NOW + 5 * HOUR));
+    await assets.saveAssetSettings({ widget: assets.BUILT_WITH.widget });
+    await assets.loadAssetSettings();
+    expect(assets.manualWidget()).toMatchObject({ since: NOW, newer: null });
+    await assets.saveAssetSettings({ enabled: false });
+    expect(assets.manualWidget()).toBe(null);
+    await assets.saveAssetSettings({ enabled: true, autoUpdate: true });
+    expect(assets.manualWidget()).toBe(null);
   });
 });

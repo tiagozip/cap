@@ -177,9 +177,10 @@ const SECTIONS = [
     title: "Widget files",
     view: WidgetFiles,
     items: [
-      ["Serve widget files from this server", "jsdelivr cdn self-host assets"],
-      ["Update automatically", "widget upgrade release"],
-      ["Versions", "widget version wasm webassembly"],
+      [
+        "Serve widget files from this server",
+        "jsdelivr cdn self-host assets update automatically upgrade release versions wasm webassembly",
+      ],
     ],
   },
   {

@@ -645,6 +645,18 @@ const ipdbProgress = () => {
   };
 };
 
+const manualWidget = () => {
+  const { enabled, autoUpdate, manualSince, widget } = state.settings.assets;
+  if (!enabled || autoUpdate) return null;
+  const newest = about.capAssets.widget;
+  return {
+    since: manualSince ?? null,
+    version: widget,
+    newer:
+      newest.localeCompare(widget, "en", { numeric: true }) > 0 ? newest : null,
+  };
+};
+
 const assetStatus = () => {
   const s = state.settings.assets;
   return {
@@ -3255,6 +3267,11 @@ route("PUT", "/settings/assets", ({ body }) => {
     widget: body?.widget ?? s.widget,
     wasm: body?.wasm ?? s.wasm,
   };
+  next.manualSince = next.autoUpdate
+    ? null
+    : s.autoUpdate
+      ? Date.now()
+      : (s.manualSince ?? null);
   if (!version.test(next.widget) || !version.test(next.wasm))
     return fail("Use version numbers such as 0.1.58.");
   state.settings.assets = next;
@@ -3383,6 +3400,7 @@ route("GET", "/settings/updates", () => {
     checkedAt: enabled ? lastSent : null,
     latest: null,
     advisories: [],
+    widget: manualWidget(),
   };
 });
 

@@ -86,3 +86,15 @@ export const bytes = (n) => {
     if (Number(r) < 1000 || unit === "TB") return `${r} ${unit}`;
   }
 };
+
+export const offFor = (from) => {
+  if (!from) return "";
+  const minutes = Math.floor((Date.now() - from) / 60_000);
+  const [n, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 1440
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / 1440), "day"];
+  return n ? ` for ${n} ${unit}${n === 1 ? "" : "s"}` : "";
+};

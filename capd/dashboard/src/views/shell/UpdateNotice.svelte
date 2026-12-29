@@ -1,6 +1,7 @@
 <script>
 import { Button, Icon } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { offFor } from "../../lib/format.js";
 import { app } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import { pendingSetup } from "../../polish/first-run/setup.svelte.js";
@@ -35,17 +36,7 @@ api("GET", "/settings/updates").then((r) => {
 const unwatched = $derived(
   notices && !notices.enabled && !notices.pausedUntil && !notices.lockedByEnv,
 );
-const since = $derived.by(() => {
-  if (!notices?.off?.at) return "";
-  const minutes = Math.floor((Date.now() - notices.off.at) / 60_000);
-  const [n, unit] =
-    minutes < 60
-      ? [minutes, "minute"]
-      : minutes < 1440
-        ? [Math.floor(minutes / 60), "hour"]
-        : [Math.floor(minutes / 1440), "day"];
-  return n ? ` for ${n} ${unit}${n === 1 ? "" : "s"}` : "";
-});
+const since = $derived(offFor(notices?.off?.at));
 
 const turnOn = async () => {
   busy = true;
@@ -59,15 +50,32 @@ const turnOn = async () => {
   app.updates = { ...app.updates, enabled: true, pausedUntil: null, off: null };
 };
 
+const updateWidget = async () => {
+  busy = true;
+  const r = await api("PUT", "/settings/assets", { autoUpdate: true });
+  busy = false;
+  if (!r?.success) {
+    toast(r?.error || "Couldn't turn updates on", "error");
+    return;
+  }
+  remember("/settings/assets", r.status);
+  app.updates = { ...app.updates, widget: null };
+};
+
 const advisory = $derived(notices?.advisories?.[0] ?? null);
+const widget = $derived(advisory ? null : (notices?.widget ?? null));
 const update = $derived(
-  !advisory && notices?.latest && notices.latest.version !== dismissed
+  !advisory &&
+    !widget &&
+    notices?.latest &&
+    notices.latest.version !== dismissed
     ? notices.latest
     : null,
 );
 const star = $derived(
   !advisory &&
     !update &&
+    !widget &&
     !unwatched &&
     !starSeen &&
     app.keys.length > 0 &&
@@ -100,6 +108,14 @@ const dismiss = () => {
       {advisory.summary}. {advisory.fixedIn ? `Update to ${advisory.fixedIn} or later.` : `It affects capd ${notices.version}.`}
     </p>
     <a class="self-start text-foreground underline decoration-border underline-offset-4 [text-underline-position:from-font] [@media(hover:hover)]:hover:decoration-muted-foreground" href={advisory.url} target="_blank" rel="noopener">Read the advisory</a>
+  </div>
+{:else if widget}
+  <div class="mb-2 flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[13px]" role="status">
+    <div>
+      <p class="font-medium text-pretty text-destructive tabular-nums">No widget updates{offFor(widget.since)}</p>
+      <p class="text-pretty text-muted-foreground tabular-nums">{widget.newer ? `Your site is stuck on ${widget.version}. ${widget.newer} is out.` : `Your site stays on ${widget.version}, even if it has a flaw.`}</p>
+    </div>
+    <Button size="sm" class="w-full" disabled={busy} onclick={updateWidget}>Turn updates on</Button>
   </div>
 {:else if update}
   <div class="mb-2 flex flex-col gap-1 rounded-lg border border-border bg-sidebar-accent/60 px-3 py-2.5 text-[13px]" role="status">
