@@ -629,7 +629,7 @@ const runCheck = () =>
     const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
     const mine = async (url, options) => {
       if (!url.startsWith(ENDPOINT)) return prev ? prev(url, options) : fetch(url, options);
-      if (url.endsWith("challenge")) {
+      if (url.split("?")[0].endsWith("challenge")) {
         return json({
           challenge: Array.from({ length: 4 }, () => [hex(16), hex(2)]),
           token: "",

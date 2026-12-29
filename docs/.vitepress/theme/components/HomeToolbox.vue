@@ -23,7 +23,7 @@ onMounted(() => {
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   const mine = async (url, options) => {
     if (!url.startsWith("/toolbox/")) return prev ? prev(url, options) : fetch(url, options);
-    if (url.endsWith("challenge")) {
+    if (url.split("?")[0].endsWith("challenge")) {
       await sleep(350);
       return json({ challenge: Array.from({ length: 50 }, () => [hex(16), hex(2)]), token: "", expires: Date.now() + 600000 });
     }
