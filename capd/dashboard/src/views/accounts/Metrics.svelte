@@ -4,8 +4,7 @@ import { SvelteSet } from "svelte/reactivity";
 import { Button, Empty, Icon, Select } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
-import { flagUrl } from "../../lib/geo.js";
-import { locale } from "../../lib/locale.js";
+import { countryName, flagUrl } from "../../lib/geo.js";
 import { app, pageHref } from "../../lib/state.svelte.js";
 import { undoable } from "../../lib/ui.svelte.js";
 import SlimCard from "../protection/SlimCard.svelte";
@@ -18,7 +17,6 @@ import { early, keep, recall } from "./place.js";
 import { userName } from "./profile.js";
 
 const sk = app.key.siteKey;
-const countries = new Intl.DisplayNames(locale, { type: "region" });
 
 const KEPT = `metrics|${sk}`;
 let data = $state(recall(KEPT));
@@ -73,13 +71,7 @@ const href = (m, v) =>
 
 const valueText = (m, v) => {
   if (m.per === "account") return userName(v.label, v.value);
-  if (m.per === "country") {
-    try {
-      return countries.of(v.value) ?? v.value;
-    } catch {
-      return v.value;
-    }
-  }
+  if (m.per === "country") return countryName(v.value);
   if (m.per === "asn") return `AS${v.value}`;
   return v.value;
 };

@@ -1,4 +1,4 @@
-import { countryNames } from "../../lib/geo.js";
+import { countryNames, countryName as nameOf } from "../../lib/geo.js";
 
 const codeOf = new Map(
   Object.entries(countryNames).map(([code, name]) => [
@@ -69,15 +69,9 @@ const tagOf = new Map(
     .map((tag) => [languageName(tag).toLowerCase(), tag]),
 );
 
-const regions = new Intl.DisplayNames(["en"], { type: "region" });
-
 export const countryName = (code) => {
-  try {
-    const name = regions.of(code);
-    return name && name !== code ? name : "";
-  } catch {
-    return "";
-  }
+  const name = nameOf(code);
+  return name === code ? "" : name;
 };
 
 const isV4 = (v) => {

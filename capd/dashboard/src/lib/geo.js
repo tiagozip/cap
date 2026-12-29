@@ -205,12 +205,13 @@ export const countryNames = {
   ZW: "Zimbabwe",
 };
 
-export const countryName = (code) =>
-  code === "T1"
-    ? "Tor network"
-    : Object.hasOwn(countryNames, code)
-      ? countryNames[code]
-      : code;
+const otherNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+export const countryName = (code) => {
+  if (code === "T1") return "Tor network";
+  if (Object.hasOwn(countryNames, code)) return countryNames[code];
+  return /^[A-Z]{2}$/.test(code) ? otherNames.of(code) : code;
+};
 
 export const flagUrl = (code) =>
   /^[A-Za-z]{2}$/.test(code || "")
