@@ -543,6 +543,45 @@ describe("forward auth", () => {
       { ip: socket },
     );
 
+  test("forward auth applies policy to encoded paths without rewriting redirects", async () => {
+    const gate = await testGate({
+      publicUrl: "https://auth.app.test",
+      policy: {
+        bots: [
+          { name: "protected", path_regex: "^/private/", action: "DENY" },
+          { name: "public", path_regex: "^/enctest", action: "ALLOW" },
+          { name: "original", path_regex: "^/other%2F", action: "ALLOW" },
+          { name: "default", path_regex: ".*", action: "CHALLENGE" },
+        ],
+      },
+    });
+    for (const uri of [
+      "/enctest%2F",
+      "/enctest%2f",
+      "/enctest%2Ejson?q=%2F",
+      "/enctest%20file",
+    ]) {
+      const res = await fa(gate, { "x-forwarded-uri": uri });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-cap-gate-action")).toBe("ALLOW");
+    }
+    const denied = await fa(gate, { "x-forwarded-uri": "/private%2Fitem" });
+    expect(denied.headers.get("x-cap-gate-action")).toBe("DENY");
+    const uri = "/other%2Fitem?next=%2Fhome";
+    const challenge = await fa(gate, { "x-forwarded-uri": uri });
+    expect(challenge.status).toBe(307);
+    expect(
+      new URL(challenge.headers.get("location")).searchParams.get("redir"),
+    ).toBe(`https://app.test${uri}`);
+    for (const path of [
+      "/enctest%2f../x",
+      "/enctest/%2E%2e/x",
+      "/enctest%2F..;x/y",
+      "/enctest%5Cx",
+    ])
+      expect((await fa(gate, { "x-forwarded-uri": path })).status).toBe(400);
+  });
+
   test("401 without PUBLIC_URL", async () => {
     const gate = await testGate();
     expect((await fa(gate)).status).toBe(401);
@@ -1037,9 +1076,15 @@ describe("request hardening", () => {
     expect(res.status).not.toBe(200);
   });
 
-  test("encoded slashes and dots are refused", async () => {
+  test("ambiguous path segments are refused", async () => {
     const gate = await testGate();
-    for (const path of ["/.well-known/..%2fadmin", "/a%2Fb", "/a%5cb"])
+    for (const path of [
+      "/.well-known/..%2fadmin",
+      "/a%2F..%2fb",
+      "/a%5cb",
+      "/%2Fother.test",
+      "/a%2f.%2E/b",
+    ])
       expect((await gate.handle(page(path))).status).toBe(400);
   });
 

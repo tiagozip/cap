@@ -1,5 +1,6 @@
 <script>
 import { tick } from "svelte";
+import { lockState } from "../../lib/locked.js";
 
 let {
   value = $bindable(),
@@ -11,6 +12,7 @@ let {
   class: className = "",
 } = $props();
 
+const locked = lockState();
 const items = $derived(
   options.map((o) =>
     Array.isArray(o)
@@ -169,6 +171,7 @@ $effect(() => {
         data-slot="sliding-tabs-item"
         data-current={item.id === current || undefined}
         aria-pressed={item.id === value}
+        disabled={locked()}
         tabindex={item.id === stop ? 0 : -1}
         class="seg-item relative flex-1 cursor-pointer rounded-[calc(var(--radius)-3px)] text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring {size === 'sm' ? 'h-[26px] px-2.5' : 'h-[30px] px-3'} max-[23rem]:px-2 {item.id === current ? `touch-pan-y font-medium ${danger.includes(item.id) ? 'text-destructive' : 'text-foreground'}` : 'text-muted-foreground [@media(hover:hover)]:hover:text-foreground'}"
         onpointerdown={(event) => grab(event, item.id)}

@@ -1,6 +1,12 @@
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { DuckDBInstance, LIST, listValue, VARCHAR } from "@duckdb/node-api";
+import {
+  DuckDBInstance,
+  DuckDBTimestampValue,
+  LIST,
+  listValue,
+  VARCHAR,
+} from "@duckdb/node-api";
 import { COLUMNS } from "./schema.js";
 
 const dialect = {
@@ -67,6 +73,55 @@ const fileSize = (path) =>
     .filter(existsSync)
     .reduce((sum, f) => sum + statSync(f).size, 0);
 
+const appendColumns = (appender, row) => {
+  for (const [name, kind] of COLUMNS) {
+    const v = row[name];
+    if (v == null && kind !== "array") appender.appendNull();
+    else if (kind === "string") appender.appendVarchar(v);
+    else if (kind === "int" || kind === "nint")
+      appender.appendBigInt(BigInt(v));
+    else if (kind === "nfloat") appender.appendDouble(v);
+    else if (!v.length) appender.appendDefault();
+    else appender.appendList(listValue(v), FLAGS);
+  }
+};
+
+const tableColumns = COLUMNS.map(([n, k]) => `${n} ${TYPES[k]}`).join(", ");
+
+export async function createEventFile(path) {
+  const instance = await DuckDBInstance.create(path, {
+    memory_limit: "128MB",
+    threads: "1",
+    autoinstall_known_extensions: "false",
+    autoload_known_extensions: "false",
+    enable_external_access: "false",
+    storage_compatibility_version: "v1.4.0",
+  });
+  const conn = await instance.connect();
+  await conn.run(
+    `CREATE TABLE events (time TIMESTAMP, ${tableColumns.replaceAll(" NOT NULL", "")})`,
+  );
+  const appender = await conn.createAppender("events");
+  return {
+    write: (rows) => {
+      for (const row of rows) {
+        appender.appendTimestamp(
+          new DuckDBTimestampValue(BigInt(row.ts) * 1000n),
+        );
+        appendColumns(appender, row);
+        appender.endRow();
+      }
+      appender.flushSync();
+    },
+    close: async () => {
+      appender.closeSync();
+      await conn.run("CHECKPOINT");
+      conn.closeSync();
+      instance.closeSync();
+    },
+  };
+}
+
 export async function createDuckdbStore({
   path,
   memoryLimit = "256MB",
@@ -125,9 +180,7 @@ export async function createDuckdbStore({
     }
   };
 
-  await writer.run(
-    `CREATE TABLE IF NOT EXISTS events (${COLUMNS.map(([n, k]) => `${n} ${TYPES[k]}`).join(", ")})`,
-  );
+  await writer.run(`CREATE TABLE IF NOT EXISTS events (${tableColumns})`);
   const existing = await writer.runAndReadAll(
     "SELECT column_name FROM information_schema.columns WHERE table_name = 'events'",
   );
@@ -155,16 +208,7 @@ export async function createDuckdbStore({
     const open = appender ?? (await writer.createAppender("events"));
     appender = null;
     for (const row of rows) {
-      for (const [name, kind] of COLUMNS) {
-        const v = row[name];
-        if (kind === "string") open.appendVarchar(v);
-        else if (kind === "int") open.appendBigInt(BigInt(v));
-        else if (v == null && kind !== "array") open.appendNull();
-        else if (kind === "nint") open.appendBigInt(BigInt(v));
-        else if (kind === "nfloat") open.appendDouble(v);
-        else if (!v.length) open.appendDefault();
-        else open.appendList(listValue(v), FLAGS);
-      }
+      appendColumns(open, row);
       open.endRow();
     }
     open.flushSync();
@@ -269,6 +313,14 @@ export async function createDuckdbStore({
           params,
         );
       });
+    },
+    deleteBetween(from, to) {
+      return serial(() =>
+        changed("DELETE FROM events WHERE ts >= $f AND ts <= $t", {
+          f: BigInt(from),
+          t: BigInt(to),
+        }),
+      );
     },
     deleteAccounts(siteKey) {
       return serial(() =>

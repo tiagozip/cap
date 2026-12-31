@@ -361,6 +361,7 @@ describe("chromedriver trap", () => {
   const trap = source.match(/^try\{\["Array","Promise".*$/m)[0];
   const plant = new Function(
     "$W",
+    "window",
     `var $ap=Reflect.apply,$gopd=Object.getOwnPropertyDescriptor,$au=0,$offs=[];${trap};return {caught:function(){return $au===2},stop:function(){$offs.forEach(function(off){off()})}}`,
   );
   const name = "cdc_adoQpoasnfa76pfcZLmcfl_Array";
@@ -396,5 +397,14 @@ describe("chromedriver trap", () => {
     expect(plant({ [name]: Array }).caught()).toBe(true);
     const locked = Object.defineProperty({}, name, { get: () => Array });
     expect(plant(locked).caught()).toBe(true);
+  });
+
+  test("isolated frame doesn't plant getters on its own window", () => {
+    const win = {};
+    const probe = plant(win, win);
+    expect(probe.caught()).toBe(false);
+    expect(Object.getOwnPropertyNames(win)).toEqual([]);
+    const dirty = { [name]: Array };
+    expect(plant(dirty, dirty).caught()).toBe(true);
   });
 });

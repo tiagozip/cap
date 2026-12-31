@@ -35,7 +35,7 @@ Sans réglage de proxy, tous les visiteurs partagent le compteur de limitation d
 
 ## Connexion via un proxy {#proxy-sign-in}
 
-Si le tableau de bord se trouve derrière Authentik, Authelia, oauth2-proxy ou un autre proxy d'authentification, Cap peut connecter toute personne que le proxy laisse passer, sans seconde connexion avec `ADMIN_KEY`. Dans **Instance settings > Proxy sign-in**, générez un secret, puis demandez à votre proxy de l'ajouter dans l'en-tête `X-Cap-Proxy-Secret` des requêtes qu'il a authentifiées. Avec Caddy, c'est une ligne dans le bloc `reverse_proxy` placé derrière votre forward auth :
+Si le tableau de bord se trouve derrière Authentik, Authelia, oauth2-proxy ou un autre proxy d'authentification, Cap peut connecter toute personne que le proxy laisse passer, sans seconde connexion avec `ADMIN_KEY`. Dans **Instance settings > Users and sign-in**, générez un secret, puis demandez à votre proxy de l'ajouter dans l'en-tête `X-Cap-Proxy-Secret` des requêtes qu'il a authentifiées. Avec Caddy, c'est une ligne dans le bloc `reverse_proxy` placé derrière votre forward auth :
 
 ```txt
 reverse_proxy localhost:3000 {
@@ -45,7 +45,7 @@ reverse_proxy localhost:3000 {
 
 Avec nginx, c'est `proxy_set_header X-Cap-Proxy-Secret $cap_proxy_secret;` dans la location protégée. Les routes du widget, `/assets/*`, `/<siteKey>/challenge`, `/<siteKey>/redeem`, `/<siteKey>/siteverify` et `/health`, restent hors du proxy d'authentification et n'ont pas besoin de l'en-tête.
 
-**Proxy or admin key** vous connecte automatiquement quand l'en-tête est présent et garde la connexion par clé d'administration pour les autres. **Proxy only** désactive la connexion par clé d'administration et vérifie l'en-tête sur chaque requête du tableau de bord, donc une personne retirée de votre fournisseur d'identité perd l'accès tout de suite, même avec un jeton de session conservé. Les clés d'API continuent de fonctionner dans les deux modes. Cap ne passe en Proxy only que si la requête qui l'active porte l'en-tête, pour que vous ne puissiez pas vous bloquer depuis le tableau de bord.
+Avec **Admin key** et **Sign-in proxy** activés, Cap vous connecte automatiquement quand l'en-tête est présent et garde la connexion par clé d'administration pour les autres. Si vous désactivez **Admin key**, la connexion par clé d'administration s'arrête et Cap vérifie l'en-tête sur chaque requête du tableau de bord, donc une personne retirée de votre fournisseur d'identité perd l'accès tout de suite, même avec un jeton de session conservé. Les clés d'API continuent de fonctionner dans les deux modes. Cap ne passe à la connexion par proxy seul que si la requête qui l'active porte l'en-tête, pour que vous ne puissiez pas vous bloquer depuis le tableau de bord.
 
 Cap ne garde qu'un hachage du secret. Si vous le perdez, générez-en un nouveau. Si un proxy mal configuré vous bloque malgré tout, supprimez le réglage avec `docker compose exec valkey valkey-cli DEL settings:proxy-auth`, en ajoutant votre `REDIS_PREFIX` devant la clé si vous en avez défini un.
 

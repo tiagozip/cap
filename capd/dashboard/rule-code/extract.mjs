@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseAst } from "vite";
+import { fileURLToPath } from "node:url";
+import { parseAst, runnerImport } from "vite";
+import { ACCOUNT, agentAbout, BUILT_IN, SIGNALS } from "./about.mjs";
 import { findAll, format, openSource, render } from "./source.mjs";
 
 const require = createRequire(import.meta.url);
@@ -44,9 +45,7 @@ const PLUMBING = [
   "STRONG",
 ];
 
-export const WITHOUT_CODE = {
-  signals_missing: "This version of Cap doesn't raise it anymore.",
-};
+export const WITHOUT_CODE = {};
 
 const lineCount = (code) => code.split("\n").length;
 
@@ -113,15 +112,18 @@ export async function extractRuleCode({
   const judge = fromCapd("policy/decide.js");
   const timezone = fromCapd("policy/timezone.js");
   const handoff = fromCapd("policy/handoff.js");
-  const { SIGNAL_GROUPS, KNOWN_AGENTS } = await import(
-    pathToFileURL(path.join(capdDir, "src/policy/signals.js"))
+  const loaded = await Promise.all(
+    [
+      "src/policy/signals.js",
+      "src/account/risk.js",
+      "src/account/connector-catalog.js",
+    ].map((file) => runnerImport(path.join(capdDir, file), { root: capdDir })),
   );
-  const { SIGNAL_CHECKS, REASON_SIGNALS, SCORE_WEIGHTS } = await import(
-    pathToFileURL(path.join(capdDir, "src/account/risk.js"))
-  );
-  const { CONNECTOR_SIGNALS } = await import(
-    pathToFileURL(path.join(capdDir, "src/account/connector-catalog.js"))
-  );
+  const [
+    { SIGNAL_GROUPS, KNOWN_AGENTS },
+    { SIGNAL_CHECKS, REASON_SIGNALS, SCORE_WEIGHTS },
+    { CONNECTOR_SIGNALS },
+  ] = loaded.map((l) => l.module);
 
   const snippets = {};
   const keep = (id, side, source, code, line) => {
@@ -334,7 +336,7 @@ export async function extractRuleCode({
         : [];
     });
 
-  const gating = [];
+  const gating = ["automation_stack"];
   const detected = (id) => {
     const call = findAll(
       detect.declaration("detectAutomation"),
@@ -485,6 +487,24 @@ export async function extractRuleCode({
         ),
       ),
     ],
+    automation_stack: () => {
+      const check = findAll(
+        instrumentation.declaration("buildBlockChecks"),
+        (n) =>
+          n.type === "TemplateLiteral" &&
+          instrumentation.textOf(n).includes("}automation_stack"),
+      )[0];
+      if (!check) instrumentation.fail("automation_stack");
+      return [
+        keep(
+          "page:stack",
+          "browser",
+          instrumentation,
+          format(render(check.node, instrumentation).replace("QUICK", "")),
+          instrumentation.lineOf(check.node.start),
+        ),
+      ];
+    },
     timezone_country_mismatch: () => [
       named(timezone, "zoneMismatch", { lines: 20 }),
     ],
@@ -532,7 +552,9 @@ export async function extractRuleCode({
           raised(judge, id, { lines: 14 }) ??
           raised(handoff, id, { lines: 14 }),
       ].filter(Boolean);
-    return own.length ? [...(EXTRA[id]?.() ?? []), ...own] : [];
+    return own.length || id === "automation_stack"
+      ? [...(EXTRA[id]?.() ?? []), ...own]
+      : [];
   };
 
   for (const { node } of findAll(
@@ -843,6 +865,18 @@ export async function extractRuleCode({
 
   return {
     core: coreVersion,
+    capd: capdVersion,
+    about: {
+      builtIn: BUILT_IN,
+      signals: SIGNALS,
+      account: ACCOUNT,
+      agents: Object.fromEntries(
+        KNOWN_AGENTS.map(([id, name]) => [
+          id,
+          agentAbout(id, name, agentCode[id] ?? []),
+        ]),
+      ),
+    },
     snippets,
     signals,
     agents: agentCode,
@@ -857,6 +891,11 @@ export async function extractRuleCode({
       .concat(
         [risk, policy, store, email, accounts, judge, timezone].map((s) =>
           path.join(capdDir, "src", s.label.slice(9)),
+        ),
+      )
+      .concat(
+        ["policy/signals.js", "policy/split-signals.js"].map((file) =>
+          path.join(capdDir, "src", file),
         ),
       ),
   };

@@ -63,7 +63,7 @@ Utilisez le fichier compose DuckDB et ajoutez `CLICKHOUSE_URL` à `.env` :
 CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
 ```
 
-Cap crée la base de données et les tables au premier démarrage. L'utilisateur doit avoir tous les privilèges sur cette base et `SELECT` sur `system.parts`. Si ClickHouse est inaccessible au démarrage, Cap stocke les événements dans DuckDB jusqu'à son prochain redémarrage et affiche l'erreur sous **Instance settings > Data and storage**.
+Cap crée la base de données et les tables au premier démarrage. L'utilisateur doit avoir tous les privilèges sur cette base et `SELECT` sur `system.parts`. Si ClickHouse est inaccessible au démarrage, Cap stocke les événements dans DuckDB et affiche l'erreur sous **Instance settings > Visitor data**. Il réessaie au moins une fois par minute et déplace ces événements vers ClickHouse dès qu'il répond.
 
 ### Totaux seuls ou sans statistiques {#analytics-off}
 

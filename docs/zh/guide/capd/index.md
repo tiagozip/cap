@@ -63,7 +63,7 @@ DuckDB 文件会运行 Cap 和 Valkey，Cap 把事件写入 `cap-data` 卷上的
 CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
 ```
 
-Cap 会在首次启动时创建数据库和表。该用户需要对这个数据库拥有全部权限，并对 `system.parts` 拥有 `SELECT` 权限。如果启动时无法连接 ClickHouse，Cap 会把事件存入 DuckDB，直到下次重启，并在 **Instance settings > Data and storage** 下显示错误。
+Cap 会在首次启动时创建数据库和表。该用户需要对这个数据库拥有全部权限，并对 `system.parts` 拥有 `SELECT` 权限。如果启动时无法连接 ClickHouse，Cap 会把事件存入 DuckDB，并在 **Instance settings > Visitor data** 下显示错误。Cap 会持续重试连接，间隔最长一分钟，连上后会把这些事件移到 ClickHouse。
 
 ### 只保留总数或关闭数据分析 {#analytics-off}
 

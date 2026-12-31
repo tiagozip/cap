@@ -62,7 +62,7 @@ const px = (n) => `calc(var(--px) * ${n})`;
   }
 
   .form {
-    border-radius: calc(var(--px) * 18);
+    border-radius: calc(var(--px) * 34);
     corner-shape: round;
   }
 

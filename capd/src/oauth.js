@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Elysia, t } from "elysia";
 import { db, incrWithTtl } from "#db";
+import { adminOperation, agentAllowed } from "./agent-access.js";
 import { authBeforeHandle } from "./auth.js";
 import { noticePage } from "./notice-page.js";
 import {
@@ -115,14 +116,27 @@ const take = async (key) => {
   return (await db.del(key)) ? value : null;
 };
 
-const sessionOnly = ({ scope, set }) => {
-  if (!scope) return;
+const grantAccess = ({ actor, set, route, request, scope }) => {
+  if (
+    adminOperation(route) &&
+    agentAllowed(
+      actor,
+      scope,
+      process.env.MCP_ADMIN_IDS,
+      request.method !== "GET",
+    )
+  )
+    return;
+  if (actor?.type === "dashboard") return;
   set.status = 403;
   return {
     success: false,
-    error: "Only dashboard sessions can approve or revoke app access.",
+    error: "Use the dashboard to manage app access.",
   };
 };
+
+const ownsGrant = ({ actor, person }, grant) =>
+  !!grant && (!actor.person || person?.admin || grant.person === actor.person);
 
 const projectParam = (value) => {
   const pid = typeof value === "string" ? value.trim() : "";
@@ -360,7 +374,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
   .group("/server/oauth", (app) =>
     app
       .onBeforeHandle(authBeforeHandle)
-      .onBeforeHandle(sessionOnly)
+      .onBeforeHandle(grantAccess)
       .get("/requests/:id", async ({ params, set }) => {
         const req = await readJson(`oauth:req:${params.id}`);
         if (!req) {
@@ -381,7 +395,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       })
       .post(
         "/requests/:id",
-        async ({ params, body, set }) => {
+        async ({ params, body, set, actor }) => {
           const req = await take(`oauth:req:${params.id}`);
           if (!req) {
             set.status = 404;
@@ -412,6 +426,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
               : null,
             created: Date.now(),
             lastUsed: null,
+            ...(actor.person && { person: actor.person }),
           };
           await db.expire(`oauth:client:${req.clientId}`, CLIENT_TTL);
           const code = randomToken();
@@ -443,7 +458,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
           }),
         },
       )
-      .get("/grants", async () => {
+      .get("/grants", async (ctx) => {
         const ids = await db.smembers("oauth:grants");
         const grants = await Promise.all(
           ids.map((id) => readJson(`oauth:grant:${id}`)),
@@ -452,7 +467,7 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
         if (gone.length) await db.srem("oauth:grants", ...gone);
         const made = await mintedKeys();
         return grants
-          .filter(Boolean)
+          .filter((grant) => ownsGrant(ctx, grant))
           .sort((a, b) => b.created - a.created)
           .map(
             ({
@@ -477,8 +492,9 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
             }),
           );
       })
-      .get("/grants/:id/log", async ({ params, set }) => {
-        if (!(await db.sismember("oauth:grants", params.id))) {
+      .get("/grants/:id/log", async (ctx) => {
+        const { params, set } = ctx;
+        if (!ownsGrant(ctx, await readJson(`oauth:grant:${params.id}`))) {
           set.status = 404;
           return { success: false, error: "App not found" };
         }
@@ -486,7 +502,13 @@ export const oauthServer = new Elysia({ detail: { hide: true } })
       })
       .delete(
         "/grants/:id",
-        async ({ params, query }) => {
+        async (ctx) => {
+          const { params, query, set } = ctx;
+          const held = await readJson(`oauth:grant:${params.id}`);
+          if (held && !ownsGrant(ctx, held)) {
+            set.status = 404;
+            return { success: false, error: "App not found" };
+          }
           await db.del(`oauth:grant:${params.id}`);
           await db.del(`oauth:log:${params.id}`);
           await db.srem("oauth:grants", params.id);

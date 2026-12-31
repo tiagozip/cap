@@ -55,7 +55,7 @@ describe.skipIf(!redis)("audit log wording", () => {
     const { siteKey } = await call(
       "POST",
       "/server/keys",
-      { name: "Audit key" },
+      { level: "balanced", name: "Audit key" },
       token,
     );
     const { id } = await call(

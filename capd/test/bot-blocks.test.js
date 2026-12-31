@@ -76,7 +76,8 @@ if (!redisAvailable) {
 
   const now = Date.now();
   const makeKey = async () =>
-    (await call("POST", "/server/keys", { name: "Bots" })).siteKey;
+    (await call("POST", "/server/keys", { level: "balanced", name: "Bots" }))
+      .siteKey;
   const tries = (site_key, flags, days, extra) => {
     for (const day of days)
       events.recordEvent({

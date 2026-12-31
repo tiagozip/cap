@@ -18,6 +18,7 @@ import {
 } from "../../components/ui/index.js";
 import { ago } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
+import { can } from "../../lib/me.svelte.js";
 import { app, openEvents } from "../../lib/state.svelte.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
 import { readUnchecked } from "../../polish/config-general/install-state.js";
@@ -295,7 +296,7 @@ $effect(() =>
   title="Add Cap to your site"
 >
   {#snippet action()}
-    <Button
+    <Button view
       size="sm"
       onclick={async () => {
         try {
@@ -316,6 +317,7 @@ $effect(() =>
   <Row label="Site key">
     <div class="w-full @2xl/row:max-w-sm"><CopyText value={sk} label="Copy site key" /></div>
   </Row>
+  {#if can("secrets", 1, sk)}
   <Row label="Secret key">
     {#if app.key?.secretOutdated || entry.error}
       <div class="flex w-full flex-col gap-2 @2xl/row:max-w-sm">
@@ -350,6 +352,7 @@ $effect(() =>
       </div>
     {/if}
   </Row>
+  {/if}
   {#if !live.lost && (!live.loaded || !unchecked)}
     <div aria-busy="true"></div>
   {/if}

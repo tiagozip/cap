@@ -4,10 +4,10 @@ import {
   Button,
   Checkbox,
   Dialog,
+  DurationPicker,
   Field,
   Icon,
   Input,
-  Select,
 } from "../../components/cap/index.js";
 import LoadBar from "../../components/cap/LoadBar.svelte";
 import { api, qs } from "../../lib/api.js";
@@ -154,7 +154,7 @@ async function add() {
     <Input id="listAddNote" maxlength={200} placeholder="Why it's on the list" bind:value={note} />
   </Field>
   <Field label="Remove after" for="listAddTtl">
-    <Select id="listAddTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
+    <DurationPicker id="listAddTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
   </Field>
   {#snippet footer()}
     <Button variant="ghost" onclick={onclose}>Cancel</Button>

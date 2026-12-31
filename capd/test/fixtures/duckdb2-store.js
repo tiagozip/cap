@@ -13,7 +13,7 @@ writeFileSync(
       '"@duckdb/node-api"',
       JSON.stringify(Bun.resolveSync("duckdb-v2", src)),
     )
-    .replace(/storage_compatibility_version: .*/, "")
+    .replace(/storage_compatibility_version: .*/g, "")
     .replace(/"(\.\/[\w-]+\.js)"/g, (_, file) =>
       JSON.stringify(join(src, file)),
     ),

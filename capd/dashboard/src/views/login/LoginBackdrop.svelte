@@ -1,7 +1,6 @@
 <script>
 import { onMount } from "svelte";
 import { url } from "../../lib/api.js";
-import Field from "./Field.svelte";
 
 let { page, custom = $bindable(), photo = $bindable() } = $props();
 
@@ -32,7 +31,7 @@ onMount(async () => {
 {:else if page?.mode === "color"}
   <div class="pointer-events-none fixed inset-0 -z-10" aria-hidden="true" style:background-color={page.color}></div>
 {:else if !custom}
-  <Field />
+  {#await import("./Field.svelte") then { default: Field }}<Field />{:catch}{/await}
 {/if}
 
 <style>

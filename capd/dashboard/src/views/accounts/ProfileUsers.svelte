@@ -55,9 +55,9 @@ const untrust = async (a, kind) => {
       {#snippet end()}
         <Menu width="w-60">
           {#snippet trigger(props)}<Button {...props} size="sm" variant="ghost" icon class="-me-2 text-muted-foreground" aria-label="Actions for {nameOf(a)}"><Icon name="more" size={14} /></Button>{/snippet}
-          <MenuItem icon="list" onselect={() => (adding = a)}>Add user to list</MenuItem>
-          {#if a.trust?.browsers.length}<MenuItem icon="shieldOff" onselect={() => untrust(a, "browser")}>Stop trusting this device</MenuItem>{/if}
-          {#if a.trust?.networks.length}<MenuItem icon="shieldOff" onselect={() => untrust(a, "network")}>Stop trusting its network</MenuItem>{/if}
+          <MenuItem needs="rules" icon="list" onselect={() => (adding = a)}>Add user to list</MenuItem>
+          {#if a.trust?.browsers.length}<MenuItem needs="accounts" icon="shieldOff" onselect={() => untrust(a, "browser")}>Stop trusting this device</MenuItem>{/if}
+          {#if a.trust?.networks.length}<MenuItem needs="accounts" icon="shieldOff" onselect={() => untrust(a, "network")}>Stop trusting its network</MenuItem>{/if}
           <MenuItem icon="activity" onselect={() => drill(["type:account", `account:${a.account}`, ...explore, `range:${range}`])}>This user's events here</MenuItem>
         </Menu>
       {/snippet}

@@ -93,6 +93,33 @@ export const WEBHOOK_SERVICES = {
     blurb: "Signed JSON to your own endpoint",
     fields: [],
   },
+  email: {
+    name: "Email",
+    blurb: "Sent with this server's email settings",
+    mail: true,
+    fields: [
+      text("to", "Send to", {
+        placeholder: "you@example.com",
+        pattern:
+          '^[^\\s@,<>"]+@[^\\s@,<>"]+\\.[^\\s@,<>"]+(?:\\s*,\\s*[^\\s@,<>"]+@[^\\s@,<>"]+\\.[^\\s@,<>"]+)*$',
+      }),
+    ],
+    label: (c) => c.to,
+    mails: (c, m) =>
+      list(c.to).map((to) => ({
+        to,
+        subject: m.title,
+        lines: [
+          m.title,
+          m.plain && noAutolink(m.plain),
+          ...m.fields.map(
+            ([name, value]) => `${name}: ${noAutolink(String(value))}`,
+          ),
+        ].filter(Boolean),
+        button: m.link,
+        footer: m.footer,
+      })),
+  },
   discord: {
     name: "Discord",
     blurb: "A channel webhook",

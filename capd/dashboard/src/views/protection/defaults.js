@@ -44,6 +44,29 @@ export const DEFAULTS = [
   },
 ];
 
+export const EXAMPLES = {
+  geo_spoofed: ["GeoSpoof"],
+  timezone_faked: ["Spoof Timezone"],
+  location_faked: ["Location Guard"],
+  user_agent_faked: ["User-Agent Switcher", "Random User-Agent"],
+  canvas_altered: ["Brave", "CanvasBlocker"],
+  canvas_noise: ["LibreWolf", "Tor Browser"],
+  canvas_patched: ["Canvas Fingerprint Defender"],
+  cores_masked: ["DuckDuckGo"],
+  gpu_masked: ["Brave", "LibreWolf", "WebGL Fingerprint Defender"],
+  audio_altered: [
+    "Brave",
+    "CanvasBlocker",
+    "AudioContext Fingerprint Defender",
+  ],
+  font_sizes_patched: ["Font Fingerprint Defender"],
+  clock_rounded: ["Tor Browser", "LibreWolf"],
+  timezone_country_mismatch: ["Proton VPN", "NordVPN", "LibreWolf"],
+};
+
+export const toolTags = (names) =>
+  names?.map((name) => ({ text: name, tool: name }));
+
 const AGENTS = {
   allow: "allow",
   ignore: "off",
@@ -79,6 +102,7 @@ const presetForm = ({ config: c }, form) => ({
       : "report",
   behavior: c.behavior,
   agents: c.blockAgents ?? form.agents,
+  signedAgents: false,
 });
 
 export const levelForm = (id, form) =>
@@ -95,6 +119,7 @@ const TRACKED = [
   "scripted",
   "behavior",
   "agents",
+  "signedAgents",
 ];
 
 const changesFrom = (id, form) => {

@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { PRESETS } from "../dashboard/src/views/config/presets.js";
+import { castleSignals } from "../src/account/risk.js";
+import { botId } from "../src/policy/bots.js";
+import { defersBlocks, judgeSolve } from "../src/policy/decide.js";
 import {
   applySignalPolicy,
   cleanSignalActions,
@@ -86,6 +90,24 @@ describe("signal policy", () => {
       });
       expect(cleanSignalActions({ [flag]: "report" })).toEqual({});
     }
+  });
+
+  test("privacy tools are flagged, never blocked and add no score", () => {
+    const ids = SIGNAL_GROUPS.find((g) => g.id === "privacy").signals.map(
+      ([id]) => id,
+    );
+    expect(ids).toContain("geo_spoofed");
+    for (const { config } of PRESETS)
+      expect(
+        judgeSolve(
+          config,
+          { riskFlags: ids },
+          { action: null, flags: [] },
+          defersBlocks(config),
+        ),
+      ).toMatchObject({ flags: ids, reason: null, harder: null });
+    expect(castleSignals({}, [], { flags: ids })).toEqual([]);
+    expect(botId(ids)).toBeNull();
   });
 
   test("the catalog lists the new flags and drops unused ones", () => {

@@ -2,7 +2,6 @@
 import { onMount, tick } from "svelte";
 import {
   Button,
-  Dialog,
   Icon,
   LoadError,
   Menu,
@@ -20,8 +19,9 @@ import {
 } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { locale } from "../../lib/locale.js";
+import { lockState } from "../../lib/locked.js";
 import { trackSections } from "../../lib/sections.svelte.js";
-import { app, loadKeys, navigate, projectOf } from "../../lib/state.svelte.js";
+import { app, navigate, projectOf } from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
 import { describe } from "../../polish/key-settings/changes.js";
 import SaveBar from "../../polish/key-settings/SaveBar.svelte";
@@ -48,6 +48,7 @@ import RuleHistory from "../rules/RuleHistory.svelte";
 import { ACTION_LABELS, subjectOf } from "../rules/rules.js";
 import { ACCOUNT_TEMPLATES } from "../rules/templates.js";
 import Accounts from "./Accounts.svelte";
+import AccountsOffDialog from "./AccountsOffDialog.svelte";
 import Connectors from "./Connectors.svelte";
 import {
   ACCOUNT_LIMITS,
@@ -79,6 +80,7 @@ const kept = accountDraft.get(pid);
 const baseline = $derived(accountFormFrom(app.key?.config?.account));
 const rulebook = createRuleBook(sk, { kept: kept?.moves, account: true });
 const { store, book } = rulebook;
+const locked = lockState();
 let checkMoves = $state({ ...kept?.checkMoves });
 let form = $state(
   kept
@@ -824,32 +826,6 @@ async function save() {
   if (error) failure = saved ? `Only some changes were saved. ${error}` : error;
 }
 
-async function turnOff(wipe) {
-  saving = wipe ? "Deleting" : "Saving";
-  const account = { enabled: false };
-  const res = await api("PUT", `/keys/${sk}/config`, { account });
-  if (!res?.success) {
-    turningOff = false;
-    saving = "";
-    await tick();
-    failure = res?.error || "Couldn't turn off account protection";
-    return;
-  }
-  if (wipe) {
-    const gone = await api("DELETE", `/keys/${sk}/accounts/data`);
-    if (!gone?.success)
-      toast(gone?.error || "Couldn't delete account data", "error");
-  }
-  turningOff = false;
-  if (app.key?.siteKey === sk) {
-    app.key.config = withChanges(app.key.config, { account });
-    remember();
-    navigate({ view: "key", siteKey: sk, tab: "project" });
-  }
-  toast("Account protection is off");
-  await loadKeys();
-}
-
 function discard() {
   const was = $state.snapshot({ form, moves: book.moves, checkMoves });
   form = accountFormFrom(app.key.config.account);
@@ -910,23 +886,20 @@ const presets = $derived(rulebook.unused(ACCOUNT_TEMPLATES));
 
 <PageHeader title="Account protection">
   {#snippet actions()}
-    <Button size="sm" variant="ghost" onpointerenter={() => warmHistory(sk, ["project"])} onfocus={() => warmHistory(sk, ["project"])} onclick={() => (historyOpen = true)}><Icon name="clock" size={15} />History</Button>
+    <Button view size="sm" variant="ghost" onpointerenter={() => warmHistory(sk, ["project"])} onfocus={() => warmHistory(sk, ["project"])} onclick={() => (historyOpen = true)}><Icon name="clock" size={15} />History</Button>
   {/snippet}
 </PageHeader>
 
 <RuleHistory bind:open={historyOpen} siteKey={sk} scopes={["project"]} lists={store.lists} onrestored={store.reload} />
 
-<Dialog
+<AccountsOffDialog
   bind:open={turningOff}
-  title="Turn off account protection?"
-  description="Cap stops checking logins and signups, and the Accounts pages leave the sidebar. You can keep what Cap has collected or delete it for good."
->
-  {#snippet footer()}
-    <Button disabled={!!saving} onclick={() => (turningOff = false)}>Cancel</Button>
-    <Button loading={saving === "Saving"} disabled={!!saving} onclick={() => turnOff(false)}>Keep data</Button>
-    <Button variant="danger" loading={saving === "Deleting"} disabled={!!saving} onclick={() => turnOff(true)}>Delete data</Button>
-  {/snippet}
-</Dialog>
+  siteKey={sk}
+  ondone={() => {
+    remember();
+    navigate({ view: "key", siteKey: sk, tab: "project" });
+  }}
+/>
 
 <div class="flex flex-col gap-6 px-4 pt-5 pb-28 md:px-5">
   <Card variant="layered">
@@ -944,6 +917,7 @@ const presets = $derived(rulebook.unused(ACCOUNT_TEMPLATES));
             aria-checked={on}
             tabindex={on ? 0 : -1}
             class="flex cursor-pointer flex-col gap-1 rounded-lg border p-4 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:active:scale-[0.98] {on ? 'border-foreground/70 bg-foreground/[0.06]' : 'border-border bg-card [@media(hover:hover)]:hover:bg-muted/60'}"
+            disabled={locked()}
             onclick={() => setMode(id)}
             onkeydown={(e) => stepMode(e, i)}
           >

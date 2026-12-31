@@ -57,6 +57,20 @@ describe.each([
     expect(ids.filter((id) => !covered("account", id))).toEqual([]);
   });
 
+  test("explains every detection in plain words", () => {
+    const wanted = {
+      signals: SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id]) => id)),
+      agents: KNOWN_AGENTS.map(([id]) => id),
+      account: Object.keys(found.account),
+    };
+    for (const [kind, ids] of Object.entries(wanted))
+      expect(ids.filter((id) => !found.about[kind][id]?.length)).toEqual([]);
+    const texts = Object.values(found.about)
+      .flatMap((kind) => Object.values(kind))
+      .flat();
+    expect(texts.filter((t) => /[\u2013\u2014]|undefined/.test(t))).toEqual([]);
+  });
+
   test("shows the statement that raises a detection", () => {
     const codeOf = (kind, id) =>
       found[kind][id].map((key) => found.snippets[key].code).join("\n");

@@ -66,7 +66,7 @@ describe.skipIf(!redisAvailable)("events of a whole project", async () => {
   const project = `p${Date.now().toString(36)}`;
   const makeKey = async (name) => {
     const { json } = await call("POST", "/server/keys", {
-      body: { name },
+      body: { level: "balanced", name },
       as: admin,
     });
     return json.siteKey;

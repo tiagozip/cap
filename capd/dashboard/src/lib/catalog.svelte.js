@@ -2,6 +2,7 @@ import {
   reasonLabel as baseReason,
   SIGNAL_LABELS,
 } from "../../../src/policy/reasons.js";
+import { SPLIT_LABELS } from "../../../src/policy/split-signals.js";
 import { api } from "./api.js";
 
 export const ruleNames = $state({ key: null, loaded: false, names: {} });
@@ -119,6 +120,12 @@ const EMAIL_SIGNALS = {
 export function signalInfo(flag) {
   const known = signalsById.get(flag);
   if (known) return known;
+  if (SPLIT_LABELS[flag])
+    return {
+      id: flag,
+      text: SPLIT_LABELS[flag],
+      group: "Headless browser detection",
+    };
   if (flag.startsWith("signal:")) {
     const id = flag.slice(7);
     return {

@@ -1,6 +1,6 @@
 {
   "name": "capd",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "imports": {
     "#platform": {
       "workerd": "./src/workers/platform.js",
@@ -29,6 +29,10 @@
     "#event-store": {
       "workerd": "./src/workers/event-store.js",
       "default": "./src/events/open-store.js"
+    },
+    "#export-file": {
+      "workerd": "./src/workers/export-file.js",
+      "default": "./src/events/export-file.js"
     }
   },
   "keywords": [
@@ -82,17 +86,19 @@
     "docker:up": "docker compose up -d",
     "docker:up:duckdb": "docker compose -f docker-compose.duckdb.yml up -d",
     "docker:dev": "docker compose -f docker-compose.dev.yml up --build --watch",
-    "docker:publish": "cd .. && docker buildx build --platform linux/amd64,linux/arm64 --build-arg CAPD_VERSION=$npm_package_version --build-arg CAPD_REVISION=$(git rev-parse HEAD) --build-arg CAPD_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) -t tiago2/cap:4.3.0 -t tiago2/cap:4.3 -t tiago2/cap:4 -t tiago2/cap:latest -f capd/Dockerfile . --push"
+    "docker:publish": "cd .. && docker buildx build --platform linux/amd64,linux/arm64 --build-arg CAPD_VERSION=$npm_package_version --build-arg CAPD_REVISION=$(git rev-parse HEAD) --build-arg CAPD_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) -t tiago2/cap:4.3.1 -t tiago2/cap:4.3 -t tiago2/cap:4 -t tiago2/cap:latest -f capd/Dockerfile . --push"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
     "@duckdb/node-api": "1.5.6-r.2",
     "@elysiajs/openapi": "1.4.17",
-    "capjs-core": "^0.1.30",
+    "capjs-core": "^0.1.31",
     "duckdb-v2": "npm:@duckdb/node-api@2.0.1-r.2",
     "elysia": "^1.4.34",
+    "jose": "6.3.1",
     "libphonenumber-js": "1.13.19",
     "maxmind": "^5.1.1",
+    "nodemailer": "11.4.1",
     "re2js": "2.13.0"
   },
   "devDependencies": {

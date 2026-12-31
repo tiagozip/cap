@@ -14,7 +14,6 @@ export * from "./input/index.js";
 export * from "./input-group/index.js";
 export * from "./kanban-board/index.js";
 export * from "./kbd/index.js";
-export * from "./native-select/index.js";
 export * from "./pagination/index.js";
 export * from "./password-input/index.js";
 export * from "./popover/index.js";

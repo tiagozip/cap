@@ -36,14 +36,7 @@ const writeLast = (id) => {
 
 <script>
 import { untrack } from "svelte";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  Field,
-  Input,
-  Select,
-} from "../../components/cap/index.js";
+import { Button, Checkbox, Dialog, DurationPicker, Field, Input, } from "../../components/cap/index.js";
 import { compact } from "../../lib/format.js";
 import { toast } from "../../lib/ui.svelte.js";
 import { TTL_OPTIONS } from "./labels.js";
@@ -214,7 +207,7 @@ async function add() {
     {#if pickError}<p class="text-sm text-destructive" role="alert">{pickError}</p>{/if}
   </fieldset>
   <Field label="Remove after" for="addListTtl">
-    <Select id="addListTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
+    <DurationPicker id="addListTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
   </Field>
   {#if saveError}<p class="text-sm text-destructive" role="alert">{saveError}</p>{/if}
   {#snippet footer()}

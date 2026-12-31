@@ -10,6 +10,7 @@ import {
 } from "../account/policy.js";
 import { keysOf, scopeOf, storeOf } from "../account/scope.js";
 import { getQueries, keepsEvents, onEvent } from "../events/index.js";
+import { signInSettings } from "../people/sign-in-settings.js";
 import { openFields, sealFields } from "../secret-box.js";
 import { getServerSettings } from "../server-settings.js";
 import { isLocalHostname, resolvePublicAddress } from "./address.js";
@@ -17,6 +18,7 @@ import { listProject, onListChange } from "./lists.js";
 import { UNPROVEN_CALLS } from "./reasons.js";
 import { getRules } from "./rules.js";
 import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
+import { SPLIT_SIGNALS, withSplit } from "./split-signals.js";
 import { botOf, firstSighting, HISTORY_DAYS } from "./webhook-bots.js";
 import {
   buildRequests,
@@ -116,9 +118,10 @@ export const WEBHOOK_DIGESTS = [0, 60, 300, 900, 3600];
 export const WEBHOOK_MIN_COUNTS = [0, 5, 10, 25, 50, 100, 500];
 
 const FILTER_LIMIT = 100;
-const FLAG_IDS = new Set(
-  SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id]) => id)),
-);
+const FLAG_IDS = new Set([
+  ...Object.keys(SPLIT_SIGNALS),
+  ...SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id]) => id)),
+]);
 const AGENT_IDS = new Set(KNOWN_AGENTS.map(([id]) => id));
 
 const MAX_WEBHOOKS = 10;
@@ -160,7 +163,10 @@ const isLocalUrl = (url) => isLocalHostname(new URL(url).hostname);
 
 export async function dashboardUrl() {
   if (Date.now() - dashboard.ts < DASHBOARD_TTL) return dashboard.url;
-  const url = await db.get(DASHBOARD_URL).catch(() => dashboard.url);
+  const signIn = await signInSettings().catch(() => null);
+  const seen = await db.get(DASHBOARD_URL).catch(() => dashboard.url);
+  const fixed = signIn?.url;
+  const url = !fixed || seen?.startsWith(`${fixed}/`) ? seen : `${fixed}/`;
   dashboard = { url: url || "", ts: Date.now() };
   return dashboard.url;
 }
@@ -177,6 +183,8 @@ export async function noteDashboard(request) {
   const url = `${page.origin}${root}`;
   const known = await dashboardUrl();
   if (url === known || url.length > 300) return;
+  const signIn = await signInSettings();
+  if (signIn.url && signIn.url !== page.origin) return;
   if (known && isLocalUrl(url) && !isLocalUrl(known)) return;
   dashboard = { url, ts: Date.now() };
   await db.set(DASHBOARD_URL, url);
@@ -433,7 +441,7 @@ export function validateWebhook(input, current, scope) {
   )
     return {
       error:
-        "Cap needs stored events to tell which bots are new, and this server doesn't keep any.",
+        "Cap needs stored events to tell which signal clusters are new, and this server doesn't keep any.",
       field: "triggers",
     };
   const digest = instance ? 0 : Number(input.digest ?? current?.digest ?? 0);
@@ -443,7 +451,10 @@ export function validateWebhook(input, current, scope) {
         "Summaries need a long-running server, so on Cloudflare Workers a webhook can only send each event.",
       field: "digest",
     };
-  if (!WEBHOOK_DIGESTS.includes(digest))
+  if (
+    digest &&
+    !(Number.isInteger(digest) && digest >= 60 && digest <= 604_800)
+  )
     return { error: "Pick how often to send" };
   const min = digest ? Number(input.min ?? current?.min ?? 0) : 0;
   if (!WEBHOOK_MIN_COUNTS.includes(min))
@@ -560,7 +571,8 @@ function hit(hook, event, t) {
       event.type === "redeem" &&
       event.outcome === "pass" &&
       event.flags?.length > 0 &&
-      (!f.flags?.length || event.flags.some((x) => f.flags.includes(x)))
+      (!f.flags?.length ||
+        withSplit(event.flags).some((x) => f.flags.includes(x)))
     );
   if (t === "agent") return !!event.agent && any(f.agents, event.agent);
   if (t === "rule") return !!event.rule && any(f.rules, event.rule);
@@ -728,6 +740,18 @@ async function keyContext(siteKey) {
   return context;
 }
 
+async function sendEmails(hook, payload) {
+  const [{ sendMail }, context, url] = await Promise.all([
+    import("../mail/index.js"),
+    keyContext(payload.site_key),
+    dashboardUrl(),
+  ]);
+  const message = formatMessage(payload, { ...context, dashboard: url });
+  for (const mail of WEBHOOK_SERVICES.email.mails(hook.config, message))
+    await sendMail(mail);
+  return 200;
+}
+
 async function requestsFor(hook, payload) {
   const service = serviceOf(hook);
   if (service === "generic") {
@@ -761,12 +785,15 @@ export async function deliver(hook, payload, attempt = 0) {
   const started = Date.now();
   let status = 0;
   try {
-    const requests = await requestsFor(hook, payload);
-    for (const { url, ...init } of requests) {
-      status = await send(url, init);
-      if (status < 200 || status >= 300) break;
-    }
-  } catch {
+    if (serviceOf(hook) === "email") status = await sendEmails(hook, payload);
+    else
+      for (const { url, ...init } of await requestsFor(hook, payload)) {
+        status = await send(url, init);
+        if (status < 200 || status >= 300) break;
+      }
+  } catch (e) {
+    if (serviceOf(hook) === "email")
+      console.warn(`[cap] Couldn't send an alert by email: ${e.message}`);
     status = 0;
   }
   const ok = status >= 200 && status < 300;
@@ -780,7 +807,15 @@ export async function deliver(hook, payload, attempt = 0) {
     count: payload.count ?? undefined,
     kind: payload.type,
   }).catch(() => {});
-  return { ok, status, error: ok ? null : failureText(status) };
+  return {
+    ok,
+    status,
+    error: ok
+      ? null
+      : serviceOf(hook) === "email"
+        ? "Couldn't send the email. The reason is in Cap's log."
+        : failureText(status),
+  };
 }
 
 export async function settle(hook, payload, ok, status) {

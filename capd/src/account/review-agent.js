@@ -40,11 +40,11 @@ import {
 import { keysOf, projectSettings } from "./scope.js";
 
 export const PROVIDERS = ["claude", "claude-code", "codex", "compatible"];
-export const EVERY_HOURS = [1, 6, 24];
+export const EVERY_MAX = 720;
 export const ACTS = ["block", "challenge", "allow"];
 export const LIMIT_MAX = 200;
 export const INSTRUCTIONS_MAX = 2_000;
-export const KEEP_DAYS = [0, 7, 30, 90];
+export const KEEP_MAX = 3_650;
 
 const AGENTS = "reviewagents";
 const LOCK_SECONDS = 600;

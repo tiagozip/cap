@@ -70,9 +70,13 @@ const appliers = {
       throw new Error(
         `proxyAuth: ${next.header} is a standard header, so use one such as X-Cap-Proxy-Secret`,
       );
+    if (next.emailHeader && !validProxyHeader(next.emailHeader))
+      throw new Error(
+        `proxyAuth: ${next.emailHeader} is a standard header, so use one such as Remote-Email`,
+      );
     if (next.mode !== "off" && !secretHash) {
       console.warn(
-        "[cap] The settings file turns proxy sign-in on, but this server has no proxy secret yet, so it stays off. Generate one under Instance settings > Proxy sign-in.",
+        "[cap] The settings file turns proxy sign-in on, but this server has no proxy secret yet, so it stays off. Generate one under Instance settings > Users and sign-in.",
       );
       next.mode = "off";
     }
@@ -107,7 +111,7 @@ export function readSettingsFile(path) {
   }
   if (parsed?.cap !== "settings" || typeof parsed.settings !== "object")
     throw new Error(
-      `${path} isn't a Cap settings file. Export one from Settings > Backup to see the format.`,
+      `${path} isn't a Cap settings file. Export one from Instance settings > Updates and backup to see the format.`,
     );
   const problems = [];
   for (const [group, value] of Object.entries(parsed.settings)) {

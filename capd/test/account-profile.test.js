@@ -61,7 +61,10 @@ if (!redisAvailable) {
     return { status: res.status, json: await res.json().catch(() => null) };
   };
 
-  const { json: created } = await call("POST", "/keys", { name: "Profile" });
+  const { json: created } = await call("POST", "/keys", {
+    level: "balanced",
+    name: "Profile",
+  });
   const { siteKey } = created;
   await app.handle(
     new Request(`http://localhost/server/keys/${siteKey}/config`, {
@@ -378,7 +381,10 @@ if (!redisAvailable) {
   });
 
   describe("score explanations and timeline filters", async () => {
-    const { json: key } = await call("POST", "/keys", { name: "Explain" });
+    const { json: key } = await call("POST", "/keys", {
+      level: "balanced",
+      name: "Explain",
+    });
     const sk = key.siteKey;
     await app.handle(
       new Request(`http://localhost/server/keys/${sk}/config`, {
@@ -667,7 +673,10 @@ if (!redisAvailable) {
 
   describe("linked entity scores", () => {
     test("adds the latest scores to devices, accounts and risky lists", async () => {
-      const { json: key } = await call("POST", "/keys", { name: "Scores" });
+      const { json: key } = await call("POST", "/keys", {
+        level: "balanced",
+        name: "Scores",
+      });
       const sk = key.siteKey;
       await app.handle(
         new Request(`http://localhost/server/keys/${sk}/config`, {

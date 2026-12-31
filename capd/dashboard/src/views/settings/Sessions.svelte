@@ -1,50 +1,62 @@
 <script>
+import Avatar from "../../components/Avatar.svelte";
 import {
   Button,
   Empty,
   Icon,
   LoadError,
+  Select,
   Tag,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { ago, fullFmt, until } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
+import { me } from "../../lib/me.svelte.js";
 import { samples } from "../../lib/samples.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import { device } from "../../polish/instance-settings/device.js";
 import { unfold } from "../../polish/settings-c/motion.js";
 import Ready from "../../polish/settings-c/Ready.svelte";
-import { recall, remember } from "../../polish/settings-c/seen.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 
-let sessions = $state(recall("/settings/sessions") ?? null);
-let error = $state("");
+let {
+  instance,
+  browsers = $bindable(),
+  filter = $bindable(),
+  people,
+  reload,
+} = $props();
 
-const currentHash = (() => {
-  try {
-    return JSON.parse(localStorage.getItem("cap_auth"))?.hash || "";
-  } catch {
-    return "";
-  }
-})();
-const isCurrent = (s) => !!currentHash && currentHash.endsWith(s.token);
-
-const load = async () => {
-  const r = await api("GET", "/settings/sessions");
-  if (!Array.isArray(r)) {
-    error = r?.error || "Couldn't load sessions";
-    return;
-  }
-  error = "";
-  sessions = r.toSorted((a, b) => isCurrent(b) - isCurrent(a));
-};
-
-load();
-$effect(() => {
-  if (sessions) remember("/settings/sessions", $state.snapshot(sessions));
-});
-
-const others = $derived(sessions?.filter((s) => !isCurrent(s)) ?? []);
+const directory = $derived(
+  new Map(people.map((p) => [p.id, p.id === me.person?.id ? me.person : p])),
+);
+const choices = $derived([
+  ["", "All users"],
+  ...(filter === "unassigned" || browsers.rows?.some((s) => !s.personId)
+    ? [["unassigned", "Without a user account"]]
+    : []),
+  ...Array.from(directory.values(), (p) => [
+    p.id,
+    p.name ? `${p.name} · ${p.email}` : p.email,
+  ]),
+]);
+const owner = (s) =>
+  directory.get(s.personId)?.name ||
+  directory.get(s.personId)?.email ||
+  s.person ||
+  s.method ||
+  "Unknown user";
+const sessions = $derived(
+  browsers.rows?.filter((s) =>
+    instance
+      ? !filter || (s.personId ?? "unassigned") === filter
+      : s.personId === me.person?.id,
+  ),
+);
+const others = $derived(
+  instance ? [] : (sessions?.filter((s) => !s.current) ?? []),
+);
+const leaving = $derived(browsers.leaving);
 
 const details = (s) => {
   const parts = [];
@@ -64,16 +76,18 @@ const stamp = (s) =>
     .filter(Boolean)
     .join("\n");
 
-let leaving = $state(new Set());
 const end = async (gone) => {
   const tokens = gone.map((s) => s.token);
-  leaving = new Set([...leaving, ...tokens]);
+  browsers.leaving = new Set([...leaving, ...tokens]);
   const results = await Promise.all(
-    tokens.map((session) => api("POST", "/logout", { session })),
+    tokens.map((session) =>
+      api("POST", "/logout", { session, own: !instance }),
+    ),
   );
   const ended = new Set(tokens.filter((_, i) => results[i]?.success));
-  leaving = new Set([...leaving].filter((t) => !tokens.includes(t)));
-  sessions = sessions.filter((s) => !ended.has(s.token));
+  browsers.leaving = new Set([...leaving].filter((t) => !tokens.includes(t)));
+  browsers.rows = browsers.rows.filter((s) => !ended.has(s.token));
+  reload();
   return {
     failed: gone.length - ended.size,
     reason: results.find((r) => !r?.success)?.error,
@@ -81,15 +95,17 @@ const end = async (gone) => {
 };
 
 const revokeOthers = async () => {
-  const count = others.length;
+  if (instance) return;
+  const gone = others;
+  const count = gone.length;
   const ok = await confirm({
     title: `Sign out ${count} other browsers?`,
-    message: "They need the admin key to sign in again.",
+    message:
+      "Only your other browsers will be signed out. This browser stays signed in.",
     confirmText: "Sign out browsers",
     danger: true,
   });
-  if (!ok || !others.length || leaving.size) return;
-  const gone = others;
+  if (!ok || !count || leaving.size) return;
   const { failed, reason } = await end(gone);
   if (!failed) toast(`Signed out ${gone.length} other browsers`);
   else if (failed === gone.length)
@@ -102,57 +118,83 @@ const revokeOthers = async () => {
 };
 
 const revoke = async (s) => {
-  if (leaving.has(s.token)) return;
+  if (s.current || leaving.has(s.token)) return;
+  if (
+    instance &&
+    !(await confirm({
+      title: `Sign out ${owner(s)}?`,
+      message: `Only this session on ${device(s)?.name ?? "an unknown browser"} will end.`,
+      confirmText: "Sign out",
+      danger: true,
+    }))
+  )
+    return;
   const { failed, reason } = await end([s]);
   if (failed) toast(reason || "Couldn't sign out that browser", "error");
   else toast("Browser signed out");
 };
 </script>
 
-<Ready data={sessions} sample={samples.sessions} {error} empty={sessions?.length === 0}>
+{#if instance}
+  <div class="flex items-center justify-between gap-3 py-3">
+    <Select aria-label="Filter sessions by user" size="sm" options={choices} bind:value={filter} />
+    <Button size="sm" variant="ghost" icon aria-label="Refresh sessions" onclick={reload}><Icon name="refresh" size={16} /></Button>
+  </div>
+{/if}
+<Ready data={sessions} sample={samples.sessions} error={browsers.error} empty={sessions?.length === 0}>
   {#snippet errorMessage()}
-    <LoadError message={error} onretry={load} />
+    <LoadError message={browsers.error} onretry={reload} />
   {/snippet}
   {#snippet emptyMessage()}
-    <Empty art="devices" title="No one is signed in" />
+    <Empty art="devices" title="No active sessions" />
   {/snippet}
   {#snippet children(rows)}
-    <ul class="@container flex flex-col divide-y divide-border" aria-label="Signed-in browsers">
+    <ul class="@container flex flex-col divide-y divide-border" aria-label={instance ? "Active sessions" : "Signed-in browsers"}>
       {#each rows as s (s.token)}
-        {@const current = isCurrent(s)}
+        {@const current = s.current}
+        {@const user = directory.get(s.personId)}
         {@const d = device(s)}
         {@const flag = flagUrl(s.country)}
-        <li class="grid" transition:unfold><div class="min-h-0 min-w-0"><div class="flex min-h-13 items-center gap-3 py-2.5">
-          <span class="flex shrink-0 text-muted-foreground" aria-hidden="true">
+        <li class="grid" transition:unfold><div class="min-h-0 min-w-0"><div class="flex min-h-14 items-center gap-3 py-3">
+          {#if instance && user}
+            <Avatar person={user} />
+          {:else}
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60 text-muted-foreground" aria-hidden="true">
             {#if d?.phone}
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>
             {:else}
               <Icon name="monitor" size={16} />
             {/if}
           </span>
-          <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-0.5 @2xl:flex-row @2xl:items-baseline">
-            <p class="flex min-w-0 items-center gap-2 text-sm font-medium @2xl:min-w-60">
-              {#if d}
-                <span class="truncate">{d.name}</span>
-              {:else}
-                <code class="truncate font-mono text-sm">{s.token}</code>
-              {/if}
-              {#if current}<Tag tone="brand">This browser</Tag>{/if}
-            </p>
-            <p class="min-w-0 text-sm text-muted-foreground tabular-nums" title={stamp(s)}>
-              {#if s.country}
-                <span class="whitespace-nowrap">{#if flag}<img src={flag} alt="" width="16" height="12" class="me-1.5 inline-block h-3 w-4 rounded-[2px] object-cover align-[-1px]" />{/if}{countryName(s.country.toUpperCase())},</span>
-              {/if}
-              {details(s)}
-            </p>
+          {/if}
+          <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-1 @2xl:flex-row @2xl:items-center">
+            {#if instance}
+              <div class="min-w-0 @2xl:w-60">
+                <p class="truncate text-sm font-medium">{owner(s)}</p>
+                {#if user?.name}<p class="truncate text-xs text-muted-foreground" title={user.email}>{user.email}</p>{/if}
+              </div>
+            {/if}
+            <div class="min-w-0 flex-1">
+              <p class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+                <span class="truncate">{d?.name ?? "Unknown browser"}</span>
+                {#if s.method && (!instance || s.personId)}<span class="truncate text-xs font-normal text-muted-foreground">{s.method}</span>{/if}
+                {#if current}<Tag tone="brand">This browser</Tag>{/if}
+              </p>
+              <p class="text-xs text-muted-foreground tabular-nums" title={stamp(s)}>
+                {#if s.country}
+                  <span class="whitespace-nowrap">{#if flag}<img src={flag} alt="" width="16" height="12" class="me-1.5 inline-block h-3 w-4 rounded-[2px] object-cover align-[-1px]" />{/if}{countryName(s.country.toUpperCase())},</span>
+                {/if}
+                {details(s)}
+              </p>
+            </div>
           </div>
           {#if !current}
             <Button
               variant="ghost"
               size="sm"
               class="-me-2.5 shrink-0 text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
-              aria-label="Sign out {d?.name ?? 'session'} {s.token}"
-              loading={leaving.has(s.token)}
+              aria-label="Sign out {owner(s)} on {d?.name ?? 'unknown browser'}"
+              progress="Signing out" loading={leaving.has(s.token)}
               onclick={() => revoke(s)}
             >
               Sign out
@@ -162,8 +204,8 @@ const revoke = async (s) => {
       {/each}
     </ul>
     <Unfold open={others.length > 1}>
-      <div class="flex justify-end py-2.5">
-        <Button size="sm" loading={leaving.size > 1} onclick={revokeOthers}>Sign out other browsers</Button>
+      <div class="flex justify-end py-3">
+        <Button size="sm" progress="Signing out" loading={leaving.size > 1} onclick={revokeOthers}>Sign out other browsers</Button>
       </div>
     </Unfold>
   {/snippet}

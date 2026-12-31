@@ -48,12 +48,12 @@
   }
 
   @media (hover: hover) {
-    select.field-control:hover,
-    button.field-control:hover {
+    select.field-control:enabled:hover,
+    button.field-control:enabled:hover {
       background-color: var(--nav-hover);
     }
 
-    .dark :is(select, button).field-control:hover {
+    .dark :is(select, button).field-control:enabled:hover {
       background-color: color-mix(in oklab, var(--input) 60%, transparent);
     }
   }

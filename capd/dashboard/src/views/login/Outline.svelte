@@ -4,7 +4,7 @@ import Cap from "./Cap.svelte";
 
 let { across = null, sewn = 0, mood = null, parade = false } = $props();
 
-const ROUND = 18;
+const ROUND = 34;
 const GAP = 12;
 
 let box = $state();

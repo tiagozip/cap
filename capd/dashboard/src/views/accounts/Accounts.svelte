@@ -9,7 +9,7 @@ import {
 import Icon from "../../components/Icon.svelte";
 import { CopyButton, SlidingTabs } from "../../components/ui/index.js";
 import { onNewer } from "../../lib/ahead.js";
-import { api, qs } from "../../lib/api.js";
+import { api, qs, rangeEntries } from "../../lib/api.js";
 import { reasonLabel, ruleLabel } from "../../lib/catalog.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { app, filterQuery, pageHref, toQuery } from "../../lib/state.svelte.js";
@@ -30,7 +30,7 @@ import {
   RANGES,
   userName,
 } from "./profile.js";
-import { rangeIn, setAccountRange } from "./range.svelte.js";
+import { rangeIn, rangeLong, setAccountRange } from "./range.svelte.js";
 import { recordedOnly } from "./situation.js";
 import Threats from "./Threats.svelte";
 import TopRisk from "./TopRisk.svelte";
@@ -225,7 +225,7 @@ $effect(() => {
   if (!observing) return;
   recordedOnly(siteKey, asked).then((r) => {
     if (asked !== range) return;
-    recorded = r && { ...r, long: RANGES.find((x) => x.id === asked)?.long };
+    recorded = r && { ...r, long: rangeLong(asked) };
   });
 });
 $effect(() => {
@@ -238,8 +238,8 @@ $effect(() => {
   );
 });
 
-const rangeInfo = $derived(RANGES.find((r) => r.id === insightRange));
-const riskLong = $derived(RANGES.find((r) => r.id === riskRange)?.long);
+const long = $derived(rangeLong(insightRange));
+const riskLong = $derived(rangeLong(riskRange));
 const noun = $derived(event === "login" ? "logins" : "signups");
 const insight = $derived(insights[event] ?? null);
 const attempt = $derived([
@@ -333,7 +333,7 @@ const lists = $derived([
     rows: both.signals?.map((s) => ({ value: s.v, n: s.n })),
     name: (r) => signalName(r.value),
     countLabel: "Attempts",
-    empty: `No signals fired on login or signup attempts in ${rangeInfo.long}.`,
+    empty: `No signals fired on login or signup attempts in ${long}.`,
   },
   {
     id: "rules",
@@ -349,7 +349,7 @@ const lists = $derived([
     risk: true,
     riskLabel: "Blocked",
     countLabel: "Attempts",
-    empty: `No rule matched a login or signup attempt in ${rangeInfo.long}.`,
+    empty: `No rule matched a login or signup attempt in ${long}.`,
   },
   {
     id: "reasons",
@@ -359,7 +359,7 @@ const lists = $derived([
     rows: both.reasons?.map((r) => ({ value: r.v, n: r.n })),
     name: (r) => (r.value ? reasonLabel(r.value) : "No reason given"),
     countLabel: "Failed",
-    empty: `No account events failed in ${rangeInfo.long}.`,
+    empty: `No account events failed in ${long}.`,
   },
   {
     id: "methods",
@@ -413,7 +413,7 @@ const listHref = ({ value, reported }) => {
   };
   const query = toQuery([
     ["tree", JSON.stringify(tree)],
-    ["range", insightRange],
+    ...rangeEntries(insightRange),
   ]);
   return pageHref(`/keys/${siteKey}/events?${eventsQuery(query)}`);
 };
@@ -467,7 +467,7 @@ const listHref = ({ value, reported }) => {
 
 <PageHeader title="Insights">
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />
+    <RangePicker value={range} ranges={RANGES} dates onchange={(r) => (range = r)} />
   {/snippet}
 </PageHeader>
 
@@ -493,7 +493,7 @@ const listHref = ({ value, reported }) => {
       </p>
     {/if}
 
-    <Threats login={insights.login} signup={insights.signup} {risk} error={Object.values(insightErrors)[0] ?? overviewError} onretry={retry} {siteKey} range={insightRange} rangeLong={rangeInfo.long} {eventsHref}>
+    <Threats login={insights.login} signup={insights.signup} {risk} error={Object.values(insightErrors)[0] ?? overviewError} onretry={retry} {siteKey} range={insightRange} rangeLong={long} {eventsHref}>
       <div class="flex h-full min-w-0 flex-col gap-5">
         <div class="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
           {#if insight}
@@ -514,7 +514,7 @@ const listHref = ({ value, reported }) => {
           {:else}
                 {#if !chart.series.some((s) => s.attempts)}
                   <div class="flex h-50 flex-col items-center justify-center gap-1 text-center text-sm text-muted-foreground">
-                    <p>No {noun} in {rangeInfo.long}.</p>
+                    <p>No {noun} in {long}.</p>
                     {#if event === "signup"}<p class="max-w-sm text-pretty">Signups show up once your server reports signups with the account.</p>{/if}
                   </div>
                 {:else}

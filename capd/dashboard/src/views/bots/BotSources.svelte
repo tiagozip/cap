@@ -9,19 +9,7 @@ export const refresh = () => live?.reset();
 <script>
 import { onDestroy, tick, untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
-import {
-  Button,
-  Checkbox,
-  Empty,
-  Icon,
-  Menu,
-  MenuItem,
-  MenuLabel,
-  More,
-  Segmented,
-  Tag,
-  toast,
-} from "../../components/cap/index.js";
+import { Button, Checkbox, DurationItems, Empty, Icon, Menu, MenuLabel, More, Segmented, Tag, toast } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { keyHref } from "../../lib/state.svelte.js";
@@ -347,12 +335,10 @@ const href = (r) =>
         <Button size="sm" variant="ghost" disabled={busy} onclick={clear}>Clear</Button>
         <Menu align="end" side="top" width="w-40">
           {#snippet trigger(props)}
-            <Button {...props} size="sm" variant="danger" class="pe-2" aria-busy={busy} disabled={busy}>Block<Icon name="down" size={14} /></Button>
+            <Button {...props} size="sm" needs="rules" variant="danger" class="pe-2" aria-busy={busy} disabled={busy}>Block<Icon name="down" size={14} /></Button>
           {/snippet}
           <MenuLabel>Block for</MenuLabel>
-          {#each DURATIONS as [id, text] (id)}
-            <MenuItem onselect={() => block(id)}>{text}</MenuItem>
-          {/each}
+          <DurationItems options={DURATIONS} title="Block for" verb="Block" danger onpick={block} />
         </Menu>
       </span>
     </div>

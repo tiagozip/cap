@@ -654,6 +654,46 @@ const api = {
 export const db = api;
 export const hgetall = hgetallObject;
 
+export async function changeEmail(id, previous, next, oldKey, newKey) {
+  const person = `person:${id}`;
+  const claimed = `EXISTS (SELECT 1 FROM kv WHERE k = ?2 AND f = 'moving' AND v = ?3)
+    AND EXISTS (SELECT 1 FROM kv WHERE k = ?1 AND f = 'email' AND v = ?4)`;
+  const [changed] = await batch([
+    stmt(
+      `UPDATE kv SET k = ?2, f = 'moving' WHERE k = ?5 AND f = '' AND v = ?3
+      AND EXISTS (SELECT 1 FROM kv WHERE k = ?1 AND f = 'email' AND v = ?4)
+      AND NOT EXISTS (SELECT 1 FROM kv WHERE k = ?2 AND f = '')`,
+      person,
+      newKey,
+      id,
+      previous,
+      oldKey,
+    ),
+    stmt(
+      `INSERT INTO kv (k, f, t, v) SELECT ?1, 'gen', 'h', '1' WHERE ${claimed}
+      ON CONFLICT (k, f) DO UPDATE SET v = CAST(kv.v + 1 AS TEXT)`,
+      person,
+      newKey,
+      id,
+      previous,
+    ),
+    stmt(
+      `UPDATE kv SET v = ?5 WHERE k = ?1 AND f = 'email' AND ${claimed}`,
+      person,
+      newKey,
+      id,
+      previous,
+      next,
+    ),
+    stmt(
+      "UPDATE kv SET f = '' WHERE k = ? AND f = 'moving' AND v = ?",
+      newKey,
+      id,
+    ),
+  ]);
+  return changed.meta.changes === 1;
+}
+
 export async function swapValues(changes) {
   const now = Date.now();
   const at = (i) => `?${i + 2}`;

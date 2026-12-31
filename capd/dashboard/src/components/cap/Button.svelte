@@ -1,5 +1,8 @@
 <script>
+import { lockState } from "../../lib/locked.js";
+import { edits } from "../../lib/me.svelte.js";
 import { buttonVariants } from "../ui/button/variants.js";
+import Progress from "./Progress.svelte";
 
 let {
   variant = "secondary",
@@ -10,11 +13,16 @@ let {
   class: className = "",
   ref = $bindable(null),
   loading,
+  complete,
+  progress,
+  needs,
+  view = false,
   onclick,
   children,
   ...rest
 } = $props();
 
+const locked = lockState();
 const VARIANTS = {
   primary: "default",
   secondary: "outline",
@@ -38,8 +46,17 @@ const classes = $derived(
 );
 </script>
 
-{#if href}
+{#if needs && !edits(needs)}{:else if href}
   <a bind:this={ref} data-button {href} class={classes} {onclick} {...rest}>{@render children?.()}</a>
 {:else}
-  <button bind:this={ref} data-button {type} class={classes} aria-busy={loading || undefined} onclick={loading ? (e) => e.preventDefault() : onclick} {...rest}>{@render children?.()}</button>
+  <button bind:this={ref} data-button {type} class={classes} aria-busy={loading || undefined} onclick={loading ? (e) => e.preventDefault() : onclick} {...rest} disabled={rest.disabled || (!view && locked())}>
+    {#if progress}
+      <span class="inline-flex items-center gap-1.5" class:opacity-0={loading || complete} aria-hidden={loading || complete || undefined}>{@render children?.()}</span>
+      {#if loading || complete}
+        <span class="absolute inset-0 flex items-center justify-center" role="status"><Progress {complete} /><span class="sr-only">{complete ? "Signed in" : progress}</span></span>
+      {/if}
+    {:else}
+      {@render children?.()}
+    {/if}
+  </button>
 {/if}

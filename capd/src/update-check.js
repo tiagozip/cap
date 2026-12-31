@@ -23,10 +23,13 @@ const NOTICES = "usage:notices";
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,32})?$/;
 const GITHUB = "https://github.com/";
 const DAY = 86_400_000;
-export const INTERVALS = { daily: 1, "4d": 4, weekly: 7, monthly: 30 };
+const INTERVALS = { daily: 1, weekly: 7, monthly: 30 };
+export const CUSTOM_INTERVAL = /^([1-9]|[12]\d|30)d$/;
+const daysOf = (interval) =>
+  INTERVALS[interval] ??
+  (CUSTOM_INTERVAL.test(interval) ? Number.parseInt(interval, 10) : null);
 const LABELS = {
   daily: "once a day",
-  "4d": "every 4 days",
   weekly: "once a week",
   monthly: "once a month",
 };
@@ -101,7 +104,7 @@ async function load() {
     lastSent: saved.lastSent ?? 0,
     sentVersion: saved.sentVersion ?? null,
     failure: saved.failure ?? null,
-    interval: INTERVALS[saved.interval] ? saved.interval : "daily",
+    interval: daysOf(saved.interval) ? saved.interval : "daily",
   };
 }
 
@@ -193,7 +196,7 @@ export async function updateCheckStatus({ impact = false } = {}) {
     errorReportsLockedByEnv: errorReportsEnvDisabled(),
     interval,
     lastSent: lastSent || null,
-    nextCheck: lastSent ? lastSent + INTERVALS[interval] * DAY : null,
+    nextCheck: lastSent ? lastSent + daysOf(interval) * DAY : null,
     report: await usageReport(),
     ...(impact && { impact: await reliance() }),
   };
@@ -216,7 +219,7 @@ export async function setUpdateCheck(
     ...(enabled && !stop && { off: null }),
     ...(sidebar !== undefined && { sidebar }),
     ...(errorReports !== undefined && { errorReports }),
-    ...(INTERVALS[interval] && { interval }),
+    ...(daysOf(interval) && { interval }),
   });
   forgetErrorSettings();
   if (stop) await db.send("DEL", [NOTICES, LOCK]).catch(() => {});
@@ -284,7 +287,7 @@ export async function updateNotices() {
     off: stopped,
     sidebar,
     interval,
-    nextCheck: !off && lastSent ? lastSent + INTERVALS[interval] * DAY : null,
+    nextCheck: !off && lastSent ? lastSent + daysOf(interval) * DAY : null,
     version: pkg.version,
     checkedAt: saved?.checkedAt ?? null,
     failure: off ? null : failure,
@@ -302,7 +305,7 @@ export async function sendUpdateCheck({ force = false } = {}) {
   const due =
     force ||
     sentVersion !== pkg.version ||
-    Date.now() - lastSent >= INTERVALS[interval] * DAY - 3_600_000;
+    Date.now() - lastSent >= daysOf(interval) * DAY - 3_600_000;
   if (!enabled || !due) return false;
   const locked = await db.send("SET", [LOCK, "1", "NX", "EX", "3600"]);
   if (!locked) return false;
@@ -376,7 +379,7 @@ export function startUpdateCheck() {
     .then(({ enabled, interval }) => {
       if (!enabled) return;
       console.log(
-        `🧢 Checking trycap.dev ${LABELS[interval]} for capd updates and security notices. The check includes anonymous usage numbers. See what's sent or turn it off: ${UPDATE_CHECK_DOCS}`,
+        `🧢 Checking trycap.dev ${LABELS[interval] ?? `every ${daysOf(interval)} days`} for capd updates and security notices. The check includes anonymous usage numbers. See what's sent or turn it off: ${UPDATE_CHECK_DOCS}`,
       );
     })
     .catch(() => {});

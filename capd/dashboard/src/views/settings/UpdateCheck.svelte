@@ -10,10 +10,11 @@ import {
   Tag,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { durationText, unitsFrom, windowSeconds } from "../../lib/duration.js";
 import { ago, dateFmt } from "../../lib/format.js";
 import { highlight } from "../../lib/highlight.js";
 import { app, navigate } from "../../lib/state.svelte.js";
-import { toast } from "../../lib/ui.svelte.js";
+import { askDuration, toast } from "../../lib/ui.svelte.js";
 import Health from "../../polish/settings-c/Health.svelte";
 import { lastMonth, reliance } from "../../polish/settings-c/impact.js";
 import SlideOff from "../../polish/settings-c/SlideOff.svelte";
@@ -83,8 +84,16 @@ $effect(() => {
 const report = $derived(status ? JSON.stringify(status.report, null, 2) : "");
 const advisories = $derived(notices?.advisories ?? []);
 const cadence = $derived(
-  INTERVALS.find(([v]) => v === status?.interval)?.[2] ?? "daily",
+  INTERVALS.find(([v]) => v === status?.interval)?.[2] ??
+    `every ${durationText(windowSeconds(status?.interval ?? "1d"))}`,
 );
+const intervals = $derived([
+  ...INTERVALS.map(([v, l]) => [v, l]),
+  ...(INTERVALS.some(([v]) => v === interval)
+    ? []
+    : [[interval, `Every ${durationText(windowSeconds(interval))}`]]),
+  ["custom", "Custom..."],
+]);
 const health = $derived(
   !status?.enabled
     ? status?.pausedUntil
@@ -164,8 +173,23 @@ const loadImpact = async () => {
   if (r?.impact) impact = r.impact;
 };
 
-const pick = () => {
+const pick = async () => {
   if (choice === "paused") return;
+  if (choice === "custom") {
+    const seconds = await askDuration({
+      title: "Check for updates every",
+      verb: "Save",
+      units: unitsFrom(86_400),
+      max: 2_592_000,
+      value: 172_800,
+    });
+    if (!seconds) {
+      choice = chosen();
+      return;
+    }
+    const days = seconds / 86_400;
+    choice = { 1: "daily", 7: "weekly", 30: "monthly" }[days] ?? `${days}d`;
+  }
   if (choice === "never") {
     sure = false;
     stopped = false;
@@ -218,7 +242,7 @@ const turnOff = () => {
 </script>
 
 {#if status}
-  <dt class="font-medium">Updates</dt>
+  <dt class="font-medium">Update checks</dt>
   <dd class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
     <Health tone={health[0]}>{health[1]}</Health>
     <Button size="sm" onclick={() => (open = true)}>Manage</Button>
@@ -280,7 +304,7 @@ const turnOff = () => {
               id="usage-interval"
               size="sm"
               class="w-36"
-              options={[...INTERVALS.map(([v, l]) => [v, l]), ...(status.pausedUntil ? [["paused", "Paused"]] : []), ["never", "Never"]]}
+              options={[...intervals, ...(status.pausedUntil ? [["paused", "Paused"]] : []), ["never", "Never"]]}
               bind:value={choice}
               disabled={status.lockedByEnv}
               onchange={pick}
@@ -358,12 +382,12 @@ const turnOff = () => {
     {/snippet}
   </Dialog>
 {:else if statusError}
-  <dt class="font-medium">Updates</dt>
+  <dt class="font-medium">Update checks</dt>
   <dd class="flex flex-wrap items-center justify-end gap-3">
     <span class="text-sm text-destructive" role="alert">{statusError}</span>
     <Button size="sm" onclick={() => { statusError = ""; loadStatus(); }}>Try again</Button>
   </dd>
 {:else}
-  <dt class="font-medium">Updates</dt>
+  <dt class="font-medium">Update checks</dt>
   <dd class="h-8" aria-busy="true"></dd>
 {/if}

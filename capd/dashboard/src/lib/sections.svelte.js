@@ -14,17 +14,19 @@ export function trackSections({
   asked = queried,
   routed = linked,
   pathOf = (id) => `${path()}?section=${id}`,
+  targetOf = (id) => document.getElementById(`${prefix}${id}`),
 }) {
   let current = $state(untrack(asked));
   let jumping = 0;
+  let settled = false;
 
   const show = (id) => {
     current = id;
     swap(pathOf(id));
-    const el = document.getElementById(`${prefix}${id}`);
+    const el = targetOf(id);
     if (!el) return;
-    jumping = Date.now();
-    showSection(el, top && id === ids()[0]);
+    jumping = settled ? Number.POSITIVE_INFINITY : Date.now();
+    showSection(el, top && id === ids()[0], settled);
   };
 
   $effect.pre(() => {
@@ -36,6 +38,19 @@ export function trackSections({
     const next = routed();
     if (next && !first) untrack(() => show(next));
     first = false;
+  });
+
+  $effect(() => {
+    const settle = () => {
+      settled = true;
+    };
+    const inputs = ["pointerdown", "keydown"];
+    for (const name of inputs)
+      addEventListener(name, settle, { capture: true, once: true });
+    return () => {
+      for (const name of inputs)
+        removeEventListener(name, settle, { capture: true });
+    };
   });
 
   $effect(() => {
@@ -90,14 +105,28 @@ export function trackSections({
       current = passed.at(-1) ?? ids()[0];
     };
     const scroll = () => {
+      if (jumping > Date.now()) return;
       if (Date.now() - jumping < 150) jumping = Date.now();
       else frame ||= requestAnimationFrame(read);
     };
+    const arrive = () => {
+      if (jumping > Date.now()) jumping = Date.now();
+    };
+    const steer = () => {
+      jumping = 0;
+    };
+    const inputs = ["wheel", "touchmove", "keydown", "pointerdown"];
+    for (const name of inputs)
+      addEventListener(name, steer, { passive: true, capture: true });
+    main.addEventListener("scrollend", arrive);
     main.addEventListener("scroll", scroll, { passive: true });
     if (known.length) frame = requestAnimationFrame(read);
     return () => {
       cancelAnimationFrame(frame);
       main.removeEventListener("scroll", scroll);
+      main.removeEventListener("scrollend", arrive);
+      for (const name of inputs)
+        removeEventListener(name, steer, { capture: true });
     };
   });
 

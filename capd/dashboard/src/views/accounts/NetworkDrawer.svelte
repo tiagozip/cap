@@ -187,7 +187,7 @@ const outcomeText = (a) =>
       {/if}
 
       <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-        <Button onclick={() => (listing = true)} disabled={!target}>Add network to a list</Button>
+        <Button needs="rules" onclick={() => (listing = true)} disabled={!target}>Add network to a list</Button>
         <Button onclick={() => events()} disabled={!target}>Open in Events</Button>
       </div>
     </div>

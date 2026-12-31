@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { RedisClient } from "bun";
-import { Elysia } from "elysia";
 
 const REDIS_URL =
   process.env.REDIS_URL || process.env.VALKEY_URL || "redis://127.0.0.1:6379";
@@ -25,34 +24,15 @@ if (!redisAvailable) {
   process.env.DATA_DIR = `${tmpdir()}/cap-mcp-${process.pid}`;
 
   await (await import("../src/events/index.js")).initEvents();
-  const { auth } = await import("../src/auth.js");
-  const { server } = await import("../src/server.js");
-  const { policyRoutes } = await import("../src/policy-routes.js");
-  const { exportRoutes, insightRoutes } = await import(
-    "../src/insight-routes.js"
+  const { createApp } = await import("../src/app.js");
+  const { llmsTxt, buildOperations, CATALOG, EXCLUDED } = await import(
+    "../src/mcp.js"
   );
-  const { mcpServer, llmsTxt, buildOperations, CATALOG, EXCLUDED } =
-    await import("../src/mcp.js");
   const { integrationPrompt } = await import(
     "../src/account/integration-prompt.js"
   );
-  const { oauthServer } = await import("../src/oauth.js");
   const { db } = await import("../src/db.js");
-
-  const app = new Elysia()
-    .use(auth)
-    .use(oauthServer)
-    .use(mcpServer(() => app))
-    .use(server)
-    .use(policyRoutes)
-    .use(exportRoutes)
-    .use(insightRoutes)
-    .use((await import("../src/blocking-routes.js")).blockRoutes)
-    .use((await import("../src/review-agent-routes.js")).reviewAgentRoutes)
-    .use((await import("../src/feed-routes.js")).feedRoutes)
-    .use((await import("../src/cluster-routes.js")).clusterRoutes)
-    .use((await import("../src/connector-routes.js")).connectorRoutes)
-    .use((await import("../src/panel-routes.js")).panelRoutes);
+  const app = createApp({}, { docs: false });
 
   const call = async (
     method,
@@ -93,10 +73,16 @@ if (!redisAvailable) {
     }),
   )}`;
   const keyA = (
-    await call("POST", "/server/keys", { body: { name: "A" }, auth: admin })
+    await call("POST", "/server/keys", {
+      body: { level: "balanced", name: "A" },
+      auth: admin,
+    })
   ).json.siteKey;
   const keyB = (
-    await call("POST", "/server/keys", { body: { name: "B" }, auth: admin })
+    await call("POST", "/server/keys", {
+      body: { level: "balanced", name: "B" },
+      auth: admin,
+    })
   ).json.siteKey;
   for (const sk of [keyA, keyB])
     await call("PUT", `/server/keys/${sk}/config`, {
@@ -144,6 +130,9 @@ if (!redisAvailable) {
       });
       expect(r.json.result.protocolVersion).toBe("2025-03-26");
       expect(r.json.result.serverInfo.name).toBe("capd");
+      expect(r.json.result._meta["trycap.dev/connectionId"]).toBe(
+        `api:${full.split("_")[0]}`,
+      );
       expect(r.json.result.capabilities.tools).toBeDefined();
     });
 
@@ -170,10 +159,17 @@ if (!redisAvailable) {
     test("every API route is a tool or deliberately left out", () => {
       const missing = app.routes
         .filter((r) => r.path.startsWith("/server/"))
-        .filter((r) => !r.path.startsWith("/server/oauth/"))
         .map((r) => `${r.method} ${r.path}`)
         .filter((k) => !CATALOG[k] && !EXCLUDED.has(k));
       expect(missing).toEqual([]);
+      expect(Object.keys(CATALOG).filter((key) => EXCLUDED.has(key))).toEqual(
+        [],
+      );
+      expect(
+        buildOperations(app)
+          .map((o) => o.key)
+          .sort(),
+      ).toEqual(Object.keys(CATALOG).sort());
       const names = Object.values(CATALOG).map(([n]) => n);
       expect(new Set(names).size).toBe(names.length);
     });
@@ -182,6 +178,21 @@ if (!redisAvailable) {
       const r = await call("GET", "/server/api-docs", { auth: admin });
       expect(r.status).toBe(200);
       expect(r.text).toContain("# capd API");
+      const documented = Array.from(
+        r.text.matchAll(/MCP operation: `([a-z_0-9]+)`/g),
+        (match) => match[1],
+      );
+      const agentDocs = llmsTxt(
+        buildOperations(app),
+        "https://cap.example.com",
+      );
+      expect(
+        Array.from(
+          agentDocs.matchAll(/^- `[A-Z]+ \/server\/[^`]+` ([a-z_0-9]+):/gm),
+          (match) => match[1],
+        ).sort(),
+      ).toEqual(documented.sort());
+      expect(documented).not.toContain("block_ip");
       expect(r.text).toContain("### POST /keys/:siteKey/webhooks");
       expect(r.text).toContain("`triggers`");
       expect(r.text).toContain("MCP operation: `create_webhook`");
@@ -200,6 +211,164 @@ if (!redisAvailable) {
       for (const t of tools) expect(t.description.length).toBeGreaterThan(40);
     });
 
+    test("dashboard administration requires explicit instance access", async () => {
+      const previous = process.env.MCP_ADMIN_IDS;
+      const run = (token, name, args = {}, confirm = true) =>
+        tool(token, "run_operation", { name, arguments: args, confirm });
+      try {
+        expect((await run(full, "list_dashboard_users")).isError).toBe(true);
+        process.env.MCP_ADMIN_IDS = [full, scoped, readonly]
+          .map((token) => `api:${token.split("_")[0]}`)
+          .join(",");
+        expect((await run(scoped, "list_dashboard_users")).isError).toBe(true);
+        expect((await run(readonly, "list_dashboard_users")).isError).toBe(
+          false,
+        );
+        expect(
+          (await run(readonly, "update_sign_in", { password: true })).isError,
+        ).toBe(true);
+        expect(
+          (await run(full, "update_sign_in", { password: true }, false))
+            .isError,
+        ).toBe(true);
+        expect(
+          (
+            await run(full, "update_sign_in", {
+              url: "https://cap.example.com",
+              password: true,
+            })
+          ).data?.success,
+        ).toBe(true);
+        expect(
+          (await run(full, "update_sign_in", { adminKey: "off" })).isError,
+        ).toBe(true);
+        const other = await call("POST", "/auth/login", {
+          body: { admin_key: process.env.ADMIN_KEY },
+        });
+        const token = other.json.hashed_token.slice(-14);
+        expect(
+          (await run(full, "list_sessions")).data.some(
+            (s) => s.token === token,
+          ),
+        ).toBe(true);
+        expect(
+          (await run(full, "revoke_session", { session: token })).data.success,
+        ).toBe(true);
+        expect(
+          (await run(full, "list_sessions")).data.some(
+            (s) => s.token === token,
+          ),
+        ).toBe(false);
+        const invited = await run(full, "invite_dashboard_user", {
+          email: "mcp-test@example.com",
+          access: { projects: { [keyA]: { role: "viewer" } } },
+        });
+        expect(invited.data?.link).toStartWith("https://cap.example.com/");
+        const id = invited.data.id;
+        expect(
+          (
+            await run(full, "set_project_role", {
+              id,
+              pid: keyA,
+              grant: { role: "editor" },
+            })
+          ).data?.success,
+        ).toBe(true);
+        expect(
+          (await run(full, "list_dashboard_users")).data.people.find(
+            (p) => p.id === id,
+          ).access.projects[keyA].role,
+        ).toBe("editor");
+        expect(
+          (await run(full, "set_project_role", { id, pid: keyA, grant: null }))
+            .data?.removed,
+        ).toBe(true);
+        expect((await run(full, "list_connected_apps")).isError).toBe(false);
+        expect(
+          (await call("GET", "/server/me", { auth: `Bot ${full}` })).status,
+        ).toBe(403);
+        const found = await tool(full, "search_operations");
+        const names = found.data.areas
+          .flatMap((a) => a.operations.map((o) => o.name))
+          .sort();
+        const docs = await call("GET", "/server/docs", { auth: admin });
+        expect(names).toEqual(
+          Array.from(
+            docs.text.matchAll(/MCP operation: `([a-z_0-9]+)`/g),
+            (m) => m[1],
+          ).sort(),
+        );
+        await run(full, "update_sign_in", { password: false });
+      } finally {
+        if (previous === undefined) delete process.env.MCP_ADMIN_IDS;
+        else process.env.MCP_ADMIN_IDS = previous;
+      }
+    });
+
+    test("SQL requires separate grants, an unrestricted connection and confirmation for writes", async () => {
+      const saved = {};
+      const requests = [];
+      const sink = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(req) {
+          requests.push({
+            sql: await req.text(),
+            user: req.headers.get("X-ClickHouse-User"),
+            readonly: new URL(req.url).searchParams.get("readonly"),
+          });
+          return new Response("ok");
+        },
+      });
+      const names = async (token) =>
+        (await rpc(token, "tools/list")).json.result.tools.map((t) => t.name);
+      try {
+        for (const mode of ["READ", "WRITE"]) {
+          const key = `MCP_CLICKHOUSE_${mode}`;
+          for (const k of [`${key}_URL`, `${key}_IDS`])
+            saved[k] = process.env[k];
+          process.env[`${key}_URL`] =
+            `http://${mode}:fixture@127.0.0.1:${sink.port}/cap`;
+          process.env[`${key}_IDS`] = [full, scoped, readonly]
+            .map((token) => `api:${token.split("_")[0]}`)
+            .join(",");
+        }
+        expect(await names(scoped)).not.toContain("clickhouse_read");
+        expect(await names(readonly)).toContain("clickhouse_read");
+        expect(await names(readonly)).not.toContain("clickhouse_write");
+        expect(await names(full)).toContain("clickhouse_write");
+        const sql = "SELECT 1";
+        for (const token of [scoped, readonly]) {
+          const r = await rpc(token, "tools/call", {
+            name: "clickhouse_write",
+            arguments: { sql, confirm: true },
+          });
+          expect(r.json.error.code).toBe(-32602);
+        }
+        expect(
+          (await tool(full, "clickhouse_write", { sql, confirm: false }))
+            .isError,
+        ).toBe(true);
+        expect(requests).toHaveLength(0);
+        expect(
+          (await tool(readonly, "clickhouse_read", { sql })).data?.result,
+        ).toBe("ok");
+        expect(
+          (await tool(full, "clickhouse_write", { sql, confirm: true })).data
+            ?.result,
+        ).toBe("ok");
+        expect(requests).toEqual([
+          { sql, user: "READ", readonly: "1" },
+          { sql, user: "WRITE", readonly: null },
+        ]);
+      } finally {
+        sink.stop(true);
+        for (const [k, v] of Object.entries(saved)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
     test("agents learn what belongs in a panel", async () => {
       const list = (await rpc(full, "prompts/list")).json.result.prompts;
       expect(list.map((p) => p.name)).toContain("add_panels");
@@ -308,7 +477,7 @@ if (!redisAvailable) {
 
       const write = await tool(readonly, "run_operation", {
         name: "create_site_key",
-        arguments: { name: "x" },
+        arguments: { name: "x", level: "balanced" },
       });
       expect(write.isError).toBe(true);
       expect(write.text).toContain("read-only");
@@ -321,6 +490,12 @@ if (!redisAvailable) {
     });
 
     test("operations change the server", async () => {
+      const vague = await tool(full, "run_operation", {
+        name: "create_site_key",
+        arguments: { name: "x" },
+      });
+      expect(vague.isError).toBe(true);
+      expect(vague.text).toContain("Ask the person");
       const r = await tool(full, "run_operation", {
         name: "update_site_key",
         arguments: { siteKey: keyA, name: "Renamed" },
@@ -422,7 +597,10 @@ if (!redisAvailable) {
 
     test("destructive operations need confirm", async () => {
       const temp = (
-        await call("POST", "/server/keys", { body: { name: "T" }, auth: admin })
+        await call("POST", "/server/keys", {
+          body: { level: "balanced", name: "T" },
+          auth: admin,
+        })
       ).json.siteKey;
       const refused = await tool(full, "run_operation", {
         name: "delete_site_key",
@@ -841,6 +1019,25 @@ if (!redisAvailable) {
         },
       );
       expect(agentLog.status).toBe(403);
+      const previous = process.env.MCP_ADMIN_IDS;
+      try {
+        const init = await rpc(again.json.access_token, "initialize", {});
+        const connectionId = init.json.result._meta["trycap.dev/connectionId"];
+        expect(connectionId).toBe(`mcp:${grant.id}`);
+        process.env.MCP_ADMIN_IDS = connectionId;
+        const apps = await tool(again.json.access_token, "run_operation", {
+          name: "list_connected_apps",
+        });
+        expect(apps.data.some((g) => g.id === grant.id)).toBe(true);
+        const approval = await call("POST", "/server/oauth/requests/unused", {
+          auth: `Bearer ${again.json.access_token}`,
+          body: { allow: true, access: "full" },
+        });
+        expect(approval.status).toBe(403);
+      } finally {
+        if (previous === undefined) delete process.env.MCP_ADMIN_IDS;
+        else process.env.MCP_ADMIN_IDS = previous;
+      }
       const minted = await call("POST", "/server/settings/apikeys", {
         auth: `Bearer ${again.json.access_token}`,
         body: { name: "From an agent" },

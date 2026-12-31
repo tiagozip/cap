@@ -234,6 +234,27 @@ export async function hgetall(key) {
 
 export { db };
 
+export async function changeEmail(id, previous, next, oldKey, newKey) {
+  return (
+    Number(
+      await db.send("EVAL", [
+        `if redis.call("HGET", KEYS[1], "email") ~= ARGV[2] or redis.call("GET", KEYS[2]) ~= ARGV[1] or redis.call("EXISTS", KEYS[3]) == 1 then return 0 end
+    redis.call("HINCRBY", KEYS[1], "gen", 1)
+    redis.call("RENAME", KEYS[2], KEYS[3])
+    redis.call("HSET", KEYS[1], "email", ARGV[3])
+    return 1`,
+        "3",
+        `person:${id}`,
+        oldKey,
+        newKey,
+        id,
+        previous,
+        next,
+      ]),
+    ) === 1
+  );
+}
+
 const SWAP = `
 for i, key in ipairs(KEYS) do
   local value = redis.call("GET", key)

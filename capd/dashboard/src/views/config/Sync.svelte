@@ -3,6 +3,7 @@ import {
   Button,
   CopyText,
   Dialog,
+  DurationPicker,
   Field,
   Group,
   Icon,
@@ -24,6 +25,7 @@ import {
   TableRow,
 } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
+import { durationText } from "../../lib/duration.js";
 import { ago, fullFmt } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
@@ -78,16 +80,7 @@ const KIND_NOUN = {
   cidr: "IP ranges",
 };
 const intervalText = (s) =>
-  INTERVALS.find(([v]) => Number(v) === s)?.[1] ??
-  (s % 3600 === 0
-    ? `Every ${s / 3600} hours`
-    : `Every ${Math.round(s / 60)} minutes`);
-const intervalOptions = (current) =>
-  INTERVALS.some(([v]) => v === current)
-    ? INTERVALS
-    : [...INTERVALS, [current, intervalText(Number(current))]].sort(
-        (a, b) => Number(a[0]) - Number(b[0]),
-      );
+  INTERVALS.find(([v]) => Number(v) === s)?.[1] ?? `Every ${durationText(s)}`;
 
 const mirrors = $derived(
   (hooks ?? []).filter((h) => h.triggers.some((t) => MIRROR.includes(t))),
@@ -447,7 +440,7 @@ function detail(r) {
           <Select id="feedAction" class="w-full" options={ACTIONS} aria-invalid={editing.field === "action"} aria-describedby={editing.field === "action" ? "feedAction-error" : undefined} bind:value={editing.action} />
         </Field>
         <Field label="Check" for="feedInterval" error={said("interval")}>
-          <Select id="feedInterval" class="w-full" options={intervalOptions(editing.interval)} aria-invalid={editing.field === "interval"} aria-describedby={editing.field === "interval" ? "feedInterval-error" : undefined} bind:value={editing.interval} />
+          <DurationPicker id="feedInterval" class="w-full" options={INTERVALS} name={(text) => `Every ${text}`} min={300} max={604_800} aria-invalid={editing.field === "interval"} aria-describedby={editing.field === "interval" ? "feedInterval-error" : undefined} bind:value={editing.interval} />
         </Field>
       </div>
       <Field error={said("headers")}>

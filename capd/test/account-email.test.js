@@ -98,6 +98,10 @@ describe("email config", () => {
     expect(c.allowDomains).toEqual(["acme.com", "corp.acme.com"]);
     expect(c.aliasWindow).toBe("24h");
     expect(c.onLogin).toBe(false);
+    for (const w of ["1h", "12h", "3d", "30d", "720h"])
+      expect(emailConfig({ aliasWindow: w }).aliasWindow).toBe(w);
+    for (const w of ["0h", "31d", "721h", "7", ""])
+      expect(emailConfig({ aliasWindow: w }).aliasWindow).toBe("24h");
   });
 });
 
@@ -337,6 +341,11 @@ if (!redisAvailable) {
       const reuse = await accountSignals(SK, other, null);
       expect(reuse.email_alias_accounts_24h).toBe(1);
       expect(reuse.email_alias_accounts_30d).toBe(1);
+      const later = (at, window) =>
+        accountSignals(SK, other, null, null, Date.now() + at, window);
+      const HOUR = 3_600_000;
+      expect((await later(2 * HOUR, "3h")).email_alias_accounts_3h).toBe(1);
+      expect((await later(4 * HOUR, "3h")).email_alias_accounts_3h).toBe(0);
       expect(reuse.email_subaddress).toBe(true);
     });
   });

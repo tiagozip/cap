@@ -146,4 +146,4 @@ Gate events stay out of the key's **Overview** and don't trigger webhooks. Paths
 | Storage | The gate keeps no database. Used challenges, pass budgets and rate limits live in memory on each instance. |
 | Third-party requests | The page, the widget and its WebAssembly all come from the gate itself, and the page sends a strict Content-Security-Policy. |
 | Health check | `/.cap/healthz` answers `OK`. |
-| Encoded slashes and dots | A path with `%2F`, `%5C`, `%2E`, `%3B` or a backslash gets a 400, since servers disagree on what it means and it could reach a page the policy protects. nginx forward auth shows this as a 500. npm registries and GitLab use `%2F` in their own URLs, so keep those paths away from the gate. |
+| Encoded paths | Gate checks the original path and the path with encoded slashes and dots decoded. An allow rule must match every spelling. A challenge or deny rule can match any spelling. Gate returns 400 for ambiguous paths such as encoded dot segments, backslashes and encoded semicolons. |

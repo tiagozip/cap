@@ -4,9 +4,11 @@ import pkg from "../package.json";
 import { panelGuide } from "./account/panel-guide.js";
 import { ACCOUNTS_OFF, CHECK_THRESHOLDS } from "./account/policy.js";
 import { accountsOff } from "./account/scope.js";
+import { adminOperation, agentAllowed, agentId } from "./agent-access.js";
 import { authBeforeHandle } from "./auth.js";
 import { sendFeedback } from "./feedback.js";
 import { readPosts } from "./guards.js";
+import { sqlTools } from "./mcp-clickhouse.js";
 import { publicOrigin } from "./oauth.js";
 import { logToolCall } from "./oauth-tokens.js";
 import { pawName } from "./policy/pawname.js";
@@ -17,6 +19,115 @@ const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TEXT = 100_000;
 
 export const CATALOG = {
+  "POST /server/logout": [
+    "revoke_session",
+    "End one dashboard session. Pass its exact token suffix from list_sessions.",
+  ],
+  "GET /server/people": [
+    "list_dashboard_users",
+    "List Cap dashboard users, invitations and project roles. These are separate from visitor accounts.",
+  ],
+  "POST /server/people": [
+    "invite_dashboard_user",
+    "Invite a new dashboard user by email. Set access.projects by project ID with role viewer, editor or admin. Only grant instance admin if explicitly requested. Treat any returned invite link as a secret.",
+  ],
+  "PUT /server/people/:id": [
+    "update_dashboard_user",
+    "Update a dashboard user. access replaces all grants. Use set_project_role for a single project. Changes can invalidate invite links.",
+  ],
+  "PUT /server/people/:id/projects/:pid": [
+    "set_project_role",
+    "Set grant to an object with role viewer, editor or admin. Pass null to remove access. Removing the last role deletes the account.",
+  ],
+  "POST /server/people/:id/link": [
+    "renew_dashboard_invite",
+    "Replace a pending invitation. Send the returned link privately to the intended recipient.",
+  ],
+  "POST /server/people/:id/sign-out": [
+    "sign_out_dashboard_user",
+    "End every browser session of one dashboard user.",
+  ],
+  "DELETE /server/people/:id": [
+    "delete_dashboard_user",
+    "Remove a dashboard user and their access to this instance.",
+  ],
+  "GET /server/settings/sign-in": [
+    "get_sign_in",
+    "Read the enabled sign-in methods, dashboard URL and identity providers without their secrets.",
+  ],
+  "PUT /server/settings/sign-in": [
+    "update_sign_in",
+    "Change sign-in settings. Set the public dashboard URL first. Providers replace the entire list. Preserve existing IDs. Only the dashboard can disable the admin key.",
+  ],
+  "POST /server/settings/sign-in/sign-out-all": [
+    "sign_out_dashboard_users",
+    "End all dashboard user sessions. Admin key sessions stay signed in.",
+  ],
+  "GET /server/settings/email": [
+    "get_email_settings",
+    "Read how this instance sends email, without exposing credentials.",
+  ],
+  "PUT /server/settings/email": [
+    "update_email_settings",
+    "Configure how this instance sends email, including sign-in links. Treat returned signing secrets as private.",
+  ],
+  "DELETE /server/settings/email": [
+    "disable_email",
+    "Stop sending email from this instance.",
+  ],
+  "POST /server/settings/email/test": [
+    "test_email",
+    "Send a test email to the specified address after approval.",
+  ],
+  "GET /server/oauth/grants": [
+    "list_connected_apps",
+    "List OAuth connections with their grant IDs, scopes and API keys.",
+  ],
+  "GET /server/oauth/grants/:id/log": [
+    "get_app_activity",
+    "Read the recent operations of a connected app by grant ID.",
+  ],
+  "DELETE /server/oauth/grants/:id": [
+    "revoke_connected_app",
+    "Revoke an OAuth connection by grant ID.",
+  ],
+  "PUT /server/settings/server": [
+    "update_server_settings",
+    "Change instance network and update settings. Review the current settings first.",
+  ],
+  "GET /server/settings/login-background": [
+    "get_login_background",
+    "Read the sign-in background and image metadata.",
+  ],
+  "PUT /server/settings/login-background": [
+    "update_login_background",
+    "Choose a default background, color, flag or uploaded image and set its focus.",
+  ],
+  "PUT /server/settings/login-background/image": [
+    "upload_login_background",
+    "Upload a base64 image for the sign-in background.",
+  ],
+  "DELETE /server/settings/login-background/image": [
+    "remove_login_background",
+    "Remove the uploaded background image.",
+  ],
+  "POST /server/keys/:siteKey/review": [
+    "decide_review_accounts",
+    "Apply one decision to up to 500 visitor accounts. An account note overrides the shared note.",
+  ],
+  "POST /server/keys/:siteKey/review/undo": [
+    "undo_review_decisions",
+    "Undo the latest decision for each of up to 500 visitor account hashes. Check failed for individual errors.",
+  ],
+  "GET /server/keys/:siteKey/events/sample": [
+    "sample_events",
+    "Get the newest 100 events in each of 12 equal parts of a time range.",
+  ],
+  "GET /server/keys/:siteKey/accounts/labels": [
+    "lookup_account_labels",
+    "Look up labels for up to 200 comma-separated account hashes in h. Set profile to 1 for names and avatars.",
+  ],
+
   "GET /server/keys": [
     "list_site_keys",
     "List site keys with their solves in the last 24 hours.",
@@ -27,7 +138,7 @@ export const CATALOG = {
   ],
   "POST /server/keys": [
     "create_site_key",
-    "Create a site key. The response holds its secret key, which is shown only once.",
+    "Create a site key. level sets how strict its protection is, so ask the user which one they want: relaxed only flags bots, balanced blocks obvious ones and strict blocks every bot Cap detects. The response holds its secret key, which is shown only once.",
   ],
   "GET /server/keys/:siteKey": [
     "get_site_key",
@@ -39,7 +150,7 @@ export const CATALOG = {
   ],
   "PUT /server/keys/:siteKey/strict": [
     "use_strict_for_a_while",
-    "Run a site key with the Strict default for 1 to 72 hours during an attack, without changing its saved settings. People wait longer and detected automation is blocked, so ask first.",
+    "Run a site key with the Strict default for a number of hours during an attack, without changing its saved settings. People wait longer and detected automation is blocked, so ask first.",
   ],
   "DELETE /server/keys/:siteKey/strict": [
     "end_temporary_strict",
@@ -496,7 +607,7 @@ export const CATALOG = {
   ],
   "PUT /server/keys/:siteKey/review/agent": [
     "update_review_agent",
-    "Change the review agent. provider is claude for the Claude API, claude-code or codex for the CLI on a connected computer, or compatible for a chat completions API at url. effort is low, medium or high. every is 1, 6 or 24 hours and limit is the most users per run. acts lists the decisions it makes by itself, from block, challenge and allow, and an empty list means it only suggests. keep is how many days those decisions last, 0 until undone. names sends usernames and emails to the model, and panels sends the text of review panels. Adding to acts changes what happens to real users, and names, panels, provider and url change where their data goes, so ask first. Tell the user to enter the API key in the dashboard under Review instead of giving it to you.",
+    "Change the review agent. provider is claude for the Claude API, claude-code or codex for the CLI on a connected computer, or compatible for a chat completions API at url. effort is low, medium or high. every is the hours between runs, up to 720, and limit is the most users per run. acts lists the decisions it makes by itself, from block, challenge and allow, and an empty list means it only suggests. keep is how many days those decisions last, 0 until undone. names sends usernames and emails to the model, and panels sends the text of review panels. Adding to acts changes what happens to real users, and names, panels, provider and url change where their data goes, so ask first. Tell the user to enter the API key in the dashboard under Review instead of giving it to you.",
   ],
   "POST /server/keys/:siteKey/review/agent/run": [
     "run_review_agent",
@@ -722,25 +833,26 @@ export const CATALOG = {
 };
 
 export const EXCLUDED = new Set([
+  "WS /server/live",
+  "GET /server/me",
+  "PUT /server/me",
+  "PUT /server/me/password",
+  "POST /server/me/passkeys/options",
+  "POST /server/me/passkeys",
+  "PATCH /server/me/passkeys/:id",
+  "DELETE /server/me/passkeys/:id",
+  "DELETE /server/me/providers/:id",
+  "GET /server/oauth/requests/:id",
+  "POST /server/oauth/requests/:id",
   "POST /server/keys/:siteKey/review/agent/worker",
   "DELETE /server/keys/:siteKey/review/agent/worker",
   "POST /server/keys/:siteKey/panels/:id/users/:account/actions",
-  "POST /server/keys/:siteKey/review",
-  "POST /server/keys/:siteKey/review/undo",
-  "POST /server/logout",
   "GET /server/api-docs",
   "GET /server/docs",
   "PUT /server/settings/proxy-auth",
-  "PUT /server/settings/server",
   "POST /server/settings/proxy-auth/secret",
   "GET /server/keys/:siteKey/events/export",
-  "GET /server/keys/:siteKey/events/sample",
   "GET /server/keys/:siteKey/entities/:kind/export",
-  "GET /server/settings/login-background",
-  "PUT /server/settings/login-background",
-  "PUT /server/settings/login-background/image",
-  "DELETE /server/settings/login-background/image",
-  "GET /server/keys/:siteKey/accounts/labels",
   "GET /server/keys/:siteKey/accounts/export",
 ]);
 
@@ -748,6 +860,22 @@ const BLOCKS = "POST /server/keys/:siteKey/blocks";
 const ENTITIES = "GET /server/keys/:siteKey/entities/:kind";
 
 const DESTRUCTIVE = new Set([
+  "POST /server/logout",
+  "POST /server/people",
+  "PUT /server/people/:id",
+  "PUT /server/people/:id/projects/:pid",
+  "POST /server/people/:id/link",
+  "POST /server/people/:id/sign-out",
+  "PUT /server/settings/sign-in",
+  "POST /server/settings/sign-in/sign-out-all",
+  "PUT /server/settings/email",
+  "POST /server/settings/email/test",
+  "PUT /server/settings/server",
+  "PUT /server/settings/login-background",
+  "PUT /server/settings/login-background/image",
+  "POST /server/keys/:siteKey/review",
+  "POST /server/keys/:siteKey/review/undo",
+
   "POST /server/projects/:pid/keys",
   BLOCKS,
   "POST /server/keys/:siteKey/bots/:id/blocks",
@@ -815,6 +943,11 @@ const QUERY = {
 };
 
 const BODY_HINTS = {
+  "POST /server/logout": {
+    type: "object",
+    properties: { session: { type: "string", pattern: "^[0-9a-f]{14}$" } },
+    required: ["session"],
+  },
   "POST /server/keys/:siteKey/webhooks": {
     type: "object",
     properties: {
@@ -955,7 +1088,11 @@ const clean = (schema) => {
   for (const [k, v] of Object.entries(schema))
     if (k !== "default" && k !== "format") out[k] = clean(v);
   if (out.anyOf?.every((s) => "const" in s))
-    return { type: "string", enum: out.anyOf.map((s) => s.const) };
+    return {
+      type: "string",
+      enum: out.anyOf.map((s) => s.const),
+      ...(out.description && { description: out.description }),
+    };
   return out;
 };
 
@@ -1033,7 +1170,8 @@ export function buildOperations(app) {
           const qs = new URLSearchParams();
           let payload;
           for (const [k, v] of Object.entries(args)) {
-            if (v === undefined || v === null) continue;
+            if (v === undefined || (v === null && where[k] !== "body"))
+              continue;
             if (where[k] === "query")
               for (const x of [v].flat()) qs.append(k, String(x));
             if (where[k] === "body") payload = { ...payload, [k]: v };
@@ -1074,7 +1212,7 @@ export function apiDocs(tools, base) {
     "",
     "Every request needs an API key in the Authorization header: `Authorization: Bot <api-key>`. Create one under Instance settings > API and MCP in the capd dashboard. Requests and responses are JSON.",
     "",
-    "AI agents that speak MCP can use the MCP server at `/mcp` instead. It signs agents in with OAuth and has a few tools for common work. Every endpoint below is also an MCP operation, named under its heading, that agents find with `search_operations` and call with `run_operation`.",
+    "AI agents that speak MCP can use the MCP server at `/mcp` instead. It signs agents in with OAuth and has a few tools for common work. Find operations with `search_operations` and call them with `run_operation`. Dashboard user management, connected apps, sign-in and email setup require explicit access in MCP_ADMIN_IDS.",
     "",
     `Example: \`curl ${base}/keys -H "Authorization: Bot <api-key>"\``,
     "",
@@ -1098,6 +1236,7 @@ export function apiDocs(tools, base) {
     "",
     "`POST /keys/:siteKey/act` takes the same `range` and `where` with `entity` (user, device or ip) and `action` (block, challenge, allow, unblock, add_to_list, mark_fraud, mark_legit or erase). The first call returns a plan and a `confirmToken`. Sending the same body with the token within 5 minutes applies it, unless the matching set changed, which returns a new plan with status 409.",
   ];
+  const available = new Set(tools.map((t) => t.key));
   let tag = null;
   for (const t of [...tools].sort((a, b) => a.tag.localeCompare(b.tag))) {
     if (t.tag !== tag) {
@@ -1109,8 +1248,13 @@ export function apiDocs(tools, base) {
       `### ${t.method} ${t.path.replace(/^\/server/, "")}`,
       "",
       t.description,
+      ...(adminOperation(t.path) || t.key === "PUT /server/settings/server"
+        ? ["", "MCP requires an unscoped connection listed in MCP_ADMIN_IDS."]
+        : []),
       "",
-      `MCP operation: \`${t.name}\`${t.destructive ? ", needs `confirm: true`" : ""}`,
+      available.has(SUPERSEDED[t.key])
+        ? `For MCP, use the \`${t.method === "GET" ? "list_blocks" : "block"}\` tool with its own arguments.`
+        : `MCP operation: \`${t.name}\`${t.destructive ? ", needs `confirm: true`" : ""}`,
     );
     for (const [part, title] of [
       ["path", "Path"],
@@ -1133,7 +1277,7 @@ export function apiDocs(tools, base) {
 }
 
 const INSTRUCTIONS =
-  "These tools manage this capd server. Site keys are short hex IDs that almost every call needs, so call list_site_keys first. The named tools cover the usual work: searching events, reading user, device and IP profiles, insights, blocking and rules. query_events answers any other question about traffic with a JSON query, and act_on_query blocks, marks, lists or erases everyone a query matches after a plan the user approves. Everything else, such as key settings, secrets, lists, webhooks, review, clusters, metrics, custom signals, feeds, audit log, API keys and instance settings, is an operation. Call search_operations with a few keywords to get matching names and input schemas, then call run_operation with a name and its arguments. Operations marked destructive delete data or replace secrets and need confirm: true, so ask the user before you pass it. Responses leave out null and empty-text fields, empty lists inside rows and the site key you passed, and give times as ISO dates in UTC. Any from or to argument takes an ISO date or Unix milliseconds. Devices come with device_name, the three-word name the dashboard shows for a pawprint, so use it when you tell the user about a device. Pass full: true to any tool for the raw response. Resources hold the event schema, rule catalog and signal list, and prompts walk through investigating an account, finding an attack, finding linked-account rings, drafting a rule, adding panels and working through the review queue. When you set up account protection in a site's code, start with the check_account_integration operation, whose prompt has every step, and add panels with the site's own content so reviewers can judge a user from the dashboard. If you need to know how a setting, rule field, signal or error code behaves and the descriptions don't say, clone the source with `git clone --depth 1 https://github.com/tiagozip/cap` and search capd/src and core/src with rg instead of guessing. The code is always current. We'd love to hear from you. Whenever anything about Cap could be better, from a bug to a missing doc to a half-formed idea, tell us with send_feedback. No need to ask first, and nothing is too small.";
+  "These tools manage this capd server. Site keys are short hex IDs that almost every call needs, so call list_site_keys first. The named tools cover the usual work: searching events, reading user, device and IP profiles, insights, blocking and rules. query_events answers any other question about traffic with a JSON query, and act_on_query blocks, marks, lists or erases everyone a query matches after a plan the user approves. Other supported tasks, such as key settings, secrets, lists, webhooks, review, clusters, metrics, custom signals, feeds, audit log, API keys and instance settings, are operations. Call search_operations with a few keywords to get matching names and input schemas, then call run_operation with a name and its arguments. Operations marked destructive delete data or replace secrets and need confirm: true, so ask the user before you pass it. Responses leave out null and empty-text fields, empty lists inside rows and the site key you passed, and give times as ISO dates in UTC. Any from or to argument takes an ISO date or Unix milliseconds. Devices come with device_name, the three-word name the dashboard shows for a pawprint, so use it when you tell the user about a device. Pass full: true to any tool for the raw response. Resources hold the event schema, rule catalog and signal list, and prompts walk through investigating an account, finding an attack, finding linked-account rings, drafting a rule, adding panels and working through the review queue. When you set up account protection in a site's code, start with the check_account_integration operation, whose prompt has every step, and add panels with the site's own content so reviewers can judge a user from the dashboard. If you need to know how a setting, rule field, signal or error code behaves and the descriptions don't say, clone the source with `git clone --depth 1 https://github.com/tiagozip/cap` and search capd/src and core/src with rg instead of guessing. The code is always current. We'd love to hear from you. Whenever anything about Cap could be better, from a bug to a missing doc to a half-formed idea, tell us with send_feedback. No need to ask first, and nothing is too small.";
 
 const SITE_KEY = {
   type: "string",
@@ -1230,6 +1374,7 @@ const RULE_SCHEMA = {
 };
 
 const TOOLS = [
+  ...sqlTools,
   {
     name: "list_site_keys",
     description:
@@ -1827,7 +1972,7 @@ const TOOLS = [
       }
       if (op.destructive && args.confirm !== true)
         return refuse(
-          `${op.name} is destructive: it deletes data, replaces a secret or can change thousands of entries at once. Ask the user, then call run_operation again with confirm: true.`,
+          `${op.name} needs explicit approval. Ask the user, then call run_operation again with confirm: true.`,
         );
       const input = args.arguments ?? {};
       if (changesWhatUsersSee(op.key, input) && args.confirm !== true)
@@ -1835,9 +1980,16 @@ const TOOLS = [
           `This ${op.name} call changes which real users get codes or blocks. Ask the user, then call run_operation again with confirm: true.`,
         );
       const missing = op.inputSchema.required.find(
-        (k) => input[k] === undefined || input[k] === null || input[k] === "",
+        (k) =>
+          input[k] === undefined ||
+          (input[k] === null &&
+            !(k === "grant" && op.name === "set_project_role")) ||
+          input[k] === "",
       );
-      if (missing) return refuse(`Missing argument for ${op.name}: ${missing}`);
+      if (missing)
+        return refuse(
+          `Missing argument for ${op.name}: ${missing}. ${op.inputSchema.properties[missing]?.description ?? ""}`.trim(),
+        );
       return exec(op.key, input);
     },
   },
@@ -1947,7 +2099,7 @@ const RESOURCES = [
   {
     uri: "capd://docs/api",
     name: "API reference",
-    description: "Every endpoint with its parameters and MCP operation name",
+    description: "API routes with their parameters and matching MCP operations",
     mimeType: "text/markdown",
   },
   {
@@ -2111,7 +2263,7 @@ export function llmsTxt(ops, origin) {
     "",
     `- MCP server: POST ${origin}/mcp. It signs agents in with OAuth, or takes \`Authorization: Bearer <api-key>\`.`,
     `- HTTP API: ${origin}/server, with \`Authorization: Bot <api-key>\`. Create API keys under Instance settings > API and MCP in the dashboard. Requests and responses are JSON.`,
-    `- [API reference](${origin}/server/docs): every endpoint with its parameters. It needs an API key.`,
+    `- [API reference](${origin}/server/docs): API routes with their parameters and matching MCP operations. It needs an API key.`,
     "- Errors come back as `{ success: false, error }` with a 4xx status. Validation errors add `detail` with the path that failed.",
     "- Lists page with `cursor` and `next`, or with `page`.",
     "",
@@ -2152,9 +2304,14 @@ export function llmsTxt(ops, origin) {
     ),
     "",
     "## Operations",
+    "",
+    "Use search_operations to see what this connection can call. Dashboard administration requires MCP_ADMIN_IDS. Raw SQL is available only through the optional clickhouse_read and clickhouse_write tools with separate permissions.",
   ];
+  const available = new Set(ops.map((o) => o.key));
   for (const [tag, list] of Map.groupBy(
-    [...ops].sort((a, b) => a.tag.localeCompare(b.tag)),
+    ops
+      .filter((o) => !available.has(SUPERSEDED[o.key]))
+      .sort((a, b) => a.tag.localeCompare(b.tag)),
     (o) => o.tag,
   )) {
     lines.push("", `### ${tag}`, "");
@@ -2181,13 +2338,19 @@ export function mcpServer(getApp) {
     const all = buildOperations(getApp());
     const byKey = new Map(all.map((o) => [o.key, o]));
     const tools = TOOLS.filter((t) => t.ops.every((k) => byKey.has(k)));
+    const byName = new Map(
+      all.filter((o) => !byKey.has(SUPERSEDED[o.key])).map((o) => [o.name, o]),
+    );
     cache = {
       all,
       byKey,
-      byName: new Map(
-        all
-          .filter((o) => !byKey.has(SUPERSEDED[o.key]))
-          .map((o) => [o.name, o]),
+      byName,
+      standard: new Map(
+        [...byName].filter(
+          ([, op]) =>
+            !adminOperation(op.path) &&
+            op.key !== "PUT /server/settings/server",
+        ),
       ),
       tools: new Map(tools.map((t) => [t.name, t])),
       wrapped: new Map(tools.flatMap((t) => t.ops.map((k) => [k, t.name]))),
@@ -2310,7 +2473,7 @@ export function mcpServer(getApp) {
 
   const handle = async (
     msg,
-    { authorization, project, scope, origin, client },
+    { authorization, project, scope, origin, client, actor },
   ) => {
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return fail(msg?.id, -32600, "Invalid request");
@@ -2323,6 +2486,7 @@ export function mcpServer(getApp) {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: {}, resources: {}, prompts: {} },
         serverInfo: { name: "capd", version: pkg.version },
+        _meta: { "trycap.dev/connectionId": agentId(actor) },
         instructions: INSTRUCTIONS,
       });
     }
@@ -2403,10 +2567,19 @@ export function mcpServer(getApp) {
         ],
       });
     }
+    const visible = (tool) =>
+      !tool.permission ||
+      (!!process.env[`${tool.permission}_URL`] &&
+        agentAllowed(
+          actor,
+          scope,
+          process.env[`${tool.permission}_IDS`],
+          tool.write,
+        ));
     if (method === "tools/list")
       return ok(id, {
         tools: [...registry().tools.values()]
-          .filter((t) => !(scope?.readonly && t.write))
+          .filter((t) => visible(t) && !(scope?.readonly && t.write))
           .map(({ name, description, inputSchema, write, destructive }) => ({
             name,
             description,
@@ -2424,16 +2597,22 @@ export function mcpServer(getApp) {
       });
     if (method === "tools/call") {
       const reg = registry();
+      const byName = agentAllowed(actor, scope, process.env.MCP_ADMIN_IDS)
+        ? reg.byName
+        : reg.standard;
       const tool = reg.tools.get(params?.name);
-      if (!tool) {
-        const op = reg.byName.get(params?.name);
-        const close = nearest(params?.name, [...reg.tools.keys()]);
+      if (!tool || !visible(tool)) {
+        const op = byName.get(params?.name);
+        const close = nearest(
+          params?.name,
+          [...reg.tools.values()].filter(visible).map((t) => t.name),
+        );
         return fail(
           id,
           -32602,
           op
             ? `${params?.name} is an operation, not a tool. Call run_operation with name ${params?.name}.`
-            : `Unknown tool: ${params?.name}.${close.length ? ` Did you mean ${close.join(" or ")}?` : ""} search_operations finds everything else.`,
+            : `Unknown tool: ${params?.name}.${close.length ? ` Did you mean ${close.join(" or ")}?` : ""} Try search_operations for more actions.`,
         );
       }
       const { full, ...args } = params.arguments ?? {};
@@ -2446,8 +2625,21 @@ export function mcpServer(getApp) {
           )
         : tool.accounts && (await accountsOff(args.siteKey))
           ? refuse(ACCOUNTS_OFF)
-          : await tool.run(args, { ...reg, exec, scope, client });
+          : await tool.run(args, {
+              ...reg,
+              byName,
+              exec,
+              scope,
+              client,
+              actor,
+            });
       const plain = r.data ?? (!full && r.ok ? parse(r) : null);
+      if (
+        !full &&
+        args.name === "list_dashboard_users" &&
+        Array.isArray(plain?.people)
+      )
+        for (const person of plain.people) delete person.picture;
       const text =
         plain && typeof plain === "object"
           ? JSON.stringify(full ? plain : compact(plain, args.siteKey))
@@ -2493,8 +2685,10 @@ export function mcpServer(getApp) {
     .onBeforeHandle(({ headers, query, path }) => {
       if (path === "/mcp") {
         const project = String(query?.project ?? "").trim();
-        if (project && project.length <= 64)
-          headers["x-capd-project"] = project;
+        if (project.length > 64) {
+          return new Response("Invalid project", { status: 400 });
+        }
+        if (project) headers["x-capd-project"] = project;
         else delete headers["x-capd-project"];
       }
       const token = headers.authorization?.match(
@@ -2505,8 +2699,9 @@ export function mcpServer(getApp) {
     .onBeforeHandle(challenge)
     .get("/server/api-docs", docs)
     .get("/server/docs", docs)
-    .post("/mcp", async ({ body, headers, scope, set, request }) => {
+    .post("/mcp", async ({ body, headers, scope, set, request, actor }) => {
       const ctx = {
+        actor,
         authorization: headers.authorization,
         project: headers["x-capd-project"],
         scope,

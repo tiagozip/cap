@@ -10,6 +10,7 @@ import {
 } from "virtual:cap-demo-server";
 import { botName } from "../../../capd/src/policy/bots.js";
 import { ipInCidr, isIp, parseCidr } from "../../../capd/src/policy/ip.js";
+import { levelConfig } from "../../../capd/src/policy/levels.js";
 import {
   listOf,
   orderRules,
@@ -588,7 +589,9 @@ function ensureBlocklist(sk) {
 const legacyEntry = (type, value) =>
   type === "asn" && !/^(AS)?\d+$/i.test(value)
     ? ["org", value]
-    : [type || "ip", value];
+    : type === "device"
+      ? ["visitor", value.toLowerCase()]
+      : [type || "ip", value];
 
 const ipdbProgress = () => {
   const d = state.download;
@@ -1271,6 +1274,7 @@ route("DELETE", "/projects/:pid", ({ params }) => {
 });
 
 route("POST", "/keys", ({ body }) => {
+  if (!body?.level) return fail("Choose a protection level.");
   const draft = state.drafts?.find((d) => d.id === body?.project);
   if (draft) state.drafts = state.drafts.filter((d) => d !== draft);
   const project = draft ?? describeProject(body?.project);
@@ -1278,17 +1282,7 @@ route("POST", "/keys", ({ body }) => {
   const secretKey = newSecret();
   const config = {
     ...keyDefaults,
-    instrumentation: body?.instrumentation ?? true,
-    blockAutomatedBrowsers: body?.blockAutomatedBrowsers ?? false,
-    obviousBots: body?.obviousBots ?? null,
-    detectAutomatedInteractions: body?.detectAutomatedInteractions ?? false,
-    blockAutomatedInteractions: body?.blockAutomatedInteractions ?? false,
-    behavior: body?.behavior ?? keyDefaults.behavior,
-    blockAgents: body?.blockAgents ?? keyDefaults.blockAgents,
-    allowVerifiedAgents:
-      body?.allowVerifiedAgents ?? keyDefaults.allowVerifiedAgents,
-    protocol: body?.protocol ?? keyDefaults.protocol,
-    hashwxDifficulty: body?.hashwxDifficulty ?? keyDefaults.hashwxDifficulty,
+    ...levelConfig(body),
     ...(body?.corsOrigins?.length && { corsOrigins: body.corsOrigins }),
   };
   state.keys.push({
@@ -1436,7 +1430,7 @@ route(
   withKey(({ key, body }) => {
     const value = body?.ip || body?.value;
     if (!value) return fail("Missing value");
-    if (!["ip", "cidr", "asn", "country"].includes(body.type || "ip"))
+    if (!["ip", "cidr", "asn", "country", "device"].includes(body.type || "ip"))
       return fail("Invalid block type");
     const [kind, v] = legacyEntry(body.type || "ip", value);
     const list = ensureBlocklist(key.siteKey);
@@ -1472,7 +1466,7 @@ route("GET", "/keys/:siteKey/blocked-ips", ({ params }) => {
   );
   return (list ? listDetail(list).items : []).map((item) => ({
     ip: item.value,
-    type: item.kind === "org" ? "asn" : item.kind,
+    type: { org: "asn", visitor: "device" }[item.kind] ?? item.kind,
     permanent: !item.expires,
     expires: item.expires,
   }));
@@ -1724,7 +1718,10 @@ route(
   "GET",
   "/keys/:siteKey/events/export",
   withKey(({ key, query }) => {
-    const csv = query.get("format") !== "ndjson";
+    const format = query.get("format") ?? "csv";
+    if (format === "sqlite" || format === "duckdb")
+      return fail("The demo can only export CSV and NDJSON");
+    const csv = format === "csv";
     const whole = query.get("keys") === "all";
     const columns = whole ? ["site_key", ...EXPORT_COLUMNS] : EXPORT_COLUMNS;
     const rows = [];
@@ -2499,7 +2496,9 @@ route(
   "GET",
   "/keys/:siteKey/events/:id/context",
   withKey(({ key, params }) => {
-    const detail = eventDetail(key.siteKey, decodeURIComponent(params.id));
+    const id = decodeURIComponent(params.id);
+    const detail =
+      eventDetail(key.siteKey, id) ?? accounts.eventDetail(key.siteKey, id);
     if (!detail?.event) return fail("Event not found");
     const e = detail.event;
     const retain = retention();
@@ -2522,6 +2521,7 @@ route(
         flagged: s.flagged,
         ips: s.ips,
         visitors: s.clients,
+        avgSolve: s.avg_solve || null,
         first: seen[0]?.b ?? e.ts,
         last: Math.max(e.ts, seen.at(-1)?.b ?? e.ts),
       };
@@ -2536,9 +2536,48 @@ route(
       (b.other ?? 0);
     const ip = footprint("ip", e.ip, from);
     const network = e.asn ? footprint("asn", e.asn, week) : null;
-    const weekTotal = e.asn
-      ? overview(key.siteKey, { from: week, to }, retain).summary.total
-      : 0;
+    const keyWeek = overview(key.siteKey, { from: week, to }, retain).summary;
+    const weekTotal = e.asn ? keyWeek.total : 0;
+    const HOUR = 3_600_000;
+    const filters = [{ field: "ip", neg: false, value: e.ip }];
+    const outcomes = (step, count) => {
+      const end = (Math.floor(e.ts / step) + 1) * step;
+      const start = end - count * step;
+      const buckets = Array.from({ length: count }, (_, i) => ({
+        b: start + i * step,
+        allowed: 0,
+        flagged: 0,
+        blocked: 0,
+        failed: 0,
+      }));
+      let total = 0;
+      for (const b of overview(
+        key.siteKey,
+        { from: start, to: end, filters },
+        retain,
+      ).series) {
+        const bucket = buckets[Math.floor((b.b - start) / step)];
+        if (!bucket) continue;
+        const flagged = b.flagged ?? 0;
+        bucket.allowed += Math.max(0, b.solved - flagged);
+        bucket.flagged += flagged;
+        bucket.blocked += b.blocked + b.limited;
+        bucket.failed += b.failed;
+        total += b.solved + b.blocked + b.limited + b.failed;
+      }
+      return { step, total, buckets };
+    };
+    const day = e.ip && outcomes(HOUR, 24);
+    const recent =
+      e.ip && listEvents(key.siteKey, { from, to, filters, limit: 50 }, retain);
+    const activity = e.ip
+      ? {
+          day: day.total,
+          chart: day.total > 1 ? day : outcomes(24 * HOUR, 30),
+          events: recent.events,
+          more: !!recent.next,
+        }
+      : null;
     const lists = state.lists
       .filter((l) => usable(key.siteKey, l))
       .map((l) => {
@@ -2577,6 +2616,8 @@ route(
         share: weekTotal ? network.total / weekTotal : null,
       },
       visitor: footprint("fp", e.fp, from),
+      activity,
+      avgSolve: keyWeek.avg_solve || null,
       lists,
       rules,
       window: { from, to, networkFrom: week },
@@ -2646,7 +2687,13 @@ route("GET", "/policy/catalog", () => ({
   webhookDigests: [0, 60, 300, 900, 3600],
   webhookMinCounts: [0, 5, 10, 25, 50, 100, 500],
   webhookServices: Object.entries(WEBHOOK_SERVICES).map(
-    ([id, { name, blurb, fields }]) => ({ id, name, blurb, fields }),
+    ([id, { name, blurb, fields, mail }]) => ({
+      id,
+      name,
+      blurb,
+      fields,
+      ...(mail && !signIn().mail && { off: true }),
+    }),
   ),
 }));
 
@@ -3101,6 +3148,9 @@ route("GET", "/settings/sessions", () =>
     .filter((s) => s.expires > Date.now())
     .map((s) => ({
       token: s.token,
+      current: s.token === "7be1f04c92da63",
+      personId: s.personId ?? "robin",
+      method: s.method ?? "Password",
       expires: new Date(s.expires).toISOString(),
       created: new Date(s.created).toISOString(),
       seen: new Date(s.seen ?? s.created).toISOString(),
@@ -3121,7 +3171,273 @@ route("POST", "/logout", ({ body }) => {
   return { success: true };
 });
 
+const SERVICES = [
+  {
+    id: "smtp",
+    name: "SMTP",
+    fields: [
+      {
+        key: "host",
+        label: "Server",
+        kind: "text",
+        placeholder: "smtp.example.com",
+      },
+      { key: "port", label: "Port", kind: "text", placeholder: "587" },
+      { key: "username", label: "Username", kind: "text", optional: true },
+      { key: "password", label: "Password", kind: "secret", optional: true },
+    ],
+  },
+  {
+    id: "resend",
+    name: "Resend",
+    fields: [
+      { key: "apiKey", label: "API key", kind: "secret", placeholder: "re_…" },
+    ],
+  },
+  {
+    id: "postmark",
+    name: "Postmark",
+    fields: [{ key: "serverToken", label: "Server token", kind: "secret" }],
+  },
+  {
+    id: "cloudflare",
+    name: "Cloudflare Email Service",
+    fields: [
+      { key: "accountId", label: "Account ID", kind: "text" },
+      { key: "apiToken", label: "API token", kind: "secret" },
+    ],
+  },
+  {
+    id: "webhook",
+    name: "Your own webhook",
+    fields: [
+      {
+        key: "url",
+        label: "URL",
+        kind: "text",
+        placeholder: "https://example.com/send",
+      },
+    ],
+  },
+];
+
+const DAY_MS = 86_400_000;
+
+const signIn = () => {
+  if (state.signIn) return state.signIn;
+  const [first, second] = [
+    ...new Set(state.keys.map((k) => ruleOwner(k.siteKey))),
+  ];
+  const person = (id, name, email, days, extra) => ({
+    id,
+    name,
+    email,
+    admin: false,
+    disabled: false,
+    joined: true,
+    created: Date.now() - days * DAY_MS,
+    invitedBy: "Robin Vale",
+    access: { all: null, projects: {} },
+    editable: true,
+    ...extra,
+  });
+  state.signIn = {
+    mode: "people",
+    adminKey: "recovery",
+    url: "https://cap.example.com",
+    password: true,
+    passkeys: true,
+    magicLinks: false,
+    providers: [],
+    mail: null,
+    me: {
+      id: "robin",
+      name: "Robin Vale",
+      email: "robin@example.com",
+      hasPassword: true,
+      passkeys: [{ id: "pk1", name: "MacBook", created: Date.now() }],
+      passwordMin: 10,
+    },
+    people: [
+      person("robin", "Robin Vale", "robin@example.com", 90, {
+        admin: true,
+        invitedBy: null,
+      }),
+      person("mika", "Mika Laine", "mika@example.com", 60, {
+        access: { all: { role: "editor" }, projects: {} },
+      }),
+      person("ode", "Ode Marsh", "ode@example.com", 21, {
+        access: {
+          all: null,
+          projects: {
+            ...(first && { [first]: { role: "admin" } }),
+            ...(second && { [second]: { role: "viewer" } }),
+          },
+        },
+      }),
+      person("jun", "", "jun@example.com", 1, {
+        joined: false,
+        access: {
+          all: null,
+          projects: first ? { [first]: { role: "viewer" } } : {},
+        },
+      }),
+    ],
+  };
+  return state.signIn;
+};
+
+const joinLink = (id) => ({
+  success: true,
+  id,
+  sent: false,
+  link: `${signIn().url}/join#${newToken(43)}`,
+});
+const publicSignIn = () => {
+  const { mail, me, people, ...rest } = signIn();
+  return { ...rest, emailReady: !!mail, admins: 1 };
+};
+const demoOnly = () =>
+  fail("The demo has no sign-in, so this can't be changed here.");
+
+route("GET", "/me", () => {
+  const { mode, me } = signIn();
+  return { mode, admin: true, manages: true, projectNames: {}, person: me };
+});
+route("PUT", "/me", ({ body }) => {
+  const { me, people } = signIn();
+  me.name = body.name.trim();
+  people.find((p) => p.id === me.id).name = me.name;
+  save();
+  return { success: true };
+});
+route("PUT", "/me/password", demoOnly);
+route("POST", "/me/passkeys/options", demoOnly);
+route("DELETE", "/me/passkeys/:id", ({ params }) => {
+  const { me } = signIn();
+  me.passkeys = me.passkeys.filter((p) => p.id !== params.id);
+  save();
+  return { success: true };
+});
+route("GET", "/people", () => ({ people: signIn().people, emailReady: false }));
+route("POST", "/people", ({ body }) => {
+  const { people } = signIn();
+  const email = body.email.trim().toLowerCase();
+  if (people.some((p) => p.email === email))
+    return fail("Someone with this email already has access.");
+  const id = newHex(8);
+  people.push({
+    id,
+    name: "",
+    email,
+    admin: !!body.admin,
+    disabled: false,
+    joined: false,
+    created: Date.now(),
+    invitedBy: signIn().me.name,
+    access: body.access,
+    editable: true,
+  });
+  save();
+  return joinLink(id);
+});
+const withPerson = (fn) => (ctx) => {
+  const person = signIn().people.find((p) => p.id === ctx.params.id);
+  if (!person) return fail("Person not found");
+  const answer = fn(person, ctx);
+  save();
+  return answer ?? { success: true };
+};
+const dropPerson = (person) => {
+  signIn().people = signIn().people.filter((p) => p !== person);
+};
+route(
+  "PUT",
+  "/people/:id",
+  withPerson((person, { body }) => {
+    Object.assign(person, body);
+  }),
+);
+route(
+  "PUT",
+  "/people/:id/projects/:pid",
+  withPerson((person, { params, body }) => {
+    const { [params.pid]: _, ...projects } = person.access.projects;
+    if (body.grant) projects[params.pid] = body.grant;
+    person.access = { ...person.access, projects };
+    if (!Object.keys(projects).length) dropPerson(person);
+  }),
+);
+route(
+  "POST",
+  "/people/:id/link",
+  withPerson((person) => joinLink(person.id)),
+);
+route(
+  "POST",
+  "/people/:id/sign-out",
+  withPerson(() => null),
+);
+route("DELETE", "/people/:id", withPerson(dropPerson));
+route("GET", "/settings/sign-in", publicSignIn);
+route("PUT", "/settings/sign-in", ({ body }) => {
+  const now = signIn();
+  const { providers, ...rest } = body;
+  Object.assign(now, rest);
+  if (providers)
+    now.providers = providers.map(({ clientSecret, ...p }) => ({
+      ...p,
+      id: p.id ?? (p.type === "oidc" ? `oidc-${newHex(8)}` : p.type),
+      name: { google: "Google", github: "GitHub" }[p.type] ?? p.name,
+      ready: true,
+    }));
+  save();
+  return { success: true, ...publicSignIn() };
+});
+route("POST", "/settings/sign-in/people", demoOnly);
+route("POST", "/settings/sign-in/key", demoOnly);
+route("GET", "/settings/email", () => {
+  const { mail } = signIn();
+  return {
+    service: mail?.service ?? null,
+    from: mail?.from ?? "",
+    config: mail?.config ?? {},
+    ready: !!mail,
+    held: mail?.held ?? [],
+    services: SERVICES,
+  };
+});
+route("PUT", "/settings/email", ({ body }) => {
+  const { fields } = SERVICES.find((s) => s.id === body.service);
+  const missing = fields.find((f) => !f.optional && !body.config[f.key]);
+  if (missing)
+    return { ...fail(`${missing.label} is missing.`), field: missing.key };
+  if (!/\S+@\S+/.test(body.from))
+    return {
+      ...fail("Enter the address emails come from, such as cap@example.com."),
+      field: "from",
+    };
+  const secret = fields.filter((f) => f.kind === "secret").map((f) => f.key);
+  signIn().mail = {
+    service: body.service,
+    from: body.from,
+    held: secret.filter((k) => body.config[k]),
+    config: Object.fromEntries(
+      Object.entries(body.config).filter(([k]) => !secret.includes(k)),
+    ),
+  };
+  save();
+  return { success: true };
+});
+route("DELETE", "/settings/email", () => {
+  Object.assign(signIn(), { mail: null, magicLinks: false });
+  save();
+  return { success: true };
+});
+route("POST", "/settings/email/test", () => fail("The demo can't send email."));
+
 route("GET", "/settings/proxy-auth", () => ({
+  emailHeader: "",
   ...state.settings.proxyAuth,
   requestPasses: false,
 }));
@@ -3130,6 +3446,10 @@ route("PUT", "/settings/proxy-auth", ({ body }) => {
   const { proxyAuth } = state.settings;
   if (body?.mode !== "off" && !proxyAuth.hasSecret)
     return fail("Generate a proxy secret before turning proxy sign-in on.");
+  if (body?.mode !== "off" && signIn().mode === "people" && !body?.emailHeader)
+    return fail(
+      "Enter the header your proxy sends the person's email in, such as Remote-Email.",
+    );
   const header = body?.header?.trim() || "X-Cap-Proxy-Secret";
   if (body?.mode === "require")
     return fail(
@@ -3137,6 +3457,7 @@ route("PUT", "/settings/proxy-auth", ({ body }) => {
     );
   proxyAuth.mode = body?.mode ?? "off";
   proxyAuth.header = header;
+  proxyAuth.emailHeader = body?.emailHeader ?? "";
   save();
   return { success: true };
 });
@@ -3303,7 +3624,7 @@ const updateCheck = () => {
   return state.settings.updateCheck;
 };
 
-const UPDATE_INTERVALS = { daily: 1, "4d": 4, weekly: 7, monthly: 30 };
+const UPDATE_INTERVALS = { daily: 1, weekly: 7, monthly: 30 };
 
 const stopState = (s) => {
   const paused = s.pausedUntil > Date.now();
@@ -3334,7 +3655,10 @@ const updateCheckStatus = (impact = false) => {
     errorReportsLockedByEnv: false,
     interval,
     lastSent,
-    nextCheck: lastSent + UPDATE_INTERVALS[interval] * 86_400_000,
+    nextCheck:
+      lastSent +
+      (UPDATE_INTERVALS[interval] ?? Number.parseInt(interval, 10)) *
+        86_400_000,
     report: {
       id: "q7Rk2mXa",
       version: about.ver,
@@ -3375,7 +3699,11 @@ route("PUT", "/settings/update-check", ({ body }) => {
   }
   if (stopState(s).enabled) s.off = null;
   else if (wasOn) s.off = { at: Date.now(), by: "Dashboard" };
-  if (UPDATE_INTERVALS[body?.interval]) s.interval = body.interval;
+  if (
+    UPDATE_INTERVALS[body?.interval] ||
+    /^([1-9]|[12]\d|30)d$/.test(body?.interval)
+  )
+    s.interval = body.interval;
   if (typeof body?.sidebar === "boolean") s.sidebar = body.sidebar;
   if (typeof body?.errorReports === "boolean")
     s.errorReports = body.errorReports;
@@ -3394,7 +3722,9 @@ route("GET", "/settings/updates", () => {
     sidebar,
     interval,
     nextCheck: enabled
-      ? lastSent + UPDATE_INTERVALS[interval] * 86_400_000
+      ? lastSent +
+        (UPDATE_INTERVALS[interval] ?? Number.parseInt(interval, 10)) *
+          86_400_000
       : null,
     version: about.ver,
     checkedAt: enabled ? lastSent : null,

@@ -1,6 +1,13 @@
 import { pawName } from "../../../capd/src/policy/pawname.js";
 import { settingWords } from "../../../capd/src/setting-words.js";
 
+const BLOCK_NOUNS = {
+  cidr: "IP range",
+  asn: "network",
+  country: "country",
+  device: "device",
+};
+
 const quoted = (v) => `"${String(v).slice(0, 80)}"`;
 const plural = (n, one, many) =>
   `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
@@ -221,17 +228,19 @@ export const CHANGES = {
   "DELETE /keys/:siteKey/shares/:id": ["shares", () => "revoked a share link"],
   "POST /keys/:siteKey/block-ip": [
     "blocks",
-    ({ body }) => `blocked the IP ${body.ip || body.value}`,
+    ({ body }) =>
+      `blocked the ${BLOCK_NOUNS[body.type] ?? "IP"} ${body.ip || body.value}`,
   ],
   "POST /keys/:siteKey/unblock-ip": [
     "blocks",
-    ({ body }) => `unblocked the IP ${body.ip || body.value}`,
+    ({ body }) =>
+      `unblocked the ${BLOCK_NOUNS[body.type] ?? "IP"} ${body.ip || body.value}`,
   ],
   "POST /keys/:siteKey/blocks": ["blocks", blocksEntry],
   "POST /keys/:siteKey/bots/:id/blocks": [
     "blocks",
     ({ body, res }) =>
-      `${body.action === "unblock" ? "unblocked" : "blocked"} ${plural(res.applied, ...SOURCES[body.by])} a bot used`,
+      `${body.action === "unblock" ? "unblocked" : "blocked"} ${plural(res.applied, ...SOURCES[body.by])} a signal cluster used`,
   ],
   ...webhooks("/keys/:siteKey/webhooks", ""),
   ...webhooks("/settings/webhooks", " on this server"),

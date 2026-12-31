@@ -8,6 +8,12 @@ import LoginAbout from "./LoginAbout.svelte";
 import LoginBackdrop from "./LoginBackdrop.svelte";
 import Outline from "./Outline.svelte";
 
+let { Methods } = $props();
+
+let admin = $state(
+  location.search === "?admin-key" &&
+    window.CAP_PAGE?.signIn?.adminKey === "recovery",
+);
 let key = $state("");
 let error = $state("");
 let busy = $state(false);
@@ -25,6 +31,15 @@ let shownError = $state("");
 let attempt = $state(0);
 let caps = $state(false);
 let shake = null;
+
+const switchMethod = () => {
+  key = error = shownError = "";
+  caps = false;
+  admin = !admin;
+};
+
+const storageBlocked =
+  "Your browser blocked storage for this site, so you can't stay signed in. Allow site data, then try again.";
 
 const mood = $derived(busy || leaving ? "busy" : error ? "wrong" : null);
 const sewn = $derived(mood ? 1 : Math.min(1, key.length / 24));
@@ -47,8 +62,16 @@ const keep = (data) => {
     return false;
   }
   leaving = true;
-  if (location.hash) location.reload();
-  else location.replace(location.href);
+  const enter = () => {
+    const { pathname, search, hash } = location;
+    if (/\/(link|join)$/.test(pathname)) location.replace(url(""));
+    else if (search === "?admin-key") location.replace(pathname + hash);
+    else if (hash) location.reload();
+    else location.replace(location.href);
+  };
+  if (busy && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    setTimeout(enter, 220);
+  else enter();
   return true;
 };
 
@@ -90,6 +113,14 @@ const fail = (message) => {
   input?.select();
 };
 
+const peopleFail = (message, target) => {
+  if (target) {
+    field = target;
+    input = target.querySelector("input");
+  }
+  fail(message);
+};
+
 const submit = async (e) => {
   e.preventDefault();
   if (busy || leaving) return;
@@ -125,14 +156,11 @@ const submit = async (e) => {
   if (!data?.success || !data.session_token)
     return fail("Wrong key. Use your server's ADMIN_KEY.");
 
-  if (!keep(data))
-    fail(
-      "Your browser blocked storage for this site, so you can't stay signed in. Allow site data, then try again.",
-    );
+  if (!keep(data)) fail(storageBlocked);
 };
 </script>
 
-<main data-custom={custom ? "" : undefined} class="login-page relative isolate grid min-h-dvh justify-items-center overflow-clip bg-sidebar px-5">
+<main data-people={Methods ? "" : undefined} data-custom={custom ? "" : undefined} class="login-page relative isolate grid min-h-dvh justify-items-center overflow-clip bg-sidebar px-5">
   <LoginBackdrop {page} bind:custom bind:photo />
 
   <div class="login-card row-start-2">
@@ -147,9 +175,15 @@ const submit = async (e) => {
         <h1 class="text-xl font-semibold text-balance">Sign in through your proxy</h1>
         <p class="text-sm leading-relaxed text-pretty text-muted-foreground">This server only lets people in through its sign-in proxy. Open the dashboard from your proxy's address.</p>
       </div>
+    {:else if Methods}
+      <Methods {admin} {switchMethod} {keep} {storageBlocked} fail={peopleFail} bind:error bind:busy bind:typed={key} {leaving} {adminForm} />
     {:else}
+      {@render adminForm()}
+    {/if}
+
+    {#snippet adminForm()}
       <form class="flex flex-col" novalidate onsubmit={submit}>
-        <h1 class="mb-4 text-center text-xl font-semibold text-balance">Sign in to Cap</h1>
+        <h1 class="mb-4 text-center text-xl font-semibold tracking-tight text-balance">Sign in to Cap</h1>
 
         <label for="admin-key" class="pb-1.5 text-sm font-medium">Admin key</label>
         <div bind:this={field} role="presentation" onkeydown={capsCheck} onkeyup={capsCheck} onfocusout={() => (caps = false)}>
@@ -182,16 +216,14 @@ const submit = async (e) => {
           </div>
         </div>
 
-        <Button type="submit" variant="primary" class="mt-3 h-10 w-full" aria-busy={busy || undefined}>
-          {#if leaving}
-            <svg class="signed-in size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5L10 17.5L19 7" pathLength="1" /></svg>
-            Signed in
-          {:else}
-            {busy ? "Signing in" : "Sign in"}
-          {/if}
+        <Button type="submit" variant="primary" class="mt-3 h-10 w-full" progress="Signing in" loading={busy} complete={leaving}>
+          Sign in
         </Button>
+        {#if Methods}
+          <Button variant="ghost" class="mt-2 h-10 w-full" disabled={busy || leaving} onclick={switchMethod}>Back to sign in</Button>
+        {/if}
       </form>
-    {/if}
+    {/snippet}
   </div>
 
   <LoginAbout {ink} photo={photo || page?.mode === "flag"} />
@@ -199,6 +231,7 @@ const submit = async (e) => {
 
 <style>
   :global(html[data-login]) {
+    scrollbar-gutter: stable both-edges;
     background: var(--sidebar);
   }
 
@@ -207,11 +240,24 @@ const submit = async (e) => {
     --pad: 24px;
     --inset: var(--pad);
     --field-ring: var(--brand);
-    --round: 18px;
+    --round: calc(var(--pad) + var(--button));
     --cap: 3rem;
     --card: 22.5rem;
     --top: max(1.25rem, calc((100svh - 20.5rem) * 0.5));
     grid-template-rows: var(--top) auto 1fr;
+  }
+
+  .login-page[data-people] {
+    height: 100svh;
+    overflow: clip visible;
+    grid-template-rows: minmax(2rem, 1fr) max-content minmax(4rem, 1fr);
+  }
+
+  .login-page[data-people] :global(input[type="email"]),
+  .login-page[data-people] :global(input[name="name"]) {
+    border-radius: var(--button);
+    corner-shape: round;
+    background: var(--background);
   }
 
   @media (max-height: 420px) {
@@ -230,9 +276,9 @@ const submit = async (e) => {
   }
 
   .login-page :global([data-slot="input-group"]),
-  .login-page :global(button[type="submit"]),
-  .login-page :global(button[type="submit"]::before),
-  .login-page :global(button[type="submit"]::after) {
+  .login-card :global([data-button]),
+  .login-card :global([data-button]::before),
+  .login-card :global([data-button]::after) {
     border-radius: var(--button);
     corner-shape: round;
   }
@@ -272,11 +318,6 @@ const submit = async (e) => {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .signed-in path {
-      stroke-dasharray: 1;
-      animation: draw-check 180ms var(--ease-out) both;
-    }
-
     .error-slot {
       transition: grid-template-rows 180ms var(--ease-out);
     }
@@ -289,12 +330,6 @@ const submit = async (e) => {
   @media (prefers-reduced-motion: no-preference) {
     @view-transition {
       navigation: auto;
-    }
-  }
-
-  @keyframes draw-check {
-    from {
-      stroke-dashoffset: 1;
     }
   }
 </style>

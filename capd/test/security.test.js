@@ -503,6 +503,7 @@ describe("running server", () => {
         method: "POST",
         headers: { authorization: admin, "content-type": "application/json" },
         body: JSON.stringify({
+          level: "balanced",
           name: "sec",
           corsOrigins: ["https://example.com"],
         }),
@@ -983,7 +984,10 @@ describe("revealing secrets", () => {
     server = await startServer({ prefix, env: { ADMIN_KEY: firstAdmin } });
     const admin = await login(server.base, firstAdmin);
     const { siteKey, secretKey } = await (
-      await call("POST", "/server/keys", admin, { name: "reveal" })
+      await call("POST", "/server/keys", admin, {
+        level: "balanced",
+        name: "reveal",
+      })
     ).json();
 
     const shown = await call("GET", `/server/keys/${siteKey}/secret`, admin);
@@ -1041,7 +1045,10 @@ describe("revealing secrets", () => {
   test("keys from older releases and a changed ADMIN_KEY give 409 until rotated", async () => {
     const admin = await login(server.base, firstAdmin);
     const { siteKey } = await (
-      await call("POST", "/server/keys", admin, { name: "legacy" })
+      await call("POST", "/server/keys", admin, {
+        level: "balanced",
+        name: "legacy",
+      })
     ).json();
     const client = new RedisClient(REDIS_URL);
     await client.send("HDEL", [`${prefix}key:${siteKey}`, "secretEnc"]);
@@ -1053,7 +1060,10 @@ describe("revealing secrets", () => {
     );
 
     const { siteKey: kept, secretKey: keptSecret } = await (
-      await call("POST", "/server/keys", admin, { name: "kept" })
+      await call("POST", "/server/keys", admin, {
+        level: "balanced",
+        name: "kept",
+      })
     ).json();
     await server.stop();
     const secondAdmin = "reveal-test-changed-admin-key-9876543210";

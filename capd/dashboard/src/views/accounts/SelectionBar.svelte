@@ -87,14 +87,14 @@ $effect(() => {
   {#if children}
     {@render children()}
   {:else}
-  <Button size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onblock} title="Block (B)" aria-keyshortcuts="b"><Icon name="ban" size={14} />Block</Button>
+  <Button needs="accounts" size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onblock} title="Block (B)" aria-keyshortcuts="b"><Icon name="ban" size={14} />Block</Button>
   {#if sm.current}
-    <Button size="sm" variant="ghost" disabled={busy} onclick={onchallenge}>Ask for a code</Button>
-    {#if onallow}<Button size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onallow} title="Mark safe (S)" aria-keyshortcuts="s"><Icon name="check" size={14} />Mark safe</Button>{/if}
+    <Button needs="accounts" size="sm" variant="ghost" disabled={busy} onclick={onchallenge}>Ask for a code</Button>
+    {#if onallow}<Button needs="accounts" size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onallow} title="Mark safe (S)" aria-keyshortcuts="s"><Icon name="check" size={14} />Mark safe</Button>{/if}
   {/if}
   {#if md.current}
-    {#if onunblock}<Button size="sm" variant="ghost" disabled={busy} onclick={onunblock}>{unblockText}</Button>{/if}
-    <Button size="sm" variant="ghost" disabled={busy} onclick={onadd}>Add to list</Button>
+    {#if onunblock}<Button needs="accounts" size="sm" variant="ghost" disabled={busy} onclick={onunblock}>{unblockText}</Button>{/if}
+    <Button needs="rules" size="sm" variant="ghost" disabled={busy} onclick={onadd}>Add to list</Button>
     <Button size="sm" variant="ghost" disabled={busy} onclick={onexport}>Export</Button>
   {/if}
   {#if more || !md.current}
@@ -103,12 +103,12 @@ $effect(() => {
         <Button size="sm" variant="ghost" icon aria-label="More actions for the selection" disabled={busy} {...props}><Icon name="more" size={16} /></Button>
       {/snippet}
       {#if !sm.current}
-        <MenuItem icon="passcode" onselect={onchallenge}>Ask for a code</MenuItem>
-        {#if onallow}<MenuItem icon="shieldCheck" onselect={onallow}>Mark safe</MenuItem>{/if}
+        <MenuItem needs="accounts" icon="passcode" onselect={onchallenge}>Ask for a code</MenuItem>
+        {#if onallow}<MenuItem needs="accounts" icon="shieldCheck" onselect={onallow}>Mark safe</MenuItem>{/if}
       {/if}
       {#if !md.current}
-        {#if onunblock}<MenuItem icon="unlock" onselect={onunblock}>{unblockText}</MenuItem>{/if}
-        <MenuItem icon="list" onselect={onadd}>Add to list</MenuItem>
+        {#if onunblock}<MenuItem needs="accounts" icon="unlock" onselect={onunblock}>{unblockText}</MenuItem>{/if}
+        <MenuItem needs="rules" icon="list" onselect={onadd}>Add to list</MenuItem>
         <MenuItem icon="download" onselect={onexport}>Export</MenuItem>
         {#if more}<MenuSeparator />{/if}
       {/if}

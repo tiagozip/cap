@@ -1,4 +1,5 @@
-import { app, toQuery } from "../lib/state.svelte.js";
+import { can, managesProject } from "../lib/me.svelte.js";
+import { app, projectOf, toQuery } from "../lib/state.svelte.js";
 import { GROUP_KINDS } from "./accounts/directory.js";
 import { fromExplore } from "./events/filter.js";
 
@@ -41,7 +42,7 @@ export const ACCOUNT_NAV = [
 
 export const EVENT_VIEWS = [
   { id: "events", label: "Events" },
-  { id: "bots", label: "Bots" },
+  { id: "bots", label: "Signal clusters" },
 ];
 
 const MOVED = {
@@ -84,7 +85,7 @@ export const movedTo = ({ tab, id, query, siteKey }) => {
 export const KEY_TABS = [
   { id: "activity", label: "Overview" },
   { id: "events", label: "Events" },
-  { id: "bots", label: "Bots" },
+  { id: "bots", label: "Signal clusters" },
   { id: "gate", label: "Gate" },
   ...ACCOUNT_TABS.filter((t) => t.id !== "signals").map((t) => ({
     ...t,
@@ -122,11 +123,47 @@ export const isAccountTab = (tab) => ACCOUNT_TABS.some((t) => t.id === tab);
 export const accountsOn = (siteKey) =>
   app.keys.find((k) => k.siteKey === siteKey)?.accounts === true;
 
-export const keyTab = (tab, siteKey = app.route.siteKey) => {
+const AREAS = {
+  activity: "events",
+  events: "events",
+  bots: "events",
+  gate: "events",
+  lists: "rules",
+  protection: "rules",
+  configuration: "keys",
+};
+
+export const canOpen = (tab, siteKey) => {
+  if (tab === "project")
+    return can("keys", 2, siteKey) || managesProject(projectOf(siteKey)?.id);
+  if (tab === "audit")
+    return can("rules", 1, siteKey) && can("personal", 1, siteKey);
+  return can(AREAS[tab] ?? "accounts", 1, siteKey);
+};
+
+const SAME_AREA = { "account-settings": "accounts", signals: "accounts" };
+
+export const viewOnly = (tab, siteKey) => {
+  const area = AREAS[tab] ?? SAME_AREA[tab];
+  return !!area && area !== "events" && !can(area, 2, siteKey);
+};
+
+const place = (tab, siteKey) => {
   const t = ALIASES[tab] ?? tab;
   if (t !== "signals" && !KEY_TABS.some((x) => x.id === t)) return "activity";
   if (!isAccountTab(t) || !app.keys.length || accountsOn(siteKey)) return t;
   return t === "account-settings" ? "project" : "activity";
+};
+
+export const keyTab = (tab, siteKey = app.route.siteKey) => {
+  const t = place(tab, siteKey);
+  if (canOpen(t, siteKey)) return t;
+  return (
+    ["activity", "accounts", "lists", "configuration"].find(
+      (id) =>
+        canOpen(id, siteKey) && (id !== "accounts" || accountsOn(siteKey)),
+    ) ?? "activity"
+  );
 };
 
 export const PROJECT_SETTINGS_TABS = [

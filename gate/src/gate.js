@@ -11,6 +11,7 @@ import {
   ipInRanges,
   ipKey,
   parseCidr,
+  pathSeparators,
   remember,
 } from "./policy.js";
 import { createReporter, publicAddress } from "./report.js";
@@ -341,8 +342,17 @@ export const createGate = async (options = {}) => {
   };
 
   const METHOD = /^[\w!#$%&'*+.^`|~-]+$/;
-  const AMBIGUOUS_PATH =
-    /%(?:2f|5c|2e|3b)|\\|\/\.{1,2};|\/\/(?:.*\/)?\.\.(?:\/|$)/i;
+  const ambiguous = (path) => {
+    if (
+      /%(?:5c|3b|25(?:25)*(?:2f|2e|5c|3b))|\\|\/\.{1,2};|\/\/(?:.*\/)?\.\.(?:\/|$)/i.test(
+        path,
+      )
+    )
+      return true;
+    if (!/%2[ef]/i.test(path)) return false;
+    const decoded = pathSeparators(path);
+    return decoded.startsWith("//") || /\/\.{1,2}(?:[;/]|$)/.test(decoded);
+  };
   const HOST =
     /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 
@@ -771,7 +781,7 @@ export const createGate = async (options = {}) => {
 
   const check = async (request, { ip: socketIp } = {}) => {
     const fwd = forwarded(request, socketIp, { authRequest: true });
-    if (AMBIGUOUS_PATH.test(fwd.uri.split("?")[0]) || !METHOD.test(fwd.method))
+    if (ambiguous(fwd.uri.split("?")[0]) || !METHOD.test(fwd.method))
       return text("Bad request", 400);
     const ip = clientIp(request, socketIp);
     if (request.headers.get("x-cap-inline") === "1") {
@@ -823,7 +833,7 @@ export const createGate = async (options = {}) => {
   const handle = async (request, { ip: socketIp } = {}) => {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (AMBIGUOUS_PATH.test(path)) return text("Bad request", 400);
+    if (ambiguous(path)) return text("Bad request", 400);
     const fwd = forwarded(request, socketIp);
     const ip = clientIp(request, socketIp);
 
@@ -943,7 +953,6 @@ export const createGate = async (options = {}) => {
   };
 
   const owns = (path) => path.startsWith(prefix);
-  const ambiguous = (path) => AMBIGUOUS_PATH.test(path);
 
   return {
     handle,

@@ -26,9 +26,9 @@ This compose file runs the `cap` and `cap-valkey` containers and keeps analytics
 
 These settings go in `.env`, and the rest are in the dashboard or in [Configuration](./options.md):
 
-- `ADMIN_KEY` is the dashboard password. It needs at least 12 characters, and capd warns when it's shorter than 32. If your own key contains spaces, `#` or `$`, wrap it in single quotes.
+- `ADMIN_KEY` is the initial dashboard password. You can [invite users and set their roles](./users.md) after you sign in. It needs at least 12 characters, and capd warns when it's shorter than 32. If your own key contains spaces, `#` or `$`, wrap it in single quotes.
 - `CAP_PORT` changes the port on the host, by default 3000.
-- `CAP_IMAGE` changes the image, by default `tiago2/cap:4`. Set it to an exact version such as `tiago2/cap:4.3.0` if you want upgrades to happen only when you change it.
+- `CAP_IMAGE` changes the image, by default `tiago2/cap:4`. Set it to an exact version such as `tiago2/cap:4.3.1` if you want upgrades to happen only when you change it.
 
 If the dashboard doesn't open, `docker compose logs cap` shows why. A server that started logs `Cap running on http://0.0.0.0:3000`.
 
@@ -158,7 +158,7 @@ capd records an event for every challenge, solve, failure and block, and builds 
 <Tabs labels="DuckDB, ClickHouse compose file, Your own ClickHouse, Totals only">
 <template #duckdb>
 
-The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads, which you can change under **Instance settings > Data and storage**.
+The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads, which you can change under **Instance settings > Visitor data**.
 
 </template>
 <template #clickhouse-compose-file>
@@ -182,7 +182,7 @@ CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
 
 Write the password without URL encoding. The user defaults to `default` and the database to `cap`, and capd creates the tables on first start. The user needs every privilege on that database and `SELECT` on `system.parts`.
 
-If ClickHouse can't be reached at startup, capd writes events to DuckDB until the next restart and shows the error under **Instance settings > Data and storage**.
+If ClickHouse can't be reached at startup, capd writes events to DuckDB and shows the error under **Instance settings > Visitor data**. It keeps trying to connect, at most a minute apart, and moves those events to ClickHouse once it answers.
 
 </template>
 <template #totals-only>
@@ -200,7 +200,7 @@ capd then counts challenges, solves, failures, blocks and rate limits per key pe
 
 ### Event retention {#retention}
 
-capd keeps events forever unless you set a limit under **Instance settings > Data and storage**. After 60 days by default, capd shortens stored IP addresses to their /24 for IPv4 or /48 for IPv6, so old events keep the country and network without pointing at one visitor. You can change that delay or turn it off on the same page. With **Visitor IP addresses** set to **Shortened** or **Don't keep**, capd never stores full addresses.
+capd keeps events forever unless you set a limit under **Instance settings > Visitor data**. After 60 days by default, capd shortens stored IP addresses to their /24 for IPv4 or /48 for IPv6, so old events keep the country and network without pointing at one visitor. You can change that delay or turn it off on the same page. With **Visitor IP addresses** set to **Shortened** or **Don't keep**, capd never stores full addresses.
 
 ## Find a blocked visitor {#find-a-blocked-visitor}
 
@@ -216,13 +216,13 @@ Every detection on the **Protection** page can also be set to **Allow**, such as
 
 Bots can fake most marks to skip those detections too, so when you know the IP, network or pawprint, use an **Allow** rule for it instead.
 
-## Recognize returning bots {#bots}
+## Signal clusters {#bots}
 
-**Events > Bots** groups a site key's attempts by the marks an automation tool leaves in the browser, such as a missing window or a faked window size. A bot keeps its name when it changes its IP address, language or claimed browser, and the same tool setup has the same name on every capd server.
+A signal cluster is a group of attempts that set off the same signals, such as a missing window or a faked window size, whichever device or IP address they came from. **Events > Signal clusters** lists the ones on a site key. Each cluster gets a name, which stays the same when the visitors change their IP address, language or claimed browser, and the same tool setup has the same name on every capd server.
 
-Each bot shows how many times it tried, how many attempts were let in, the networks it used and the last 90 days it was active. **Block this bot** adds a rule made from its marks, either to the key you have open or to every key in the project, and **Edit rule** lets you change that rule first. Once the rule is on, the bot's profile counts the attempts it stopped and compares the days before and after the block. If a bot with nearly the same marks shows up on the same network within 30 days, the profile links to it.
+Each cluster shows its attempts, how many were let in, the networks they came from and the last 90 days it was active. **Block this cluster** adds a rule made from its signals, either to the key you have open or to every key in the project, and **Edit rule** lets you change that rule first. Once the rule is on, the cluster's profile counts the attempts it stopped and compares the days before and after the block. If a cluster with nearly the same signals shows up on the same network within 30 days, the profile links to it.
 
-Two people running the same tool with the same setup share a name. Tools that leave no clear marks, such as Puppeteer with its stealth plugin, don't get one, and only show up on the **Events** page.
+Two people running the same tool with the same setup share a name. Tools that set off no clear signals, such as Puppeteer with its stealth plugin, don't get one, and only show up on the **Events** page.
 
 ## Adaptive difficulty {#adaptive-difficulty}
 
@@ -263,7 +263,7 @@ If [account protection](./accounts.md) is on and enforcing, capd also raises dif
 
 ## Strict for a while {#temporary-strict}
 
-To make a key stricter for a few hours without touching its saved settings, open **Strict for** on its **Protection** page and pick 1, 8 or 24 hours. Until then, the key:
+To make a key stricter for a few hours without touching its saved settings, open **Strict for** on its **Protection** page and pick a length. Until then, the key:
 
 - gives harder puzzles, with a difficulty of at least 3,000,000 on HashWX or 3 times as many challenges on SHA-256
 - runs the [instrumentation](../instrumentation.md) check
@@ -272,7 +272,7 @@ To make a key stricter for a few hours without touching its saved settings, open
 
 Your rules still apply. The saved settings come back when the time is up, or earlier if you click **End now**. The key keeps its puzzle type, so older widgets that only support SHA-256 still work.
 
-Through the [API](./options.md#api), send `{"hours": 8}` to `PUT /server/keys/<site key>/strict`, with 1 to 72 hours, and `DELETE` the same address to end it.
+Through the [API](./options.md#api), send `{"hours": 8}` to `PUT /server/keys/<site key>/strict`, and `DELETE` the same address to end it.
 
 ## Admin key rotation {#change-the-admin-key}
 

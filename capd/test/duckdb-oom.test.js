@@ -57,7 +57,12 @@ if (!redisAvailable) {
     }),
   )}`;
   const { siteKey } = (
-    await send("POST", "/server/keys", { name: "Oom" }, admin)
+    await send(
+      "POST",
+      "/server/keys",
+      { level: "balanced", name: "Oom" },
+      admin,
+    )
   ).json;
 
   const store = events.getStore();

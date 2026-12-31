@@ -7,6 +7,7 @@ import ServiceIcon from "./ServiceIcon.svelte";
 let { service, name, items = [], url = "", config = {} } = $props();
 
 const FAMILIES = {
+  email: "card",
   discord: "embed",
   notifiarr: "embed",
   slack: "slack",

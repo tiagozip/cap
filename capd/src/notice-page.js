@@ -12,11 +12,17 @@ a:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
 @media (hover:hover){a:hover{background:var(--bg)}}
 `;
 
+const escapeHtml = (s) =>
+  String(s).replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+  );
+
 export const noticePage = (set, { title, text, path, home = false }) => {
   const root = "../".repeat(Math.max(0, path.split("/").length - 2)) || "./";
   set.headers["content-type"] = "text/html; charset=utf-8";
   set.headers["content-security-policy"] =
     "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
   set.headers["x-robots-tag"] = "noindex";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} – Cap</title><style>${STYLE}</style></head><body><main><img src="${root}public/logo-small.webp" alt="Cap" width="40" height="40"><h1>${title}</h1><p>${text}</p>${home ? `<a href="${root}">Open the dashboard</a>` : ""}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} – Cap</title><style>${STYLE}</style></head><body><main><img src="${root}public/logo-small.webp" alt="Cap" width="40" height="40"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${home ? `<a href="${root}">Open the dashboard</a>` : ""}</main></body></html>`;
 };

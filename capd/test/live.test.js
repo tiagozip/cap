@@ -93,8 +93,12 @@ describe("live events socket", () => {
     bearer = `Bearer ${btoa(
       JSON.stringify({ token: login.session_token, hash: login.hashed_token }),
     )}`;
-    ({ siteKey } = await call("POST", "/server/keys", { name: "live" }));
+    ({ siteKey } = await call("POST", "/server/keys", {
+      level: "balanced",
+      name: "live",
+    }));
     ({ siteKey: otherKey } = await call("POST", "/server/keys", {
+      level: "balanced",
       name: "other",
     }));
   }, 30_000);
@@ -170,6 +174,7 @@ describe("live events socket", () => {
   test("a whole project is heard only through keys the API key can read", async () => {
     const { project } = await call("GET", `/server/projects/${siteKey}`);
     const { siteKey: sibling } = await call("POST", "/server/keys", {
+      level: "balanced",
       name: "sibling",
       project: project?.id ?? siteKey,
     });

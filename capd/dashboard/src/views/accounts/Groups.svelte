@@ -38,7 +38,7 @@ import { ask, recall, warm } from "./answers.js";
 import DataSearch from "./DataSearch.svelte";
 import { entitiesPath, GROUP_KINDS, groupsPath, pointer } from "./directory.js";
 import { RANGES } from "./profile.js";
-import { rangeIn, setAccountRange } from "./range.svelte.js";
+import { rangeIn, rangeLong, setAccountRange } from "./range.svelte.js";
 import TrendBars from "./TrendBars.svelte";
 
 let { kind } = $props();
@@ -166,7 +166,7 @@ const turn = (step) => {
   document.getElementById("main")?.scrollTo({ top: 0 });
 };
 
-const long = $derived(RANGES.find((r) => r.id === range)?.long);
+const long = $derived(rangeLong(range));
 const pages = $derived(Math.max(1, Math.ceil((data?.total ?? 0) / PAGE)));
 const found = $derived(!!search || filters.length > 0);
 const picked = (row) =>
@@ -193,7 +193,7 @@ const shareOf = ({ blocked, users }) =>
 <PageHeader title="Data">
   {#snippet nav()}<span class="flex self-stretch max-md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" /></span>{/snippet}
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onpeek={(id) => (id && id !== range ? rest(() => warm(pathOf(1, { range: id }))) : leave())} onchange={(r) => { range = r; page = 1; }} />
+    <RangePicker value={range} ranges={RANGES} dates onpeek={(id) => (id && id !== range ? rest(() => warm(pathOf(1, { range: id }))) : leave())} onchange={(r) => { range = r; page = 1; }} />
   {/snippet}
 </PageHeader>
 <div class="overflow-x-auto border-b border-border px-2 md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" compact /></div>
@@ -276,7 +276,7 @@ const shareOf = ({ blocked, users }) =>
                 {/snippet}
                 <MenuItem icon="user" onselect={() => go(usersPath(row))}>Show users</MenuItem>
                 {#if field}<MenuItem icon="activity" onselect={() => go(eventsPath(row))}>Show events</MenuItem>{/if}
-                {#if view.entry}<MenuItem icon="list" onselect={() => (adding = row)}>Add to list</MenuItem>{/if}
+                {#if view.entry}<MenuItem needs="rules" icon="list" onselect={() => (adding = row)}>Add to list</MenuItem>{/if}
               </Menu>
             </TableCell>
           </TableRow>

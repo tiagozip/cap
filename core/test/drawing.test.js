@@ -59,7 +59,7 @@ test("canvases that get read back stay off the graphics card", async () => {
     Buffer.from(meta.instrumentation, "base64"),
   ).toString();
   const read = script.match(/=\w+\.getContext\(\\?"2d\\?"[^)]*\)/g);
-  expect(read.length).toBe(4);
+  expect(read.length).toBe(5);
   expect(read.every((call) => call.includes("willReadFrequently"))).toBe(true);
 });
 

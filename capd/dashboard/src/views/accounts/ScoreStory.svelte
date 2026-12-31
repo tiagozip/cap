@@ -90,7 +90,7 @@ const light = (id, s) => ({
     <span class="dialed relative grid shrink-0" class:on>
       <ScoreRing value={c.value} label={c.label} size="md" />
       <svg class="absolute inset-0 {c.value >= 70 ? 'text-destructive' : c.value >= 40 ? 'text-warning' : 'text-success'}" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-        <circle cx="22" cy="22" r="20.25" fill="none" stroke="currentColor" stroke-width="3.5" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray="{on ? lit.size : 0} 100" stroke-dashoffset={on ? -lit.from : 0} />
+        <circle cx="22" cy="22" r="20.25" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray="{on ? lit.size : 0} 100" stroke-dashoffset={on ? -lit.from : 0} />
       </svg>
     </span>
     <div class="flex min-w-0 flex-col">

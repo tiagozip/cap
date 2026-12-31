@@ -79,8 +79,8 @@ const name = $derived(
       <MenuItem icon="x" onselect={() => onfilter(target.field, target.value, true)}>Exclude this {name}</MenuItem>
       <MenuSeparator />
       {#if blockKind}
-        <MenuItem icon="ban" danger onselect={() => block("block")}>Block this {name}</MenuItem>
-        <MenuItem icon="passcode" onselect={() => block("challenge")}>Ask this {name} for a code</MenuItem>
+        <MenuItem needs="accounts" icon="ban" danger onselect={() => block("block")}>Block this {name}</MenuItem>
+        <MenuItem needs="accounts" icon="passcode" onselect={() => block("challenge")}>Ask this {name} for a code</MenuItem>
         <MenuSeparator />
       {/if}
       <MenuItem icon="copy" onselect={() => copy(String(target.value))}>Copy {name}</MenuItem>

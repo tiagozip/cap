@@ -6,9 +6,11 @@ import {
   Icon,
   LoadError,
   PageHeader,
+  Section,
   SectionNav,
 } from "../../components/cap/index.js";
-import { api, signOut, url } from "../../lib/api.js";
+import { api, authHash, signOut, url } from "../../lib/api.js";
+import { me } from "../../lib/me.svelte.js";
 import { samples } from "../../lib/samples.js";
 import { trackSections } from "../../lib/sections.svelte.js";
 import { undoable } from "../../lib/ui.svelte.js";
@@ -25,21 +27,77 @@ import { recall, remember } from "../../polish/settings-c/seen.js";
 import ApiAccess from "../api/ApiAccess.svelte";
 import McpAccess from "../api/McpAccess.svelte";
 import Appearance from "./Appearance.svelte";
+import Email from "./Email.svelte";
 import History from "./History.svelte";
 import InstanceTabs from "./InstanceTabs.svelte";
 import Location from "./Location.svelte";
 import Network from "./Network.svelte";
 import Protection from "./Protection.svelte";
-import ProxySignIn from "./ProxySignIn.svelte";
 import ServerWebhooks from "./ServerWebhooks.svelte";
 import Sessions from "./Sessions.svelte";
+import SignInMethod from "./SignInMethod.svelte";
 import Storage from "./Storage.svelte";
 import UpdateCheck from "./UpdateCheck.svelte";
+import Users from "./Users.svelte";
 import WidgetFiles from "./WidgetFiles.svelte";
+import YourAccount from "./YourAccount.svelte";
 
 let { section } = $props();
 
+const OWN = new Set(["account", "sessions", "api", "mcp", "appearance"]);
+
 const SECTIONS = [
+  ...(me.person
+    ? [
+        {
+          id: "account",
+          nav: "account",
+          title: "Your account",
+          view: YourAccount,
+          items: [
+            ["Profile", "name avatar photo picture email account"],
+            ["Password", "change password security"],
+            ["Passkeys", "webauthn touch id face id security key"],
+          ],
+        },
+        {
+          id: "sessions",
+          nav: "account",
+          title: "Signed-in browsers",
+          view: Sessions,
+          items: [
+            ["Signed-in browsers", "my sessions log out sign out devices"],
+          ],
+        },
+      ]
+    : []),
+  {
+    id: "method",
+    nav: "signin",
+    title: "Ways to sign in",
+    view: SignInMethod,
+    items: [
+      [
+        "Ways to sign in",
+        "users admin key proxy sso authentik authelia oidc google github passkey password magic link recovery",
+      ],
+    ],
+  },
+  {
+    id: "users",
+    nav: "signin",
+    title: "Users",
+    view: Users,
+    bare: true,
+    items: [["Users", "people team members invite roles access admin"]],
+  },
+  {
+    id: "active-sessions",
+    nav: "active-sessions",
+    title: "Active sessions",
+    view: Sessions,
+    items: [["Active sessions", "all users browsers devices sign out"]],
+  },
   {
     id: "api",
     nav: "api",
@@ -63,7 +121,7 @@ const SECTIONS = [
   {
     id: "webhooks",
     nav: "webhooks",
-    title: "Webhooks",
+    title: "Server webhooks",
     view: ServerWebhooks,
     bare: true,
     items: [
@@ -74,9 +132,34 @@ const SECTIONS = [
     ],
   },
   {
+    id: "email",
+    nav: "webhooks",
+    title: "Email",
+    view: Email,
+    loose: true,
+    items: [
+      ["Email", "smtp resend postmark cloudflare send test"],
+      ["Dashboard address in links", "url domain origin invite callback"],
+    ],
+  },
+  {
+    id: "addresses",
+    nav: "webhooks",
+    title: "Private addresses",
+    view: Network,
+    part: "addresses",
+    loose: true,
+    items: [
+      [
+        "Let webhooks and feeds reach private addresses",
+        "private loopback lan localhost n8n ssrf",
+      ],
+    ],
+  },
+  {
     id: "security",
-    nav: "protection",
-    title: "Default protection",
+    nav: "keys",
+    title: "Who can request challenges",
     view: Protection,
     items: [
       [
@@ -92,8 +175,49 @@ const SECTIONS = [
     ],
   },
   {
+    id: "agents",
+    nav: "keys",
+    title: "Signed AI agents",
+    view: Network,
+    part: "agents",
+    loose: true,
+    items: [
+      [
+        "Hostnames for signed AI agents",
+        "web bot auth signature agents hosts domains",
+      ],
+    ],
+  },
+  {
+    id: "emails",
+    nav: "keys",
+    title: "Temporary emails",
+    view: Network,
+    part: "emails",
+    loose: true,
+    items: [
+      [
+        "Update the temporary email list every week",
+        "disposable temp mail throwaway domains download github mirror url",
+      ],
+    ],
+  },
+  {
+    id: "widget",
+    nav: "widget",
+    title: "Widget files",
+    loose: true,
+    view: WidgetFiles,
+    items: [
+      [
+        "Serve widget files from this server",
+        "jsdelivr cdn self-host assets update automatically upgrade release versions wasm webassembly",
+      ],
+    ],
+  },
+  {
     id: "ipdata",
-    nav: "data",
+    nav: "visitors",
     title: "Visitor location",
     view: Location,
     items: [
@@ -109,8 +233,8 @@ const SECTIONS = [
   },
   {
     id: "analytics",
-    nav: "data",
-    title: "Data and storage",
+    nav: "visitors",
+    title: "Event storage",
     view: Storage,
     items: [
       ["ClickHouse database", "storage disk events"],
@@ -118,23 +242,6 @@ const SECTIONS = [
       ["Visitor IP addresses", "privacy gdpr anonymize shorten full"],
       ["Record every challenge shown", "logging log challenges"],
       ["DuckDB memory and threads", "duckdb memory limit threads cpu ram"],
-    ],
-  },
-  {
-    id: "sessions",
-    nav: "signin",
-    title: "Sign-in sessions",
-    view: Sessions,
-    items: [["Sign-in sessions", "log out sign out browsers devices"]],
-  },
-  {
-    id: "proxy",
-    nav: "signin",
-    title: "Proxy sign-in",
-    view: ProxySignIn,
-    items: [
-      ["Sign in through a proxy", "sso authentik authelia oidc forward auth"],
-      ["Header and secret", "caddy secret header name"],
     ],
   },
   {
@@ -148,71 +255,65 @@ const SECTIONS = [
         "Charts style",
         "pride flag rainbow trans lesbian gay bi pan lgbt colors chart",
       ],
+      [
+        "Map style",
+        "event map openfreemap versatiles maplibre tiles address hide map",
+      ],
       ["Sign-in background", "login page wallpaper image color pride flag"],
     ],
   },
   {
-    id: "network",
-    nav: "server",
-    title: "Network",
-    view: Network,
-    items: [
-      [
-        "Hostnames for signed AI agents",
-        "web bot auth signature agents hosts domains",
-      ],
-      [
-        "Let webhooks and feeds reach private addresses",
-        "private loopback lan localhost n8n ssrf",
-      ],
-      [
-        "Update the temporary email list every week",
-        "disposable temp mail throwaway domains download github mirror url",
-      ],
-    ],
-  },
-  {
-    id: "widget",
-    nav: "server",
-    title: "Widget files",
-    view: WidgetFiles,
-    items: [
-      [
-        "Serve widget files from this server",
-        "jsdelivr cdn self-host assets update automatically upgrade release versions wasm webassembly",
-      ],
-    ],
+    id: "about",
+    nav: "updates",
+    title: "Versions",
+    items: [["About", "version bun updates upgrade release"]],
   },
   {
     id: "transfer",
-    nav: "server",
+    nav: "updates",
     title: "Backup",
+    loose: true,
     view: Transfer,
     items: [["Settings file", "export import backup json migrate copy"]],
   },
-  {
-    id: "about",
-    nav: "server",
-    title: "About",
-    items: [["About", "version bun updates upgrade release"]],
-  },
-];
+].filter((s) => me.admin || OWN.has(s.id));
+
+const cardsOf = (nav) =>
+  SECTIONS.filter((s) => s.nav === nav).reduce((cards, s) => {
+    if (s.loose && cards.at(-1)?.[0].loose) cards.at(-1).push(s);
+    else cards.push([s]);
+    return cards;
+  }, []);
+
+const MOVED = {
+  ...(!me.person && { sessions: "active-sessions" }),
+  network: "agents",
+  server: "about",
+  proxy: "method",
+};
 
 const NAV = [
+  ["account", "Your account"],
+  ["signin", me.admin ? "Users and sign-in" : "Sign-in"],
+  ["active-sessions", "Active sessions"],
   ["api", "API and MCP"],
-  ["webhooks", "Webhooks"],
-  ["protection", "Protection"],
-  ["data", "Data and location"],
-  ["signin", "Sign-in"],
+  ["webhooks", "Webhooks and email"],
+  ["keys", "All site keys"],
+  ["widget", "Widget files"],
+  ["visitors", "Visitor data"],
   ["appearance", "Appearance"],
-  ["server", "Server"],
-].map(([id, label]) => {
-  const parts = SECTIONS.filter((s) => s.nav === id).map((s) => s.id);
-  return { id, label, parts };
-});
+  ["updates", "Updates and backup"],
+]
+  .map(([id, label]) => {
+    const parts = SECTIONS.filter((s) => s.nav === id).map((s) => s.id);
+    return { id, label, parts };
+  })
+  .filter((n) => n.parts.length);
 const navOf = (id) => SECTIONS.find((s) => s.id === id)?.nav ?? NAV[0].id;
 const firstOf = (id) => NAV.find((n) => n.id === id).parts[0];
-const auditPage = $derived(section === "audit" || section === "history");
+const auditPage = $derived(
+  me.admin && (section === "audit" || section === "history"),
+);
 
 let about = $state(recall("/about") ?? null);
 let aboutError = $state("");
@@ -221,7 +322,10 @@ let generation = $state(0);
 let flashTimer = null;
 let jumpTurn = 0;
 
-const asked = () => (SECTIONS.some((s) => s.id === section) ? section : "");
+const asked = () => {
+  const id = MOVED[section] ?? section;
+  return SECTIONS.some((s) => s.id === id) ? id : "";
+};
 const spy = trackSections({
   ids: () => SECTIONS.map((s) => s.id),
   body: "settingsBody",
@@ -229,8 +333,51 @@ const spy = trackSections({
   asked,
   routed: asked,
   pathOf: (id) => `/settings/${id}`,
+  targetOf: (id) =>
+    document.getElementById(
+      NAV.some((n) => n.parts[0] === id)
+        ? `settings-nav-${navOf(id)}`
+        : `settings-${id}`,
+    ),
 });
 const { show } = spy;
+
+let directory = $state(null);
+let filter = $state("");
+let browsers = $state({ rows: null, error: "", leaving: new Set() });
+let request = 0;
+const loadSessions = async () => {
+  const turn = ++request;
+  const rows = await api("GET", "/settings/sessions");
+  if (turn !== request) return;
+  if (!Array.isArray(rows)) {
+    browsers.error = rows?.error || "Couldn't load sessions";
+    return;
+  }
+  browsers.error = "";
+  const hash = authHash();
+  browsers.rows = rows
+    .map((s) => ({
+      ...s,
+      current: s.current ?? !!hash?.endsWith(s.token),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.current) - Number(a.current) ||
+        Date.parse(b.seen) - Date.parse(a.seen),
+    );
+};
+
+$effect(() => {
+  if (!auditPage) untrack(loadSessions);
+});
+
+const viewSessions = async (id) => {
+  filter = id;
+  await tick();
+  show("active-sessions");
+  loadSessions();
+};
 
 const arrived = (el) =>
   new Promise((resolve) => {
@@ -364,12 +511,27 @@ const discardAll = () => {
   </Button>
 {/snippet}
 
+{#snippet view(s)}
+  {#key s.id === "transfer" ? 0 : generation}
+    {#if s.view === Sessions}
+      <Sessions instance={s.id === "active-sessions"} bind:browsers bind:filter people={directory?.people ?? []} reload={loadSessions} />
+    {:else if s.view === YourAccount}
+      <YourAccount onSessionsChanged={loadSessions} />
+    {:else}
+    <s.view part={s.part} onapplied={() => {
+      drafts.clear();
+      generation++;
+    }} />
+    {/if}
+  {/key}
+{/snippet}
+
 {#if auditPage}
 <History />
 {:else}
-<PageHeader title="Instance settings" />
+<PageHeader title={me.admin ? "Instance settings" : "Settings"} />
 
-<InstanceTabs />
+{#if me.admin}<InstanceTabs />{/if}
 
 <div id="settingsBody" class="relative flex items-start gap-10 px-4 pt-5 pb-20 max-lg:flex-col max-lg:gap-5 md:px-5">
   {#if flash}
@@ -396,44 +558,56 @@ const discardAll = () => {
   </SectionNav>
 
   <Sections>
-    {#each SECTIONS as s (s.id)}
-      <div id="settings-{s.id}" class="scroll-mt-20 max-md:scroll-mt-28">
-        {#if s.bare}
-          <s.view />
+    {#each NAV as n (n.id)}
+      <Section id="settings-nav-{n.id}" title={n.label}>
+        {#each cardsOf(n.id) as card (card[0].id)}
+        {@const s = card[0]}
+        {#if s.loose}
+          <Group title={n.label}>
+            {#each card as part (part.id)}
+              <div id="settings-{part.id}" class="scroll-mt-20 max-md:scroll-mt-28">
+                {@render view(part)}
+              </div>
+            {/each}
+          </Group>
         {:else}
-        <Group id="settings-{s.id}-title" title={s.title} action={s.id === "sessions" ? signOutAction : s.id === "api" && about?.runtime !== "cloudflare-workers" ? apiDocsAction : undefined}>
-          {#if s.view}
-            {#key s.id === "transfer" ? 0 : generation}
-              <s.view onapplied={() => {
-                drafts.clear();
-                generation++;
-              }} />
-            {/key}
-          {:else}
-            <Ready form data={about} sample={samples.about} error={aboutError}>
-              {#snippet errorMessage()}
-                <LoadError message={aboutError} onretry={loadAbout} />
-              {/snippet}
-              {#snippet children(a)}
-                <dl class="flex flex-col divide-y divide-border py-2 text-sm [&>div]:flex [&>div]:min-h-14 [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&>div]:py-3">
-                  <div>
-                    <dt class="font-medium">Cap</dt>
-                    <dd class="text-muted-foreground tabular-nums">v{a.ver}</dd>
-                  </div>
-                  <div>
-                    <dt class="font-medium">Bun</dt>
-                    <dd class="text-muted-foreground tabular-nums">v{a.bun}</dd>
-                  </div>
-                  <div>
-                    {#key generation}<UpdateCheck />{/key}
-                  </div>
-                </dl>
-              {/snippet}
-            </Ready>
-          {/if}
-        </Group>
+          <div id="settings-{s.id}" class="scroll-mt-20 max-md:scroll-mt-28">
+            {#if s.view === Users}
+              <Users bind:data={directory} {viewSessions} onSessionsChanged={loadSessions} />
+            {:else if s.bare}
+              <s.view />
+            {:else}
+            <Group id="settings-{s.id}-title" title={s.title} action={s.id === "sessions" || (!me.person && s.id === "active-sessions") ? signOutAction : s.id === "api" && about?.runtime !== "cloudflare-workers" ? apiDocsAction : undefined}>
+              {#if s.view}
+                {@render view(s)}
+              {:else}
+                <Ready form data={about} sample={samples.about} error={aboutError}>
+                  {#snippet errorMessage()}
+                    <LoadError message={aboutError} onretry={loadAbout} />
+                  {/snippet}
+                  {#snippet children(a)}
+                    <dl class="flex flex-col divide-y divide-border py-2 text-sm [&>div]:flex [&>div]:min-h-14 [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&>div]:py-3">
+                      <div>
+                        <dt class="font-medium">Cap</dt>
+                        <dd class="text-muted-foreground tabular-nums">v{a.ver}</dd>
+                      </div>
+                      <div>
+                        <dt class="font-medium">Bun</dt>
+                        <dd class="text-muted-foreground tabular-nums">v{a.bun}</dd>
+                      </div>
+                      <div>
+                        {#key generation}<UpdateCheck />{/key}
+                      </div>
+                    </dl>
+                  {/snippet}
+                </Ready>
+              {/if}
+            </Group>
+            {/if}
+          </div>
         {/if}
-      </div>
+        {/each}
+      </Section>
     {/each}
   </Sections>
 </div>

@@ -19,10 +19,11 @@ Environment variables cover what capd needs before it can start, such as the adm
 | To change this | Go to |
 | --- | --- |
 | Admin key, Valkey, port, where analytics are stored | [Environment variables](#environment-variables) |
-| Challenges per visitor, allowed websites, blocked clients | **Instance settings > Default protection** |
-| How capd reads a visitor's IP address, country and network | **Instance settings > Visitor location**, with [client IPs behind a proxy](#client-ips-behind-a-proxy) and [IP databases](#ip-databases) |
-| Event retention, stored IP addresses, DuckDB memory and threads | **Instance settings > Data and storage**, with [event retention](./index.md#retention) |
-| Webhooks and feeds to private addresses, hostnames for signed AI agents | **Instance settings > Network** |
+| Challenges per visitor, allowed websites, blocked clients | **Instance settings > All site keys** |
+| How capd reads a visitor's IP address, country and network | **Instance settings > Visitor data**, with [client IPs behind a proxy](#client-ips-behind-a-proxy) and [IP databases](#ip-databases) |
+| Event retention, stored IP addresses, DuckDB memory and threads | **Instance settings > Visitor data**, with [event retention](./index.md#retention) |
+| Webhooks and feeds to private addresses | **Instance settings > Webhooks and email** |
+| Hostnames for signed AI agents, the temporary email list | **Instance settings > All site keys** |
 | Serving the widget from your own server | [Widget files](#asset-server) |
 | Dashboard sign-in through Authentik, Authelia or oauth2-proxy | [Proxy sign-in](#proxy-sign-in) |
 | API keys and AI agents | [REST API](#api) and [MCP server](#mcp-server) |
@@ -66,6 +67,9 @@ The compose files set `VALKEY_URL` themselves, and that value wins over `.env`. 
 | --- | --- | --- |
 | `ANALYTICS` | `clickhouse` if `CLICKHOUSE_URL` is set, otherwise `duckdb` | [Where events go](./index.md#analytics-storage). `redis` keeps only hourly totals and `off` keeps nothing. |
 | `CLICKHOUSE_URL` | Empty | ClickHouse address such as `http://cap:password@clickhouse:8123/cap`, with the password written without URL encoding. The ClickHouse compose file sets it for you. |
+| `MCP_ADMIN_IDS` | Empty | [Agent permissions](#agent-permissions) for instance administration |
+| `MCP_CLICKHOUSE_READ_IDS`, `MCP_CLICKHOUSE_WRITE_IDS` | Empty | Connection IDs allowed to [run SQL](#clickhouse-sql) |
+| `MCP_CLICKHOUSE_READ_URL`, `MCP_CLICKHOUSE_WRITE_URL` | Empty | Separate ClickHouse credentials for each SQL tool |
 
 ### Compose files only {#compose-variables}
 
@@ -82,18 +86,18 @@ These still work the first time capd starts with them. It copies the value into 
 
 | Variable | Now under Instance settings |
 | --- | --- |
-| `CORS_ORIGIN` | **Default protection > Only allow my websites** |
-| `RATELIMIT_IP_HEADER` | **Visitor location > Your proxy or CDN** |
-| `WEBHOOK_ALLOW_PRIVATE` | **Network > Let webhooks and feeds reach private addresses** |
-| `WEB_BOT_AUTH_HOSTS` | **Network > Hostnames for signed AI agents** |
+| `CORS_ORIGIN` | **All site keys > Only allow my websites** |
+| `RATELIMIT_IP_HEADER` | **Visitor data > Your proxy or CDN** |
+| `WEBHOOK_ALLOW_PRIVATE` | **Webhooks and email > Let webhooks and feeds reach private addresses** |
+| `WEB_BOT_AUTH_HOSTS` | **All site keys > Hostnames for signed AI agents** |
 | `ENABLE_ASSETS_SERVER`, `WIDGET_VERSION`, `WASM_VERSION` | **Widget files** |
-| `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | **Data and storage > DuckDB memory and threads** |
+| `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | **Visitor data > DuckDB memory and threads** |
 
 `SERVER_PORT` is the old name of `PORT` and still works.
 
 ## Settings file {#settings-file}
 
-A settings file sets up a server's instance settings without the dashboard, for example under configuration management. It doesn't hold site keys, API keys, rules, lists or secrets. Export one from **Instance settings > Backup > Settings file** on a server you've set up, or write it by hand with only the fields you want to fix:
+A settings file sets up a server's instance settings without the dashboard, for example under configuration management. It doesn't hold site keys, API keys, rules, lists or secrets. Export one from **Instance settings > Updates and backup > Settings file** on a server you've set up, or write it by hand with only the fields you want to fix:
 
 ```json
 {
@@ -143,17 +147,18 @@ capd logs `Applied /etc/cap/settings.json` when it starts. Fields you leave out 
 | `server.duckdbThreads` | `2` | 1 to 64 |
 | `server.disposableUpdates` | `true` | `false` stops the weekly download of [temporary email domains](./account-rules.md#disposable-email-domains) |
 | `server.disposableUrl` | Empty | Address of your own list, a text file with one domain per line |
-| `server.eventMap` | `true` | `false` hides the [map on events](#event-map) and stops its requests to OpenFreeMap |
-| `server.eventMapUrl` | Empty | Address of your own MapLibre style for that map |
+| `server.eventMap` | `true` | `false` hides the [map on events](#event-map) and stops its requests |
+| `server.eventMapUrl` | Empty | Address of the MapLibre style for that map. Empty uses OpenFreeMap |
 | `proxyAuth.mode` | `off` | `off`, `allow` or `require` for [proxy sign-in](#proxy-sign-in), which stays off until the server has a proxy secret |
 | `proxyAuth.header` | `X-Cap-Proxy-Secret` | Name of the header that carries the proxy secret |
+| `proxyAuth.emailHeader` | Empty | Name of the header with the person's email, needed when [people have users](./users.md) |
 | `loginBackground.mode` | `default` | `default`, `color` or `flag` for the sign-in page. A background image isn't in the file |
 | `loginBackground.color` | Empty | A color such as `#1d3b5a` |
 | `loginBackground.flag` | Empty | A pride flag such as `rainbow`, `progress` or `transgender` |
 
 ## Client IPs behind a proxy {#client-ips-behind-a-proxy}
 
-capd rate-limits challenges per client IP, 30 requests per 5 seconds by default, and ignores forwarding headers until you pick one. Behind a proxy, choose **Cloudflare**, **Vercel** or **Nginx** under **Instance settings > Visitor location > Your proxy or CDN**, or click **Edit header names** to enter your own.
+capd rate-limits challenges per client IP, 30 requests per 5 seconds by default, and ignores forwarding headers until you pick one. Behind a proxy, choose **Cloudflare**, **Vercel** or **Nginx** under **Instance settings > Visitor data > Your proxy or CDN**, or click **Edit header names** to enter your own.
 
 | Preset | IP header | Country header | Network header |
 | --- | --- | --- | --- |
@@ -178,11 +183,13 @@ Once a header is set, don't expose port 3000 directly, or anyone can send any IP
 
 An event with a known location shows a small map, which your browser loads from [OpenFreeMap](https://openfreemap.org). OpenFreeMap sees your IP address and which area you're looking at, but not the visitor's IP address or anything else about the event.
 
-To stop these requests, turn off **Show a map on events** under **Instance settings > Network**. To use your own map server, enter the address of its MapLibre style there. The style's tiles, fonts and icons have to come from the same address, and the server has to allow requests from your dashboard with CORS.
+Under **Instance settings > Appearance**, **Map style** changes how the map looks or who it comes from. Pick **None** to stop these requests, or **Custom** to use your own map server by entering the address of its MapLibre style. The style's tiles, fonts and icons have to come from the same address, and the server has to allow requests from your dashboard with CORS.
 
 ## Proxy sign-in {#proxy-sign-in}
 
-capd can sign in whoever Authentik, Authelia, oauth2-proxy or another sign-in proxy lets through. Under **Instance settings > Proxy sign-in**, click **Generate secret** and copy it, since capd shows it only once. Have your proxy send it as `X-Cap-Proxy-Secret`, or another **Header name** you set there, then set **Proxy sign-in** to **Proxy or admin key** or **Proxy only** and save.
+capd can sign in whoever Authentik, Authelia, oauth2-proxy or another sign-in proxy lets through. Under **Instance settings > Users and sign-in**, switch on **Sign-in proxy**. Click **Generate secret** and copy it, since capd shows it only once, then have your proxy send it as `X-Cap-Proxy-Secret`, or in another **Secret header** you set there, and save.
+
+If people have [their own users](./users.md), also set **Email header** to the header your proxy puts the person's email in, such as `Remote-Email` or `X-Auth-Request-Email`. capd signs them in as the user with that email. Make sure your proxy always overwrites or removes that header, because otherwise a visitor could send someone else's email.
 
 ::: code-group
 
@@ -211,7 +218,7 @@ Keep these paths outside your sign-in proxy, because visitors' browsers, your ba
 | Scripts with an API key | `/server/*` |
 | Agents on the MCP server | `/mcp`, `/oauth/register`, `/oauth/token`, `/.well-known/*` |
 
-capd checks the credentials on `/server/*` and `/mcp` itself. **Proxy only** turns off the admin key login, while API keys work in both modes. If a broken proxy locks you out, delete the setting from Valkey, with your `REDIS_PREFIX` in front of the key if you set one:
+capd checks the credentials on `/server/*` and `/mcp` itself. To let people in only through the proxy, switch **Admin key** off, or switch on **Only allow the proxy** if you have users. API keys keep working either way. If a broken proxy locks you out, delete the setting from Valkey, with your `REDIS_PREFIX` in front of the key if you set one:
 
 ```bash
 docker compose exec valkey valkey-cli DEL settings:proxy-auth
@@ -229,7 +236,7 @@ capd checks `registry.npmjs.org` once an hour and downloads the files from `cdn.
 
 ## IP databases
 
-The DB-IP and MaxMind options under **Instance settings > Visitor location** download into `/usr/src/app/data`, and the container runs as UID 1000, so a bind-mounted folder has to be writable by that user:
+The DB-IP and MaxMind options under **Instance settings > Visitor data** download into `/usr/src/app/data`, and the container runs as UID 1000, so a bind-mounted folder has to be writable by that user:
 
 ```bash
 mkdir -p ./cap-data && sudo chown 1000:1000 ./cap-data
@@ -241,11 +248,11 @@ Use `GET /health` for readiness, since it returns `503` when Valkey doesn't answ
 
 ## REST API {#api}
 
-Everything the dashboard does is available under `/server`. Create a key under **Instance settings > API and MCP**, send it as `Authorization: Bot <api-key>`, and find the reference at `/swagger` or as Markdown at `/server/docs`. A key can be read-only, limited to some projects or limited to some site keys, and a key limited to site keys can't reach the project's accounts, review, clusters or blocks. **Instance settings > API and MCP** shows when each key was last used, so you can find the ones nothing uses anymore.
+The management API lives under `/server`. Create a key under **Instance settings > API and MCP**, send it as `Authorization: Bot <api-key>`, and find the reference at `/swagger` or as Markdown at `/server/docs`. A key can be read-only, limited to some projects or limited to some site keys, and a key limited to site keys can't reach the project's accounts, review, clusters or blocks. **Instance settings > API and MCP** shows when each key was last used, so you can find the ones nothing uses anymore.
 
 ### MCP server
 
-capd runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` that does everything the dashboard does except change proxy sign-in, change the login background or download CSV exports. It accepts 60 requests per 10 seconds from each IP.
+capd runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` for site keys, projects, traffic, rules, account protection and instance settings. Some operations need [extra permissions](#agent-permissions). It accepts 60 requests per 10 seconds from each IP.
 
 | Area | Tools |
 | --- | --- |
@@ -254,7 +261,7 @@ capd runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` that does e
 | Blocks | `block`, `list_blocks` |
 | Rules | `get_rules`, `set_rules` |
 | Queries | `query_events`, `act_on_query` |
-| Every other endpoint | `search_operations`, `run_operation` |
+| Find and run operations | `search_operations`, `run_operation` |
 | Feedback to Cap | `send_feedback` |
 
 Agents sign in with OAuth, choosing full or read-only access and which projects on a capd page the first time they connect. **Instance settings > API and MCP** has setup steps for Claude Code, Codex, Cursor and VS Code:
@@ -277,12 +284,50 @@ An agent without OAuth can send an API key as `Authorization: Bearer <api-key>`.
 
 Destructive and secret-related operations need `confirm: true`, and read-only agents can't change data. `query_events` takes a JSON query with `where`, `select`, `groupBy` and a required time range, and also runs at `POST /server/keys/<site key>/query`. It returns 10,000 rows per page, stops after 15 seconds and refuses queries that are too expensive. `act_on_query` blocks, challenges, allows, unblocks, lists, marks or erases up to 10,000 of the targets a query matches, or 1,000 for `erase`, and runs at `POST /server/keys/<site key>/act`. Its first call returns a plan that the agent can apply once within 5 minutes after you agree, and the agent can undo it.
 
+#### Agent permissions {#agent-permissions}
+
+Run `search_operations` without arguments to see the catalog. Search by name for the input schema, then pass the name and `arguments` to `run_operation`. Cap checks the connection's permissions again when the operation runs. A project or site key restriction can rule out a listed operation. When you create a site key, include `level` with `relaxed`, `balanced` or `strict`. Existing keys keep their settings.
+
+Dashboard administration and direct SQL each require a separate grant. All three lists below start empty. Set them in capd's environment and restart capd. Each list takes comma-separated connection IDs. Get the exact ID from the MCP `initialize` response under `_meta["trycap.dev/connectionId"]`. OAuth connections use `mcp:<grant ID>`. API keys use `api:<key ID>`, where the ID is the part before the first underscore. Never put a bearer token in these lists.
+
+| Environment variable | What it grants |
+| --- | --- |
+| `MCP_ADMIN_IDS` | Dashboard users, roles, sessions, sign-in settings, email delivery, connected apps and the MCP operation for server settings |
+| `MCP_CLICKHOUSE_READ_IDS` | The `clickhouse_read` tool with the reader's database permissions |
+| `MCP_CLICKHOUSE_WRITE_IDS` | The `clickhouse_write` tool with the writer's database permissions |
+
+Only unscoped connections with instance access qualify. A project URL, project restriction, site key restriction or non-admin owner rules out all three grants. Read-only connections cannot write. An API key created by an agent has its own ID and does not inherit these grants. To remove access, remove the ID and restart capd, or revoke the app or API key. Revoke any API keys the app created separately.
+
+Treat `MCP_ADMIN_IDS` as instance administrator access. A writer can invite an admin, change who receives sign-in emails, or configure an identity provider. The same credential can also call the underlying administration endpoints directly. The MCP `confirm` argument asks the client to get approval. Anyone holding the credential can supply it.
+
+| Task | Operations |
+| --- | --- |
+| Manage dashboard users | `list_dashboard_users`, `invite_dashboard_user`, `update_dashboard_user`, `delete_dashboard_user`, `renew_dashboard_invite` |
+| Manage one project | `set_project_role` takes a user `id`, project `pid` and a `grant` such as `{"role":"viewer"}`. Passing `null` removes access. Removing the last role deletes the account. |
+| End sessions | `list_sessions`, `revoke_session`, `sign_out_dashboard_user`, `sign_out_dashboard_users` |
+| Manage sign-in and email | `get_sign_in`, `update_sign_in`, `get_email_settings`, `update_email_settings`, `test_email`, `disable_email` |
+| Manage connected apps | `list_connected_apps`, `get_app_activity`, `revoke_connected_app` |
+
+Set the public dashboard URL before inviting anyone or configuring email. Send invitation links privately. Use `set_project_role` for one project, since the `access` field in `update_dashboard_user` replaces every grant.
+
+Use the dashboard to edit your own profile, password, passkeys and linked providers, approve an OAuth connection, reset an existing user's sign-in, change proxy authentication, disable the admin key, pair a review worker or press a custom panel button. While the admin key is off, edit sign-in settings in the dashboard. Download event, entity and account files through the dashboard or HTTP API. The live event stream uses a WebSocket.
+
+#### ClickHouse SQL {#clickhouse-sql}
+
+For project analytics, use `query_events`. Direct SQL can reach every table the configured database user can access, including other projects. The database in the URL is the default database only.
+
+Set `MCP_CLICKHOUSE_READ_URL` and `MCP_CLICKHOUSE_WRITE_URL` separately for the tools you enable. Each needs a dedicated username, password and database, for example `https://cap_reader:password@db.example.com:8443/cap`. Cap never falls back to `CLICKHOUSE_URL`. Keep the credentials in the server's environment. Use separate database users and grant only the tables and operations each needs. For example, give a reader SELECT on a reporting view and a writer INSERT on one table. Restrict external data sources, backups, user management and resource settings in ClickHouse. See [ClickHouse query permissions](https://clickhouse.com/docs/operations/settings/permissions-for-queries).
+
+Pass a single statement in `sql`, for example `{"sql":"SELECT count() FROM events"}`. Cap sends reads with `readonly=1`. For writes, review the exact statement and its effects before passing `confirm: true`. The writer can run arbitrary SQL within its database privileges. Those privileges can include destructive changes.
+
+Cap requests a 15 second execution limit, 256 MiB of memory and at most 1,000 rows. It accepts results up to 96,000 bytes and runs up to four SQL requests at once per process. The instance audit log records the actor, query ID and status. ClickHouse can log the statement itself. If a request times out or returns too much data, check the query ID in ClickHouse before retrying a write. It might already have committed.
+
 #### Resources and prompts {#resources-and-prompts}
 
-Resources hold each key's event schema, signal catalog and rules, plus the rule catalog, `llms.txt` and the API reference. The prompts are `investigate_account`, `find_attack`, `find_rings`, `draft_rule` and `triage_review`.
+Resources hold each key's event schema, signal catalog and rules, plus the rule catalog, `llms.txt` and the API reference. The prompts are `investigate_account`, `find_attack`, `find_rings`, `draft_rule`, `add_panels` and `triage_review`.
 
 ## Update checks
 
-capd checks `updates.trycap.dev` once a day for new versions and security advisories and sends anonymous usage counts and scrubbed crash reports with it. You can see the exact report, check less often, pause for 30 days or turn it off under **Instance settings > About > Updates**, or turn it off with `CAP_UPDATE_CHECK=0`. The sidebar shows a warning while checks are turned off from the dashboard. `CAP_ERROR_REPORTS=0` turns off only the crash reports.
+capd checks `updates.trycap.dev` once a day for new versions and security advisories and sends anonymous usage counts and scrubbed crash reports with it. You can see the exact report, check less often, pause for 30 days or turn it off under **Instance settings > Updates and backup**, or turn it off with `CAP_UPDATE_CHECK=0`. The sidebar shows a warning while checks are turned off from the dashboard. `CAP_ERROR_REPORTS=0` turns off only the crash reports.
 
 To route these requests through an address of your own, set `CAP_UPDATE_CHECK_URL` for the check, `CAP_ERROR_REPORTS_URL` for crash reports and `CAP_FEEDBACK_URL` for [`send_feedback`](#mcp-server).

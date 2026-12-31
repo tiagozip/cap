@@ -2,10 +2,10 @@
 import {
   Button,
   Dialog,
+  DurationPicker,
   Field,
   Input,
   More,
-  Select,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { compact } from "../../lib/format.js";
@@ -173,7 +173,7 @@ async function add() {
     <Input id="acctListNote" maxlength={200} placeholder="Why it's on the list" bind:value={note} />
   </Field>
   <Field label="Remove after" for="acctListTtl">
-    <Select id="acctListTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
+    <DurationPicker id="acctListTtl" class="w-full" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), l])} />
   </Field>
   {#snippet footer()}
     <Button variant="ghost" onclick={onclose}>Cancel</Button>

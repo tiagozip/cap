@@ -82,6 +82,23 @@ describe("detections set to allow", () => {
     ).toBe("rule:r1");
   });
 
+  test("your own allow rules win over the browser check", () => {
+    const rule = { id: "r1", enabled: true, action: "allow" };
+    const late = (extra) => defersBlocks(strict, [{ ...rule, ...extra }]);
+    expect(late()).toBe(true);
+    expect(late({ requestOnly: true })).toBe(false);
+    expect(late({ accountStage: true })).toBe(false);
+    expect(late({ enabled: false })).toBe(false);
+    expect(late({ action: "flag" })).toBe(false);
+    expect(late({ expires: 1 })).toBe(false);
+    const seen = { riskFlags: ["webdriver_true"] };
+    const allow = { action: "allow", rule, flags: [] };
+    expect(judgeSolve(strict, seen, allow, true).reason).toBeNull();
+    expect(judgeSolve(strict, seen, NONE, true).reason).toBe(
+      "instr_automated_browser",
+    );
+  });
+
   test("a signal set to block doesn't count towards its allowed group", () => {
     const config = {
       bypass: ["automation"],

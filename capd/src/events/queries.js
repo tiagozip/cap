@@ -7,7 +7,7 @@ import {
   MIN_SOFT_SOLVES,
   tellingMask,
 } from "../policy/bots.js";
-import { marksOf } from "./marks.js";
+import { hasMark, marksOf } from "./marks.js";
 import {
   COLUMN_NAMES,
   presentEvent,
@@ -37,7 +37,7 @@ export class Params {
 
 const namedValue = (d, ps, field, v) => {
   if (field === "bot")
-    return `(${["type = 'redeem'", ...botMarks(String(v)).map((mark) => d.flagHas(`'${mark}'`)), `${marksOf(d)} = ${ps.add(botMask(String(v)) || -1, "Int64")}`].join(" AND ")})`;
+    return `(${["type = 'redeem'", ...botMarks(String(v)).map((mark) => hasMark(d, mark)), `${marksOf(d)} = ${ps.add(botMask(String(v)) || -1, "Int64")}`].join(" AND ")})`;
   if (field === "outcome" && v === "flagged")
     return `(type = 'redeem' AND outcome = 'pass' AND ${d.flagged})`;
   if (field === "outcome" && v === "allowed")

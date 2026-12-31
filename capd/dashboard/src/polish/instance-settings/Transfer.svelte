@@ -4,6 +4,7 @@ import { Button, Dialog, Icon, Row } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { refreshSettings } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
+import { mapStyleName } from "../../views/events/map-styles.js";
 import Unfold from "../settings-c/Unfold.svelte";
 
 let { onapplied } = $props();
@@ -17,7 +18,6 @@ const IP_MODES = {
 };
 const INTERVALS = {
   daily: "Every day",
-  "4d": "Every 4 days",
   weekly: "Every week",
   monthly: "Every month",
 };
@@ -96,7 +96,7 @@ const FIELDS = [
     "updateCheck",
     "interval",
     "How often to check for updates",
-    (v) => INTERVALS[v] ?? v,
+    (v) => INTERVALS[v] ?? (v ? `Every ${durationText(windowSeconds(v))}` : v),
   ],
   [
     "server",
@@ -118,11 +118,17 @@ const FIELDS = [
     (v) => v || "Built in",
   ],
   ["server", "eventMap", "Show a map on events", onOff],
-  ["server", "eventMapUrl", "Map style address", (v) => v || "OpenFreeMap"],
+  ["server", "eventMapUrl", "Map style", mapStyleName],
   ["server", "duckdbMemoryLimit", "DuckDB memory", String],
   ["server", "duckdbThreads", "DuckDB threads", String],
-  ["proxyAuth", "mode", "Proxy sign-in", (v) => PROXY_MODES[v] ?? v],
-  ["proxyAuth", "header", "Proxy sign-in header", String],
+  ["proxyAuth", "mode", "Sign-in proxy", (v) => PROXY_MODES[v] ?? v],
+  ["proxyAuth", "header", "Sign-in proxy header", String],
+  [
+    "proxyAuth",
+    "emailHeader",
+    "Sign-in proxy email header",
+    (v) => v || "Not set",
+  ],
   ["loginBackground", "mode", "Sign-in background", (v) => BACKGROUNDS[v] ?? v],
   ["loginBackground", "color", "Sign-in background color", orNone],
   ["loginBackground", "flag", "Sign-in flag", (v) => flagName(v) ?? orNone(v)],

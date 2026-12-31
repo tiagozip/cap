@@ -2,7 +2,7 @@
 import BarChart from "../../accounts/BarChart.svelte";
 import { byDay } from "../hint.svelte.js";
 
-let { row } = $props();
+let { row, height = 130 } = $props();
 const DAY = 86_400_000;
 const PARTS = [["n", "Matches", "var(--chart-3)"]];
 const load = row.week;
@@ -23,9 +23,9 @@ Promise.resolve(load()).then(
 </script>
 
 {#if !failed}
-<div class="h-42">
+<div style:height="{height + 38}px">
   {#if days}
-    <BarChart bins={days} parts={PARTS} bucket={DAY} height={130} label="{row.title} by day" />
+    <BarChart bins={days} parts={PARTS} bucket={DAY} {height} label="{row.title} by day" />
   {/if}
 </div>
 {/if}

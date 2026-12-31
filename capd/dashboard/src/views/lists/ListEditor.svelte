@@ -3,13 +3,13 @@ import { untrack } from "svelte";
 import {
   Button,
   Drawer,
+  DurationPicker,
   Empty,
   Field,
   Icon,
   Input,
   More,
   Segmented,
-  Select,
   Table,
   Textarea,
 } from "../../components/cap/index.js";
@@ -535,9 +535,9 @@ async function remove() {
               <p class="text-xs text-pretty text-muted-foreground">Paste IPs, ranges, ASNs, country codes, email domains or user agents. An email domain also covers its subdomains. Start a line with <code class="font-mono text-[0.9em]">account:</code> for an account hash from the dashboard, <code class="font-mono text-[0.9em]">org:</code> for a network name, <code class="font-mono text-[0.9em]">site:</code> for a website or <code class="font-mono text-[0.9em]">lang:</code> for a language, and end it with <code class="font-mono text-[0.9em]"># note</code> to label it.</p>
             {/if}
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <label for="listTtl" class="text-sm text-muted-foreground">Remove after</label>
-            <Select id="listTtl" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), v ? l : "Never"])} />
+          <div class="flex flex-wrap items-start gap-2">
+            <label for="listTtl" class="flex min-h-9 items-center text-sm text-muted-foreground">Remove after</label>
+            <DurationPicker id="listTtl" bind:value={ttl} options={TTL_OPTIONS.map(([v, l]) => [String(v), v ? l : "Never"])} />
             <Button type="submit" class="ms-auto tabular-nums" disabled={adding || (parsed.length > 0 && !additions.length)}>{additions.length ? `Add ${plural(additions.length, "entry", "entries")}` : "Add entries"}</Button>
           </div>
         </form>

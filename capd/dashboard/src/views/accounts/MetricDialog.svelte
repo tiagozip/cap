@@ -119,13 +119,8 @@ async function save() {
     </div>
 
     <Field label="Event" for="metricEvent" optional help="Counts actions that are this or start with it, so login covers attempts, failures and successes.">
-      <Input id="metricEvent" maxlength={128} list="metricEvents" placeholder="Every account event" bind:value={draft.event} />
+      <Input id="metricEvent" maxlength={128} suggestions={Object.entries(EVENT_NAMES)} placeholder="Every account event" bind:value={draft.event} />
     </Field>
-    <datalist id="metricEvents">
-      {#each Object.entries(EVENT_NAMES) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </datalist>
 
     <div class="flex flex-col gap-1.5">
       <span class="text-sm font-medium">Window</span>

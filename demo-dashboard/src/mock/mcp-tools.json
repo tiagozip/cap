@@ -84,7 +84,7 @@
         },
         {
           "name": "use_strict_for_a_while",
-          "summary": "Run a site key with the Strict default for 1 to 72 hours during an attack, without changing its saved settings.",
+          "summary": "Run a site key with the Strict default for a number of hours during an attack, without changing its saved settings.",
           "write": true
         },
         {
@@ -148,10 +148,7 @@
           "name": "list_sessions",
           "summary": "List dashboard sign-in sessions."
         },
-        {
-          "name": "list_api_keys",
-          "summary": "List API keys."
-        },
+        { "name": "list_api_keys", "summary": "List API keys." },
         {
           "name": "create_api_key",
           "summary": "Create an API key, optionally limited to some site keys or read-only.",
@@ -260,6 +257,28 @@
           "write": true
         },
         {
+          "name": "get_login_background",
+          "summary": "Read the sign-in background and image metadata."
+        },
+        {
+          "name": "update_login_background",
+          "summary": "Choose a default background, color, flag or uploaded image and set its focus.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "upload_login_background",
+          "summary": "Upload a base64 image for the sign-in background.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "remove_login_background",
+          "summary": "Remove the uploaded background image.",
+          "write": true,
+          "destructive": true
+        },
+        {
           "name": "get_change_log",
           "summary": "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings."
         },
@@ -286,10 +305,7 @@
     {
       "area": "Projects",
       "operations": [
-        {
-          "name": "list_projects",
-          "summary": "List projects and their keys."
-        },
+        { "name": "list_projects", "summary": "List projects and their keys." },
         {
           "name": "create_project",
           "summary": "Turn a key into a named project.",
@@ -396,6 +412,10 @@
           "summary": "List one site key's events, newest first."
         },
         {
+          "name": "sample_events",
+          "summary": "Get the newest 100 events in each of 12 equal parts of a time range."
+        },
+        {
           "name": "get_event",
           "summary": "Read one event with every signal Cap recorded for it."
         },
@@ -472,10 +492,7 @@
           "summary": "Create a list in one project, optionally with entries.",
           "write": true
         },
-        {
-          "name": "get_list",
-          "summary": "Read a list and its entries."
-        },
+        { "name": "get_list", "summary": "Read a list and its entries." },
         {
           "name": "update_list",
           "summary": "Rename a list or change its description.",
@@ -544,11 +561,7 @@
           "summary": "Add an https URL Cap fetches on a schedule to block, challenge or allow what it lists.",
           "write": true
         },
-        {
-          "name": "update_feed",
-          "summary": "Change a feed.",
-          "write": true
-        },
+        { "name": "update_feed", "summary": "Change a feed.", "write": true },
         {
           "name": "delete_feed",
           "summary": "Delete a feed and remove the entries it added.",
@@ -571,10 +584,7 @@
     {
       "area": "Webhooks",
       "operations": [
-        {
-          "name": "list_webhooks",
-          "summary": "List a site key's webhooks."
-        },
+        { "name": "list_webhooks", "summary": "List a site key's webhooks." },
         {
           "name": "create_webhook",
           "summary": "Create a webhook.",
@@ -719,6 +729,10 @@
           "summary": "Read one account by the 16-character hash from account events, with its login history, factors, trusted networks and live counters."
         },
         {
+          "name": "lookup_account_labels",
+          "summary": "Look up labels for up to 200 comma-separated account hashes in h."
+        },
+        {
           "name": "check_account_integration",
           "summary": "Check which parts of a site's account protection integration Cap has seen in the last 7 days, with a fix for each gap."
         },
@@ -825,6 +839,18 @@
           "summary": "For each signal and rule, how many accounts marked fraud and how many marked legit it fired on, 90 days by default, so you can see which signals and rules are noisy."
         },
         {
+          "name": "decide_review_accounts",
+          "summary": "Apply one decision to up to 500 visitor accounts.",
+          "write": true,
+          "destructive": true
+        },
+        {
+          "name": "undo_review_decisions",
+          "summary": "Undo the latest decision for each of up to 500 visitor account hashes.",
+          "write": true,
+          "destructive": true
+        },
+        {
           "name": "decide_review_account",
           "summary": "Decide on one account from the review queue.",
           "write": true,
@@ -894,10 +920,7 @@
           "summary": "Run one lookup through a connector with its stored key and return the signals and values it found or the error, such as a rejected key or a timeout.",
           "write": true
         },
-        {
-          "name": "list_panels",
-          "summary": "List a project's panels."
-        },
+        { "name": "list_panels", "summary": "List a project's panels." },
         {
           "name": "create_panel",
           "summary": "Create a panel from a name, the https URL on the site's server that answers with its components, and places, profile, review or both.",

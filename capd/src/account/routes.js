@@ -411,7 +411,15 @@ async function decide(sk, keyConfig, input, identity, ctx, extra) {
   const config = accountConfig(keyConfig);
   const tagged = input.event === "login" && input.passwordTag;
   const [raw, sprayed, tuned, metrics] = await Promise.all([
-    extra.signals ?? accountSignals(sk, identity, ctx, input.profile),
+    extra.signals ??
+      accountSignals(
+        sk,
+        identity,
+        ctx,
+        input.profile,
+        undefined,
+        config.email.aliasWindow,
+      ),
     tagged && sprayCount(sk, input.passwordTag).catch(() => 0),
     getSignalWeights(sk).catch(() => ({})),
     extra.metrics,

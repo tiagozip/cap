@@ -18,7 +18,9 @@ Your web server sends requests for `/.cap/` straight to the gate, because the ve
 | 307 | Same as 401, sent when `PUBLIC_URL` is set. | Passes the redirect on. |
 | 400 | The path is [ambiguous](./index.md#other-details), or `REDIRECT_DOMAINS` doesn't list the host. | nginx answers with a 500, the others pass the 400 on. |
 
-Each answer also carries `X-Cap-Gate-Action`, which is `ALLOW`, `DENY` or `CHALLENGE`, and `X-Cap-Gate-Rule` with the name of the policy rule that matched, like `everyone`. You can log them or pass them on to your app.
+Your proxy needs to accept encoded slashes for paths such as `/group%2Fproject`. Gate checks both `/group%2Fproject` and `/group/project` against your rules. It leaves the query string out of the path check. Gate rejects ambiguous paths before checking the policy, so those 400 responses have no action or rule headers.
+
+Each policy decision carries `X-Cap-Gate-Action`, which is `ALLOW`, `DENY` or `CHALLENGE`, and `X-Cap-Gate-Rule` with the name of the policy rule that matched, like `everyone`. You can log them or pass them on to your app.
 
 With a redirect, a challenged `fetch`, webhook or API call gets the verification page's HTML instead of a 401. [Allow those paths](./policies.md#custom-policies) before you turn the check on.
 

@@ -65,11 +65,16 @@ export async function loadServerSettings() {
 
 export const getServerSettings = () => current;
 
-export const eventMapOrigin = () =>
-  current.eventMap
-    ? (URL.parse(current.eventMapUrl || "https://tiles.openfreemap.org")
-        ?.origin ?? "")
-    : "";
+const MAP_ORIGINS = [
+  "https://tiles.openfreemap.org",
+  "https://tiles.versatiles.org",
+];
+
+export const eventMapOrigins = () => {
+  if (!current.eventMap) return "";
+  const own = URL.parse(current.eventMapUrl)?.origin;
+  return [...new Set([...MAP_ORIGINS, own])].filter(Boolean).join(" ");
+};
 
 export const eventMapPage = () => {
   if (!current.eventMap) return { eventMap: false };

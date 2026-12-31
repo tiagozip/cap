@@ -1,4 +1,5 @@
 import { pawName } from "./pawname.js";
+import { partsOf } from "./split-signals.js";
 
 export const BOT_MARKS = [
   "webdriver_true",
@@ -56,7 +57,8 @@ export const botMask = (id) => {
 
 export const botId = (flags) => {
   const mask = BOT_MARKS.reduce(
-    (sum, mark, i) => (flags?.includes(mark) ? sum | (1 << i) : sum),
+    (sum, mark, i) =>
+      partsOf(mark).some((id) => flags?.includes(id)) ? sum | (1 << i) : sum,
     0,
   );
   return mask & tellingMask ? mask.toString(16) : null;

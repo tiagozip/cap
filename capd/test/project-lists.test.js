@@ -68,7 +68,9 @@ if (!redisAvailable) {
   });
 
   const makeKey = async (name) => {
-    const { siteKey } = (await send("POST", "/server/keys", { name })).json;
+    const { siteKey } = (
+      await send("POST", "/server/keys", { level: "balanced", name })
+    ).json;
     return siteKey;
   };
 
@@ -774,7 +776,11 @@ if (!redisAvailable) {
       expect(project).toStartWith("p_");
       expect(await lists.listProject(id)).toBe(project);
       const { siteKey } = (
-        await send("POST", "/server/keys", { name: "New", project })
+        await send("POST", "/server/keys", {
+          level: "balanced",
+          name: "New",
+          project,
+        })
       ).json;
       expect((await inProject(siteKey)).map((l) => l.id)).toEqual([id]);
     });

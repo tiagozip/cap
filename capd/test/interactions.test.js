@@ -94,7 +94,7 @@ if (!redisAvailable) {
   test("HashWX defaults, interaction opt-in persistence and generated observation", async () => {
     const key = await call(
       "/server/keys",
-      { name: "interaction-default-test" },
+      { level: "balanced", name: "interaction-default-test" },
       authorization,
     );
     created.push(key);
@@ -130,6 +130,7 @@ if (!redisAvailable) {
     const key = await call(
       "/server/keys",
       {
+        level: "balanced",
         name: "interaction-report-test",
         instrumentation: true,
         detectAutomatedInteractions: true,
@@ -183,7 +184,11 @@ if (!redisAvailable) {
   test("counts sent outside the bound result are rejected", async () => {
     const key = await call(
       "/server/keys",
-      { name: "interaction-unbound-test", instrumentation: true },
+      {
+        level: "balanced",
+        name: "interaction-unbound-test",
+        instrumentation: true,
+      },
       authorization,
     );
     created.push(key);
@@ -210,6 +215,7 @@ if (!redisAvailable) {
     const key = await call(
       "/server/keys",
       {
+        level: "balanced",
         name: "interaction-block-test",
         instrumentation: true,
         blockAutomatedInteractions: true,
@@ -244,7 +250,11 @@ if (!redisAvailable) {
   test("a browser that randomizes its canvas gets no pawprint marker", async () => {
     const key = await call(
       "/server/keys",
-      { name: "randomized-pawprint-test", instrumentation: true },
+      {
+        level: "balanced",
+        name: "randomized-pawprint-test",
+        instrumentation: true,
+      },
       authorization,
     );
     created.push(key);
@@ -307,7 +317,11 @@ if (!redisAvailable) {
     try {
       const key = await call(
         "/server/keys",
-        { name: "touch-pawprint-test", instrumentation: true },
+        {
+          level: "balanced",
+          name: "touch-pawprint-test",
+          instrumentation: true,
+        },
         authorization,
       );
       created.push(key);

@@ -101,7 +101,7 @@ const current = $derived(
 
 <SlimCard id="metrics" title="Metrics" icon="bars" class="flex flex-col gap-4 py-3.5!">
   {#snippet aside()}
-    <Button size="sm" variant="ghost" class="-me-1.5 ps-2" onclick={() => (editing = { metric: null })}><Icon name="plus" size={14} />Add metric</Button>
+    <Button needs="accounts" size="sm" variant="ghost" class="-me-1.5 ps-2" onclick={() => (editing = { metric: null })}><Icon name="plus" size={14} />Add metric</Button>
   {/snippet}
 
   {#if error && !data}
@@ -151,7 +151,7 @@ const current = $derived(
       {/if}
       {#if !m.builtin}
         <div class="mt-2 -ms-2 flex">
-          <Button size="sm" variant="ghost" class="ps-2" onclick={() => (editing = { metric: m })}><Icon name="edit" size={14} />Edit</Button>
+          <Button needs="accounts" size="sm" variant="ghost" class="ps-2" onclick={() => (editing = { metric: m })}><Icon name="edit" size={14} />Edit</Button>
           <Button size="sm" variant="ghost" class="ps-2" disabled={m.rules.length > 0} title={m.rules.length ? "Remove it from its rules first" : undefined} onclick={() => remove(m)}><Icon name="trash" size={14} />Delete</Button>
         </div>
       {/if}

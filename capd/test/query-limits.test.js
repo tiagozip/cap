@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { scopeOf } from "../src/account/scope.js";
 import { createClickhouseStore } from "../src/events/clickhouse.js";
 import { createDuckdbStore } from "../src/events/duckdb.js";
 import { profileQueries } from "../src/events/profile-queries.js";
@@ -92,20 +93,26 @@ describe("read limits", () => {
   });
 
   test("one project can't hold every heavy slot while another waits", async () => {
+    await Promise.all([scopeOf("fair-a"), scopeOf("fair-b")]);
+    const full = Promise.withResolvers();
+    const release = Promise.withResolvers();
     const started = [];
     const slow = {
       kind: "duckdb",
       query: async (sql) => {
         started.push(sql);
-        await new Promise((r) => setTimeout(r, 20));
+        if (started.length === 2) full.resolve();
+        await release.promise;
         return [];
       },
     };
     const busy = Array.from({ length: 6 }, () =>
       scanEvents(slow, "a", {}, "fair-a"),
     );
-    await new Promise((r) => setTimeout(r, 5));
-    await Promise.all([...busy, scanEvents(slow, "b", {}, "fair-b")]);
+    await full.promise;
+    const second = scanEvents(slow, "b", {}, "fair-b");
+    release.resolve();
+    await Promise.all([...busy, second]);
     expect(started.indexOf("b")).toBe(2);
   });
 

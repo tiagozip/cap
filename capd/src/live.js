@@ -66,9 +66,10 @@ const allowedKeys = async ({ authorization, siteKey, project }, request) => {
     set: { headers: {} },
     request: { method: "GET", headers: request.headers },
     params: { siteKey },
+    route: "/server/live",
   };
   const denied = await authBeforeHandle(ctx);
-  if (denied || (await scopeGuard({ ...ctx, scope: ctx.scope }))) return null;
+  if (denied || (await scopeGuard(ctx))) return null;
   return project ? readableKeys(ctx.scope, siteKey) : [siteKey];
 };
 

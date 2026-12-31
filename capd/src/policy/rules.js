@@ -25,6 +25,7 @@ import {
   orderRules,
   ruleConditions,
 } from "./rule-order.js";
+import { withSplit } from "./split-signals.js";
 
 export const RULE_FIELDS = {
   ip: { type: "string", stage: "request", label: "IP address" },
@@ -999,7 +1000,7 @@ const fieldValue = (c, ctx) => {
   if (c.field === "connector_value")
     return ctx.connector_values?.[c.header] ?? null;
   if (c.field === "visitor") return ctx.fp;
-  if (c.field === "flag") return ctx.flags ?? [];
+  if (c.field === "flag") return withSplit(ctx.flags ?? []);
   return ctx[c.field];
 };
 

@@ -95,6 +95,6 @@ Most of capd works the same on Workers.
 | Rate limits | On top of capd's own limits, Cloudflare allows 60 requests per 10 seconds from each IP, and `/siteverify` has no limit |
 | Background jobs | Event pruning, widget file updates, update checks and feeds run every 30 minutes |
 | Webhook retries | 2, within about 5 seconds |
-| Event exports | 20,000 rows instead of 100,000 |
+| Event exports | 20,000 rows instead of 100,000, as CSV or NDJSON |
 
 Redeeming a solved challenge is also slower on Workers, and visitors far from the D1 database's primary region wait longer.

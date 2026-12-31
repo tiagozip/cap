@@ -33,7 +33,9 @@ mock.module("cloudflare:workers", () => ({
   },
   waitUntil: () => {},
 }));
-const { db, swapValues, sweep } = await import("../src/workers/db.js");
+const { changeEmail, db, swapValues, sweep } = await import(
+  "../src/workers/db.js"
+);
 
 const expOf = (k) =>
   sqlite.query("SELECT exp FROM kv WHERE k = ? AND f = ''").get(k)?.exp;
@@ -239,4 +241,20 @@ test("MGET takes more keys than one D1 statement can bind", async () => {
 test("set keeps its expiry", async () => {
   await db.set("cached", "v", "EX", 60);
   expect(await db.send("TTL", ["cached"])).toBe(60);
+});
+
+test("email edits move the address index once and invalidate old links", async () => {
+  await db.hmset("person:one", ["email", "a"]);
+  await db.set("old", "one");
+  await db.set("taken", "two");
+  expect(await changeEmail("one", "a", "b", "old", "taken")).toBe(false);
+  expect(await changeEmail("one", "a", "c", "old", "fresh")).toBe(true);
+  expect(await changeEmail("one", "a", "d", "old", "late")).toBe(false);
+  expect(await db.get("old")).toBeNull();
+  expect(await db.get("fresh")).toBe("one");
+  expect(await db.get("late")).toBeNull();
+  expect(await db.hget("person:one", "email")).toBe("c");
+  expect(await db.hget("person:one", "gen")).toBe("1");
+  expect(await changeEmail("one", "c", "a", "fresh", "old")).toBe(true);
+  expect(await db.hget("person:one", "gen")).toBe("2");
 });

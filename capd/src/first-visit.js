@@ -115,6 +115,7 @@ const PAGES = {
 };
 
 const START = [
+  "/me",
   "/keys",
   "/projects",
   "/settings/headers",

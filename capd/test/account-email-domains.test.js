@@ -60,6 +60,7 @@ if (!redisAvailable) {
   )}`;
   const makeKey = async (enabled) => {
     const { json } = await call("POST", "/server/keys", admin, {
+      level: "balanced",
       name: "Domains",
     });
     await call("PUT", `/server/keys/${json.siteKey}/config`, admin, {

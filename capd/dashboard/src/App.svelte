@@ -367,6 +367,7 @@ const onFold = (open) => {
 {#if app.createKeyOpen && loaded.createKey}
   <loaded.createKey />
 {/if}
+
 <Toasts />
 <HoverHost />
 {#if paletteMounted}

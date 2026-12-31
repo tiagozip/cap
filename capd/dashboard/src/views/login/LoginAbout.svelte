@@ -136,6 +136,12 @@ const ground = $derived(photo ? "photo" : ink);
       opacity: 1;
     }
   }
+  @media (max-height: 650px) {
+    footer:not(:has(details[open])) {
+      padding-bottom: 0;
+    }
+  }
+
   @media (max-height: 420px) {
     footer {
       padding-block: 10px 6px;

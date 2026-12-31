@@ -30,7 +30,7 @@ Each check has a setting on the key's **Protection** page in capd, and an option
 | [Behavior](#behavior-scoring) | **Robotic movement**: Allow, Flag or Block | Flag | `behavior_automated` |
 | [AI agents](#ai-agent-detection) | **AI agents**: Flag or Block | Flag | `behavior_agent` |
 
-The defaults are those of the Balanced level in the dashboard. A key made through the API starts with **Robotic movement** on **Allow** and **Obvious bots** on **Flag**.
+The defaults are those of the Balanced level in the dashboard. When you create a key through the API or MCP, you have to pick one yourself by sending `level` as `relaxed`, `balanced` or `strict`.
 
 ## Automated browser detection
 
@@ -38,9 +38,18 @@ The program collects browser signals with a script in [`core/signals`](https://g
 
 | Signal | Result |
 | --- | --- |
-| A Node `process` object, `navigator.webdriver` in a fresh frame, globals from Selenium, PhantomJS, Nightmare or another automation framework, six identical `Math.random` values, no signal result, or required signals that are missing or malformed | `signals_bot`, which fails the solve when the key blocks automation tools. The check's detail starts with `missing:` when signals were absent. |
-| An embedded browser such as CefSharp, a browser missing most modern APIs, or globals from attack tools such as BeEF | `signals_bot_hints` risk flag |
-| Patched navigator values, forged plugin prototypes, or a user agent that changed during the check | `signals_tamper` risk flag |
+| A Node `process` object | `node_process`, which fails the solve when the key blocks automation tools |
+| `navigator.webdriver` is true in a fresh frame | `frame_webdriver`, which fails the solve when the key blocks automation tools |
+| Six identical `Math.random` values | `math_random_fixed`, which fails the solve when the key blocks automation tools |
+| Globals from Selenium, PhantomJS, Nightmare or another automation framework | `framework_globals`, which fails the solve when the key blocks automation tools |
+| No signal result, or required signals that are missing or malformed | `signals_missing`, which fails the solve when the key blocks automation tools |
+| An embedded browser such as CefSharp | `embedded_browser` risk flag |
+| A browser missing several common features | `stripped_browser` risk flag |
+| Globals from attack tools such as BeEF | `attack_tool_globals` risk flag |
+| Patched navigator values | `navigator_patched` risk flag |
+| A user agent that changed during the check | `user_agent_changed` risk flag |
+| Forged plugin prototypes | `plugin_prototypes_forged` risk flag |
+| A signal that stopped with an error | `signal_check_threw` risk flag |
 
 The signals script doesn't use `eval` or `new Function`, so it runs under a strict Content Security Policy.
 
@@ -48,14 +57,18 @@ The program also runs checks of its own that fail the solve when the key blocks 
 
 | Group | Checks |
 | --- | --- |
-| Automation flags | `webdriver_true`, `webdriver_stripped`, `headless_token`, `juggler_package`, `stealth_patches`, `devtools_globals`, `chromedriver_globals`, `driver_flash` |
+| Automation flags | `webdriver_true`, `webdriver_stripped`, `headless_token`, `juggler_package`, `iframe_patched`, `chrome_runtime_forged`, `devtools_variable`, `event_trust_forged`, `chromedriver_globals`, `driver_flash` |
 | A browser that contradicts itself | `gecko_contradiction`, `chrome_object_missing`, `worker_mismatch`, `arch_mismatch`, `webgl_render_mismatch`, `plugin_list_forged`, `request_init_engine` |
 | A window or viewport that doesn't fit the screen | `window_exceeds_screen`, `viewport_override`, `gecko_window_geometry` |
 | Text measurement and missing data | `geometry_quantized`, `geometry_unmeasured`, `probe_incomplete` |
 
-`blockedBy` lists the checks that failed. It can also name `automation_globals`, `stealth_descriptors`, `html_automation_attr`, `software_renderer`, `native_tamper` or `signals_tamper` when a stricter check in the page found the same sign. The other checks only add risk flags. In the core library, set `blockAutomatedBrowsers: true` to block. In capd, `blockAutomatedBrowsers` is the **Disguised bots** setting.
+`blockedBy` lists the checks that failed. It can also name `automation_globals`, `stealth_descriptors`, `html_automation_attr`, `software_renderer`, `native_tamper`, `automation_stack` or `plugin_prototypes_forged` when a stricter check in the page found the same sign. The other checks only add risk flags. In the core library, set `blockAutomatedBrowsers: true` to block. In capd, `blockAutomatedBrowsers` is the **Disguised bots** setting.
 
 capd also has a separate **Obvious bots** setting for browsers that openly say they're automated, which are the solves with `webdriver_true`, `headless_token`, `juggler_package`, `automation_globals`, `driver_flash` or `chromedriver_globals`. In the API it's `obviousBots`, set to `off`, `report`, `harder`, `block` or `allow`. While it's `null`, those browsers follow **Disguised bots**.
+
+The default protection levels record privacy signals such as a masked graphics card, a rounded clock or the GeoSpoof extension without adding bot points or blocking on those signals alone. Firefox's fingerprinting protection can change the reported screen size. Cap accounts for that when checking for screen emulation. Other checks and your own rules still apply. A matching solve-stage allow rule takes precedence over the automated browser check.
+
+Older rules, signal actions and webhook filters that use `signals_bot`, `signals_bot_hints`, `signals_tamper`, `stealth_patches` or `devtools_globals` still cover the individual checks that replaced them. If your own code reads `riskFlags`, check the individual names above too.
 
 Blocking also stops your own Puppeteer, Playwright or Selenium tests, so use a separate key for them or flag instead.
 

@@ -78,6 +78,12 @@ export function decided(e, { config = {}, names }) {
           : " stopped it.",
     };
   }
+  if (e.reason?.startsWith("allowed:agent:"))
+    return {
+      before: `${names.reason(e.reason)} by your `,
+      ...AGENTS,
+      after: " setting.",
+    };
   if (/^allowed:(signal|agent|detection):/.test(e.reason))
     return { before: `${names.reason(e.reason)}.` };
   if (e.outcome === "pass")
@@ -88,10 +94,3 @@ export function decided(e, { config = {}, names }) {
   if (by) return by;
   return e.reason ? { before: `${names.reason(e.reason)}.` } : null;
 }
-
-export const wouldBlock = (rules) => {
-  const first = rules?.find(
-    (r) => r.enabled && ["allow", "block"].includes(r.action),
-  );
-  return first?.action === "block" ? first : null;
-};

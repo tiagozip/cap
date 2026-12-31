@@ -7,6 +7,7 @@ import { tell } from "./bot-tells.js";
 import { botMarks, botName, namedBotId } from "./bots.js";
 import { EVENT_LABELS, reasonLabel, SIGNAL_LABELS } from "./reasons.js";
 import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
+import { SPLIT_LABELS } from "./split-signals.js";
 
 export const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 export const lines = (...parts) => parts.flat().filter(Boolean).join("\n");
@@ -30,9 +31,12 @@ const TYPE_NAMES = {
 
 const place = (e) => [e.city, e.country].filter(Boolean).join(", ");
 
-const FLAG_TEXT = Object.fromEntries(
-  SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id, text]) => [id, text])),
-);
+const FLAG_TEXT = {
+  ...SPLIT_LABELS,
+  ...Object.fromEntries(
+    SIGNAL_GROUPS.flatMap((g) => g.signals.map(([id, text]) => [id, text])),
+  ),
+};
 const AGENT_TEXT = Object.fromEntries(KNOWN_AGENTS);
 const agentText = (id) => AGENT_TEXT[id] ?? id;
 const flagText = (id, names) =>
@@ -163,7 +167,7 @@ function eventTitle(e) {
     return `AI agent ${agentText(e.agent)} ${what(e)}`;
   if (e.agent) return `AI agent: ${agentText(e.agent)}`;
   const bot = botIdOf(e);
-  if (bot) return `Bot ${botName(bot)} ${what(e)}`;
+  if (bot) return `Signal cluster ${botName(bot)} ${what(e)}`;
   return plainTitle(e);
 }
 
@@ -339,7 +343,7 @@ export function formatMessage(payload, { keyName, dashboard, ruleNames } = {}) {
       alias: `capd-${payload.trigger}-${payload.at ?? Date.now()}`,
       paths: [
         payload.trigger === "login" || failed
-          ? ["Review sessions", "/settings/sessions"]
+          ? ["Review sessions", "/settings/active-sessions"]
           : payload.trigger === "list_items"
             ? [
                 "View list",
@@ -367,7 +371,7 @@ export function formatMessage(payload, { keyName, dashboard, ruleNames } = {}) {
     const e = payload.event ?? {};
     const { id, name } = payload.bot;
     return finish({
-      title: `${payload.test ? "Test: " : ""}New bot ${name} ${what(e)} on ${key}`,
+      title: `${payload.test ? "Test: " : ""}New signal cluster ${name} ${what(e)} on ${key}`,
       plain: "",
       fields: [
         ...eventFields(e, ruleNames),

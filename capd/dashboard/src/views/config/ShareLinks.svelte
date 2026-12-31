@@ -4,12 +4,12 @@ import {
   Checkbox,
   CopyText,
   Dialog,
+  DurationPicker,
   Field,
   Group,
   Icon,
   Input,
   LoadError,
-  Select,
   Table,
 } from "../../components/cap/index.js";
 import {
@@ -188,8 +188,9 @@ async function revoke(share) {
       <Input id="shareName" type="text" maxlength="64" autocomplete="off" placeholder="Acme signup" bind:value={label} />
     </Field>
     <Field label="Expires" for="shareExpiry">
-      <Select
+      <DurationPicker
         id="shareExpiry"
+        name={(text) => `In ${text}`}
         class="w-full"
         options={[
           ["0", "Never"],

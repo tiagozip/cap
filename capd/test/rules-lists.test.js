@@ -321,7 +321,11 @@ if (!redisAvailable) {
     });
 
     test("the disposable list follows the address and switch in settings", async () => {
-      const { saveServerSettings } = await import("../src/server-settings.js");
+      const { getServerSettings, saveServerSettings } = await import(
+        "../src/server-settings.js"
+      );
+      const { webhookAllowPrivate, disposableUpdates, disposableUrl } =
+        getServerSettings();
       const realFetch = globalThis.fetch;
       const asked = [];
       let answer = () => new Response("own.example\n# note\nsecond.example");
@@ -334,6 +338,7 @@ if (!redisAvailable) {
       try {
         await db.del("lock:disposable_refresh");
         await saveServerSettings({
+          webhookAllowPrivate: false,
           disposableUpdates: false,
           disposableUrl: "https://203.0.114.7/list.txt",
         });
@@ -379,8 +384,9 @@ if (!redisAvailable) {
       } finally {
         globalThis.fetch = realFetch;
         await saveServerSettings({
-          disposableUpdates: true,
-          disposableUrl: "",
+          webhookAllowPrivate,
+          disposableUpdates,
+          disposableUrl,
         });
       }
     });

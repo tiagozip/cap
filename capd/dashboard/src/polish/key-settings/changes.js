@@ -1,4 +1,5 @@
 import { SENSITIVE_EVENT_NAMES } from "../../lib/catalog.svelte.js";
+import { durationText, windowSeconds } from "../../lib/duration.js";
 import { locale } from "../../lib/locale.js";
 import {
   ACCOUNT_LIMITS,
@@ -24,7 +25,7 @@ const EMAIL_FIELDS = {
   aliasWindow: [
     "Remember used mailboxes for",
     "cfgEmailChecks",
-    (v) => ({ "24h": "24 hours", "7d": "7 days", "30d": "30 days" })[v],
+    (v) => (v === "24h" ? "24 hours" : durationText(windowSeconds(v))),
   ],
   onLogin: ["Also check logins", "emailOnLogin", onOff],
   allowDomains: ["Allowed domains", "emailAllow"],

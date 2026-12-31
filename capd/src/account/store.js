@@ -2,6 +2,7 @@ import { db, hgetall, incrWithTtl } from "#db";
 import { domainClass, domainReachable, fraudulentDomain } from "./email.js";
 import { paidNumber } from "./identity.js";
 import {
+  aliasWindowMs,
   FACTORS,
   mfaOf,
   QUIET_EVENTS,
@@ -866,6 +867,7 @@ export async function accountSignals(
   ctx,
   profile = null,
   now = Date.now(),
+  aliasWindow = null,
 ) {
   const hour = hourOf(now);
   const day = dayOf(now);
@@ -1118,7 +1120,7 @@ export async function accountSignals(
     email_domain: identity.email?.domain ?? null,
     email_domain_signups_1h: slide(domain[0], domain[1], now, HOUR),
     email_canonical_signups_24h: sum(canon),
-    ...aliasCounts(mailboxes, identity.ident, now),
+    ...aliasCounts(mailboxes, identity.ident, now, aliasWindow),
     email_plus_tag: identity.email?.plusTag ?? false,
     email_subaddress: !!identity.email?.subaddress,
     email_relay: !!identity.email?.relay || mailClass.relay,
@@ -1150,18 +1152,20 @@ async function noteMailbox(sk, identity, now) {
   ]);
 }
 
-const ALIAS_WINDOWS = { "24h": DAY, "7d": 7 * DAY, "30d": 30 * DAY };
+const ALIAS_WINDOWS = ["24h", "7d", "30d"];
 
-const aliasCounts = (seen, ident, now) => {
+const aliasCounts = (seen, ident, now, custom) => {
   const own = ident?.slice(0, 16);
   const others = Object.entries(seen)
     .filter(([m]) => m !== own)
     .map(([, t]) => now - (Number(t) || 0));
   return Object.fromEntries(
-    Object.entries(ALIAS_WINDOWS).map(([w, span]) => [
-      `email_alias_accounts_${w}`,
-      others.filter((age) => age <= span).length,
-    ]),
+    [...ALIAS_WINDOWS, custom]
+      .filter(Boolean)
+      .map((w) => [
+        `email_alias_accounts_${w}`,
+        others.filter((age) => age <= aliasWindowMs(w)).length,
+      ]),
   );
 };
 

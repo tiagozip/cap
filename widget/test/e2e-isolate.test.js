@@ -161,6 +161,8 @@ w.addEventListener("error", (e) => { document.getElementById("code").textContent
       expect(results).toHaveLength(1);
       expect(results[0].success).toBe(true);
       expect(results[0].riskFlags).toContain("isolated_frame");
+      expect(results[0].riskFlags).not.toContain("chromedriver_globals");
+      expect(results[0].riskFlags).not.toContain("automation_globals");
       expect(results[0].riskFlags).not.toContain("legacy_widget");
     } finally {
       await close();

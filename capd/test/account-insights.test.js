@@ -61,7 +61,9 @@ if (!redisAvailable) {
     return { status: res.status, json: await res.json().catch(() => null) };
   };
 
-  const { siteKey } = (await call("POST", "/keys", { name: "Insights" })).json;
+  const { siteKey } = (
+    await call("POST", "/keys", { level: "balanced", name: "Insights" })
+  ).json;
   await app.handle(
     new Request(`http://localhost/server/keys/${siteKey}/config`, {
       method: "PUT",
@@ -298,8 +300,9 @@ if (!redisAvailable) {
 
   describe("insight by event", () => {
     const seed = async () => {
-      const { siteKey: sk } = (await call("POST", "/keys", { name: "Waves" }))
-        .json;
+      const { siteKey: sk } = (
+        await call("POST", "/keys", { level: "balanced", name: "Waves" })
+      ).json;
       await app.handle(
         new Request(`http://localhost/server/keys/${sk}/config`, {
           method: "PUT",

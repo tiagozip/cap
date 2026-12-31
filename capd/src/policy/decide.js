@@ -24,8 +24,16 @@ const blocksScripted = (config) =>
   config.blockAutomatedInteractions === true ||
   BLOCKED_WITH.scripted.every((f) => config.signalActions?.[f] === "block");
 
-export const defersBlocks = (config) =>
-  (config.bypass?.length > 0 ||
+export const defersBlocks = (config, rules = []) =>
+  (rules.some(
+    (r) =>
+      r.enabled &&
+      r.action === "allow" &&
+      !r.requestOnly &&
+      !r.accountStage &&
+      !(r.expires && r.expires <= Date.now()),
+  ) ||
+    config.bypass?.length > 0 ||
     (config.obviousBots && config.obviousBots !== "block") ||
     config.allowVerifiedAgents === true ||
     Object.values(config.signalActions ?? {}).includes("allow") ||

@@ -3,12 +3,12 @@ import { db } from "#db";
 import { defer } from "#platform";
 import {
   ACTS,
-  EVERY_HOURS,
+  EVERY_MAX,
   getReviewAgent,
   getReviewRun,
   getReviewRunUser,
   INSTRUCTIONS_MAX,
-  KEEP_DAYS,
+  KEEP_MAX,
   LIMIT_MAX,
   PROVIDERS,
   runReviewAgent,
@@ -49,11 +49,11 @@ const agentBody = t.Object({
   model: t.Optional(t.String({ maxLength: 200 })),
   key: t.Optional(t.Union([t.String({ maxLength: 500 }), t.Null()])),
   effort: t.Optional(oneOf(EFFORTS)),
-  every: t.Optional(oneOf(EVERY_HOURS)),
+  every: t.Optional(t.Integer({ minimum: 1, maximum: EVERY_MAX })),
   limit: t.Optional(t.Integer({ minimum: 1, maximum: LIMIT_MAX })),
   instructions: t.Optional(t.String({ maxLength: INSTRUCTIONS_MAX })),
   acts: t.Optional(t.Array(oneOf(ACTS), { maxItems: ACTS.length })),
-  keep: t.Optional(oneOf(KEEP_DAYS)),
+  keep: t.Optional(t.Integer({ minimum: 0, maximum: KEEP_MAX })),
   names: t.Optional(t.Boolean()),
   panels: t.Optional(t.Boolean()),
 });

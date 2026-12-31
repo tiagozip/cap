@@ -2,6 +2,8 @@ import { ref } from "vue";
 
 export const demoVerdict = ref(null);
 
+Object.hasOwn ??= (target, key) => Object.prototype.hasOwnProperty.call(target, key);
+
 let modules;
 let skipNext = false;
 const load = () =>

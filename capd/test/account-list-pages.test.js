@@ -67,7 +67,7 @@ if (!redisAvailable) {
   };
 
   const makeKey = async (name) =>
-    (await send("POST", "/keys", { name })).json.siteKey;
+    (await send("POST", "/keys", { level: "balanced", name })).json.siteKey;
   const siteKey = await makeKey("Lists");
   const other = await makeKey("Other");
   const outsider = await makeKey("Outsider");
@@ -210,6 +210,35 @@ if (!redisAvailable) {
       expect((await send("GET", `/keys/${siteKey}/lists/l_nope`)).status).toBe(
         404,
       );
+    });
+
+    test("blocks and unblocks a device by its ID", async () => {
+      const { evaluateRules, getRules } = await import(
+        "../src/policy/rules.js"
+      );
+      const ctx = { ip: "203.0.113.77", fp: "ab12cd34ef56ab78" };
+      const evaluate = async (key, visitor) =>
+        evaluateRules(await getRules(key), visitor, "redeem");
+      const held = async () =>
+        (await send("GET", `/keys/${siteKey}/blocked-ips`)).json.find(
+          (x) => x.ip === ctx.fp,
+        );
+      const body = { type: "device", value: ctx.fp.toUpperCase() };
+      expect((await evaluate(siteKey, ctx))?.action).not.toBe("block");
+      const bad = await send("POST", `/keys/${siteKey}/block-ip`, {
+        type: "device",
+        value: "nope",
+      });
+      expect(bad.status).toBe(400);
+      await send("POST", `/keys/${siteKey}/block-ip`, body);
+      expect(await held()).toMatchObject({ type: "device", permanent: true });
+      expect((await evaluate(siteKey, ctx))?.action).toBe("block");
+      expect(
+        (await evaluate(siteKey, { ...ctx, fp: "0".repeat(16) }))?.action,
+      ).not.toBe("block");
+      await send("POST", `/keys/${siteKey}/unblock-ip`, body);
+      expect(await held()).toBeUndefined();
+      expect((await evaluate(siteKey, ctx))?.action).not.toBe("block");
     });
 
     test("hides other projects' lists", async () => {

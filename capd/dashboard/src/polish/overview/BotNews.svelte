@@ -29,17 +29,17 @@ const flagged = (b) => {
 };
 </script>
 
-<Card variant="layered" class="min-w-0" role="region" aria-label="Bots">
+<Card variant="layered" class="min-w-0" role="region" aria-label="Signal clusters">
   <div class="flex min-h-9 items-center justify-between ps-4 pe-1 pb-1">
-    <h2 class="text-sm font-medium">Bots</h2>
+    <h2 class="text-sm font-medium">Signal clusters</h2>
     <a {href} class="trail touch flex h-8 items-center gap-1 rounded-[calc(var(--radius)-4px)] px-2.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover">View all<Icon name="right" size={13} /></a>
   </div>
   <div class="flex min-w-0 flex-1 flex-col rounded-lg bg-background px-4 py-2" style:min-height="{Math.max(6, rows * 2.3125 + 2.6875)}rem">
   {#if top?.length === 0}
-    <p class="m-auto text-sm text-muted-foreground">No bots in this period</p>
+    <p class="m-auto text-sm text-muted-foreground">No signal clusters in this period</p>
   {:else if top}
     <div class="flex min-h-7 items-center gap-2.5 border-b border-border text-xs text-muted-foreground" aria-hidden="true">
-      <span class="flex-1">Bot</span>
+      <span class="flex-1">Cluster</span>
       <span class="w-14 text-end">Attempts</span>
       <span class="w-14 text-end">Let in</span>
     </div>

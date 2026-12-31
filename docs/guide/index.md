@@ -156,7 +156,7 @@ A valid token returns `{ "success": true }`, along with `riskFlags`, `behavior`,
 
 ### Acting on flagged visitors {#act-on-flags}
 
-On a Relaxed or Balanced key, `success` is also `true` for bots that Cap only flagged. You can see why by reading `riskFlags`, such as `stealth_patches` for a browser with a stealth plugin:
+On a Relaxed or Balanced key, `success` is also `true` for bots that Cap only flagged. You can see why by reading `riskFlags`, such as `chrome_runtime_forged` for a browser with a stealth plugin:
 
 ```js
 const { success, riskFlags = [] } = await res.json();

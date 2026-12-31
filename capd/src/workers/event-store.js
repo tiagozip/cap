@@ -161,3 +161,4 @@ const store = {
 export const BACKEND = "d1";
 export const openStore = async () => store;
 export const fallbackStore = async () => store;
+export const heldEvents = null;

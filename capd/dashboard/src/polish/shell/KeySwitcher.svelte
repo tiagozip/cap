@@ -304,6 +304,7 @@ const keydown = (e) => {
     </div>
 
     <div class="ks-foot">
+      {#if oncreate}
       <button
         type="button"
         class="ks-row ks-create trail touch"
@@ -315,6 +316,7 @@ const keydown = (e) => {
         <span class="ks-mark"><Icon name="plus" size={16} /></span>
         <span class="flex-1 text-start">Create site key</span>
       </button>
+      {/if}
     </div>
   </PopoverContent>
 </Popover>

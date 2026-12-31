@@ -1,6 +1,8 @@
 <script>
+import { lockState } from "../../lib/locked.js";
 import Icon from "../Icon.svelte";
 import { Input } from "../ui/input/index.js";
+import Suggest from "./Suggest.svelte";
 
 let {
   value = $bindable(),
@@ -12,9 +14,13 @@ let {
   ref = $bindable(null),
   suffix,
   type = "text",
+  suggestions,
+  several = false,
   ...rest
 } = $props();
 
+const locked = lockState();
+const Control = $derived(suggestions?.length ? Suggest : Input);
 const clearable = $derived(type === "search" && !suffix);
 
 const clear = () => {
@@ -29,13 +35,15 @@ const clear = () => {
   {#if icon}
     <Icon name={icon} size={15} class="pointer-events-none absolute left-3 z-10 text-muted-foreground" />
   {/if}
-  <Input
+  <Control
     bind:ref
     bind:value
     {type}
+    {...suggestions?.length ? { suggestions, several } : {}}
     aria-invalid={invalid || undefined}
     class="{size === 'sm' ? 'h-8' : 'h-9'} {icon ? 'ps-9' : size === 'sm' ? 'ps-2.5' : 'ps-3'} {suffix ? 'pe-10' : clearable ? 'pe-9' : 'pe-3'} {mono ? 'font-mono' : ''} [&::-webkit-search-cancel-button]:hidden"
     {...rest}
+    disabled={rest.disabled || (type !== "search" && locked())}
   />
   {#if clearable}
     <button

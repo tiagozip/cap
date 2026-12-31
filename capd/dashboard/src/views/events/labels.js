@@ -40,7 +40,7 @@ export const FILTER_LABELS = {
   agent: "AI agent",
   rule: "Rule",
   flag: "Signal",
-  bot: "Bot",
+  bot: "Signal cluster",
   token_id: "Token",
   protocol: "Protocol",
   agent_confidence: "AI agent confidence",

@@ -24,12 +24,14 @@ import {
 import { latency } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { locale, nf } from "../../lib/locale.js";
+import { can } from "../../lib/me.svelte.js";
 import {
   app,
   hasGeoSource,
   keyHref,
   navigate,
   openEvents,
+  ownSite,
 } from "../../lib/state.svelte.js";
 import { noteVisit } from "../../lib/visits.js";
 import { setup } from "../../polish/first-run/setup.svelte.js";
@@ -38,6 +40,7 @@ import ChangeMarks from "../../polish/overview/ChangeMarks.svelte";
 import LastHour from "../../polish/overview/LastHour.svelte";
 import { cameBack, kept } from "../../polish/overview/returning.js";
 import InsightCard from "../accounts/InsightCard.svelte";
+import { canOpen } from "../keyTabs.js";
 import AsnIcon from "./AsnIcon.svelte";
 import Breakdown from "./Breakdown.svelte";
 import BrowserIcon from "./BrowserIcon.svelte";
@@ -250,14 +253,18 @@ const n = (v) => nf.format(v ?? 0);
 
 let changes = $state.raw(before?.changes ?? []);
 
+const installs = can("keys", 2, siteKey) && can("secrets", 1, siteKey);
+
 const read = (path) => api("GET", path);
 const fetchChanges = ({ range, from = changesFrom(range), to }) =>
-  readChanges(read, {
-    siteKey,
-    project: app.key.project?.id ?? siteKey,
-    from,
-    to,
-  });
+  canOpen("audit", siteKey)
+    ? readChanges(read, {
+        siteKey,
+        project: app.key.project?.id ?? siteKey,
+        from,
+        to,
+      })
+    : [];
 const startReads = (span) => {
   const params = qs(span);
   return {
@@ -644,13 +651,6 @@ const tabsFor = (t) => ({
 });
 
 const hostOf = (origin) => origin.replace(/^https?:\/\//, "");
-const allowed = (host) =>
-  app.key.config?.corsOrigins?.some((o) =>
-    hostOf(o).startsWith("*.")
-      ? host.endsWith(hostOf(o).slice(1))
-      : hostOf(o) === host,
-  );
-
 const breakdowns = $derived(tabsFor(top));
 const showPlaces = $derived(geo || !top || top.lang?.length > 0);
 
@@ -725,7 +725,7 @@ const mapOf = (ins) => {
 
 {#snippet siteIcon(r)}
   {@const host = hostOf(r.value)}
-  <SiteIcon {host} trusted={allowed(host)} />
+  <SiteIcon {host} trusted={ownSite(app.key.siteKey, host)} />
 {/snippet}
 
 {#snippet agentIcon(r)}
@@ -752,7 +752,9 @@ const mapOf = (ins) => {
 {/snippet}
 
 <div class="flex flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
-  <Onboarding />
+  {#if installs}<Onboarding />{:else if bare}
+    <Empty art="events" title="No visitors yet" />
+  {/if}
   {#if !bare}
   {#if failed && data}
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover px-4 py-3" role="status">

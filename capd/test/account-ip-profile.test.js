@@ -61,7 +61,10 @@ if (!redisAvailable) {
     return { status: res.status, json: await res.json().catch(() => null) };
   };
 
-  const { json: created } = await call("POST", "/keys", { name: "IP" });
+  const { json: created } = await call("POST", "/keys", {
+    level: "balanced",
+    name: "IP",
+  });
   const { siteKey } = created;
 
   const ALICE = "a".repeat(16);

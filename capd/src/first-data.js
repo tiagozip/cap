@@ -4,6 +4,8 @@ import { liveFrame, viewOf } from "#live-frame";
 import { runtime } from "#platform";
 import { getClientIp, sentFrom } from "./events/context.js";
 import { firstVisit, pageAt, startOf } from "./first-visit.js";
+import { personScope } from "./people/access.js";
+import { getPerson } from "./people/store.js";
 import { tokenId } from "./secret-hash.js";
 
 const TOKEN = /^[0-9a-f]{60}$/;
@@ -16,7 +18,9 @@ const sessionOf = async (token) => {
   const hash = tokenId(token);
   try {
     const session = JSON.parse(await db.get(`session:${hash}`));
-    return session?.expires > Date.now() ? { token, hash } : null;
+    return session?.expires > Date.now()
+      ? { token, hash, person: session.person }
+      : null;
   } catch {
     return null;
   }
@@ -30,7 +34,10 @@ const ask = async (app, request, server, session, path) => {
     const headers = new Headers(request.headers);
     for (const name of ["accept-encoding", "cookie", "if-none-match", "range"])
       headers.delete(name);
-    headers.set("authorization", `Bearer ${btoa(JSON.stringify(session))}`);
+    headers.set(
+      "authorization",
+      `Bearer ${btoa(JSON.stringify({ token: session.token, hash: session.hash }))}`,
+    );
     const inner = new Request(new URL(`/server${path}`, request.url), {
       headers,
     });
@@ -48,8 +55,15 @@ const packed = (request) =>
   runtime === "bun" &&
   !!request.headers.get("accept-encoding")?.includes("gzip");
 
-const homeKey = async (last) => {
-  const keys = await db.smembers("keys");
+const openKeys = async (id) => {
+  const person = id && (await getPerson(id));
+  const scope = person && (await personScope(person));
+  if (!scope) return db.smembers("keys");
+  return scope.siteKeys.filter((sk) => scope.keyAccess.get(sk).events);
+};
+
+const homeKey = async (last, person) => {
+  const keys = await openKeys(person);
   if (keys.includes(last)) return last;
   const made = await Promise.all(
     keys.map((sk) => db.hget(`key:${sk}`, "created")),
@@ -60,11 +74,11 @@ const homeKey = async (last) => {
   return keys[newest] ?? null;
 };
 
-const firstPaths = async (request, cookie, view) => {
+const firstPaths = async (request, cookie, view, person) => {
   const url = new URL(request.url);
   const home =
     url.pathname === "/" && !url.search
-      ? await homeKey(cookie.cap_last?.value).catch(() => null)
+      ? await homeKey(cookie.cap_last?.value, person).catch(() => null)
       : null;
   const page = pageAt(
     home ? `/keys/${home}/activity` : url.pathname,
@@ -102,7 +116,12 @@ export const withFirstData = async (
   const session = await sessionOf(cookie.cap_session?.value);
   if (!session) return html;
   const view = viewOf(cookie.cap_view?.value);
-  const { home, start, rest, drawn } = await firstPaths(request, cookie, view);
+  const { home, start, rest, drawn } = await firstPaths(
+    request,
+    cookie,
+    view,
+    session.person,
+  );
   const paths = [...start, ...rest];
   const script = (code) => `<script nonce="${nonce}">${code}</script>`;
   const end = html.lastIndexOf("</body>");
@@ -152,7 +171,7 @@ export const withFirstData = async (
               /<link rel="icon"[^>]* href="([^"]+)"/,
             )?.[1];
             send(
-              `<template id="cap-live">${frame.replace(/src="[^"]*logo-small[^"]*"/g, `src="${logo}"`)}</template>${script(`window.CAP_FRAME?.show?.(${view.width})`)}`,
+              `<template id="cap-live">${frame.replace(/src="[^"]*logo-small[^"]*"/g, `src="${logo}"`).replaceAll('src="/assets/', 'src="./public/dist/assets/')}</template>${script(`window.CAP_FRAME?.show?.(${view.width})`)}`,
             );
           },
         );

@@ -16,6 +16,7 @@ import {
   signalName,
   valueLabel,
 } from "../explore/fields.js";
+import { SHORT_FIELDS } from "./columns.js";
 import Value from "./Value.svelte";
 
 let { id, event: e, account = null, onfilter, onmore } = $props();
@@ -70,6 +71,6 @@ const field = $derived(COLUMNS[id]?.field);
 {:else if field && e[field] != null && e[field] !== ""}
   <span class="flex min-w-0 items-center gap-2">
     {#if field === "agent"}<AgentIcon id={e.agent} size={14} />{/if}
-    {@render value(field, e[field], valueLabel(field, e[field], ruleNames.names), "max-w-56", CARDS[field] ? [CARDS[field], e[field], { siteKey: e.site_key, known: { org: e.asn_org, country: e.country } }] : [])}
+    {@render value(field, e[field], valueLabel(field, e[field], ruleNames.names), SHORT_FIELDS.has(id) ? "max-w-32" : "max-w-56", CARDS[field] ? [CARDS[field], e[field], { siteKey: e.site_key, known: { org: e.asn_org, country: e.country } }] : [])}
   </span>
 {/if}
