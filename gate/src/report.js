@@ -34,7 +34,7 @@ export const createReporter = ({ endpoint, secret, log, fetch: send }) => {
       });
       if ([403, 404].includes(r.status))
         throw new Error(
-          "capd didn't accept the site key and secret in CAP_ENDPOINT and CAP_SECRET",
+          "capd didn't accept the site key and secret for this endpoint",
         );
       if (!r.ok) throw new Error(`capd answered ${r.status}`);
       if (greeting) log("info", `connected to capd at ${address}`);

@@ -953,6 +953,8 @@ describe("capd events", () => {
         secret: "s3cret",
         fetch: async (url, init) => {
           if (error) throw new Error(error(url));
+          if (url.endsWith("/siteverify"))
+            return Response.json({ success: true });
           sent.push({ url, body: JSON.parse(init.body) });
           return new Response("{}", { status });
         },
@@ -1019,7 +1021,13 @@ describe("capd events", () => {
     await gate.handle(
       req("/docs?page=2", { headers: { "accept-language": "pt-BR,pt;q=0.9" } }),
     );
-    const { cookie } = await passCookieFor(gate);
+    const pass = await gate.handle(
+      req("/.cap/pass", {
+        method: "POST",
+        body: JSON.stringify({ token: "valid" }),
+      }),
+    );
+    const cookie = pass.headers.get("set-cookie").split(";")[0];
     await gate.handle(req("/docs", { headers: { cookie } }));
     await gate.report.flush();
     expect(sent).toHaveLength(2);

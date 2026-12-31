@@ -542,3 +542,72 @@ describe("config from env", () => {
     });
   });
 });
+
+test("one reverse proxy verifies each hostname against its configured capd key", async () => {
+  const keys = {
+    "shop.test": { siteKey: "store", secret: "store-secret" },
+    "forum.test": { siteKey: "forum", secret: "forum-secret" },
+  };
+  const capd = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { secret, response } = await request.json();
+      const site = keys[response];
+      return Response.json({
+        success:
+          site?.secret === secret &&
+          new URL(request.url).pathname === `/cap/${site.siteKey}/siteverify`,
+      });
+    },
+  });
+  const file = join(tmpdir(), `cap-gate-sites-${crypto.randomUUID()}.json`);
+  await Bun.write(file, JSON.stringify(keys));
+  try {
+    const proxy = await startServer(
+      configFromEnv({
+        BIND: "127.0.0.1:0",
+        TARGET: upstream.url,
+        CAP_ENDPOINT: `http://127.0.0.1:${capd.port}/cap/`,
+        CAP_SITES_FILE: file,
+        CAP_GATE_SECRET: gateOptions.secret,
+        CAP_GATE_EVENTS: "false",
+        CAP_FEED_URL: "off",
+        CAP_TRUSTED_PROXIES: "none",
+      }),
+    );
+    try {
+      const url = `http://127.0.0.1:${proxy.server.address().port}`;
+      const redeem = (host, token) =>
+        raw(`${url}/.cap/pass`, {
+          method: "POST",
+          headers: { host },
+          body: JSON.stringify({ token }),
+        });
+      const [shop, forum] = await Promise.all(
+        Object.keys(keys).map((host) => redeem(host, host)),
+      );
+      expect(shop.status).toBe(200);
+      expect(forum.status).toBe(200);
+      expect((await redeem("shop.test", "forum.test")).status).toBe(403);
+      const cookie = shop.headers["set-cookie"][0].split(";")[0];
+      const before = upstream.seen.length;
+      const other = await raw(url, {
+        headers: {
+          host: "forum.test",
+          cookie,
+          "x-forwarded-host": "shop.test",
+        },
+      });
+      expect(other.body).toContain(`/cap/forum/`);
+      expect(upstream.seen.length).toBe(before);
+      await raw(url, { headers: { host: "shop.test", cookie } });
+      expect(upstream.seen.length).toBe(before + 1);
+    } finally {
+      await proxy.close();
+    }
+  } finally {
+    capd.stop(true);
+    await Bun.file(file).delete();
+  }
+});
