@@ -139,6 +139,30 @@ The gate checks in with capd when it starts, then sends its decisions every 5 se
 
 Gate events stay out of the key's **Overview** and don't trigger webhooks. Paths are stored without the query string, and IPs follow capd's IP masking setting. With totals-only storage, capd keeps the counts and skips the events. A gate that makes more than 1,000 events between two reports sends the rest as counts. Set `CAP_GATE_EVENTS=false` to stop sending decisions.
 
+### Multiple sites
+
+This option is available on `main`. Gate 0.1.3 does not read `CAP_SITES`.
+
+One Gate can protect several hosts with different site keys on the same capd server. Set `CAP_ENDPOINT` to the server's base URL without a site key. Put each hostname, site key and secret in a JSON file that only Gate can read.
+
+```json
+{
+  "shop.example.com": { "siteKey": "shop_key", "secret": "replace-with-shop-secret" },
+  "forum.example.com": { "siteKey": "forum_key", "secret": "replace-with-forum-secret" }
+}
+```
+
+```bash
+CAP_ENDPOINT=https://cap.example.com/
+CAP_SITES_FILE=/run/secrets/cap-sites.json
+```
+
+You can also put the same JSON in a `CAP_SITES` secret. Choose one source, leave `CAP_SECRET` and `COOKIE_DOMAIN` unset and restart Gate after edits. Keep `CAP_GATE_SECRET` stable across replicas.
+
+Gate matches exact hostnames, ignoring case, a trailing dot and the port. It returns 421 for unknown hosts except on `/.cap/healthz`. Behind a proxy, set `CAP_TRUSTED_PROXIES` to the proxy addresses and have the proxy overwrite `X-Forwarded-Host` with the original host.
+
+Each host uses its own pass cookie. Gate sends verification requests and events to the matching key. The keys can have different rules in capd. Gate still uses one local policy and one upstream `TARGET`. For separate apps, use [forward auth](./web-servers.md) or point `TARGET` at a proxy that routes by host.
+
 ## Other details
 
 | Topic | Behavior |

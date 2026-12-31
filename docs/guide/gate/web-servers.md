@@ -148,7 +148,9 @@ services:
       traefik.http.routers.app.middlewares: cap@docker
 ```
 
-A challenged visitor on a host that `REDIRECT_DOMAINS` leaves out gets a 400, so list every host the middleware protects. If one gate serves several hosts, like `a.example.com` and `b.example.com`, also set `COOKIE_DOMAIN=example.com` so a pass works on all of them.
+A challenged visitor on a host that `REDIRECT_DOMAINS` leaves out gets a 400, so list every host the middleware protects. If several hosts share a single key, like `a.example.com` and `b.example.com`, also set `COOKIE_DOMAIN=example.com` so a pass works on all of them.
+
+For [different capd keys per host](./index.md#multiple-sites), set `PUBLIC_URL=auto`, leave `COOKIE_DOMAIN` and `REDIRECT_DOMAINS` unset and route `/.cap/` to Gate on each configured hostname. Traefik can use the same forward auth middleware for every app. Gate redirects visitors to the verification page on the host they visited.
 
 </template>
 <template #envoy>

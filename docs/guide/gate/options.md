@@ -50,6 +50,7 @@ Without `CAP_SITE_ICON`, the card shows `/favicon.ico` from the address the visi
 | `CAP_ALLOW_VERIFIED_AGENTS` | `false` | Lets agents with a valid Web Bot Auth signature through `CAP_BLOCK_AGENTS`. |
 | `CAP_SHA256_FALLBACK` | `false` | Gives browsers without working WebAssembly a SHA-256 challenge instead of failing them. SHA-256 is cheaper to solve on GPUs. |
 | `CAP_ENDPOINT`, `CAP_SECRET` | | Use a [capd](./index.md#capd-integration) site key. |
+| `CAP_SITES`, `CAP_SITES_FILE` | | [Map each host to a capd key](./index.md#multiple-sites) with JSON or a file path. Set `CAP_ENDPOINT` to the shared base URL. |
 | `CAP_GATE_EVENTS` | `true` | Sends the gate's decisions to capd for the key's **Gate** page. Needs `CAP_ENDPOINT`. |
 
 The gate raises the difficulty on its own under heavy load. Once it is tracking more than 100,000 redeemed challenges, it doubles the difficulty for every 100,000, up to 16 times `CAP_DIFFICULTY`.
@@ -73,7 +74,7 @@ Both pass limits count only requests the policy would otherwise challenge. Past 
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PUBLIC_URL` | | Where the gate is reachable. With it, forward auth answers with a redirect instead of a 401. |
+| `PUBLIC_URL` | | Where the gate is reachable. With it, forward auth answers with a redirect instead of a 401. With `CAP_SITES`, use `auto` to redirect on the original host. |
 | `REDIRECT_DOMAINS` | the request's host | Comma-separated hosts the gate may send visitors back to after they pass. `*.example.com` matches `example.com` and its subdomains. With `PUBLIC_URL` set, a challenged request for a host missing from this list gets a 400. |
 | `CAP_TRUSTED_PROXIES` | private ranges | Comma-separated CIDRs whose `X-Real-IP` and `X-Forwarded-*` headers the gate believes. `*` trusts every peer, and `none` ignores forwarded headers and uses the socket address. Setting it replaces the private ranges, so list your own proxies too. |
 | `CUSTOM_REAL_IP_HEADER` | | Reads the visitor's address from this header instead of `X-Real-IP` and `X-Forwarded-For`, like `CF-Connecting-IP`. It counts only when the request comes from a trusted proxy, and the header has to hold a single address. |
@@ -133,6 +134,18 @@ The private ranges are `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.
   feed: "https://..." | false,
   log: (level, message) => {},
 }
+```
+
+For [multiple sites](./index.md#multiple-sites), pass the hostname map as `capd.sites` in place of `capd.secret`. For example, load the map from a secret in your application:
+
+```js
+const gate = await createGate({
+  secret: process.env.CAP_GATE_SECRET,
+  capd: {
+    endpoint: "https://cap.example.com/",
+    sites: JSON.parse(process.env.CAP_SITES),
+  },
+});
 ```
 
 `policy` also takes YAML text or a policy object in the same shape as the file. `cookie.ttl` is a duration string or a number of milliseconds. `feed: false` is the same as `CAP_FEED_URL=off`, and `trustedProxies` takes a list of CIDRs, `"*"`, or `[]` for none. `capd.timeoutMs` is how long the gate waits for capd to check a token, 10 seconds by default.

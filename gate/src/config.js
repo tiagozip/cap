@@ -27,6 +27,17 @@ export const configFromEnv = (env = process.env) => {
   const base = Number(env.CAP_DIFFICULTY) || 400_000;
   const byline = env.CAP_BYLINE;
   const capdEndpoint = env.CAP_ENDPOINT;
+  let sites;
+  if (env.CAP_SITES != null || env.CAP_SITES_FILE != null) {
+    if (env.CAP_SITES != null && env.CAP_SITES_FILE != null)
+      throw new Error("Set only one of CAP_SITES and CAP_SITES_FILE");
+    const raw = env.CAP_SITES ?? readFileSync(env.CAP_SITES_FILE, "utf8");
+    try {
+      sites = typeof raw === "string" ? JSON.parse(raw) : raw;
+    } catch {
+      throw new Error("CAP_SITES must contain valid JSON");
+    }
+  }
   const proxies = list(env.CAP_TRUSTED_PROXIES);
   const target = env.TARGET;
   const bind = pick(env, "BIND", "PORT") ?? ":8923";
@@ -78,13 +89,15 @@ export const configFromEnv = (env = process.env) => {
           : byline === "" || byline === "none"
             ? false
             : byline,
-      capd: capdEndpoint
-        ? {
-            endpoint: capdEndpoint,
-            secret: env.CAP_SECRET,
-            events: bool(env.CAP_GATE_EVENTS, true),
-          }
-        : undefined,
+      capd:
+        capdEndpoint || sites !== undefined
+          ? {
+              endpoint: capdEndpoint,
+              secret: env.CAP_SECRET,
+              ...(sites !== undefined && { sites }),
+              events: bool(env.CAP_GATE_EVENTS, true),
+            }
+          : undefined,
       cookie: {
         name: env.CAP_COOKIE_NAME || undefined,
         domain: cookieDomain,

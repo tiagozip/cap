@@ -63,7 +63,7 @@ TARGET = "https://app.example.net"
 
 ## Settings
 
-Every [environment variable](./options.md) works as a Worker variable under `[vars]`, apart from `CAP_GATE_SECRET_FILE` and the ones about listening and proxying, which are `BIND`, `SOCKET_MODE`, `TARGET_HOST` and `TARGET_INSECURE_SKIP_VERIFY`. Keep `CAP_GATE_SECRET` and `CAP_SECRET` as secrets, not variables.
+Every [environment variable](./options.md) works as a Worker variable under `[vars]`, apart from `CAP_GATE_SECRET_FILE`, `CAP_SITES_FILE` and the ones about listening and proxying, which are `BIND`, `SOCKET_MODE`, `TARGET_HOST` and `TARGET_INSECURE_SKIP_VERIFY`. Store `CAP_GATE_SECRET` and `CAP_SECRET` as Worker secrets. For [multiple sites](./index.md#multiple-sites), store the JSON map as a `CAP_SITES` secret instead of setting `CAP_SECRET`.
 
 Workers can't read files, so `CAP_POLICY` takes the policy as YAML text instead of a path. This policy allows an API path and challenges everything else it can't identify:
 

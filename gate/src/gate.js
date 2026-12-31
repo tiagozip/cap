@@ -152,7 +152,7 @@ export const createGate = async (options = {}) => {
       "warn",
       "no secret set, so passes reset when the process restarts. Set CAP_GATE_SECRET to keep them.",
     );
-  const signer = await createSigner(secret);
+
   const base = (options.basePrefix ?? "").replace(/\/+$/, "");
   const prefix = `${base}${options.prefix ?? "/.cap/"}`.replace(/\/?$/, "/");
   const warn = (m) => log("warn", m);
@@ -181,7 +181,12 @@ export const createGate = async (options = {}) => {
   const ttlMs = parseDuration(options.cookie?.ttl, 7 * 864e5);
   const sameSite = options.cookie?.sameSite ?? "Lax";
   const difficulty = options.difficulty ?? 400_000;
-  const publicUrl = options.publicUrl ? new URL(options.publicUrl) : null;
+  const multi = options.capd?.sites !== undefined;
+  const autoRedirect = multi && options.publicUrl === "auto";
+  if (multi && options.publicUrl && !autoRedirect)
+    throw new Error("Use PUBLIC_URL=auto for redirects on each CAP_SITES host");
+  const publicUrl =
+    !multi && options.publicUrl ? new URL(options.publicUrl) : null;
   const redirectDomains = (options.redirectDomains ?? []).map((d) =>
     d.toLowerCase(),
   );
@@ -191,24 +196,79 @@ export const createGate = async (options = {}) => {
       : (options.trustedProxies ?? PRIVATE).map((r) =>
           typeof r === "string" ? parseCidr(r) : r,
         );
-  const capd = options.capd?.endpoint
-    ? {
-        endpoint: options.capd.endpoint.replace(/\/?$/, "/"),
-        secret: options.capd.secret,
-        timeoutMs: options.capd.timeoutMs ?? 10_000,
-      }
-    : null;
-  const reporter =
-    capd && options.capd.events !== false
-      ? createReporter({
-          endpoint: capd.endpoint,
-          secret: capd.secret,
-          log,
-          fetch: options.capd.fetch,
-        })
-      : null;
+  const sites = new Map();
+  if (multi) {
+    const { endpoint, sites: entries } = options.capd;
+    if (options.capd.secret || options.cookie?.domain)
+      throw new Error(
+        "Unset CAP_SECRET and COOKIE_DOMAIN when using CAP_SITES",
+      );
+    if (typeof endpoint !== "string" || !URL.canParse(endpoint))
+      throw new Error("CAP_SITES needs a capd base URL in CAP_ENDPOINT");
+    const url = new URL(endpoint);
+    if (
+      !/^https?:$/.test(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.href.includes("?") ||
+      url.href.includes("#")
+    )
+      throw new Error(
+        "For CAP_SITES, CAP_ENDPOINT must be an HTTP(S) base URL without credentials, query or fragment",
+      );
+    if (
+      !entries ||
+      typeof entries !== "object" ||
+      Array.isArray(entries) ||
+      !Object.keys(entries).length
+    )
+      throw new Error("CAP_SITES must map hostnames to site keys and secrets");
+    const baseUrl = url.href.replace(/\/?$/, "/");
+    for (const [name, entry] of Object.entries(entries)) {
+      const host = name.toLowerCase().replace(/\.$/, "");
+      if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(host) || sites.has(host))
+        throw new Error(
+          "CAP_SITES requires unique, exact hostnames without ports",
+        );
+      if (
+        typeof entry?.siteKey !== "string" ||
+        !/^[a-zA-Z0-9_-]+$/.test(entry.siteKey) ||
+        typeof entry.secret !== "string" ||
+        !entry.secret.trim()
+      )
+        throw new Error("Each CAP_SITES host needs a siteKey and secret");
+      sites.set(host, {
+        endpoint: `${baseUrl}${entry.siteKey}/`,
+        secret: entry.secret,
+        signer: await createSigner(
+          JSON.stringify([secret, host, baseUrl, entry.siteKey]),
+        ),
+      });
+    }
+  } else {
+    sites.set("", {
+      endpoint: options.capd?.endpoint?.replace(/\/?$/, "/"),
+      secret: options.capd?.secret,
+      signer: await createSigner(secret),
+    });
+  }
+  const connection = (fwd) =>
+    sites.get(
+      multi ? fwd.host.split(":")[0].toLowerCase().replace(/\.$/, "") : "",
+    );
+  const reporters = [];
+  for (const site of sites.values()) {
+    if (!site.endpoint || options.capd.events === false) continue;
+    site.reporter = createReporter({
+      endpoint: site.endpoint,
+      secret: site.secret,
+      log,
+      fetch: options.capd.fetch,
+    });
+    reporters.push(site.reporter);
+  }
   const report = (request, fwd, ip, action, rule = "", reason = "", keep) =>
-    reporter?.record(
+    connection(fwd).reporter?.record(
       {
         action,
         rule,
@@ -373,7 +433,9 @@ export const createGate = async (options = {}) => {
     const host =
       HOST.test(claimed) && URL.canParse(`${proto}://${claimed}`)
         ? claimed
-        : url.host;
+        : multi
+          ? ""
+          : url.host;
     const rawUri =
       (authHeaders && (h.get("x-forwarded-uri") || h.get("x-original-uri"))) ||
       `${url.pathname}${url.search}`;
@@ -383,8 +445,9 @@ export const createGate = async (options = {}) => {
     return { proto, host, uri, method, url: `${proto}://${host}${uri}` };
   };
 
-  const realHost =
-    publicUrl?.host ?? redirectDomains.find((d) => !d.includes("*"));
+  const realHost = multi
+    ? null
+    : (publicUrl?.host ?? redirectDomains.find((d) => !d.includes("*")));
   const iconPaths = new Set();
   let iconCache = null;
   let iconFetch = null;
@@ -458,7 +521,7 @@ export const createGate = async (options = {}) => {
   };
 
   const passCookie = async (request, fwd) => {
-    const value = await signer.issue({
+    const value = await connection(fwd).signer.issue({
       ttlMs,
       userAgent: request.headers.get("user-agent"),
     });
@@ -482,9 +545,9 @@ export const createGate = async (options = {}) => {
       .join("; ");
   };
 
-  const hasPass = async (request) => {
+  const hasPass = async (request, fwd) => {
     const value = cookieValue(request.headers.get("cookie"), cookieName);
-    const ok = await signer.check(value, {
+    const ok = await connection(fwd).signer.check(value, {
       userAgent: request.headers.get("user-agent"),
     });
     return ok ? value.split(".")[1] : null;
@@ -530,7 +593,10 @@ export const createGate = async (options = {}) => {
     if (!/^https?:$/.test(u.protocol)) return "/";
     const host = u.hostname.toLowerCase();
     const own = host === fwd.host.split(":")[0].toLowerCase();
-    if (own || (redirectDomains.length && matchDomain(host, redirectDomains)))
+    if (
+      own ||
+      (!multi && redirectDomains.length && matchDomain(host, redirectDomains))
+    )
       return u.href;
     return "/";
   };
@@ -562,6 +628,7 @@ export const createGate = async (options = {}) => {
     status,
     { preview = false, level, denied = false } = {},
   ) => {
+    const { endpoint } = connection(fwd);
     const nonce = randomSecret();
     const ray = newRay();
     log(
@@ -571,19 +638,21 @@ export const createGate = async (options = {}) => {
     const page = renderPage({
       site: await siteFor(new URL(redir, `${fwd.proto}://${fwd.host}`).origin),
       prefix,
-      api: capd ? capd.endpoint : `${prefix}api/`,
+      api: endpoint || `${prefix}api/`,
       redir,
       lang:
         options.lang ?? pickLang(request.headers.get("accept-language") ?? ""),
       nonce,
       byline: options.byline,
-      redeem: capd ? `${prefix}pass` : null,
+      redeem: endpoint ? `${prefix}pass` : null,
       preview,
       ray,
       denied,
       fallback: sha256Fallback,
       challenge:
-        capd || denied || request.method === "HEAD" ? null : await mint(level),
+        endpoint || denied || request.method === "HEAD"
+          ? null
+          : await mint(level),
     });
     return new Response(request.method === "HEAD" ? null : page, {
       status,
@@ -591,7 +660,7 @@ export const createGate = async (options = {}) => {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         "referrer-policy": "same-origin",
-        "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' blob:; style-src 'self' 'nonce-${nonce}' 'unsafe-inline'; img-src * data: blob:; connect-src 'self' ${capd ? new URL(capd.endpoint).origin : ""} data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data:; child-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+        "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' blob:; style-src 'self' 'nonce-${nonce}' 'unsafe-inline'; img-src * data: blob:; connect-src 'self' ${endpoint ? new URL(endpoint).origin : ""} data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data:; child-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
         "x-cap-gate-action": denied ? "DENY" : "CHALLENGE",
         "x-cap-ray": ray,
       },
@@ -619,7 +688,7 @@ export const createGate = async (options = {}) => {
     if (verdict.action !== "CHALLENGE") return verdict;
     if (fwd.method === "GET" && iconPaths.has(fwd.uri.split("?")[0]))
       return { action: "ALLOW", rule: "site-icon" };
-    const pass = await hasPass(request);
+    const pass = await hasPass(request, fwd);
     if (!pass) return verdict;
     if (usePass(pass, ip, true)) {
       log("info", `pass over budget, challenging again ip=${ip}`);
@@ -710,25 +779,28 @@ export const createGate = async (options = {}) => {
     return text("Not found", 404);
   };
 
-  let warnedAt = 0;
-
   const pass = async (request, fwd) => {
-    if (!capd || request.method !== "POST") return text("Not found", 404);
+    const capd = connection(fwd);
+    if (!capd.endpoint || request.method !== "POST")
+      return text("Not found", 404);
     let token;
     try {
       ({ token } = JSON.parse(await boundedText(request)));
     } catch {}
     if (typeof token !== "string")
       return Response.json({ success: false }, { status: 400 });
-    const r = await fetch(`${capd.endpoint}siteverify`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ secret: capd.secret, response: token }),
-      signal: AbortSignal.timeout(capd.timeoutMs),
-    }).catch((e) => ({ failed: e.message }));
+    const r = await (options.capd.fetch ?? fetch)(
+      `${capd.endpoint}siteverify`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ secret: capd.secret, response: token }),
+        signal: AbortSignal.timeout(options.capd.timeoutMs ?? 10_000),
+      },
+    ).catch((e) => ({ failed: e.message }));
     if (r.failed || r.status >= 500) {
-      if (Date.now() - warnedAt > 60_000) {
-        warnedAt = Date.now();
+      if (Date.now() - (capd.warnedAt ?? 0) > 60_000) {
+        capd.warnedAt = Date.now();
         const address = publicAddress(capd.endpoint);
         warn(
           `capd at ${address} didn't check a visitor's token: ${r.failed?.replaceAll(capd.endpoint, address) ?? `it answered ${r.status}`}`,
@@ -757,7 +829,7 @@ export const createGate = async (options = {}) => {
       raw?.includes("?") ? raw : url.searchParams.get("redir"),
       fwd,
     );
-    const pass = await hasPass(request);
+    const pass = await hasPass(request, fwd);
     if (pass && !usePass(pass, null, false))
       return new Response(null, {
         status: 302,
@@ -781,6 +853,7 @@ export const createGate = async (options = {}) => {
 
   const check = async (request, { ip: socketIp } = {}) => {
     const fwd = forwarded(request, socketIp, { authRequest: true });
+    if (!connection(fwd)) return text("Unknown host", 421);
     if (ambiguous(fwd.uri.split("?")[0]) || !METHOD.test(fwd.method))
       return text("Bad request", 400);
     const ip = clientIp(request, socketIp);
@@ -814,7 +887,7 @@ export const createGate = async (options = {}) => {
     };
     if (verdict.action === "ALLOW") return text("OK", 200, headers);
     if (verdict.action === "DENY") return text("Forbidden", 403, headers);
-    if (!publicUrl) return text("Unauthorized", 401, headers);
+    if (!publicUrl && !autoRedirect) return text("Unauthorized", 401, headers);
     if (!["http", "https"].includes(fwd.proto))
       return text("Bad request", 400, headers);
     const host = fwd.host.split(":")[0].toLowerCase();
@@ -822,7 +895,7 @@ export const createGate = async (options = {}) => {
       return text("Bad request", 400, headers);
     const location = new URL(
       `${prefix}?redir=${encodeURIComponent(fwd.url)}`,
-      publicUrl,
+      publicUrl ?? fwd.url,
     ).href;
     return new Response(null, {
       status: 307,
@@ -834,7 +907,9 @@ export const createGate = async (options = {}) => {
     const url = new URL(request.url);
     const path = url.pathname;
     if (ambiguous(path)) return text("Bad request", 400);
+    if (path === `${prefix}healthz`) return text("OK", 200);
     const fwd = forwarded(request, socketIp);
+    if (!connection(fwd)) return text("Unknown host", 421);
     const ip = clientIp(request, socketIp);
 
     if (path === `${prefix}check`) return check(request, { ip: socketIp });
@@ -862,9 +937,11 @@ export const createGate = async (options = {}) => {
     if (path.startsWith(prefix)) {
       const rest = path.slice(prefix.length);
       if (rest === "") return landing(request, fwd, ip);
-      if (rest.startsWith("api/")) return api(rest.slice(4), request, fwd, ip);
+      if (rest.startsWith("api/"))
+        return connection(fwd).endpoint
+          ? text("Not found", 404)
+          : api(rest.slice(4), request, fwd, ip);
       if (rest === "pass") return pass(request, fwd);
-      if (rest === "healthz") return text("OK", 200);
       if (rest === "preview")
         return challengePage(request, fwd, "/", 200, { preview: true });
       return assets(rest, request);
@@ -905,7 +982,7 @@ export const createGate = async (options = {}) => {
       ip &&
       !browser &&
       isTrapped(ip, request.headers.get("user-agent")) &&
-      !(await hasPass(request))
+      !(await hasPass(request, fwd))
     ) {
       const get = ["GET", "HEAD"].includes(fwd.method);
       report(request, fwd, ip, get ? "maze" : "deny", "", "trapped");
@@ -969,6 +1046,11 @@ export const createGate = async (options = {}) => {
       if (loading) waitUntil(loading);
       policy.refresh?.(waitUntil);
     },
-    report: reporter && { flush: reporter.flush, due: reporter.due },
+    report: reporters.length
+      ? {
+          flush: () => Promise.all(reporters.map((r) => r.flush())),
+          due: () => reporters.some((r) => r.due()),
+        }
+      : null,
   };
 };
