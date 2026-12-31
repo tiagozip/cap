@@ -32,6 +32,7 @@ let cachedAt = 0;
 const defaults = () => ({
   mode: "off",
   header: DEFAULT_PROXY_HEADER,
+  emailHeader: "",
   secretHash: null,
 });
 
@@ -70,9 +71,14 @@ export async function proxyAuthPasses(request) {
   return mode !== "off" && headerMatches(request, header, secretHash);
 }
 
-export async function saveProxyAuth({ mode, header }) {
+export async function saveProxyAuth({ mode, header, emailHeader }) {
   const current = await proxyAuthSettings();
-  await store({ ...current, mode, header });
+  await store({
+    ...current,
+    mode,
+    header,
+    emailHeader: emailHeader ?? current.emailHeader,
+  });
 }
 
 export async function rotateProxySecret() {

@@ -2,6 +2,7 @@
 import {
   Button,
   Dialog,
+  DurationPicker,
   Field,
   Input,
   Segmented,
@@ -293,7 +294,7 @@ async function submit() {
   </div>
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">For</span>
-    <Segmented label="How long" size="sm" bind:value={duration} options={current?.expiresAt ? [["keep", "Keep"], ...DURATIONS] : DURATIONS} />
+    <DurationPicker as="segmented" label="How long" size="sm" bind:value={duration} options={current?.expiresAt ? [["keep", "Keep"], ...DURATIONS] : DURATIONS} />
   </div>
   <Field label="Note" for="blockNote" optional>
     <Input id="blockNote" maxlength={200} placeholder="Why, for whoever looks next" bind:value={note} />

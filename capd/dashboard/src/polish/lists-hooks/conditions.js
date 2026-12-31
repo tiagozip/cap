@@ -1,10 +1,11 @@
+import { durationText } from "../../lib/duration.js";
 import { WEBHOOK_CONDITIONS } from "../../views/rules/rules.js";
 
 export const CONDITIONS = {
   ...WEBHOOK_CONDITIONS,
   bot_new: [
-    "New named bots",
-    "A bot Cap hasn't seen on this key in the last 90 days",
+    "New signal clusters",
+    "A signal cluster Cap hasn't seen on this key in the last 90 days",
     "Detection",
     "bot",
   ],
@@ -21,6 +22,9 @@ export const DIGEST_LABELS = {
   900: "Every 15 minutes",
   3600: "Every hour",
 };
+
+export const digestText = (seconds) =>
+  DIGEST_LABELS[seconds] ?? `Every ${durationText(seconds)}`;
 
 export const DELIVERY_LABELS = {
   "cap.test": "Test message",

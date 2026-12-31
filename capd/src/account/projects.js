@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { db } from "#db";
 import { carryLogs, keyLog, projectLog } from "../audit.js";
 import { invalidateKeyCache } from "../cap.js";
+import { moveAccess } from "../people/store.js";
 import { getFeeds, saveFeeds } from "../policy/feeds.js";
 import { readViews, swapViewLists } from "../policy/list-migration.js";
 import {
@@ -179,6 +180,7 @@ async function giveStore(pid) {
 }
 
 async function dissolve(pid) {
+  await moveAccess(pid, null);
   const store = await storeOf(pid);
   await Promise.all([
     db.del(`project:${pid}`),
@@ -250,6 +252,7 @@ async function emptyProjects() {
 }
 
 export async function dropEmptyProject(pid) {
+  await moveAccess(pid, null);
   await Promise.all([
     deleteLists(pid),
     db.del(`project:${pid}`),
@@ -274,6 +277,7 @@ export async function fillEmptyProject(pid, siteKey) {
   await ensureProject(siteKey, name);
   await moveLists(pid, siteKey);
   await carryLogs([projectLog(pid)], siteKey);
+  await moveAccess(pid, siteKey);
   await Promise.all([
     db.send("SREM", ["projects:empty", pid]),
     db.del(projectLog(pid)),
@@ -303,7 +307,7 @@ export async function describeProject(pid, allowed) {
   };
 }
 
-export async function listProjects(allowed) {
+export async function listProjects(allowed, projectAccess) {
   const siteKeys = await db.smembers("keys");
   const rows = await Promise.all(
     siteKeys.map(async (siteKey) => {
@@ -329,7 +333,14 @@ export async function listProjects(allowed) {
   const named = await Promise.all(
     [...groups.keys()].map((pid) => db.hget(`project:${pid}`, "name")),
   );
-  const empty = allowed ? [] : await emptyProjects();
+  const empty = allowed && !projectAccess ? [] : await emptyProjects();
+  const shown = projectAccess
+    ? await Promise.all(
+        empty.map(async (p) =>
+          Object.values(await projectAccess(p.id)).some(Boolean),
+        ),
+      )
+    : null;
   return [...groups.entries()]
     .map(([pid, keys], i) => {
       keys.sort(
@@ -344,7 +355,7 @@ export async function listProjects(allowed) {
         created: Math.max(...keys.map((k) => k.created)),
       };
     })
-    .concat(empty)
+    .concat(empty.filter((_, i) => !shown || shown[i]))
     .sort((a, b) => b.created - a.created)
     .map(({ created, ...p }) => p);
 }
@@ -496,6 +507,7 @@ export async function leaveOnDelete(siteKey, { keepProject = false } = {}) {
   const name = keepProject ? await db.hget(`project:${pid}`, "name") : null;
   const { project } = name ? await createEmptyProject(name) : {};
   if (project) {
+    await moveAccess(pid, project.id);
     await moveLists(pid, project.id);
     await carryLogs([projectLog(pid), keyLog(siteKey)], project.id);
   }

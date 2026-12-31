@@ -67,10 +67,16 @@ if (!redisAvailable) {
   )}`;
 
   const keyA = (
-    await call("POST", "/server/keys", { body: { name: "A" }, auth: admin })
+    await call("POST", "/server/keys", {
+      body: { level: "balanced", name: "A" },
+      auth: admin,
+    })
   ).json.siteKey;
   const keyB = (
-    await call("POST", "/server/keys", { body: { name: "B" }, auth: admin })
+    await call("POST", "/server/keys", {
+      body: { level: "balanced", name: "B" },
+      auth: admin,
+    })
   ).json.siteKey;
   for (const sk of [keyA, keyB])
     await call("PUT", `/server/keys/${sk}/config`, {
@@ -236,7 +242,7 @@ if (!redisAvailable) {
       });
       expect(other.status).toBe(403);
       const create = await call("POST", "/server/keys", {
-        body: { name: "X" },
+        body: { level: "balanced", name: "X" },
         auth: bot,
       });
       expect(create.status).toBe(403);
@@ -465,16 +471,59 @@ if (!redisAvailable) {
       bustScope();
     });
 
+    test("creating a key needs a protection level", async () => {
+      const make = (body) =>
+        call("POST", "/server/keys", { body, auth: admin });
+      const before = (await call("GET", "/server/keys", { auth: admin })).json;
+      for (const body of [
+        { name: "Agent made" },
+        { name: "x", level: "low" },
+      ]) {
+        const res = await app.handle(
+          new Request("http://localhost/server/keys", {
+            method: "POST",
+            headers: {
+              Authorization: admin,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          }),
+        );
+        expect(res.status).toBe(422);
+        expect(await res.text()).toContain("level");
+      }
+      const after = (await call("GET", "/server/keys", { auth: admin })).json;
+      expect(after).toHaveLength(before.length);
+
+      const made = async (body) => {
+        const { siteKey } = (await make(body)).json;
+        const { json } = await call("GET", `/server/keys/${siteKey}`, {
+          auth: admin,
+        });
+        await call("DELETE", `/server/keys/${siteKey}`, { auth: admin });
+        return json.key.config;
+      };
+      const { LEVELS } = await import("../src/policy/levels.js");
+      for (const [level, config] of Object.entries(LEVELS))
+        expect(await made({ level })).toMatchObject(config);
+      expect(
+        await made({ level: "balanced", obviousBots: null }),
+      ).toMatchObject({ ...LEVELS.balanced, obviousBots: null });
+      expect(
+        (await made({ level: "balanced", instrumentation: false })).behavior,
+      ).toBe("off");
+    });
+
     test("a key scoped to part of a project only sees its own keys and no account config", async () => {
       const first = (
         await call("POST", "/server/keys", {
-          body: { name: "Sibling one" },
+          body: { level: "balanced", name: "Sibling one" },
           auth: admin,
         })
       ).json.siteKey;
       const second = (
         await call("POST", "/server/keys", {
-          body: { name: "Sibling two", project: first },
+          body: { level: "balanced", name: "Sibling two", project: first },
           auth: admin,
         })
       ).json.siteKey;
@@ -948,7 +997,10 @@ if (!redisAvailable) {
 
     test("deleting the key removes its share links", async () => {
       const keyC = (
-        await call("POST", "/server/keys", { body: { name: "C" }, auth: admin })
+        await call("POST", "/server/keys", {
+          body: { level: "balanced", name: "C" },
+          auth: admin,
+        })
       ).json.siteKey;
       const created = await call("POST", `/server/keys/${keyC}/shares`, {
         body: {},

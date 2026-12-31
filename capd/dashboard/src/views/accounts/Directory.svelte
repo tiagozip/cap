@@ -10,7 +10,6 @@ import {
   Menu,
   MenuItem,
   MenuLabel,
-  MenuSeparator,
   PageHeader,
   RangePicker,
   ScoreRing,
@@ -32,7 +31,7 @@ import {
   Tip,
 } from "../../components/ui/index.js";
 import { rememberPeople } from "../../lib/account-labels.svelte.js";
-import { api, authHeader, qs, url } from "../../lib/api.js";
+import { api, authHeader, qs, rangeEntries, url } from "../../lib/api.js";
 import { firstRows, rowsInView } from "../../lib/first-rows.svelte.js";
 import { ago, compact } from "../../lib/format.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
@@ -84,7 +83,7 @@ import {
   userDetail,
   userName,
 } from "./profile.js";
-import { rangeIn, setAccountRange } from "./range.svelte.js";
+import { rangeIn, rangeLong, setAccountRange } from "./range.svelte.js";
 import SelectionBar from "./SelectionBar.svelte";
 import { downloadCsv, pooled } from "./selection.js";
 import { setWaiting, waitingFor, waitingPath } from "./waiting.svelte.js";
@@ -556,7 +555,7 @@ const sortBy = (id) => {
 const showLists = $derived(
   !list && pageRows.some((r) => r.lists.some((l) => !isKeyList(sk, l.id))),
 );
-const rangeInfo = $derived(RANGES.find((r) => r.id === range) ?? RANGES[1]);
+const long = $derived(rangeLong(range));
 const pages = $derived(data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1);
 
 const pathOf = (page, change) =>
@@ -741,7 +740,7 @@ const explore = (...filters) => {
   const q = new URLSearchParams([
     ["f", "type:account"],
     ...filters.map((f) => ["f", f]),
-    ["range", range],
+    ...rangeEntries(range),
   ]);
   return pageHref(`/keys/${sk}/events?${eventsQuery(q)}`);
 };
@@ -838,17 +837,17 @@ const listText = $derived(
 const emptyText = $derived(
   list && !search && preset === "all" && !facets.length
     ? list === "none"
-      ? `Every ${conf.noun[0]} seen in ${rangeInfo.long} is on a list.`
-      : `No ${conf.noun[1]}${listText} sent account events in ${rangeInfo.long}. Select rows in the full list and add them with Add to list.`
+      ? `Every ${conf.noun[0]} seen in ${long} is on a list.`
+      : `No ${conf.noun[1]}${listText} sent account events in ${long}. Select rows in the full list and add them with Add to list.`
     : search
       ? kind === "ip" && search.includes("/")
         ? "Search for a /8, /16 or /24 range, or for the start of an IP."
-        : `No ${conf.noun[1]}${listText} match "${search}" in ${rangeInfo.long}.`
+        : `No ${conf.noun[1]}${listText} match "${search}" in ${long}.`
       : preset === "all" && !facets.length
         ? kind === "device"
           ? "They show up once your backend sends a device ID to siteverify."
           : "They show up once your backend sends logins and signups to siteverify."
-        : `No ${conf.noun[1]}${listText} match this filter in ${rangeInfo.long}.`,
+        : `No ${conf.noun[1]}${listText} match this filter in ${long}.`,
 );
 
 const focusGroup = (fp) => {
@@ -963,12 +962,12 @@ const onkeydown = (e) => {
 <PageHeader title="Data">
   {#snippet nav()}<span class="flex self-stretch max-md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" /></span>{/snippet}
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onpeek={(id) => (id ? point({ range: id }) : leave())} onchange={(r) => { range = r; page = 1; }} />
+    <RangePicker value={range} ranges={RANGES} dates onpeek={(id) => (id ? point({ range: id }) : leave())} onchange={(r) => { range = r; page = 1; }} />
     <Menu>
       {#snippet trigger(props)}
         <Button variant="ghost" size="md" icon aria-label="More" title="More" {...props}><Icon name="more" size={16} /></Button>
       {/snippet}
-      <MenuItem icon="ban" onselect={() => openBlock({ siteKey: sk, action: "block", paste: true, fallback: kind === "device" ? "device" : "user", onapplied: refreshAfterChange })}>Block a pasted list</MenuItem>
+      <MenuItem needs="accounts" icon="ban" onselect={() => openBlock({ siteKey: sk, action: "block", paste: true, fallback: kind === "device" ? "device" : "user", onapplied: refreshAfterChange })}>Block a pasted list</MenuItem>
       <MenuItem icon="download" disabled={exporting || !data?.total} onselect={exportCsv} hint="Up to 5,000">Export CSV</MenuItem>
     </Menu>
   {/snippet}
@@ -1104,6 +1103,7 @@ const onkeydown = (e) => {
   {@const all = rows.every((x) => selected.has(x.v))}
   <TableRow
     data-group={fp}
+    data-blocked={rows.every((x) => statusOf(x)?.action === "block") || undefined}
     tabindex={-1}
     class="scroll-my-24 cursor-pointer outline-none [&:focus-visible>td:first-child]:shadow-[inset_2px_0_0_var(--color-ring)] {all ? 'bg-brand/7' : 'focus-visible:bg-nav-hover [@media(hover:hover)]:hover:bg-nav-hover'}"
     onfocusin={() => { cursor = -1; groupAt = fp; }}
@@ -1201,6 +1201,7 @@ const onkeydown = (e) => {
                 transition:move|global={nested}
                 data-row={i}
                 data-id={row.v}
+                data-blocked={statusOf(row)?.action === "block" || undefined}
                 tabindex={-1}
                 aria-selected={picked}
                 class="border-b scroll-my-24 [&:has([aria-expanded=true])]:bg-muted/50 cursor-pointer outline-none [&:focus-visible>td:first-child]:shadow-[inset_2px_0_0_var(--color-ring)] {picked ? 'bg-brand/7 focus-visible:bg-brand/11 [@media(hover:hover)]:hover:bg-brand/11' : 'focus-visible:bg-nav-hover [@media(hover:hover)]:hover:bg-nav-hover'}"
@@ -1230,18 +1231,18 @@ const onkeydown = (e) => {
                       {@const detail = userDetail(nameOf(row.v), row.v)}
                       <Avatar text={nameOf(row.v)} account={row.v} lookup={!nameOf(row.v)} />
                       <span class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium @max-[599px]:line-clamp-2 @max-[599px]:whitespace-normal @max-[599px]:[overflow-wrap:anywhere] {linkCls}">{name.split("@")[0]}{#if name.includes("@")}<wbr class="@min-[600px]:hidden" />@{name.split("@").slice(1).join("@")}{/if}</a>
+                        <a href={hrefOf(row)} data-name class="truncate font-medium @max-[599px]:line-clamp-2 @max-[599px]:whitespace-normal @max-[599px]:[overflow-wrap:anywhere] {linkCls}">{name.split("@")[0]}{#if name.includes("@")}<wbr class="@min-[600px]:hidden" />@{name.split("@").slice(1).join("@")}{/if}</a>
                         {#if detail}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden">{detail}</span>{/if}
                       </span>
                     {:else if kind === "device"}
                       <DeviceIcon device={l} />
                       <span class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium {linkCls}">{pawName(row.v)}</a>
+                        <a href={hrefOf(row)} data-name class="truncate font-medium {linkCls}">{pawName(row.v)}</a>
                       </span>
                     {:else}
                       {#if flagUrl(l.country)}<img src={flagUrl(l.country)} alt="" width="16" height="12" class="h-3 w-4 shrink-0 rounded-[2px] object-cover @min-[1180px]:hidden" />{/if}
                       <span class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
-                        <a href={hrefOf(row)} class="truncate font-medium tabular-nums {linkCls}">{row.v}</a>
+                        <a href={hrefOf(row)} data-name class="truncate font-medium tabular-nums {linkCls}">{row.v}</a>
                         {#if l.org}<span class="truncate text-xs text-muted-foreground @max-[599px]:hidden">{l.org}</span>{/if}
                       </span>
                     {/if}
@@ -1311,3 +1312,18 @@ const onkeydown = (e) => {
     <MenuItem onselect={() => removeFrom(l)}>{l.name}</MenuItem>
   {/each}
 {/snippet}
+
+<style>
+  :global([data-blocked]) > :global(td:not(:first-child)) {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+
+  :global([data-blocked]:is(:hover, :focus-within)) > :global(td:not(:first-child)) {
+    opacity: 1;
+  }
+
+  :global([data-blocked]) [data-name] {
+    text-decoration-line: line-through;
+  }
+</style>

@@ -1,6 +1,7 @@
 import { tick } from "svelte";
 import { arrive, prepare } from "./ahead.js";
-import { api, hasAuth, signOut } from "./api.js";
+import { api, hasAuth, rangeEntries, signOut } from "./api.js";
+import { loadMe } from "./me.svelte.js";
 
 export const app = $state({
   ready: false,
@@ -316,7 +317,7 @@ export const toQuery = (entries) =>
 export const filterQuery = (filters) =>
   toQuery(
     filters.flatMap((f) => {
-      if (f.startsWith("range:")) return [["range", f.slice(6)]];
+      if (f.startsWith("range:")) return rangeEntries(f.slice(6));
       if (!f.startsWith("window:")) return [["f", f]];
       const [from, to] = f.slice(7).split("-");
       return [
@@ -407,6 +408,19 @@ export const projectOf = (siteKey) =>
   app.projects.find((p) => p.keys.some((k) => k.siteKey === siteKey)) ??
   (siteKey && siteKey === app.key?.siteKey && app.key.project) ??
   null;
+
+const hostOf = (origin) => origin.replace(/^https?:\/\//, "");
+
+export const ownSite = (siteKey, host) => {
+  const key = app.keys.find((k) => k.siteKey === siteKey);
+  const config =
+    app.key?.siteKey === siteKey ? app.key.config : (key?.config ?? null);
+  return !!config?.corsOrigins?.some((o) =>
+    hostOf(o).startsWith("*.")
+      ? host.endsWith(hostOf(o).slice(1))
+      : hostOf(o) === host,
+  );
+};
 
 export const keyPath = (siteKey) => `/keys/${siteKey}?stats=false`;
 
@@ -516,7 +530,7 @@ export async function init() {
     recallNav();
     app.next = guess;
   }
-  const keys = loadKeys();
+  const keys = Promise.all([loadKeys(), loadMe()]);
   prepare(guess, [], "auto");
   settings = refreshSettings();
   await keys;

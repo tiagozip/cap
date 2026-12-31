@@ -2,9 +2,9 @@
 import {
   Button,
   Dialog,
+  DurationPicker,
   Field,
   Input,
-  Select,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { fullFmt } from "../../lib/format.js";
@@ -58,7 +58,7 @@ async function save() {
       <Input id="listEntryNote" maxlength={200} placeholder="Why it's on the list" bind:value={note} />
     </Field>
     <Field label="Expires" for="listEntryTtl">
-      <Select id="listEntryTtl" class="w-full" bind:value={expiry} {options} />
+      <DurationPicker id="listEntryTtl" name={(text) => `In ${text}`} class="w-full" bind:value={expiry} {options} />
     </Field>
   </form>
   {#snippet footer()}

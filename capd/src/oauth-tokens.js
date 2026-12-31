@@ -41,6 +41,7 @@ export async function verifyAccessToken(token) {
     projects: grant.projects ?? null,
     readonly: grant.access === "read",
     oauth: true,
+    ...(grant.person && { person: grant.person }),
   };
 }
 

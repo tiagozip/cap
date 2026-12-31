@@ -85,7 +85,9 @@ if (!redisAvailable) {
   const send = (method, path, body) =>
     request(method, `/server${path}`, body, { Authorization: admin });
 
-  const created = (await send("POST", "/keys", { name: "Blocking" })).json;
+  const created = (
+    await send("POST", "/keys", { level: "balanced", name: "Blocking" })
+  ).json;
   const SK = created.siteKey;
   const SECRET = created.secretKey;
   await db.send("HSET", [
@@ -130,9 +132,15 @@ if (!redisAvailable) {
     let two;
 
     test("bulk blocks reach events on every key", async () => {
-      one = (await send("POST", "/keys", { name: "One" })).json.siteKey;
-      two = (await send("POST", "/keys", { name: "Two", project: one })).json
-        .siteKey;
+      one = (await send("POST", "/keys", { level: "balanced", name: "One" }))
+        .json.siteKey;
+      two = (
+        await send("POST", "/keys", {
+          level: "balanced",
+          name: "Two",
+          project: one,
+        })
+      ).json.siteKey;
       await send("PATCH", `/projects/${one}`, { account: { enabled: true } });
       for (const [site_key, ip] of [
         [one, "192.0.2.61"],
@@ -728,8 +736,12 @@ if (!redisAvailable) {
       expect(same.status).toBe(200);
       const elsewhere = await send("POST", "/lists", {
         name: "Chargebacks",
-        project: (await send("POST", "/keys", { name: "Another project" })).json
-          .siteKey,
+        project: (
+          await send("POST", "/keys", {
+            level: "balanced",
+            name: "Another project",
+          })
+        ).json.siteKey,
       });
       expect(elsewhere.status).toBe(200);
     });

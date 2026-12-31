@@ -29,7 +29,7 @@ const ALL = [
     items: [
       ["Overview", ["G", "O"]],
       ["Events", ["G", "E"]],
-      ["Bots", ["G", "B"]],
+      ["Signal clusters", ["G", "B"]],
       ["Protection", ["G", "P"]],
       ["Key settings", ["G", "S"]],
       ["Insights", ["G", "N"]],
@@ -53,6 +53,9 @@ const ALL = [
     tabs: ["events"],
     items: [
       ["Next or previous event", ["J", "K"], "or"],
+      ["Block", ["B"]],
+      ["Flag", ["Shift", "F"]],
+      ["Allow", ["Shift", "A"]],
       ["Expand or collapse a group", ["L", "H"], "or"],
     ],
   },

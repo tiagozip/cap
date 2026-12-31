@@ -4,7 +4,12 @@ import {
   begin,
 } from "../../../capd/dashboard/src/lib/loading.svelte.js";
 
-export { patientFetch, qs } from "../../../capd/dashboard/src/lib/api.js";
+export {
+  patientFetch,
+  qs,
+  rangeEntries,
+  spanOf,
+} from "../../../capd/dashboard/src/lib/api.js";
 
 const STORAGE_KEY = "cap_demo_state";
 const BACKGROUND_KEY = "cap_demo_login_background";

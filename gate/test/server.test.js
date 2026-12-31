@@ -169,6 +169,15 @@ describe("reverse proxy", () => {
     expect(res.body).toContain("Upstream page /plain");
   });
 
+  test("keeps encoded slashes and dots intact upstream", async () => {
+    const path = "/echo/group%2Ffile%2Etxt?q=x%2Fy";
+    const res = await raw(`${base}${path}`, {
+      headers: { "user-agent": "curl/8" },
+    });
+    expect(res.status).toBe(201);
+    expect(JSON.parse(res.body).url).toBe(path);
+  });
+
   test("refuses a raw path that servers read differently", async () => {
     const { port } = gate.server.address();
     const status = (path) =>
@@ -183,7 +192,7 @@ describe("reverse proxy", () => {
         r.on("error", reject);
         r.end();
       });
-    for (const path of ["/plain//../login", "/a%2Fb", "/%2e%2e/login"])
+    for (const path of ["/plain//../login", "/a%2F..%2Fb", "/%2e%2e/login"])
       expect([path, await status(path)]).toEqual([path, 400]);
     for (const path of ["/plain", "/a//b", "/a/../plain"])
       expect(await status(path)).not.toBe(400);

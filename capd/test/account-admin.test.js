@@ -64,7 +64,9 @@ if (!redisAvailable) {
       hash: session.hashed_token,
     }),
   )}`;
-  const sk = (await call("POST", "/keys", { name: "Accounts" })).json.siteKey;
+  const sk = (
+    await call("POST", "/keys", { level: "balanced", name: "Accounts" })
+  ).json.siteKey;
   await app.handle(
     new Request(`http://localhost/server/keys/${sk}/config`, {
       method: "PUT",

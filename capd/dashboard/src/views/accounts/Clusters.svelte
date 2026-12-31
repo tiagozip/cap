@@ -34,7 +34,7 @@ import ClusterGlyph from "./ClusterGlyph.svelte";
 import { clusterName, clusterTargets, targetSummary } from "./clusters.js";
 import { pointer } from "./directory.js";
 import { RANGES, userName } from "./profile.js";
-import { rangeIn, setAccountRange } from "./range.svelte.js";
+import { rangeIn, rangeLong, setAccountRange } from "./range.svelte.js";
 import SelectionBar from "./SelectionBar.svelte";
 import { downloadCsv, pooled } from "./selection.js";
 
@@ -264,7 +264,7 @@ const exportPicked = async () => {
   );
 };
 
-const long = $derived(RANGES.find((r) => r.id === range)?.long);
+const long = $derived(rangeLong(range));
 const pages = $derived(Math.max(1, Math.ceil((data?.total ?? 0) / PAGE)));
 const excluded = $derived.by(() => {
   const { devices = 0, ips = 0 } = data?.skipped ?? {};
@@ -293,7 +293,7 @@ const facts = (c) => [
 <PageHeader title="Data">
   {#snippet nav()}<span class="flex self-stretch max-md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" /></span>{/snippet}
   {#snippet actions()}
-    <RangePicker value={range} ranges={RANGES} onpeek={peekRange} onchange={(r) => { range = r; page = 1; }} />
+    <RangePicker value={range} ranges={RANGES} dates onpeek={peekRange} onchange={(r) => { range = r; page = 1; }} />
   {/snippet}
 </PageHeader>
 <div class="overflow-x-auto border-b border-border px-2 md:hidden"><PageTabs items={PEOPLE_KINDS} label="Data" compact /></div>
@@ -342,7 +342,7 @@ const facts = (c) => [
                   <span class="z-1 flex w-fit items-center ps-1">
                     {#each c.sample as s (s.account)}
                       {@const who = userName(s.label, s.account)}
-                      <a href={pageHref(`/keys/${sk}/users/${s.account}`)} class="-ms-1 rounded-full bg-background p-0.5 outline-none focus-visible:z-1 focus-visible:ring-2 focus-visible:ring-ring" title={who} aria-label={who}><Avatar text={s.label} account={s.account} /></a>
+                      <a href={pageHref(`/keys/${sk}/users/${s.account}`)} class="-ms-1 rounded-[9px] bg-background p-0.5 outline-none focus-visible:z-1 focus-visible:ring-2 focus-visible:ring-ring" title={who} aria-label={who}><Avatar text={s.label} account={s.account} /></a>
                     {/each}
                   </span>
                 {/if}
@@ -361,7 +361,7 @@ const facts = (c) => [
               }} /></div></div>
               <div class="flex items-center gap-5 @max-[880px]:self-start @max-[480px]:flex-col @max-[480px]:gap-3">
                 <ScoreRing value={c.score} label="Risk" size="md" />
-                <Button size="sm" class="z-1 min-w-18" disabled={blocking === c.id} onfocus={() => need(c.id)} aria-label="{c.block ? 'Unblock' : 'Block'} all {nf.format(c.size)}, {name}" title={blockSummary(c.block) || undefined} onclick={() => blockOne(c)}>{c.block ? "Unblock" : "Block"} all {nf.format(c.size)}</Button>
+                <Button needs="accounts" size="sm" class="z-1 min-w-18" disabled={blocking === c.id} onfocus={() => need(c.id)} aria-label="{c.block ? 'Unblock' : 'Block'} all {nf.format(c.size)}, {name}" title={blockSummary(c.block) || undefined} onclick={() => blockOne(c)}>{c.block ? "Unblock" : "Block"} all {nf.format(c.size)}</Button>
               </div>
             </div>
           </li>

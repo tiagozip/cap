@@ -68,7 +68,10 @@ if (!redisAvailable) {
     }),
   )}`;
   const siteKey = (
-    await call("POST", "/server/keys", { body: { name: "Feeds" }, auth: admin })
+    await call("POST", "/server/keys", {
+      body: { level: "balanced", name: "Feeds" },
+      auth: admin,
+    })
   ).json.siteKey;
 
   const served = { body: "", etag: null, status: 200, location: null };
@@ -622,7 +625,7 @@ if (!redisAvailable) {
       );
       const other = (
         await call("POST", "/server/keys", {
-          body: { name: "Joins" },
+          body: { level: "balanced", name: "Joins" },
           auth: admin,
         })
       ).json.siteKey;

@@ -178,7 +178,8 @@ export const instanceEvents = new Elysia({
   name: "instance-events",
 }).onAfterResponse({ as: "global" }, async (ctx) => {
   const { request, route, actor, set } = ctx;
-  if (actor?.type === "dashboard") await noteDashboard(request).catch(() => {});
+  if (actor?.type === "dashboard" && !ctx.scope)
+    await noteDashboard(request).catch(() => {});
   if (!actor || request.method === "GET") return;
   const status = typeof set.status === "number" ? set.status : 200;
   const res = ctx.responseValue;

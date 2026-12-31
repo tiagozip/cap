@@ -54,17 +54,17 @@ const turn = async () => {
 
 <div id="sec-{group.id}" hidden={hits?.length === 0} class="scroll-mt-16 max-md:scroll-mt-28">
   <SlimCard id="group-{group.id}" title={group.label} icon={group.icon} aside={heading}>
-    <ul class="[&>li]:border-border [&>li:not([hidden])~li:not([hidden])]:border-t">
+    <ul class="[&>li:not([hidden])~li:not([hidden])]:before:absolute [&>li]:before:inset-x-2 [&>li]:before:top-0 [&>li]:before:h-px [&>li]:before:bg-border">
       {#if ready}{#each rows as row (row.id)}<RuleRow {row} {move} {settings} eager={soon.has(row)} hidden={!!matching && !matching.has(row)} />{/each}{:else}<li aria-hidden="true" style:height="{rows.length * 51}px"></li>{/if}
     </ul>
     {#if rows.length < kept.length}
       <div class="py-1.5">
-        <Button size="sm" variant="ghost" class="-ms-2.5" onclick={() => (shown += PAGE * 2)}>Show {Math.min(PAGE * 2, kept.length - rows.length)} more<span class="font-normal text-muted-foreground tabular-nums">{rows.length} of {kept.length}</span><Icon name="down" size={14} class="text-muted-foreground" /></Button>
+        <Button view size="sm" variant="ghost" class="-ms-2.5" onclick={() => (shown += PAGE * 2)}>Show {Math.min(PAGE * 2, kept.length - rows.length)} more<span class="font-normal text-muted-foreground tabular-nums">{rows.length} of {kept.length}</span><Icon name="down" size={14} class="text-muted-foreground" /></Button>
       </div>
     {/if}
     {#if folded && !whole}
       <div class="py-1.5">
-        <Button size="sm" variant="ghost" class="-ms-2" aria-expanded={open} onclick={turn}>{open ? "Show fewer" : `Show ${folded} more`}<Icon name="down" size={14} class="chevron text-muted-foreground {open ? 'rotate-180' : ''}" /></Button>
+        <Button view size="sm" variant="ghost" class="-ms-2" aria-expanded={open} onclick={turn}>{open ? "Show fewer" : `Show ${folded} more`}<Icon name="down" size={14} class="chevron text-muted-foreground {open ? 'rotate-180' : ''}" /></Button>
       </div>
     {/if}
     {@render footer?.()}

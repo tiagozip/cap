@@ -56,9 +56,9 @@ const removeFrom = async (l, fp) => {
       {#snippet end()}
         <Menu width="w-52">
           {#snippet trigger(props)}<Button {...props} size="sm" variant="ghost" icon class="-me-2 text-muted-foreground" aria-label="Actions for {name}"><Icon name="more" size={14} /></Button>{/snippet}
-          <MenuItem icon="list" onselect={() => (adding = d)}>Add to list</MenuItem>
-          {#each d.lists as l (l.id)}<MenuItem icon="x" onselect={() => removeFrom(l, d.fp)}>Remove from {l.name}</MenuItem>{/each}
-          {#each user?.browsers.filter((b) => b.fp === d.fp) as b (b.id)}<MenuItem icon="shieldOff" onselect={async () => (await forgetOne(siteKey, user.account, user.name, "browser", b, name)) && onchange()}>Stop trusting</MenuItem>{/each}
+          <MenuItem needs="rules" icon="list" onselect={() => (adding = d)}>Add to list</MenuItem>
+          {#each d.lists as l (l.id)}<MenuItem needs="rules" icon="x" onselect={() => removeFrom(l, d.fp)}>Remove from {l.name}</MenuItem>{/each}
+          {#each user?.browsers.filter((b) => b.fp === d.fp) as b (b.id)}<MenuItem needs="accounts" icon="shieldOff" onselect={async () => (await forgetOne(siteKey, user.account, user.name, "browser", b, name)) && onchange()}>Stop trusting</MenuItem>{/each}
           <MenuItem icon="activity" onselect={() => drill([...explore, `fp:${d.fp}`, `range:${range}`])}>{user ? "This user's events on it" : "Its events on this IP"}</MenuItem>
           <MenuItem icon="activity" onselect={() => drill([`fp:${d.fp}`, `range:${range}`])}>All its events</MenuItem>
         </Menu>

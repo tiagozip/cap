@@ -34,13 +34,17 @@ export const projectRoutes = new Elysia({
   .use(valkeyRateLimit({ max: 60, duration: 60_000 }))
   .onBeforeHandle(authBeforeHandle)
   .onBeforeHandle(scopeGuard)
-  .get("/projects", async ({ scope }) => listProjects(scope?.siteKeys), {
-    detail: {
-      summary: "List projects",
-      description:
-        "Every project with its keys. Keys in a project share one set of accounts. A key that isn't in a named project is its own project, named after the key.",
+  .get(
+    "/projects",
+    async ({ scope }) => listProjects(scope?.siteKeys, scope?.projectAccess),
+    {
+      detail: {
+        summary: "List projects",
+        description:
+          "Every project with its keys. Keys in a project share one set of accounts. A key that isn't in a named project is its own project, named after the key.",
+      },
     },
-  })
+  )
   .post(
     "/projects",
     async ({ body, set }) =>

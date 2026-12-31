@@ -67,7 +67,9 @@ import {
 import { gateOverview } from "./gate-events.js";
 import { coversProject, scopeGuard } from "./guards.js";
 import { attachLists, EVENT_SCOPE, keyLists } from "./insight-routes.js";
+import { mailReady } from "./mail/index.js";
 import { publicOrigin } from "./oauth.js";
+import { canSeeLists, reachesKeys } from "./people/access.js";
 import { unmapIpv4 } from "./policy/address.js";
 import { isIp } from "./policy/ip.js";
 import {
@@ -137,7 +139,7 @@ const addedBy = (actor) =>
       : "dashboard";
 
 const unscopedOnly = ({ scope, set }) => {
-  if (!scope?.siteKeys) return;
+  if (reachesKeys(scope)) return;
   set.status = 403;
   return {
     success: false,
@@ -714,28 +716,37 @@ export const policyRoutes = new Elysia({
   )
   .get(
     "/policy/catalog",
-    () => ({
-      fields: RULE_FIELDS,
-      ops: OPS,
-      actions: ACTIONS,
-      signals: SIGNAL_GROUPS,
-      defaultOff: [...DEFAULT_OFF_SIGNALS],
-      agents: KNOWN_AGENTS,
-      signedAgents: [...SIGNED_AGENTS],
-      risk: {
-        weights: BEHAVIOR_WEIGHTS,
-        weakCap: WEAK_CAP,
-        threshold: DEFAULT_BEHAVIOR_THRESHOLD,
-      },
-      listKinds: ENTRY_KINDS,
-      webhookTriggers: WEBHOOK_TRIGGERS,
-      webhookInstanceTriggers: INSTANCE_TRIGGERS,
-      webhookDigests: WEBHOOK_DIGESTS,
-      webhookMinCounts: WEBHOOK_MIN_COUNTS,
-      webhookServices: Object.entries(WEBHOOK_SERVICES).map(
-        ([id, { name, blurb, fields }]) => ({ id, name, blurb, fields }),
-      ),
-    }),
+    async () => {
+      const mailOn = await mailReady();
+      return {
+        fields: RULE_FIELDS,
+        ops: OPS,
+        actions: ACTIONS,
+        signals: SIGNAL_GROUPS,
+        defaultOff: [...DEFAULT_OFF_SIGNALS],
+        agents: KNOWN_AGENTS,
+        signedAgents: [...SIGNED_AGENTS],
+        risk: {
+          weights: BEHAVIOR_WEIGHTS,
+          weakCap: WEAK_CAP,
+          threshold: DEFAULT_BEHAVIOR_THRESHOLD,
+        },
+        listKinds: ENTRY_KINDS,
+        webhookTriggers: WEBHOOK_TRIGGERS,
+        webhookInstanceTriggers: INSTANCE_TRIGGERS,
+        webhookDigests: WEBHOOK_DIGESTS,
+        webhookMinCounts: WEBHOOK_MIN_COUNTS,
+        webhookServices: Object.entries(WEBHOOK_SERVICES).map(
+          ([id, { name, blurb, fields, mail }]) => ({
+            id,
+            name,
+            blurb,
+            fields,
+            ...(mail && !mailOn && { off: true }),
+          }),
+        ),
+      };
+    },
     { detail: { tags: ["Rules"] } },
   )
   .get(
@@ -743,19 +754,27 @@ export const policyRoutes = new Elysia({
     async ({ scope, query, set }) => {
       if (query.project) {
         const project = await projectOf(query.project);
-        if (!scope?.siteKeys || (await coversProject(scope, project)))
+        if (
+          !scope?.siteKeys ||
+          ((await canSeeLists(scope, project)) &&
+            (reachesKeys(scope) || (await coversProject(scope, project))))
+        )
           return projectLists(project);
         set.status = 403;
         return {
           success: false,
-          error:
-            "Forbidden. This API key is not scoped to every key in this project.",
+          error: "Forbidden. This needs access to every key in this project.",
         };
       }
       const lists = await listLists();
       if (!scope?.siteKeys) return lists;
       const covered = await Promise.all(
-        lists.map((l) => l.project && coversProject(scope, l.project)),
+        lists.map(
+          async (l) =>
+            l.project &&
+            (await canSeeLists(scope, l.project)) &&
+            (reachesKeys(scope) || (await coversProject(scope, l.project))),
+        ),
       );
       return lists.filter((_, i) => covered[i]);
     },
@@ -800,12 +819,11 @@ export const policyRoutes = new Elysia({
       } else if (await keyExists(project)) project = await projectOf(project);
       else if (!(await isEmptyProject(project)))
         return notFound(set, "Project");
-      if (scope?.siteKeys && !(await coversProject(scope, project))) {
+      if (!reachesKeys(scope) && !(await coversProject(scope, project))) {
         set.status = 403;
         return {
           success: false,
-          error:
-            "Forbidden. This API key is not scoped to every key in this project.",
+          error: "Forbidden. This needs access to every key in this project.",
         };
       }
       const id = await createList({
@@ -1484,6 +1502,10 @@ export const policyRoutes = new Elysia({
           .slice(0, 200),
       ),
     {
+      query: t.Object({
+        h: t.Optional(t.String()),
+        profile: t.Optional(t.String()),
+      }),
       detail: {
         tags: ["Accounts"],
         summary: "Account labels",

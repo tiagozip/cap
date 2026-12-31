@@ -10,10 +10,13 @@ import {
   toast,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { canCreateKey, managesProject } from "../../lib/me.svelte.js";
 import { app, loadKeys, navigate } from "../../lib/state.svelte.js";
 import { confirm } from "../../lib/ui.svelte.js";
 
 const project = $derived(app.projects.find((p) => p.id === app.route.id));
+const creates = $derived(canCreateKey(project?.id));
+const manages = $derived(managesProject(project?.id));
 let busy = $state(false);
 
 $effect(() => {
@@ -57,22 +60,22 @@ async function remove() {
         <Icon name="down" size={14} class="text-muted-foreground" />
       </Button>
     {/snippet}
-    <MenuItem icon="plus" onselect={create}>Create site key</MenuItem>
-    <MenuItem icon="trash" danger onselect={remove}>Delete project</MenuItem>
+    {#if creates}<MenuItem icon="plus" onselect={create}>Create site key</MenuItem>{/if}
+    {#if manages}<MenuItem icon="trash" danger onselect={remove}>Delete project</MenuItem>{/if}
   </Menu>
 {/snippet}
 
-<PageHeader title={project?.name ?? "Project not found"} actions={project ? actions : undefined} />
+<PageHeader title={project?.name ?? "Project not found"} actions={project && (creates || manages) ? actions : undefined} />
 
 <div class="grid flex-1 place-items-center px-4 pb-16">
   {#if project}
     <Empty art="keys" title="No site keys yet">
-      Keys in this project share the same accounts and lists.
+      {creates ? "Keys in this project share the same accounts and lists." : "Ask a project admin to add a site key."}
       {#snippet action()}
-        <Button variant="primary" onclick={create}>
+        {#if creates}<Button variant="primary" onclick={create}>
           <Icon name="plus" size={14} />
           Create site key
-        </Button>
+        </Button>{/if}
       {/snippet}
     </Empty>
   {:else}

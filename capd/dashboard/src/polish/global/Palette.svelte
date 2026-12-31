@@ -38,7 +38,7 @@ const KINDS = {
   Actions: "Action",
   Docs: "Docs",
   Protection: "Action",
-  Bots: "Bot",
+  "Signal clusters": "Signal cluster",
   Rules: "Rule",
 };
 

@@ -79,6 +79,7 @@ if (!redisAvailable) {
   const made = [];
   const newKey = async (name, project) => {
     const { json } = await call("POST", "/keys", {
+      level: "balanced",
       name,
       ...(project && { project }),
     });

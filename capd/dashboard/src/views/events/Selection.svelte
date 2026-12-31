@@ -241,7 +241,7 @@ const copyIps = async () => {
           <Button {...props} size="sm" variant="ghost" class="gap-1.5 pe-1.5">
             <span class="text-muted-foreground max-sm:sr-only">Act on</span>
             {NOUNS[entity][1]}
-            <Icon name="selector" size={13} class="text-muted-foreground" />
+            <Icon name="down" size={13} class="text-muted-foreground" />
           </Button>
         {/snippet}
         <DropdownMenuRadioGroup bind:value={() => entity, (v) => (chosen = v)}>

@@ -3,7 +3,7 @@ import {
   Button,
   Checkbox,
   Dialog,
-  Segmented,
+  DurationPicker,
   toast,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
@@ -144,7 +144,7 @@ const block = async () => {
   {/if}
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">For</span>
-    <Segmented label="How long" size="sm" class="w-full" bind:value={duration} options={DURATIONS} />
+    <DurationPicker as="segmented" label="How long" size="sm" class="w-full" bind:value={duration} options={DURATIONS} />
   </div>
   {#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
   {#snippet footer()}

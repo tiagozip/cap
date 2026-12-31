@@ -13,7 +13,8 @@ const ENDPOINT = "/troubleshoot-api/";
 
 const TAMPER = new Set([
   "native_tamper",
-  "stealth_patches",
+  "iframe_patched",
+  "chrome_runtime_forged",
   "attach_shadow_patched",
   "engine_mismatch",
   "os_mismatch",
@@ -612,17 +613,24 @@ const categorize = (widgetError, r, agent) => {
   return null;
 };
 
+const CHECK_LIMIT = 25000;
+const CLOCK_STEP = 250;
+
 const runCheck = () =>
   new Promise((resolve) => {
     let redeemBody = null;
     let settled = false;
+    const began = performance.now();
+    const progress = { visibleMs: 0, hiddenMs: 0 };
+    const steps = [];
+    const step = (name) => steps.push([name, Math.round(performance.now() - began)]);
     const finish = (out) => {
       if (settled) return;
       settled = true;
-      clearTimeout(deadline);
+      clearInterval(clock);
       widget.remove();
       if (window.CAP_CUSTOM_FETCH === mine) window.CAP_CUSTOM_FETCH = prev;
-      resolve(out);
+      resolve({ ...out, progress: { ...progress, steps } });
     };
     const prev = window.CAP_CUSTOM_FETCH;
     const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -630,6 +638,7 @@ const runCheck = () =>
     const mine = async (url, options) => {
       if (!url.startsWith(ENDPOINT)) return prev ? prev(url, options) : fetch(url, options);
       if (url.split("?")[0].endsWith("challenge")) {
+        step("challenge");
         return json({
           challenge: Array.from({ length: 4 }, () => [hex(16), hex(2)]),
           token: "",
@@ -640,6 +649,7 @@ const runCheck = () =>
       try {
         redeemBody = JSON.parse(options?.body ?? "{}");
       } catch {}
+      step("redeem");
       setTimeout(() => finish({ redeemBody }), 0);
       return json({ success: true, token: "", expires: Date.now() + 3600000 });
     };
@@ -651,16 +661,37 @@ const runCheck = () =>
     const widget = document.createElement("cap-widget");
     widget.setAttribute("data-cap-api-endpoint", ENDPOINT);
     widget.style.display = "none";
+    let percent = -25;
+    widget.addEventListener("progress", (e) => {
+      if (e.detail?.progress < percent + 25) return;
+      percent = e.detail.progress;
+      step(`progress ${Math.round(percent)}`);
+    });
     widget.addEventListener("error", (e) => finish({ widgetError: { code: e.detail?.code, message: e.detail?.message } }));
     hostEl.value.appendChild(widget);
     cleanups.push(() => widget.remove());
 
-    const deadline = setTimeout(() => finish({ widgetError: { code: "page_timeout", message: "No result within 40 seconds" } }), 40000);
-    cleanups.push(() => clearTimeout(deadline));
+    let last = performance.now();
+    const clock = setInterval(() => {
+      const now = performance.now();
+      const passed = Math.round(now - last);
+      last = now;
+      if (document.hidden) {
+        progress.hiddenMs += passed;
+        return;
+      }
+      progress.visibleMs += Math.min(passed, CLOCK_STEP * 2);
+      if (progress.visibleMs >= CHECK_LIMIT)
+        finish({ widgetError: { code: "page_timeout", message: `No result within ${CHECK_LIMIT / 1000} seconds` } });
+    }, CLOCK_STEP);
+    cleanups.push(() => clearInterval(clock));
 
     customElements
       .whenDefined("cap-widget")
-      .then(() => widget.solve())
+      .then(() => {
+        step("solve");
+        return widget.solve();
+      })
       .catch(() => {});
   });
 
@@ -710,6 +741,26 @@ const checkAgain = async () => {
     rechecking.value = false;
   }
 };
+
+const probeNatives = () =>
+  new Promise((resolve) => {
+    const frame = document.createElement("iframe");
+    const nonce = Math.random().toString(36).slice(2);
+    const done = (v) => {
+      removeEventListener("message", onMessage);
+      frame.remove();
+      resolve(v);
+    };
+    const onMessage = (e) => {
+      if (e.source === frame.contentWindow && e.data?.nonce === nonce) done(e.data.result);
+    };
+    addEventListener("message", onMessage);
+    setTimeout(() => done(null), 3000);
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    frame.style.cssText = "position:absolute;width:1px;height:1px;top:-9999px;left:-9999px;border:none;opacity:0;";
+    frame.srcdoc = `<!DOCTYPE html><html><body><script>(function(){var r={tampered:[],files:[],evalError:null,functionError:null,error:null};try{var fts=Function.prototype.toString;var items=[["Function.prototype.toString",fts],["Reflect.apply",Reflect.apply],["String.prototype.indexOf",String.prototype.indexOf],["Object.keys",Object.keys],["Array.isArray",Array.isArray],["Array.prototype.sort",Array.prototype.sort],["Array.prototype.slice",Array.prototype.slice],["Array.prototype.indexOf",Array.prototype.indexOf],["Array.prototype.push",Array.prototype.push],["String.prototype.charCodeAt",String.prototype.charCodeAt],["String.fromCharCode",String.fromCharCode],["Number.prototype.toString",Number.prototype.toString],["Object.freeze",Object.freeze],["Object.defineProperty",Object.defineProperty],["Performance.prototype.now",Performance.prototype.now],["JSON.parse",JSON.parse],["Math.round",Math.round],["Math.max",Math.max],["Math.min",Math.min],["eval",eval],["Function",Function],["EvalError",EvalError],["Event.prototype.timeStamp",Object.getOwnPropertyDescriptor(Event.prototype,"timeStamp").get]];for(var i=0;i<items.length;i++){var f=items[i][1],s=null;try{s=typeof f==="function"?String(fts.call(f)):typeof f}catch(x){s="toString threw: "+x}if(typeof s!=="string"||s.indexOf("[native code]")<=0)r.tampered.push({name:items[i][0],source:String(s).slice(0,200)})}{var gt=function(o,k){var d=o&&Object.getOwnPropertyDescriptor(o,k);return d&&d.get};var calls=items.concat([["",Date.prototype.getTimezoneOffset],["",Intl.DateTimeFormat.prototype.resolvedOptions],["",gt(Navigator.prototype,"userAgent")],["",gt(Navigator.prototype,"languages")],["",gt(Navigator.prototype,"hardwareConcurrency")],["",HTMLCanvasElement.prototype.toDataURL],["",CanvasRenderingContext2D.prototype.getImageData],["",window.WebGLRenderingContext&&WebGLRenderingContext.prototype.getParameter],["",Element.prototype.attachShadow],["",XMLHttpRequest.prototype.open]]);var add=function(u){var m=/(?:chrome|moz|safari-web)-extension:\\/\\/[^\\s:)]+/.exec(String(u||""));if(m&&r.files.length<6&&r.files.indexOf(m[0])<0)r.files.push(m[0].slice(0,160))};var own=Object.getOwnPropertyDescriptor(Error,"prepareStackTrace");try{Error.prepareStackTrace=function(e,c){try{c.forEach(function(k){add(k.getFileName());add(k.getScriptNameOrSourceURL())})}catch(x){}return String(e)};for(var j=0;j<calls.length;j++){try{if(calls[j][1])calls[j][1].call({})}catch(x){try{add(x.stack);add(x.fileName)}catch(y){}}}}finally{if(own)Object.defineProperty(Error,"prepareStackTrace",own);else delete Error.prepareStackTrace}}try{(0,eval)("0")}catch(x){r.evalError=String(x).slice(0,200)}try{Function("")}catch(x){r.functionError=String(x).slice(0,200)}}catch(x){r.error=String(x).slice(0,200)}parent.postMessage({nonce:${JSON.stringify(nonce)},result:r},"*")})()</scr${"ipt"}></body></html>`;
+    document.body.appendChild(frame);
+  });
 
 const scanExtensions = async () => {
   if (!(window.chrome || navigator.userAgentData)) return [];
@@ -830,8 +881,15 @@ onMounted(async () => {
 
   report.value = { state: "sending", id: null };
   const failedAt = performance.now();
-  const extensionsDone = Promise.all([scanExtensions().catch(() => []), domDone]).then(([resource, { found }]) => {
-    const merged = [...found, ...resource].filter((e, i, all) => all.findIndex((other) => other.name === e.name) === i);
+  const nativesDone = probeNatives().catch(() => null);
+  const stackDone = nativesDone.then(async (natives) => {
+    const ids = new Set((natives?.files ?? []).map((file) => /^chrome-extension:\/\/([a-p]{32})\//.exec(file)?.[1]).filter(Boolean));
+    if (!ids.size) return [];
+    const { default: list } = await import("../troubleshootExtensions.json");
+    return list.filter(([id]) => ids.has(id)).map(([id, name]) => ({ id, name, via: "stack" }));
+  });
+  const extensionsDone = Promise.all([stackDone.catch(() => []), scanExtensions().catch(() => []), domDone]).then(([stack, resource, { found }]) => {
+    const merged = [...stack, ...found, ...resource].filter((e, i, all) => all.findIndex((other) => other.name === e.name) === i);
     extensions.value = merged;
     return merged;
   });
@@ -847,32 +905,13 @@ onMounted(async () => {
     verdict: r && { valid: r.valid, reason: r.reason ?? null, riskFlags: r.riskFlags ?? [], checks: r.checks ?? null },
     failed: (r?.checks ?? []).filter((c) => !c.passed).map((c) => [c.id, `${c.detail ?? ""}`.slice(0, 200)]),
     runs: r?.runs ?? null,
+    progress: out.progress,
     agentSummary: agent,
     telemetry: await collect().catch((e) => ({ error: `${e?.message ?? e}` })),
     instr: evaluation?.sent ?? null,
-    nativesProbe:
-      out.widgetError?.code === "instr_natives_tampered"
-        ? await new Promise((resolve) => {
-            const frame = document.createElement("iframe");
-            const nonce = Math.random().toString(36).slice(2);
-            const done = (v) => {
-              removeEventListener("message", onMessage);
-              frame.remove();
-              resolve(v);
-            };
-            const onMessage = (e) => {
-              if (e.source === frame.contentWindow && e.data?.nonce === nonce) done(e.data.result);
-            };
-            addEventListener("message", onMessage);
-            setTimeout(() => done(null), 3000);
-            frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
-            frame.style.cssText = "position:absolute;width:1px;height:1px;top:-9999px;left:-9999px;border:none;opacity:0;";
-            frame.srcdoc = `<!DOCTYPE html><html><body><script>(function(){var r={tampered:[],files:[],evalError:null,functionError:null,error:null};try{var fts=Function.prototype.toString;var items=[["Function.prototype.toString",fts],["Reflect.apply",Reflect.apply],["String.prototype.indexOf",String.prototype.indexOf],["Object.keys",Object.keys],["Array.isArray",Array.isArray],["Array.prototype.sort",Array.prototype.sort],["Array.prototype.slice",Array.prototype.slice],["Array.prototype.indexOf",Array.prototype.indexOf],["Array.prototype.push",Array.prototype.push],["String.prototype.charCodeAt",String.prototype.charCodeAt],["String.fromCharCode",String.fromCharCode],["Number.prototype.toString",Number.prototype.toString],["Object.freeze",Object.freeze],["Object.defineProperty",Object.defineProperty],["Performance.prototype.now",Performance.prototype.now],["JSON.parse",JSON.parse],["Math.round",Math.round],["Math.max",Math.max],["Math.min",Math.min],["eval",eval],["Function",Function],["EvalError",EvalError],["Event.prototype.timeStamp",Object.getOwnPropertyDescriptor(Event.prototype,"timeStamp").get]];for(var i=0;i<items.length;i++){var f=items[i][1],s=null;try{s=typeof f==="function"?String(fts.call(f)):typeof f}catch(x){s="toString threw: "+x}if(typeof s!=="string"||s.indexOf("[native code]")<=0)r.tampered.push({name:items[i][0],source:String(s).slice(0,200)})}if(r.tampered.length){var add=function(u){var m=/(?:chrome|moz|safari-web)-extension:\\/\\/[^\\s:)]+/.exec(String(u||""));if(m&&r.files.length<6&&r.files.indexOf(m[0])<0)r.files.push(m[0].slice(0,160))};var own=Object.getOwnPropertyDescriptor(Error,"prepareStackTrace");try{Error.prepareStackTrace=function(e,c){try{c.forEach(function(k){add(k.getFileName());add(k.getScriptNameOrSourceURL())})}catch(x){}return String(e)};for(var j=0;j<items.length;j++){try{items[j][1].call({})}catch(x){try{add(x.stack);add(x.fileName)}catch(y){}}}}finally{if(own)Object.defineProperty(Error,"prepareStackTrace",own);else delete Error.prepareStackTrace}}try{(0,eval)("0")}catch(x){r.evalError=String(x).slice(0,200)}try{Function("")}catch(x){r.functionError=String(x).slice(0,200)}}catch(x){r.error=String(x).slice(0,200)}parent.postMessage({nonce:${JSON.stringify(nonce)},result:r},"*")})()</scr${"ipt"}></body></html>`;
-            document.body.appendChild(frame);
-          })
-        : null,
+    nativesProbe: await nativesDone,
     domUnknown: await Promise.race([domDone.then(({ unknown }) => unknown), new Promise((r) => setTimeout(() => r(null), Math.max(0, 4000 - (performance.now() - started))))]),
-    extensions: await Promise.race([extensionsDone, new Promise((r) => setTimeout(() => r(null), Math.max(0, 4000 - (performance.now() - failedAt))))]),
+    extensions: await Promise.race([extensionsDone, new Promise((r) => setTimeout(() => r(null), Math.max(0, 10000 - (performance.now() - failedAt))))]),
   };
   sent.value = payload;
   try {

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { Elysia } from "elysia";
-import { eventMapOrigin } from "./server-settings.js";
+import { eventMapOrigins } from "./server-settings.js";
 
 const PUBLIC_ROOT = path.resolve("./public");
 
@@ -153,7 +153,7 @@ const pagePolicy = (nonce) =>
     "img-src 'self' data: blob: https:",
     "media-src 'self' https: http://localhost:* http://127.0.0.1:*",
     "font-src 'self' data:",
-    `connect-src 'self' ${WIDGET_CDN} ${eventMapOrigin()}`.trim(),
+    `connect-src 'self' ${WIDGET_CDN} ${eventMapOrigins()}`.trim(),
     "worker-src 'self' blob:",
     "frame-src https: http://localhost:* http://127.0.0.1:*",
     "frame-ancestors 'none'",

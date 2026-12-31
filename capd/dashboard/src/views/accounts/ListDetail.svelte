@@ -419,6 +419,28 @@ const scored = $derived(
 const noted = $derived(rows.some((r) => r.note));
 const expiring = $derived(rows.some((r) => r.expires));
 
+const ENTRY = 240;
+let room = $state(0);
+const shown = $derived.by(() => {
+  let left = room - ENTRY - (data?.source ? 0 : 88) - (countable ? 128 : 0);
+  const fits = {};
+  for (const [id, wanted, px] of [
+    ["added", true, 112],
+    ["reason", noted, 176],
+    ["type", kinds.length > 1, 112],
+    ["expires", expiring, 112],
+    ["events", seen, 120],
+    ["blocked", countable, 128],
+    ["risk", scored, 128],
+  ]) {
+    if (!wanted) continue;
+    if (left < px) break;
+    fits[id] = true;
+    left -= px;
+  }
+  return fits;
+});
+
 const addedBy = (row) =>
   [
     fullFmt.format(row.added),
@@ -510,7 +532,7 @@ const clearFilters = () => {
   <div class="flex flex-1 items-center justify-center p-6">
     <Empty art="offline" title="Couldn't load this list">
       {error}
-      {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
+      {#snippet action()}<Button view size="sm" onclick={load}>Try again</Button>{/snippet}
     </Empty>
   </div>
 {:else if data}
@@ -549,7 +571,7 @@ const clearFilters = () => {
       {#if filtered}
         <Empty art="search" variant="filtered">
           Nothing on {data.name} matches{search ? ` "${search}"` : " that type"}.
-          {#snippet action()}<Button size="sm" onclick={clearFilters}>Clear filters</Button>{/snippet}
+          {#snippet action()}<Button view size="sm" onclick={clearFilters}>Clear filters</Button>{/snippet}
         </Empty>
       {:else}
         <Empty art="lists" title="{data.name} is empty">
@@ -559,21 +581,22 @@ const clearFilters = () => {
       {/if}
     </div>
   {:else}
+    <div bind:clientWidth={room}>
     <Table flush class="[&_table]:table-fixed [&_td]:h-11! [&_td]:py-1! [&_td:first-child]:border-e-0 [&_td:first-child]:ps-4! [&_td:first-child]:pe-0! [&_th:first-child]:border-e-0 [&_th:first-child]:ps-4! [&_th:first-child]:pe-0! md:[&_td:first-child]:ps-5! md:[&_th:first-child]:ps-5!" aria-busy={loading}>
       <TableHeader>
         <TableRow>
           {#if !data.source}<TableHead class="w-9 md:w-10"><Checkbox label="Select every entry on this page" checked={allPicked} onchange={(on) => { for (const r of rows) { if (on) selected.add(keyOf(r)); else selected.delete(keyOf(r)); } }} /></TableHead>{/if}
           <TableHead>Entry</TableHead>
-          {#if kinds.length > 1}<TableHead class="w-32 max-lg:hidden">Type</TableHead>{/if}
-          {#if noted}<TableHead class="w-[24%] max-md:hidden">Reason</TableHead>{/if}
-          <TableHead class="w-28 max-md:hidden">Added</TableHead>
-          {#if expiring}<TableHead class="w-28 max-md:hidden">Expires</TableHead>{/if}
+          {#if shown.type}<TableHead class="w-28">Type</TableHead>{/if}
+          {#if shown.reason}<TableHead class="w-[22%]">Reason</TableHead>{/if}
+          {#if shown.added}<TableHead class="w-28">Added</TableHead>{/if}
+          {#if shown.expires}<TableHead class="w-28">Expires</TableHead>{/if}
           {#if countable}
-            <TableHead class="w-36 text-end max-sm:w-24" title="Requests on this project's keys in the last 7 days">Requests<span class="max-sm:hidden">{" "}in 7d</span></TableHead>
-            <TableHead class="w-36 text-end max-lg:hidden" title="Requests from the entry that any rule blocked in the last 7 days">Blocked in 7d</TableHead>
+            <TableHead class="w-32 text-end max-sm:w-24" title="Requests on this project's keys in the last 7 days">Requests<span class="max-sm:hidden">{" "}in 7d</span></TableHead>
+            {#if shown.blocked}<TableHead class="w-32 text-end" title="Requests from the entry that any rule blocked in the last 7 days">Blocked in 7d</TableHead>{/if}
           {/if}
-          {#if seen}<TableHead class="w-32 text-end max-sm:hidden" title="Account events on {app.key.name} in the last 7 days">Events in 7d</TableHead>{/if}
-          {#if scored}<TableHead class="w-32 max-lg:hidden">Risk</TableHead>{/if}
+          {#if shown.events}<TableHead class="w-30 text-end" title="Account events on {app.key.name} in the last 7 days">Events in 7d</TableHead>{/if}
+          {#if shown.risk}<TableHead class="w-32">Risk</TableHead>{/if}
           {#if !data.source}<TableHead class="w-12"><span class="sr-only">Actions</span></TableHead>{/if}
         </TableRow>
       </TableHeader>
@@ -595,22 +618,22 @@ const clearFilters = () => {
                     {:else}
                       <span class="truncate font-medium" {@attach row.kind === "asn" && entityHover("network", row.value)}>{name}</span>
                     {/if}
-                    {#if detail}<span class="truncate text-[13px] text-muted-foreground max-lg:hidden">{detail}</span>{/if}
+                    {#if detail && shown.added}<span class="shrink-[999] truncate text-[13px] text-muted-foreground">{detail}</span>{/if}
                   </span>
-                  <span class="truncate text-xs text-muted-foreground md:hidden">{subOf(row)}</span>
+                  {#if !shown.added}<span class="truncate text-xs text-muted-foreground">{subOf(row)}</span>{/if}
                 </span>
               </span>
             </TableCell>
-            {#if kinds.length > 1}<TableCell class="text-muted-foreground max-lg:hidden">{typeOf(row)}</TableCell>{/if}
-            {#if noted}<TableCell class="truncate max-md:hidden" title={row.note || undefined}>{row.note}</TableCell>{/if}
-            <TableCell class="text-muted-foreground max-md:hidden" title={row.added ? addedBy(row) : undefined}>{row.added ? ago(row.added) : ""}</TableCell>
-            {#if expiring}<TableCell class="text-muted-foreground max-md:hidden" title={row.expires ? fullFmt.format(row.expires) : undefined}>{row.expires ? `in ${until(row.expires)}` : "Never"}</TableCell>{/if}
+            {#if shown.type}<TableCell class="text-muted-foreground">{typeOf(row)}</TableCell>{/if}
+            {#if shown.reason}<TableCell class="truncate" title={row.note || undefined}>{row.note}</TableCell>{/if}
+            {#if shown.added}<TableCell class="text-muted-foreground" title={row.added ? addedBy(row) : undefined}>{row.added ? ago(row.added) : ""}</TableCell>{/if}
+            {#if shown.expires}<TableCell class="text-muted-foreground" title={row.expires ? fullFmt.format(row.expires) : undefined}>{row.expires ? `in ${until(row.expires)}` : "Never"}</TableCell>{/if}
             {#if countable}
               <TableCell class="text-end {h?.n ? '' : 'text-faint-foreground'}" title={h ? nf.format(h.n) : undefined}>{h ? compact(h.n) : UNCOUNTED.has(row.kind) ? "Not counted" : ""}</TableCell>
-              <TableCell class="text-end max-lg:hidden {h?.blocked ? '' : 'text-faint-foreground'}" title={h ? nf.format(h.blocked) : undefined}>{h ? compact(h.blocked) : ""}</TableCell>
+              {#if shown.blocked}<TableCell class="text-end {h?.blocked ? '' : 'text-faint-foreground'}" title={h ? nf.format(h.blocked) : undefined}>{h ? compact(h.blocked) : ""}</TableCell>{/if}
             {/if}
-            {#if seen}<TableCell class="text-end max-sm:hidden {row.profile ? '' : 'text-faint-foreground'}" title={row.profile ? `Last seen ${ago(row.profile.last)}` : undefined}>{compact(row.profile?.events ?? 0)}</TableCell>{/if}
-            {#if scored}<TableCell class="max-lg:hidden"><TopRisk scores={row.profile?.scores ?? {}} /></TableCell>{/if}
+            {#if shown.events}<TableCell class="text-end {row.profile ? '' : 'text-faint-foreground'}" title={row.profile ? `Last seen ${ago(row.profile.last)}` : undefined}>{compact(row.profile?.events ?? 0)}</TableCell>{/if}
+            {#if shown.risk}<TableCell><TopRisk scores={row.profile?.scores ?? {}} /></TableCell>{/if}
             {#if !data.source}<TableCell class="px-0! text-center">
               <ListRowMenu {name} {link} onedit={() => (editing = row)} onkeep={row.expires && (() => clearExpiry(row))} onremove={() => remove(row)} />
             </TableCell>{/if}
@@ -618,6 +641,7 @@ const clearFilters = () => {
         {/each}
       </TableBody>
     </Table>
+    </div>
     {#if data.total > PAGE}
       <div class="flex items-center gap-3 border-t border-border px-4 py-3 text-[13px] md:px-5">
         <span role="status" class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)}</span>
@@ -641,7 +665,7 @@ const clearFilters = () => {
 {#if selected.size && !entity}
   <SelectionBar label="{pickedName} selected" region="Selected entries" onclear={() => selected.clear()}>
     <Button size="sm" variant="danger-ghost" class="ps-2" onclick={removePicked}><Icon name="trash" size={14} />Remove</Button>
-    <Button size="sm" variant="ghost" onclick={exportPicked}>Export</Button>
+    <Button view size="sm" variant="ghost" onclick={exportPicked}>Export</Button>
   </SelectionBar>
 {:else if selected.size}
   <SelectionBar

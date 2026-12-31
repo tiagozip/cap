@@ -79,7 +79,9 @@ const event = {
 describe("webhook services", () => {
   test("every service validates its sample and builds requests", async () => {
     const message = formatMessage(event, { keyName: "Shop" });
-    for (const id of SERVICE_IDS.filter((s) => s !== "generic")) {
+    for (const id of SERVICE_IDS.filter(
+      (s) => s !== "generic" && s !== "email",
+    )) {
       const { config, error } = cleanServiceConfig(id, SAMPLE[id]);
       expect({ id, error }).toEqual({ id, error: undefined });
       const requests = await buildRequests(id, config, message);
@@ -355,7 +357,7 @@ describe("webhook services", () => {
 
   test("names the bot, says how it was detected and links to the event", () => {
     const m = formatMessage(caught, { keyName: "Shop", dashboard });
-    expect(m.title).toMatch(/^Bot \w+ \w+ \w+ was blocked$/);
+    expect(m.title).toMatch(/^Signal cluster \w+ \w+ \w+ was blocked$/);
     expect(m.plain).toBe("");
     expect(m.fields).toContainEqual([
       "Detected",
@@ -379,7 +381,7 @@ describe("webhook services", () => {
       },
       { keyName: "Shop", dashboard },
     );
-    expect(m.title).toBe("New bot calm red fox was flagged on Shop");
+    expect(m.title).toBe("New signal cluster calm red fox was flagged on Shop");
     expect(m.link.url).toEndWith("/bots?bot=5");
   });
 

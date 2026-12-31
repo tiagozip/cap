@@ -305,7 +305,7 @@ const liveNamed = (names) =>
     {/if}
     {#if list && !shown.length}
       <Empty art="search" variant="filtered">
-        {#snippet action()}<Button size="sm" onclick={clear}>Clear filters</Button>{/snippet}
+        {#snippet action()}<Button view size="sm" onclick={clear}>Clear filters</Button>{/snippet}
       </Empty>
     {/if}
     <ol class="flex flex-col">

@@ -118,7 +118,7 @@ capd 4.1.5 and earlier shared every list across the server. The first start afte
 
 ## Disposable email domains
 
-capd knows about 10,000 throwaway email providers from the [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) project and downloads them again every week, unless you turn that off or enter the address of your own list under **Instance settings > Network**. An address from one of them counts as **Temporary** in the [email checks](./account-signals.md#email-checks) and adds the `disposable_email_domain` signal, which a rule can check. You can add your own domains under **Treat as temporary** in the same place. To update the domains right away, call `POST /server/lists/disposable`.
+capd knows about 10,000 throwaway email providers from the [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) project and downloads them again every week, unless you turn that off or enter the address of your own list under **Instance settings > All site keys**. An address from one of them counts as **Temporary** in the [email checks](./account-signals.md#email-checks) and adds the `disposable_email_domain` signal, which a rule can check. You can add your own domains under **Treat as temporary** in the same place. To update the domains right away, call `POST /server/lists/disposable`.
 
 The downloaded domains can't keep up with temp-mail services that rotate them, so capd also counts a domain as temporary when its mail server belongs to a known temp-mail service or already handles 3 or more listed domains, though shared mail hosts such as Google, Microsoft, Cloudflare and Mailgun never count.
 

@@ -17,6 +17,7 @@ export const strictConfig = (config) => ({
   detectAutomatedInteractions: true,
   blockAutomatedInteractions: true,
   behavior: "block",
+  allowVerifiedAgents: false,
   bypass: [],
   harder: [],
   ignore: [],

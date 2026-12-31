@@ -10,10 +10,18 @@ const SHOULD_RUN_E2E = !process.env.SKIP_E2E && chromium;
 if (!SHOULD_RUN_E2E) {
   test.skip("instrumentation e2e skipped", () => {});
 } else {
-  const { makeBaseHandler, setLocalWasmHtml } = await import("./test-server.js");
-  const { generateChallenge, validateChallenge } = await import("../../core/src/index.js");
-  const { closeLayout, generateInstrumentation, openLayout, verifyInstrumentationResult } =
-    await import("../../core/src/instrumentation.js");
+  const { makeBaseHandler, setLocalWasmHtml } = await import(
+    "./test-server.js"
+  );
+  const { generateChallenge, validateChallenge } = await import(
+    "../../core/src/index.js"
+  );
+  const {
+    closeLayout,
+    generateInstrumentation,
+    openLayout,
+    verifyInstrumentationResult,
+  } = await import("../../core/src/instrumentation.js");
   const readBound = (meta, d) => {
     const ly = meta.binding?.ly;
     if (!ly) return JSON.parse(d);
@@ -74,7 +82,9 @@ if (!SHOULD_RUN_E2E) {
               {
                 success: false,
                 error: result.reason,
-                ...(result.instr_error ? { instr_error: true, reason: result.reason } : {}),
+                ...(result.instr_error
+                  ? { instr_error: true, reason: result.reason }
+                  : {}),
               },
               { status: 403 },
             );
@@ -91,7 +101,9 @@ if (!SHOULD_RUN_E2E) {
 
     browser = await chromium.launch({ headless: true });
     page = await browser.newPage();
-    page.on("pageerror", (err) => console.error("[browser pageerror]", err.message));
+    page.on("pageerror", (err) =>
+      console.error("[browser pageerror]", err.message),
+    );
   }, 120_000);
 
   afterAll(async () => {
@@ -104,7 +116,10 @@ if (!SHOULD_RUN_E2E) {
     test("instrumentation iframe runs and produces a token or documented error", async () => {
       await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(
-        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () =>
+          document
+            .getElementById("cap")
+            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -121,20 +136,30 @@ if (!SHOULD_RUN_E2E) {
         { timeout: 60_000 },
       );
 
-      const token = await page.evaluate(() => document.getElementById("solveResult").textContent);
-      const error = await page.evaluate(() => document.getElementById("errorResult").textContent);
+      const token = await page.evaluate(
+        () => document.getElementById("solveResult").textContent,
+      );
+      const error = await page.evaluate(
+        () => document.getElementById("errorResult").textContent,
+      );
 
-      const ok = (token && /^[a-z0-9]+:[a-f0-9]+$/.test(token)) || error.length > 0;
+      const ok =
+        (token && /^[a-z0-9]+:[a-f0-9]+$/.test(token)) || error.length > 0;
       expect(ok).toBe(true);
     }, 90_000);
 
     test("regression: forged cap:instr postMessage from parent window is ignored", async () => {
       const evilPage = await browser.newPage();
-      evilPage.on("pageerror", (err) => console.error("[browser pageerror]", err.message));
+      evilPage.on("pageerror", (err) =>
+        console.error("[browser pageerror]", err.message),
+      );
 
       await evilPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
       await evilPage.waitForFunction(
-        () => document.getElementById("cap")?.shadowRoot?.querySelector?.(".captcha-trigger"),
+        () =>
+          document
+            .getElementById("cap")
+            ?.shadowRoot?.querySelector?.(".captcha-trigger"),
         null,
         { timeout: 10_000 },
       );
@@ -198,7 +223,9 @@ if (!SHOULD_RUN_E2E) {
         behavior: true,
         behaviorEnforced: true,
       });
-      const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64")).toString();
+      const src = inflateRawSync(
+        Buffer.from(meta.instrumentation, "base64"),
+      ).toString();
       const p = await browser.newPage();
       await p.goto(baseUrl, { waitUntil: "domcontentloaded" });
       const out = await p.evaluate(
@@ -219,8 +246,14 @@ if (!SHOULD_RUN_E2E) {
               if (e.data?.type === "cap:ready") {
                 setTimeout(() => {
                   finalizedAt = seen.length;
-                  iframe.contentWindow.postMessage({ type: "cap:finalize", nonce: "wrong" }, "*");
-                  window.postMessage({ type: "cap:finalize", nonce: e.data.nonce }, "*");
+                  iframe.contentWindow.postMessage(
+                    { type: "cap:finalize", nonce: "wrong" },
+                    "*",
+                  );
+                  window.postMessage(
+                    { type: "cap:finalize", nonce: e.data.nonce },
+                    "*",
+                  );
                   setTimeout(() => {
                     iframe.contentWindow.postMessage(
                       { type: "cap:finalize", nonce: e.data.nonce },
@@ -269,7 +302,9 @@ if (!SHOULD_RUN_E2E) {
         obfuscationLevel: 5,
         blockAutomatedBrowsers: true,
       });
-      const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64")).toString();
+      const src = inflateRawSync(
+        Buffer.from(meta.instrumentation, "base64"),
+      ).toString();
       const p = await browser.newPage();
       await p.goto(baseUrl, { waitUntil: "domcontentloaded" });
       const cdp = await p.context().newCDPSession(p);
@@ -307,13 +342,17 @@ if (!SHOULD_RUN_E2E) {
       expect(probe.cv[0]).toBe(1);
       expect(Object.keys(probe.sg).length).toBe(36);
       expect(probe.sg.fontList.s).toBe(0);
-      expect(Object.keys(probe.sg).filter((k) => "e" in probe.sg[k])).toEqual([]);
+      expect(Object.keys(probe.sg).filter((k) => "e" in probe.sg[k])).toEqual(
+        [],
+      );
     }, 30_000);
   });
 
   describe("realm tampering", () => {
     const run = async (meta, { hook = false, pre = "", userAgent } = {}) => {
-      const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64")).toString();
+      const src = inflateRawSync(
+        Buffer.from(meta.instrumentation, "base64"),
+      ).toString();
       const ctx = await browser.newContext(userAgent ? { userAgent } : {});
       const p = await ctx.newPage();
       await p.goto(baseUrl, { waitUntil: "domcontentloaded" });
@@ -369,7 +408,10 @@ if (!SHOULD_RUN_E2E) {
                   );
                 }
                 if (d.observe) {
-                  iframe.contentWindow.postMessage({ type: "cap:finalize", nonce: d.nonce }, "*");
+                  iframe.contentWindow.postMessage(
+                    { type: "cap:finalize", nonce: d.nonce },
+                    "*",
+                  );
                 }
               }
               if (d?.type === "cap:instr" || d?.type === "cap:error") {
@@ -414,10 +456,43 @@ if (!SHOULD_RUN_E2E) {
       }
     }, 30_000);
 
+    test("GeoSpoof is flagged and any other toString rewrite stops the check", async () => {
+      const spoof = `(function(){var _e=new WeakMap(),r2=Function.prototype.toString,n2=Function.prototype.call,a2="function ",s2="() { [native code] }",L=function(){};Function.prototype.toString={toString() {
+        const c3 = _e.get(this);
+        if (c3 !== void 0) return a2 + c3 + s2;
+        try {
+          return n2.call(r2, this);
+        } catch (u4) {
+          throw L(u4), u4;
+        }
+      }}.toString;var o=Intl.DateTimeFormat.prototype.resolvedOptions,w={resolvedOptions(){var r=o.call(this);r.timeZone="Pacific/Kiritimati";return r}}.resolvedOptions;_e.set(w,"resolvedOptions");Intl.DateTimeFormat.prototype.resolvedOptions=w})()`;
+      for (const obfuscationLevel of [3, 9]) {
+        const meta = await generateInstrumentation({ obfuscationLevel });
+        const out = await run(meta, { pre: spoof });
+        expect(out.type).toBe("cap:instr");
+        const verdict = verifyInstrumentationResult(meta, out.result);
+        expect(verdict.valid).toBe(true);
+        expect(verdict.riskFlags).toContain("geo_spoofed");
+        expect(verdict.riskFlags).not.toContain("native_tamper");
+        expect(verdict.riskFlags).not.toContain("worker_mismatch");
+      }
+      const meta = await generateInstrumentation({ obfuscationLevel: 3 });
+      for (const pre of [
+        `${spoof};Object.keys=function(o){return []}`,
+        spoof.replace(
+          "const c3 = _e.get(this);",
+          "const c3 = _e.get(this) ?? void 0;",
+        ),
+        "(function(){var r=Function.prototype.toString;Function.prototype.toString=function toString(){return r.call(this)}})()",
+      ])
+        expect((await run(meta, { pre })).type).toBe("cap:error");
+    }, 30_000);
+
     test("the frame serializer matches the server for awkward strings", async () => {
       const meta = await generateInstrumentation({ obfuscationLevel: 3 });
       const out = await run(meta, {
-        userAgent: 'Mozilla/5.0 "q" \\ \t \u00fc \u2028 \ud83d\ude00 \u0001 Chrome/120',
+        userAgent:
+          'Mozilla/5.0 "q" \\ \t \u00fc \u2028 \ud83d\ude00 \u0001 Chrome/120',
       });
       expect(out.type).toBe("cap:instr");
       const verdict = verifyInstrumentationResult(meta, out.result);
@@ -430,7 +505,9 @@ if (!SHOULD_RUN_E2E) {
     for (const level of [1, 5, 8, 9, 10]) {
       test(`level ${level} script posts a result the server accepts`, async () => {
         const meta = await generateInstrumentation({ obfuscationLevel: level });
-        const src = inflateRawSync(Buffer.from(meta.instrumentation, "base64")).toString();
+        const src = inflateRawSync(
+          Buffer.from(meta.instrumentation, "base64"),
+        ).toString();
         const levelPage = await browser.newPage();
         await levelPage.exposeFunction("report", () => {});
         await levelPage.goto(baseUrl, { waitUntil: "domcontentloaded" });

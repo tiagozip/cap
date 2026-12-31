@@ -75,7 +75,10 @@ describe("header and difficulty settings", () => {
 
   test("required headers and difficulty can't break a key", async () => {
     const { siteKey } = await (
-      await admin("/server/keys", { method: "POST", body: { name: "h" } })
+      await admin("/server/keys", {
+        method: "POST",
+        body: { level: "balanced", name: "h" },
+      })
     ).json();
     const config = (body) =>
       admin(`/server/keys/${siteKey}/config`, { method: "PUT", body });

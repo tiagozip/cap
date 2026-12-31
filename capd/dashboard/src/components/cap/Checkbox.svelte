@@ -1,4 +1,5 @@
 <script>
+import { lockState } from "../../lib/locked.js";
 import { Checkbox } from "../ui/checkbox/index.js";
 
 let {
@@ -9,6 +10,8 @@ let {
   label,
   onchange,
 } = $props();
+
+const locked = lockState();
 </script>
 
-<Checkbox {id} {disabled} {indeterminate} aria-label={label} class="cursor-pointer" bind:checked onCheckedChange={(v) => onchange?.(v)} />
+<Checkbox {id} disabled={disabled || locked()} {indeterminate} aria-label={label} class="cursor-pointer" bind:checked onCheckedChange={(v) => onchange?.(v)} />

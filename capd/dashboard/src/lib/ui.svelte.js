@@ -2,7 +2,7 @@ import { untrack } from "svelte";
 import { writeClipboard } from "../components/ui/copy-check/clipboard.js";
 import { toast as kitToast, toasts } from "../components/ui/toast.svelte.js";
 
-export const ui = $state({ confirm: null });
+export const ui = $state({ confirm: null, ask: null });
 
 export const toast = (text, kind = "ok") => {
   if (kind === "error") return kitToast.error(text);
@@ -81,6 +81,23 @@ export const confirm = ({ title, message, confirmText, danger = false }) =>
     };
   });
 
+export const askDuration = ({ title, verb, min, max, units, danger, value }) =>
+  new Promise((resolve) => {
+    ui.ask = {
+      title,
+      verb,
+      min,
+      max,
+      units,
+      danger,
+      value,
+      resolve: (seconds) => {
+        ui.ask = null;
+        resolve(seconds);
+      },
+    };
+  });
+
 export async function copy(text) {
   try {
     await writeClipboard(text);
@@ -117,6 +134,12 @@ media.addEventListener(
   "change",
   () => theme.value === "system" && applyTheme(),
 );
+
+addEventListener("storage", (event) => {
+  if (event.key !== "cap_theme" && event.key !== null) return;
+  theme.value = readTheme();
+  applyTheme();
+});
 
 export function setTheme(value) {
   theme.value = value;

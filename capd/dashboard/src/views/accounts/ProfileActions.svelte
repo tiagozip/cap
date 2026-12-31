@@ -1,6 +1,7 @@
 <script>
 import {
   Button,
+  DurationItems,
   Menu,
   MenuItem,
   MenuSeparator,
@@ -8,6 +9,7 @@ import {
 } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { api } from "../../lib/api.js";
+import { durationText } from "../../lib/duration.js";
 import { compact } from "../../lib/format.js";
 import { nf } from "../../lib/locale.js";
 import { navigate, pageHref } from "../../lib/state.svelte.js";
@@ -18,6 +20,7 @@ import { applyBlocks, DURATIONS, openBlock } from "./blocking.svelte.js";
 import { clusterTargets, targetSummary } from "./clusters.js";
 import { keep } from "./place.js";
 import { downloadJson, drill, profilePath, RANGES } from "./profile.js";
+import { rangeIn } from "./range.svelte.js";
 import { forgetAll } from "./trust.js";
 
 let {
@@ -97,7 +100,7 @@ const mark = async (decision, length = "forever") => {
   if (!r?.success) return toast(r?.error || "Couldn't save the mark", "error");
   toast(
     {
-      allow: `${name} skips every account rule ${expires ? `for ${DURATIONS.find(([l]) => l === length)[1]}` : "until you undo it"}`,
+      allow: `${name} skips every account rule ${expires ? `for ${durationText(expires)}` : "until you undo it"}`,
       challenge: `Marked ${name} suspicious, so their next login asks for a code`,
     }[decision] ?? "Removed the mark",
   );
@@ -171,7 +174,8 @@ const erase = async () => {
   const r = await api("DELETE", path);
   if (!r?.success) return toast(r?.error || "Couldn't delete it", "error");
   forgetAnswers();
-  for (const range of RANGES) keep(`${path}|${range.id}`, null);
+  for (const id of [...RANGES.map((r) => r.id), rangeIn(RANGES)])
+    keep(`${path}|${id}`, null);
   toast(`Deleted ${compact(r.events)} events and Cap's data for ${name}`);
   if (onerased) onerased();
   else navigate({ view: "key", siteKey, tab: "accounts" });
@@ -187,7 +191,7 @@ const erase = async () => {
     </p>
   {/if}
   {#each buttons as { action, icon, text, run } (action)}
-    <Button size="sm" class="@max-lg:px-2! {action === 'block' && icon === 'ban' ? 'text-destructive!' : ''}" data-decision={action} title={keys ? `${text} (${KEYS[action]})` : undefined} aria-keyshortcuts={keys ? KEYS[action].toLowerCase() : undefined} aria-label={covers ? `${text}, ${covers.toLowerCase()}` : undefined} disabled={busy || decide?.busy || (!decide && !data)} onclick={run}><Icon name={icon} size={14} class="@max-lg:hidden" />{text}</Button>
+    <Button needs="accounts" size="sm" class="@max-lg:px-2! {action === 'block' && icon === 'ban' ? 'text-destructive!' : ''}" data-decision={action} title={keys ? `${text} (${KEYS[action]})` : undefined} aria-keyshortcuts={keys ? KEYS[action].toLowerCase() : undefined} aria-label={covers ? `${text}, ${covers.toLowerCase()}` : undefined} disabled={busy || decide?.busy || (!decide && !data)} onclick={run}><Icon name={icon} size={14} class="@max-lg:hidden" />{text}</Button>
   {/each}
   <Menu width="w-64" align="end" onCloseAutoFocus={refocus}>
     {#snippet trigger(props)}
@@ -195,27 +199,25 @@ const erase = async () => {
     {/snippet}
     {#if decide || (kind === "user" && !safe)}
       <MenuSub icon="shieldCheck" label="Mark safe for" width="w-40">
-        {#each DURATIONS.filter(([length]) => length !== "forever") as [length, text] (length)}
-          <MenuItem onselect={() => (decide ? decide.press("allow", length) : mark("allow", length))}>{text}</MenuItem>
-        {/each}
+        <DurationItems options={DURATIONS} title="Mark safe for" verb="Mark safe" onpick={(length) => (decide ? decide.press("allow", length) : mark("allow", length))} />
       </MenuSub>
     {/if}
-    {#if decide}<MenuItem icon="edit" hint="N" onselect={() => (noting = true)}>{decide.note ? "Edit note" : "Add note"}</MenuItem>{/if}
-    {#if kind === "user" && !decide}<MenuItem icon="flag" onselect={() => mark(flagged ? null : "challenge")}>{flagged ? "Remove the flag" : "Flag as suspicious"}</MenuItem>{/if}
-    {#if editable && !decide}<MenuItem icon="edit" onselect={() => start(editable.action)}>Change {editable.action === "challenge" ? "code requirement" : "block"}</MenuItem>{/if}
+    {#if decide}<MenuItem needs="accounts" icon="edit" hint="N" onselect={() => (noting = true)}>{decide.note ? "Edit note" : "Add note"}</MenuItem>{/if}
+    {#if kind === "user" && !decide}<MenuItem needs="accounts" icon="flag" onselect={() => mark(flagged ? null : "challenge")}>{flagged ? "Remove the flag" : "Flag as suspicious"}</MenuItem>{/if}
+    {#if editable && !decide}<MenuItem needs="accounts" icon="edit" onselect={() => start(editable.action)}>Change {editable.action === "challenge" ? "code requirement" : "block"}</MenuItem>{/if}
     {#if decide || kind === "user" || editable}<MenuSeparator />{/if}
     {#if href}<MenuItem icon="leadsTo" {href} hint={keys ? "O" : undefined}>Open full page</MenuItem>{/if}
     <MenuItem icon="activity" onselect={() => drill(explore)}>Show events</MenuItem>
     {#if data?.network?.asn}<MenuItem icon="network" onselect={onnetwork}>Investigate AS{data.network.asn}</MenuItem>{/if}
     {#if !cluster}
       <MenuSeparator />
-      <MenuItem icon="list" onselect={onlist}>Add to list</MenuItem>
+      <MenuItem needs="rules" icon="list" onselect={onlist}>Add to list</MenuItem>
     {/if}
     {#if kind === "user"}
       <MenuItem icon="download" onselect={exportData}>Export data</MenuItem>
       <MenuSeparator />
-      {#if trusted}<MenuItem icon="shieldOff" onselect={async () => (await forgetAll(siteKey, id, name)) && onchange()}>Forget trusted networks and browsers</MenuItem>{/if}
-      <MenuItem icon="trash" danger onselect={erase}>Delete data</MenuItem>
+      {#if trusted}<MenuItem needs="accounts" icon="shieldOff" onselect={async () => (await forgetAll(siteKey, id, name)) && onchange()}>Forget trusted networks and browsers</MenuItem>{/if}
+      <MenuItem needs="accounts" icon="trash" danger onselect={erase}>Delete data</MenuItem>
     {/if}
   </Menu>
 </div>

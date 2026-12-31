@@ -1,4 +1,5 @@
 <script>
+import { lockState } from "../../lib/locked.js";
 import { Switch } from "../ui/switch/index.js";
 
 let {
@@ -8,6 +9,8 @@ let {
   label,
   onchange,
 } = $props();
+
+const locked = lockState();
 </script>
 
-<Switch {id} {disabled} aria-label={label} class="cursor-pointer" bind:checked onCheckedChange={(v) => onchange?.(v)} />
+<Switch {id} disabled={disabled || locked()} aria-label={label} class="cursor-pointer" bind:checked onCheckedChange={(v) => onchange?.(v)} />

@@ -4,7 +4,10 @@ import { matchList, projectLists } from "./lists.js";
 import { eventContext } from "./preview.js";
 import { getRules, ruleHits } from "./rules.js";
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const RECENT = 50;
+const CHART_DAYS = 30;
 
 const pick = (s) =>
   s && {
@@ -16,6 +19,7 @@ const pick = (s) =>
     flagged: s.flagged,
     ips: s.ips,
     visitors: s.clients,
+    avgSolve: s.avg_solve || null,
   };
 
 async function footprint(queries, siteKey, from, to, field, value) {
@@ -29,6 +33,54 @@ async function footprint(queries, siteKey, from, to, field, value) {
   return { ...pick(summary), first: bounds.first, last: bounds.last };
 }
 
+async function outcomes(queries, siteKey, ip, ts, step, count) {
+  const end = (Math.floor(ts / step) + 1) * step;
+  const start = end - count * step;
+  const buckets = Array.from({ length: count }, (_, i) => ({
+    b: start + i * step,
+    allowed: 0,
+    flagged: 0,
+    blocked: 0,
+    failed: 0,
+  }));
+  const rows = await queries.series(
+    { siteKey, from: start, to: end, filters: [{ field: "ip", value: ip }] },
+    step,
+  );
+  let total = 0;
+  for (const r of rows) {
+    const bucket = buckets[Math.floor((r.b - start) / step)];
+    if (!bucket || r.type === "siteverify") continue;
+    if (r.type === "challenge" && r.outcome === "pass") continue;
+    total += r.n;
+    if (r.outcome === "block" || r.outcome === "limit") bucket.blocked += r.n;
+    else if (r.outcome === "fail") bucket.failed += r.n;
+    else {
+      bucket.flagged += r.flagged;
+      bucket.allowed += r.n - r.flagged;
+    }
+  }
+  return { step, total, buckets };
+}
+
+async function activity(queries, siteKey, ip, ts, from, to) {
+  if (!ip) return null;
+  const filters = [{ field: "ip", value: ip }];
+  const [day, recent] = await Promise.all([
+    outcomes(queries, siteKey, ip, ts, HOUR, 24),
+    queries.list({ siteKey, from, to, filters }, { limit: RECENT }),
+  ]);
+  return {
+    day: day.total,
+    chart:
+      day.total > 1
+        ? day
+        : await outcomes(queries, siteKey, ip, ts, DAY, CHART_DAYS),
+    events: recent.events,
+    more: !!recent.next,
+  };
+}
+
 export async function eventContextDetail(siteKey, id, { scoped = false } = {}) {
   const queries = getQueries();
   const event = await queries.get(siteKey, id);
@@ -38,14 +90,16 @@ export async function eventContextDetail(siteKey, id, { scoped = false } = {}) {
   const week = to - 7 * DAY;
   const ctx = eventContext(event);
   const stage = event.type === "challenge" ? "challenge" : "redeem";
-  const [ip, network, visitor, keyWeek, ipKeys, lists, rules] =
+  const [ip, network, visitor, keyWeek, ipKeys, lists, rules, recent] =
     await Promise.all([
       footprint(queries, siteKey, from, to, "ip", event.ip),
       event.asn
         ? footprint(queries, siteKey, week, to, "asn", event.asn)
         : null,
       footprint(queries, siteKey, from, to, "fp", event.fp),
-      event.asn ? queries.summary({ siteKey, from: week, to }) : null,
+      event.asn || event.solve_ms != null
+        ? queries.summary({ siteKey, from: week, to })
+        : null,
       event.ip && !scoped
         ? queries.bounds({
             from,
@@ -55,6 +109,7 @@ export async function eventContextDetail(siteKey, id, { scoped = false } = {}) {
         : null,
       scoped ? [] : scopeOf(siteKey).then(projectLists),
       getRules(siteKey),
+      activity(queries, siteKey, event.ip, event.ts, from, to),
     ]);
   const onLists = [];
   for (const list of lists) {
@@ -92,6 +147,8 @@ export async function eventContextDetail(siteKey, id, { scoped = false } = {}) {
       share: keyWeek?.total ? network.total / keyWeek.total : null,
     },
     visitor,
+    activity: recent,
+    avgSolve: keyWeek?.avg_solve || null,
     lists: onLists,
     rules: matching,
     window: { from, to, networkFrom: week },

@@ -1,4 +1,6 @@
 import { keysOf, scopeOf } from "./account/scope.js";
+import { personGuard } from "./people/access.js";
+import { personalGuard } from "./people/personal.js";
 import { listProject } from "./policy/lists.js";
 
 const readMethods = new Set(["GET", "HEAD"]);
@@ -39,14 +41,8 @@ export const coversProject = async (scope, siteKey) =>
     scope.siteKeys.includes(k),
   );
 
-export const scopeGuard = async ({
-  scope,
-  request,
-  params,
-  set,
-  route,
-  body,
-}) => {
+export const scopeGuard = async (ctx) => {
+  const { scope, request, params, set, route, body } = ctx;
   if (!scope) return;
   const reads =
     readMethods.has(request.method) ||
@@ -54,6 +50,12 @@ export const scopeGuard = async ({
   if (scope.readonly && !reads) {
     set.status = 403;
     return { success: false, error: "Forbidden. This API key is read-only." };
+  }
+  if (scope.keyAccess) {
+    const refused =
+      (await personGuard(ctx, listProject)) ?? personalGuard(ctx, reads);
+    if (refused) return refused;
+    if (!scope.partial) return;
   }
   if (!scope.siteKeys) return;
   if (params?.siteKey) {

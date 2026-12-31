@@ -2,6 +2,17 @@ import { hasGeoSource, hasNetworkSource } from "../../lib/state.svelte.js";
 import { COLUMNS } from "../explore/fields.js";
 import { BASE_COLUMNS } from "./filter.js";
 
+export const SHORT_FIELDS = new Set([
+  "city",
+  "type",
+  "lang",
+  "platform",
+  "agent",
+  "verdict",
+  "asn",
+  "solve",
+]);
+
 const PEOPLE = ["user", "changes", "signals"];
 const GEO = ["location", "city", "isp", "asn"];
 

@@ -4,9 +4,11 @@ import { Button, Dialog } from "./cap/index.js";
 import { Toaster } from "./ui/index.js";
 
 let held = $state(null);
+let asked = $state(null);
 
 $effect(() => {
   if (ui.confirm) held = ui.confirm;
+  if (ui.ask) asked = ui.ask;
 });
 
 const answer = (c, value) => {
@@ -15,6 +17,12 @@ const answer = (c, value) => {
 </script>
 
 <Toaster position="bottom-end" />
+
+{#if asked}
+  {#await import("./AskDuration.svelte") then { default: AskDuration }}
+    {#key asked}<AskDuration ask={asked} />{/key}
+  {/await}
+{/if}
 
 {#if held}
   {@const c = held}

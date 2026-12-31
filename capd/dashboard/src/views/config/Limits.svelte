@@ -8,6 +8,7 @@ import {
   Row,
   Switch,
 } from "../../components/cap/index.js";
+import { me } from "../../lib/me.svelte.js";
 import { app, pageHref } from "../../lib/state.svelte.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { BROWSER_HEADERS } from "./form.js";
@@ -54,7 +55,7 @@ const customize = (on) => {
     help={form.accessCustom ? "" : `${serverSummary[0].toUpperCase()}${serverSummary.slice(1)}.`}
   >
     <div class="flex items-center justify-end gap-3">
-      {#if !form.accessCustom}
+      {#if !form.accessCustom && me.admin}
         <Button size="sm" variant="ghost" href={pageHref(`/settings/security`)}>
           Change defaults
           <Icon name="right" size={13} />

@@ -35,7 +35,7 @@ location / {
 
 ## 通过代理登录 {#proxy-sign-in}
 
-如果仪表盘放在 Authentik、Authelia、oauth2-proxy 或其他登录代理之后，Cap 可以直接让代理放行的人登录，不用再用 `ADMIN_KEY` 登录一次。在 **Instance settings > Proxy sign-in** 中生成一个密钥，然后让代理在已登录的请求上加上 `X-Cap-Proxy-Secret` 请求头并带上这个密钥。使用 Caddy 时，只需在 forward auth 后面的 `reverse_proxy` 块里加一行：
+如果仪表盘放在 Authentik、Authelia、oauth2-proxy 或其他登录代理之后，Cap 可以直接让代理放行的人登录，不用再用 `ADMIN_KEY` 登录一次。在 **Instance settings > Users and sign-in** 中生成一个密钥，然后让代理在已登录的请求上加上 `X-Cap-Proxy-Secret` 请求头并带上这个密钥。使用 Caddy 时，只需在 forward auth 后面的 `reverse_proxy` 块里加一行：
 
 ```txt
 reverse_proxy localhost:3000 {
@@ -45,7 +45,7 @@ reverse_proxy localhost:3000 {
 
 使用 nginx 时，在受保护的 location 里加上 `proxy_set_header X-Cap-Proxy-Secret $cap_proxy_secret;`。验证组件的路由 `/assets/*`、`/<siteKey>/challenge`、`/<siteKey>/redeem`、`/<siteKey>/siteverify` 和 `/health` 不经过登录代理，也不需要这个请求头。
 
-**Proxy or admin key** 会在请求头存在时自动登录，其他人仍可用管理员密钥登录。**Proxy only** 会关闭管理员密钥登录，并在每个仪表盘请求上检查请求头，因此在身份提供商里被移除的人会立即失去访问权限，即使他保留了会话令牌。两种模式下 API 密钥都照常可用。只有开启它的那个请求带有该请求头时，Cap 才会切换到 Proxy only，所以你不会在仪表盘里把自己锁在外面。
+同时开启 **Admin key** 和 **Sign-in proxy**时，Cap 会在请求头存在时自动登录，其他人仍可用管理员密钥登录。如果你关闭 **Admin key**，管理员密钥登录会停用，Cap 会在每个仪表盘请求上检查请求头，因此在身份提供商里被移除的人会立即失去访问权限，即使他保留了会话令牌。两种模式下 API 密钥都照常可用。只有开启它的那个请求带有该请求头时，Cap 才会切换到仅限代理登录，所以你不会在仪表盘里把自己锁在外面。
 
 Cap 只保存密钥的哈希值，丢失后请重新生成。如果配置出错的代理还是把你锁在了外面，可以用 `docker compose exec valkey valkey-cli DEL settings:proxy-auth` 删除这项设置。如果设置了 `REDIS_PREFIX`，请把它加在键名前面。
 

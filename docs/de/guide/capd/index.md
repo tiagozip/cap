@@ -63,7 +63,7 @@ Nutze die DuckDB-Compose-Datei und ergänze `CLICKHOUSE_URL` in `.env`:
 CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
 ```
 
-Cap legt die Datenbank und Tabellen beim ersten Start an. Der Nutzer braucht alle Rechte auf dieser Datenbank und `SELECT` auf `system.parts`. Ist ClickHouse beim Start nicht erreichbar, speichert Cap Ereignisse bis zum nächsten Neustart in DuckDB und zeigt den Fehler unter **Instance settings > Data and storage**.
+Cap legt die Datenbank und Tabellen beim ersten Start an. Der Nutzer braucht alle Rechte auf dieser Datenbank und `SELECT` auf `system.parts`. Ist ClickHouse beim Start nicht erreichbar, speichert Cap Ereignisse in DuckDB und zeigt den Fehler unter **Instance settings > Visitor data**. Cap versucht es höchstens im Minutenabstand weiter und verschiebt diese Ereignisse nach ClickHouse, sobald es antwortet.
 
 ### Nur Summen oder keine Analytics {#analytics-off}
 

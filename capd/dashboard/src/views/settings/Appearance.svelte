@@ -3,6 +3,7 @@ import { Row, Segmented } from "../../components/cap/index.js";
 import { setTheme, theme } from "../../lib/ui.svelte.js";
 import LoginBackground from "../../polish/login/LoginBackground.svelte";
 import ChartsStyle from "./ChartsStyle.svelte";
+import MapStyle from "./MapStyle.svelte";
 </script>
 
 <div class="flex flex-col divide-y divide-border">
@@ -19,5 +20,6 @@ import ChartsStyle from "./ChartsStyle.svelte";
     />
   </Row>
   <ChartsStyle />
+  <MapStyle />
   <LoginBackground />
 </div>

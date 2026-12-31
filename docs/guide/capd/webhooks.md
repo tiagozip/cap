@@ -1,5 +1,5 @@
 ---
-description: "Send capd events, summaries and server notices to your own endpoint with signed JSON, or to Discord, Slack, Telegram, ntfy and 17 other services."
+description: "Send capd events, summaries and server notices to your own endpoint with signed JSON, or to Discord, Slack, Telegram, ntfy, email and 17 other services."
 ---
 
 # Webhooks
@@ -9,13 +9,13 @@ Webhooks let capd tell you when something happens, such as a blocked request, a 
 | Kind | Posts about | Where you add it |
 | --- | --- | --- |
 | Project webhooks | Traffic on a project's keys | The project's settings, under **Webhooks** |
-| Server webhooks | Sign-ins, changes and updates | **Instance settings > Webhooks** |
+| Server webhooks | Sign-ins, changes and updates | **Instance settings > Webhooks and email** |
 
 A project and the server can each have up to 10 webhooks.
 
 ## Webhook setup {#add-a-webhook}
 
-1. Open the project's settings and go to **Webhooks**, or open **Instance settings > Webhooks** for a server webhook.
+1. Open the project's settings and go to **Webhooks**, or open **Instance settings > Webhooks and email** for a server webhook.
 2. Click **Add webhook**.
 3. Under **Send to**, pick **Webhook** for signed JSON to your own **Endpoint URL**, or pick a service and fill in the fields it asks for, like a bot token and chat id for Telegram.
 4. Under **Send when**, add one or more [project](#project-webhook-conditions) or [server](#server-webhook-conditions) conditions. The webhook sends when an event matches any of them.
@@ -39,7 +39,7 @@ A normal webhook shows its signing secret once, so copy it for [signature verifi
 | Solves with risk flags | A solve passes, but a detection signal fired |
 | Risk score over a value | Behavior scoring rates the solve at or above your score |
 | AI agents | A known AI agent or browser solves |
-| New named bots | A bot capd hasn't seen on that key in the past 90 days shows up, at most 10 messages an hour |
+| New signal clusters | A [signal cluster](./index.md#bots) capd hasn't seen on that key in the past 90 days shows up, at most 10 messages an hour |
 | Specific reasons | A block or failure has one of the reasons you pick |
 | Rule matches | Any rule matches, or only the rules you pick |
 | Failed logins | Your site [reported](./account-events.md#reports) a failed login |
@@ -79,8 +79,8 @@ Account conditions need [account checks](./accounts.md) on the key. Their messag
 
 | Condition | Sends when |
 | --- | --- |
-| Dashboard sign-ins | Someone signs in with the admin key or the sign-in proxy |
-| Failed sign-in attempts | Someone tries a wrong admin key |
+| Dashboard sign-ins | Someone signs in to the dashboard |
+| Failed sign-in attempts | Someone tries a wrong admin key or password |
 | API keys, MCP apps and share links | One is created, revoked or reset |
 | Site key, rule and list changes | Keys, rules, lists or blocks change |
 | List entries | A list changes |
@@ -90,11 +90,11 @@ Account conditions need [account checks](./accounts.md) on the key. Their messag
 | New capd versions | A newer release is out |
 | Security advisories | A published advisory affects the capd you run |
 
-The last two conditions need update checks on. **Add webhook** in the **Updates** dialog under **Instance settings > About** opens a server webhook with both ticked.
+The last two conditions need update checks on. **Add webhook** in the **Updates** dialog under **Instance settings > Updates and backup** opens a server webhook with both ticked.
 
 ## Summaries
 
-By default a project webhook sends each matching event on its own. With **How often** set to 1, 5, 15 or 60 minutes, capd sends one `cap.digest` per window, with `from`, `to`, `count` and up to 50 of the events. Chat services show the count with the top reasons and countries. **Send the summary** can skip windows with fewer events than a number from 5 to 500.
+By default a project webhook sends each matching event on its own. With **How often** set to a time from 1 minute to 7 days, capd sends one `cap.digest` per window, with `from`, `to`, `count` and up to 50 of the events. Chat services show the count with the top reasons and countries. **Send the summary** can skip windows with fewer events than a number from 5 to 500.
 
 Server webhooks, and every webhook on [Cloudflare Workers](./workers.md), send each message on its own.
 
@@ -159,7 +159,7 @@ The body's `type` tells you what it carries:
 | --- | --- |
 | `cap.event` | One event that matched a condition, in `event` |
 | `cap.digest` | A [summary](#summaries) of a time window |
-| `cap.bot_new` | **New named bots**, with `site_key`, `bot`, `checked_days` and the `event` that showed it |
+| `cap.bot_new` | **New signal clusters**, with `site_key`, `bot`, `checked_days` and the `event` that showed it |
 | `cap.account_attack` | **Login attacks** |
 | `cap.account_sms_fraud` | **SMS toll fraud** |
 | `cap.account_send_held` | **Email or SMS bombing** |
@@ -197,7 +197,9 @@ A `cap.instance` body has `at`, `trigger`, a readable `summary` and an `actor` w
 
 ## Services
 
-The **Send to** menu has a normal signed webhook and these services: Discord, Slack, Microsoft Teams, Google Chat, Telegram, ntfy, Pushover, Gotify, Matrix, Mattermost, Rocket.Chat, Zulip, Lark, Pushbullet, Bark, Join, IFTTT, Opsgenie, PagerDuty, Twilio and Notifiarr. Email, MQTT and XMPP aren't supported.
+The **Send to** menu has a normal signed webhook and these services: Discord, Slack, Microsoft Teams, Google Chat, Telegram, ntfy, Pushover, Gotify, Matrix, Mattermost, Rocket.Chat, Zulip, Lark, Pushbullet, Bark, Join, IFTTT, Opsgenie, PagerDuty, Twilio, Notifiarr and email. MQTT and XMPP aren't supported.
+
+**Email** shows up once you [set up email](./users.md#email). Enter one address, or several with commas between them.
 
 Tokens and keys are hidden once saved, apart from their last 4 characters. If you change the webhook's scheme, host or port, you have to enter them again.
 
@@ -231,7 +233,7 @@ Click a webhook's last delivery, or **Show deliveries** in its menu, to see the 
 
 ## Private addresses
 
-By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Network**.
+By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Webhooks and email**.
 
 Webhook secrets, service tokens and header values are encrypted with `ADMIN_KEY`. To keep them when you change it, follow the steps to [change the admin key](./index.md#change-the-admin-key).
 

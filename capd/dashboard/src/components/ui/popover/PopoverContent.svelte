@@ -12,6 +12,7 @@ let {
   sideOffset = 8,
   collisionPadding = 12,
   arrow = true,
+  ref = $bindable(null),
   children,
   ...rest
 } = $props();
@@ -19,6 +20,7 @@ let {
 
 <Popover.Portal>
   <Popover.Content
+    bind:ref
     {align}
     {alignOffset}
     {side}

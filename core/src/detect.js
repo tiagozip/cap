@@ -64,6 +64,9 @@ const SIGNAL_INTEGRITY = [
   "eventIsTrusted",
 ];
 
+const CANVAS_READS = new Set(["toDataURL", "getImageData"]);
+const TEXT_SIZES = new Set(["offsetWidth", "offsetHeight"]);
+
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const isPlainObject = (x) =>
   !!x &&
@@ -336,11 +339,15 @@ export function detectAutomation(S, opts = {}) {
   );
 
   const st = isPlainObject(S.stealth) ? S.stealth : {};
-  const stealthHits = ["iframe", "runtime"].filter((k) => st[k] === true);
   add(
-    "stealth_patches",
-    stealthHits.length === 0,
-    stealthHits.length ? `patched: ${stealthHits.join(", ")}` : "ok",
+    "iframe_patched",
+    st.iframe !== true,
+    st.iframe === true ? "a detached iframe already has a window" : "ok",
+  );
+  add(
+    "chrome_runtime_forged",
+    st.runtime !== true,
+    st.runtime === true ? "chrome.runtime.sendMessage is a script's" : "ok",
   );
 
   const juggler = gecko && S.juggler === true;
@@ -376,9 +383,29 @@ export function detectAutomation(S, opts = {}) {
   const mn = isPlainObject(S.mainNav) ? S.mainNav : null;
   const wn = isPlainObject(S.workerNav) ? S.workerNav : null;
   const ulaa = isUlaa(S);
+  const t = isPlainObject(S.tamper) ? S.tamper : {};
+  const lies = Array.isArray(S.lies)
+    ? S.lies.filter((k) => typeof k === "string")
+    : [];
+  const tampered = [
+    ...new Set([...Object.keys(t).filter((k) => t[k] === false), ...lies]),
+  ].filter(
+    (k) => !TEXT_SIZES.has(k) && (k !== "fnToString" || S.geoSpoof !== true),
+  );
+  const wrappedCores =
+    (mn?.hc === 4 || mn?.hc === 8) &&
+    t.hardwareConcurrency !== false &&
+    lies.includes("hardwareConcurrency") &&
+    tampered.every((k) => k === "hardwareConcurrency" || CANVAS_READS.has(k));
+  const scrambledGl =
+    typeof mn?.gl === "number" &&
+    typeof wn?.gl === "string" &&
+    !SOFT_GL.test(wn.gl);
   const mismatched = [];
+  let maskedCores = wrappedCores;
   if (mn && wn) {
-    const fields = ["ua", "platform", "tz", "brands"];
+    const fields = ["ua", "platform", "brands"];
+    if (S.geoSpoof !== true) fields.push("tz");
     if (mn.brave !== true) fields.push("languages");
     if (mn.brave !== true && !ulaa) fields.push("hc", "gl");
     const iosDesktop =
@@ -434,9 +461,15 @@ export function detectAutomation(S, opts = {}) {
       if (f === "ua" && (geckoDesktopMode || operaBlankWorkerUa)) continue;
       if (
         f === "hc" &&
-        (noisedCores || vivoCores || (mn.ddg === true && (a === 4 || a === 8)))
-      )
+        (noisedCores ||
+          vivoCores ||
+          wrappedCores ||
+          (mn.ddg === true && (a === 4 || a === 8)))
+      ) {
+        maskedCores ||= a !== b && !vivoCores;
         continue;
+      }
+      if (f === "gl" && scrambledGl) continue;
       if (f === "brands" && mn.ddg === true && withoutDdg(a) === withoutDdg(b))
         continue;
       if (a !== b) mismatched.push(f);
@@ -451,17 +484,64 @@ export function detectAutomation(S, opts = {}) {
         : "consistent"
       : "not measured",
   );
+  add(
+    "cores_masked",
+    !maskedCores,
+    maskedCores
+      ? wn && mn.hc !== wn.hc
+        ? `the page says ${mn.hc} cores, its worker says ${wn.hc}`
+        : `navigator.hardwareConcurrency was replaced and says ${mn.hc}`
+      : "consistent",
+    false,
+  );
+  const fakedZone =
+    S.geoSpoof !== true && !!mn?.tz && !!wn?.tz && mn.tz !== wn.tz;
+  add(
+    "timezone_faked",
+    !fakedZone,
+    fakedZone
+      ? `the page says ${mn.tz}, its worker says ${wn.tz}`
+      : "consistent",
+    false,
+  );
+  const blankGl = typeof mn?.gl === "string" && mn.gl.trim() === "";
+  const maskedGpu =
+    mn?.gl === "Brave" || mn?.gl === "Mozilla" || blankGl || scrambledGl;
+  add(
+    "gpu_masked",
+    !maskedGpu,
+    maskedGpu
+      ? blankGl
+        ? "the graphics card's name is blank"
+        : `the graphics card is called "${mn.gl}"`
+      : "named",
+    false,
+  );
+  const fakedUa = mismatched.includes("ua") || tampered.includes("userAgent");
+  add(
+    "user_agent_faked",
+    !fakedUa,
+    fakedUa
+      ? mismatched.includes("ua")
+        ? "the page and its worker name different browsers"
+        : "navigator.userAgent was replaced"
+      : "consistent",
+    false,
+  );
 
-  const t = isPlainObject(S.tamper) ? S.tamper : {};
-  const lies = Array.isArray(S.lies)
-    ? S.lies.filter((k) => typeof k === "string")
-    : [];
-  const tampered = [
-    ...new Set([...Object.keys(t).filter((k) => t[k] === false), ...lies]),
-  ];
+  const patchedReads = tampered.filter((k) => CANVAS_READS.has(k));
+  const maskedOnly = tampered.every(
+    (k) => CANVAS_READS.has(k) || (wrappedCores && k === "hardwareConcurrency"),
+  );
+  add(
+    "canvas_patched",
+    !maskedOnly || patchedReads.length === 0,
+    patchedReads.length ? `replaced: ${patchedReads.join(", ")}` : "native",
+    false,
+  );
   add(
     "native_tamper",
-    tampered.length === 0,
+    maskedOnly,
     tampered.length
       ? `JS-overridden: ${tampered
           .slice(0, MAX_TAMPER_KEYS)
@@ -513,12 +593,25 @@ export function detectAutomation(S, opts = {}) {
     tzo !== null && tzo !== 0 && tzo % 15 === 0 && Math.abs(tzo) <= 1680;
   add(
     "timezone_override",
-    !tzShift,
+    !tzShift || S.geoSpoof === true,
     tzo === null
       ? "not measured"
       : tzShift
         ? `Intl is ${-tzo} minutes off the system clock`
         : "consistent",
+    false,
+  );
+  const replacedLocation = S.geoSpoof !== true && S.host?.loc === true;
+  add(
+    "location_faked",
+    !replacedLocation,
+    replacedLocation ? "navigator.geolocation was replaced" : "native",
+    false,
+  );
+  add(
+    "geo_spoofed",
+    S.geoSpoof !== true,
+    S.geoSpoof === true ? "GeoSpoof extension" : "absent",
     false,
   );
 
@@ -677,6 +770,52 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
+  const altered = !noisy && cv?.[2] === 0;
+  add(
+    "canvas_altered",
+    !altered,
+    altered ? "known pixels read back changed" : "exact",
+    false,
+  );
+
+  const audio = Array.isArray(S.au) ? S.au : null;
+  const alteredAudio = audio?.[0] === 1 || audio?.[1] === 1;
+  add(
+    "audio_altered",
+    !alteredAudio,
+    audio
+      ? alteredAudio
+        ? audio[0] === 1
+          ? "known samples read back changed"
+          : "rendered samples came out changed"
+        : "exact"
+      : "not measured",
+    false,
+  );
+  const textSizes = lies.filter((k) => TEXT_SIZES.has(k));
+  add(
+    "font_sizes_patched",
+    textSizes.length === 0,
+    textSizes.length ? `replaced: ${textSizes.join(", ")}` : "native",
+    false,
+  );
+  add(
+    "clock_rounded",
+    S.ck !== 1,
+    S.ck === 1
+      ? "every reading is a multiple of 16.667 ms"
+      : S.ck === 0
+        ? "precise"
+        : "not measured",
+    false,
+  );
+  add(
+    "lockdown_mode",
+    S.ld !== true,
+    S.ld === true ? "WebGL, Web Audio and FileReader are off" : "off",
+    false,
+  );
+
   const misdrawn = !noisy && (drawn === "wrong" || drawn === "missing");
   add(
     "drawing_mismatch",
@@ -750,9 +889,14 @@ export function detectAutomation(S, opts = {}) {
     : [];
   const forged = sd.filter((k) => k === "isTrusted" || k === "objectToInspect");
   add(
-    "devtools_globals",
-    forged.length === 0,
-    forged.length ? `found: ${forged.join(", ")}` : "ok",
+    "devtools_variable",
+    !forged.includes("objectToInspect"),
+    forged.includes("objectToInspect") ? "objectToInspect exists" : "absent",
+  );
+  add(
+    "event_trust_forged",
+    !forged.includes("isTrusted"),
+    forged.includes("isTrusted") ? "a scripted event is trusted" : "ok",
   );
   const patchedDesc = sd
     .filter(
@@ -933,7 +1077,11 @@ export function detectAutomation(S, opts = {}) {
   );
 
   const screenLie =
-    !mobile && S.sm === 0 && mn?.brave !== true && mn?.ddg !== true;
+    !mobile &&
+    S.sm === 0 &&
+    mn?.brave !== true &&
+    mn?.ddg !== true &&
+    !(gecko && (S.ck === 1 || mn?.gl === "Mozilla"));
   add(
     "screen_override",
     !screenLie,
@@ -1066,77 +1214,114 @@ export function detectAutomation(S, opts = {}) {
   const automation = Array.isArray(sgv("automationMarkers"))
     ? sgv("automationMarkers").filter((k) => typeof k === "string")
     : [];
-  const bot = [
-    sgv("nodeProcess") === true && "node_process",
-    sgv("frameWebdriver") === true && "frame_webdriver",
-    Array.isArray(rnd) &&
-      rnd.length > 1 &&
-      new Set(rnd).size === 1 &&
-      "math_random",
-    ...automation
-      .filter((k) => SIGNAL_AUTOMATION.has(k))
-      .map((k) => `automation:${k}`),
-  ].filter(Boolean);
+  const frameworks = automation.filter((k) => SIGNAL_AUTOMATION.has(k));
+  const embedded = automation.filter((k) => !SIGNAL_AUTOMATION.has(k));
+  const fixedRandom =
+    Array.isArray(rnd) && rnd.length > 1 && new Set(rnd).size === 1;
+  add(
+    "node_process",
+    sgv("nodeProcess") !== true,
+    sgv("nodeProcess") === true ? "a Node process object exists" : "absent",
+  );
+  add(
+    "frame_webdriver",
+    sgv("frameWebdriver") !== true,
+    sgv("frameWebdriver") === true ? "true in a fresh frame" : "ok",
+  );
+  add(
+    "math_random_fixed",
+    !fixedRandom,
+    fixedRandom ? `${rnd.length} calls returned the same number` : "ok",
+  );
+  add(
+    "framework_globals",
+    frameworks.length === 0,
+    frameworks.length
+      ? `found: ${frameworks.slice(0, MAX_TAMPER_KEYS).join(", ")}`
+      : "absent",
+  );
   const absent = SIGNAL_REQUIRED.filter((name) => {
     const e = entry(name);
     if (!e || "e" in e) return true;
     return SIGNAL_ALWAYS_OK.has(name) ? e.s !== 0 : e.s !== 0 && e.s !== -1;
   });
   add(
-    "signals_bot",
-    !!sg && bot.length === 0 && absent.length === 0,
+    "signals_missing",
+    !!sg && absent.length === 0,
     sg
-      ? [...bot, absent.length > 0 && `missing: ${absent.join(", ")}`]
-          .filter(Boolean)
-          .join(", ") || "ok"
+      ? absent.length
+        ? `missing: ${absent.join(", ")}`
+        : "ok"
       : "no signal result",
   );
 
   const globals = Array.isArray(sgv("attackGlobals"))
     ? sgv("attackGlobals").filter((k) => SIGNAL_BAD_GLOBALS.has(k))
     : [];
-  const hints = [
-    sgv("strippedBrowser") === true && "stripped_browser",
-    ...automation
-      .filter((k) => !SIGNAL_AUTOMATION.has(k))
-      .map((k) => `automation:${k}`),
-    ...globals.map((k) => `global:${k}`),
-  ].filter(Boolean);
   add(
-    "signals_bot_hints",
-    hints.length === 0,
-    sg
-      ? hints.length
-        ? hints.slice(0, MAX_TAMPER_KEYS).join(", ")
-        : "ok"
-      : "not measured",
+    "embedded_browser",
+    embedded.length === 0,
+    embedded.length
+      ? `found: ${embedded.slice(0, MAX_TAMPER_KEYS).join(", ")}`
+      : "absent",
+    false,
+  );
+  add(
+    "stripped_browser",
+    sgv("strippedBrowser") !== true,
+    sgv("strippedBrowser") === true
+      ? "three or more common APIs are missing"
+      : "ok",
+    false,
+  );
+  add(
+    "attack_tool_globals",
+    globals.length === 0,
+    globals.length
+      ? `found: ${globals.slice(0, MAX_TAMPER_KEYS).join(", ")}`
+      : "absent",
     false,
   );
 
-  const tamper = [
+  const patchedNavigator = [
     sgv("languagesWritable") === true && "languages_writable",
     sgv("getterToStringTrap") === true && "getter_to_string",
-    typeof sgv("userAgent") === "string" &&
-      ua &&
-      sgv("userAgent") !== ua &&
-      "user_agent",
     Array.isArray(sgv("navigatorMethodNames")) &&
       sgv("navigatorMethodNames").length > 0 &&
       "method_names",
-    sgv("pluginPrototypes") === false && "plugin_prototypes",
-    sgv("mimeTypePrototypes") === false && "mime_type_prototypes",
-    ...SIGNAL_INTEGRITY.filter((name) => entry(name) && "e" in entry(name)).map(
-      (name) => `${name}_threw`,
-    ),
   ].filter(Boolean);
   add(
-    "signals_tamper",
-    tamper.length === 0,
-    sg
-      ? tamper.length
-        ? tamper.slice(0, MAX_TAMPER_KEYS).join(", ")
-        : "ok"
-      : "not measured",
+    "navigator_patched",
+    patchedNavigator.length === 0,
+    patchedNavigator.join(", ") || "ok",
+    false,
+  );
+  const changedUa =
+    typeof sgv("userAgent") === "string" && !!ua && sgv("userAgent") !== ua;
+  add(
+    "user_agent_changed",
+    !changedUa,
+    changedUa ? "two reads gave different user agents" : "ok",
+    false,
+  );
+  const forgedPrototypes = ["pluginPrototypes", "mimeTypePrototypes"].filter(
+    (name) => sgv(name) === false,
+  );
+  add(
+    "plugin_prototypes_forged",
+    forgedPrototypes.length === 0,
+    forgedPrototypes.length ? `forged: ${forgedPrototypes.join(", ")}` : "ok",
+    false,
+  );
+  const threw = SIGNAL_INTEGRITY.filter(
+    (name) => entry(name) && "e" in entry(name),
+  );
+  add(
+    "signal_check_threw",
+    threw.length === 0,
+    threw.length
+      ? `threw: ${threw.slice(0, MAX_TAMPER_KEYS).join(", ")}`
+      : "ok",
     false,
   );
   const plugBad = Array.isArray(sgv("pluginIntegrity"))

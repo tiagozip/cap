@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { RedisClient } from "bun";
 import { Elysia } from "elysia";
@@ -77,7 +78,7 @@ if (!redisAvailable) {
   )}`;
   const siteKey = (
     await call("POST", "/server/keys", {
-      body: { name: "Preview" },
+      body: { level: "balanced", name: "Preview" },
       auth: admin,
     })
   ).json.siteKey;
@@ -157,7 +158,7 @@ if (!redisAvailable) {
     test("returns the previous window bucketed like the current one", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Compare" },
+          body: { level: "balanced", name: "Compare" },
           auth: admin,
         })
       ).json.siteKey;
@@ -207,7 +208,7 @@ if (!redisAvailable) {
     test("geo stats follow the chosen chart duration", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Share geo" },
+          body: { level: "balanced", name: "Share geo" },
           auth: admin,
         })
       ).json.siteKey;
@@ -260,7 +261,7 @@ if (!redisAvailable) {
     test("counts signals and agents with series and the previous period", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Checks" },
+          body: { level: "balanced", name: "Checks" },
           auth: admin,
         })
       ).json.siteKey;
@@ -369,7 +370,7 @@ if (!redisAvailable) {
     test("surfaces values that moved against overall traffic", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Movers" },
+          body: { level: "balanced", name: "Movers" },
           auth: admin,
         })
       ).json.siteKey;
@@ -483,10 +484,57 @@ if (!redisAvailable) {
       expect(rows[0].flags).toEqual(["webdriver"]);
     });
 
+    test("writes the same events as SQLite and DuckDB files", async () => {
+      const file = async (format) => {
+        const res = await app.handle(
+          new Request(
+            `http://localhost/server/keys/${siteKey}/events/export?range=24h&f=country:RU&format=${format}`,
+            {
+              headers: {
+                Authorization: admin,
+                "x-forwarded-for": "198.51.100.7",
+              },
+            },
+          ),
+        );
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toContain(`.${format}"`);
+        const path = `${process.env.DATA_DIR}/download.${format}`;
+        await Bun.write(path, res);
+        return path;
+      };
+      const { Database } = await import("bun:sqlite");
+      const { DuckDBInstance } = await import("@duckdb/node-api");
+      const sqlite = new Database(await file("sqlite"), { readonly: true });
+      const rows = sqlite.query("SELECT * FROM events").all();
+      sqlite.close();
+      expect(rows).toHaveLength(5);
+      const flagged = rows.find((r) => r.type === "redeem");
+      expect(JSON.parse(flagged.flags)).toEqual(["webdriver"]);
+      expect(Date.parse(flagged.time)).toBe(flagged.ts);
+
+      const instance = await DuckDBInstance.create(await file("duckdb"));
+      const conn = await instance.connect();
+      const read = await conn.runAndReadAll(
+        "SELECT count(*)::INT AS n, count(*) FILTER (list_contains(flags, 'webdriver'))::INT AS flagged, bool_and(epoch_ms(time) = ts) AS timed FROM events",
+      );
+      expect(read.getRowObjectsJS()[0]).toEqual({
+        n: 5,
+        flagged: rows.filter((r) => r.flags.includes("webdriver")).length,
+        timed: true,
+      });
+      conn.closeSync();
+      instance.closeSync();
+      const left = readdirSync(tmpdir()).filter((n) =>
+        n.startsWith("cap-export-"),
+      );
+      expect(left).toEqual([]);
+    });
+
     test("neutralises spreadsheet formulas and pages past 1000 rows", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Export" },
+          body: { level: "balanced", name: "Export" },
           auth: admin,
         })
       ).json.siteKey;
@@ -522,7 +570,7 @@ if (!redisAvailable) {
     test("keeps every event in order across bursts and long gaps", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Export gaps" },
+          body: { level: "balanced", name: "Export gaps" },
           auth: admin,
         })
       ).json.siteKey;
@@ -622,7 +670,7 @@ if (!redisAvailable) {
     test("shows ip, network and visitor history, lists and matching rules", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Context" },
+          body: { level: "balanced", name: "Context" },
           auth: admin,
         })
       ).json.siteKey;
@@ -708,6 +756,20 @@ if (!redisAvailable) {
           value: "RU",
         });
         expect(rules.map((r) => r.id)).toEqual(["block-ru"]);
+        const { day, chart, events, more } = res.json.activity;
+        const { step, buckets } = chart;
+        const sum = (kind) => buckets.reduce((n, b) => n + b[kind], 0);
+        expect(events).toHaveLength(2);
+        expect(events[0].ts).toBeGreaterThan(events[1].ts);
+        expect(events.every((x) => x.ip === events[0].ip)).toBe(true);
+        expect(more).toBe(false);
+        expect(buckets).toHaveLength(day > 1 ? 24 : 30);
+        expect(step).toBe(day > 1 ? 3_600_000 : 86_400_000);
+        expect(buckets.at(-1).b).toBeLessThanOrEqual(now);
+        expect(sum("blocked")).toBe(1);
+        expect(
+          sum("blocked") + sum("failed") + sum("flagged") + sum("allowed"),
+        ).toBeLessThanOrEqual(ip.total);
         const { json: made } = await call("POST", "/server/settings/apikeys", {
           body: { name: "ctx-scoped", siteKeys: [key], readonly: true },
           auth: admin,
@@ -755,7 +817,7 @@ if (!redisAvailable) {
       );
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Backtest" },
+          body: { level: "balanced", name: "Backtest" },
           auth: admin,
         })
       ).json.siteKey;
@@ -822,7 +884,7 @@ if (!redisAvailable) {
       const { MAX_RULES } = await import("../src/policy/rules.js");
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Backtest limit" },
+          body: { level: "balanced", name: "Backtest limit" },
           auth: admin,
         })
       ).json.siteKey;
@@ -1022,7 +1084,7 @@ if (!redisAvailable) {
     test("busy windows are sampled and scaled back up", async () => {
       const busy = (
         await call("POST", "/server/keys", {
-          body: { name: "Busy" },
+          body: { level: "balanced", name: "Busy" },
           auth: admin,
         })
       ).json.siteKey;
@@ -1065,7 +1127,7 @@ if (!redisAvailable) {
     test("preview says how many matching solves the site verified", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Verified" },
+          body: { level: "balanced", name: "Verified" },
           auth: admin,
         })
       ).json.siteKey;
@@ -1122,7 +1184,7 @@ if (!redisAvailable) {
     test("rule stats count blocked visitors who were verified later", async () => {
       const key = (
         await call("POST", "/server/keys", {
-          body: { name: "Returned" },
+          body: { level: "balanced", name: "Returned" },
           auth: admin,
         })
       ).json.siteKey;

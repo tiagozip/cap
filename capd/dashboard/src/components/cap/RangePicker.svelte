@@ -1,4 +1,5 @@
 <script>
+import { spanOf } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
 import Icon from "../Icon.svelte";
@@ -12,12 +13,19 @@ let {
   variant = "ghost",
   ranges,
   onchange,
-  custom = null,
-  oncustom,
+  custom: given = null,
+  oncustom: ongiven,
+  dates = false,
   onpeek,
   since = null,
   class: className = "",
 } = $props();
+
+const picked = $derived(dates ? spanOf(value) : value);
+const custom = $derived(picked === value ? given : picked);
+const oncustom = $derived(
+  dates ? ({ from, to }) => onchange(`${from}-${to}`) : ongiven,
+);
 
 const current = $derived(ranges.find((r) => r.id === value) ?? ranges[0]);
 const label = $derived.by(() => {
@@ -87,7 +95,7 @@ const move = (e) => {
       <Button {...props} {variant} onpointerenter={preload} onfocus={preload} class="pe-3 focus-visible:z-10 {className}" aria-label="Time range: {label}">
         <span class="tabular-nums {!custom && current.short ? 'max-sm:hidden @max-2xl/header:hidden' : ''}">{label}</span>
         {#if !custom && current.short}<span class="hidden tabular-nums max-sm:inline @max-2xl/header:inline">{current.short}</span>{/if}
-        <Icon name="selector" size={13} class="-me-1 text-muted-foreground" />
+        <Icon name="down" size={13} class="-me-1 text-muted-foreground" />
       </Button>
     {/snippet}
   </PopoverTrigger>

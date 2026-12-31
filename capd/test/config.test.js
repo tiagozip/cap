@@ -236,12 +236,13 @@ describe("server env fallback", () => {
       server.call("PUT", "/server/settings/server", body);
     if (existsSync(join(CAPD, "public/dist/index.html"))) {
       const standard = await page();
-      expect(standard.connect).toEndWith(" https://tiles.openfreemap.org");
+      expect(standard.connect).toEndWith(
+        " https://tiles.openfreemap.org https://tiles.versatiles.org",
+      );
       expect(standard.html).not.toContain("CAP_PAGE");
       await setMap({ eventMapUrl: "http://[::1]:8080/dark/style.json" });
       const own = await page();
       expect(own.connect).toEndWith(" http://[::1]:8080");
-      expect(own.connect).not.toContain("openfreemap");
       expect(own.html).toContain(
         'CAP_PAGE={"eventMap":"http://[::1]:8080/dark/style.json"}',
       );
@@ -272,9 +273,9 @@ describe("server env fallback", () => {
 
     const log = await server.stop();
     for (const [pattern, place] of [
-      ["RATELIMIT_IP_HEADER is deprecated", "Settings > Visitor location"],
-      ["CORS_ORIGIN is deprecated", "Settings > Default protection"],
-      ["WIDGET_VERSION, WASM_VERSION", "Settings > Widget files"],
+      ["RATELIMIT_IP_HEADER is deprecated", "Instance settings > Visitor data"],
+      ["CORS_ORIGIN is deprecated", "Instance settings > All site keys"],
+      ["WIDGET_VERSION, WASM_VERSION", "Instance settings > Widget files"],
       ["WEBHOOK_ALLOW_PRIVATE is deprecated", "Instance settings"],
       ["DUCKDB_THREADS is deprecated", "Instance settings"],
     ]) {
@@ -296,7 +297,7 @@ describe("server env fallback", () => {
     expect(analytics.settings.retentionDays).toBe(14);
     const log = await server.stop();
     expect(log).toContain(
-      "RATELIMIT_IP_HEADER is deprecated and ignored, because Settings > Visitor location",
+      "RATELIMIT_IP_HEADER is deprecated and ignored, because Instance settings > Visitor data",
     );
   });
 

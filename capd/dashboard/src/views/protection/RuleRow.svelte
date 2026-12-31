@@ -1,5 +1,4 @@
 <script>
-import AgentIcon from "../../components/cap/AgentIcon.svelte";
 import { Icon, Tag } from "../../components/cap/index.js";
 import { compact } from "../../lib/format.js";
 import { whenNear } from "../../lib/near.js";
@@ -12,6 +11,7 @@ import { eventsHref } from "./details/details.svelte.js";
 import { tapHint, weekHint } from "./hint.svelte.js";
 import RowMenu from "./RowMenu.svelte";
 import TimeLeft from "./TimeLeft.svelte";
+import ToolBadge from "./ToolBadge.svelte";
 
 let { row, settings, hidden = false, eager = false, move } = $props();
 let reached = $state(false);
@@ -25,18 +25,18 @@ const about = $derived(
 const week = $derived(weekHint(row.title, about, row.week));
 </script>
 
-<li id="row-{row.id}" transition:move {hidden} class="[contain-intrinsic-size:auto_51px] {eager ? '' : '[content-visibility:auto]'}" {@attach !reached && whenNear(() => (reached = true))}>
+<li id="row-{row.id}" transition:move {hidden} class="relative -mx-2 px-2 [contain-intrinsic-size:auto_51px] {eager ? '' : '[content-visibility:auto]'}" {@attach !reached && whenNear(() => (reached = true))}>
 {#if drawn}
 <div class="flex min-h-12 items-center gap-x-3 gap-y-2 py-2 max-[52rem]:flex-wrap max-[52rem]:gap-x-2">
   <div class="flex min-w-0 flex-1 {row.note || row.pieces || row.misfire ? 'items-start' : 'items-center'} gap-2.5 text-sm max-[52rem]:basis-full">
-    {#if row.agent}
-      <span class="flex shrink-0"><AgentIcon id={row.agent} size={16} /></span>
-    {:else if row.bot}
+    {#if row.bot}
       <span class="flex shrink-0"><Creature id={row.bot} size={20} /></span>
     {/if}
     <div class="flex min-w-0 flex-col gap-0.5" title={row.hover || undefined}>
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {#if row.settings}
+        {#if row.agent}
+          <ToolBadge name={row.title} agent={row.agent} strong />
+        {:else if row.settings}
           <button type="button" class="flex cursor-pointer items-center gap-1.5 rounded-sm text-start font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={expanded} aria-controls={panel} onclick={() => (expanded = !expanded)}>{row.title}<Icon name="down" size={14} class="text-muted-foreground chevron {expanded ? 'rotate-180' : ''}" /></button>
         {:else if row.href}
           <a href={pageHref(row.href)} class="rounded-sm font-medium text-pretty outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline">{row.title}</a>
@@ -50,9 +50,10 @@ const week = $derived(weekHint(row.title, about, row.week));
         {#if row.changed}<span class="size-1.5 shrink-0 rounded-full bg-brand"><span class="sr-only">Unsaved change</span></span>{/if}
       </span>
       {#if row.pieces}
-        <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px]/5 text-muted-foreground">
+        <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 {row.pieces[0]?.tool ? 'gap-y-1.5 pt-1' : 'gap-y-0.5'} text-[13px]/5 text-muted-foreground">
           {#each row.pieces as piece, i (i)}
-            {#if piece.text}
+            {#if piece.tool}<ToolBadge name={piece.tool} />
+            {:else if piece.text}
               <svelte:element this={piece.id ? "a" : "span"} href={piece.id ? pageHref(`/keys/${app.key.siteKey}/lists/${encodeURIComponent(piece.id)}`) : undefined} title={piece.id ? undefined : piece.text} {@attach piece.id && entityHover("list", piece.id)} class="flex h-[18px] max-w-full min-w-0 items-center gap-1 rounded-[5px] bg-muted px-1 {piece.value ? 'text-foreground' : ''} {piece.id ? 'outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-accent' : ''}">{#if piece.icon}<Icon name={piece.icon} size={12} class="shrink-0 text-muted-foreground" />{/if}<span class="truncate">{piece.text}</span></svelte:element>
             {:else}<span>{piece}</span>{/if}
           {/each}

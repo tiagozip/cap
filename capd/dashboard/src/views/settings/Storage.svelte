@@ -43,6 +43,7 @@ let loadError = $state("");
 let form = $state(structuredClone(samples.storage.form));
 let stored = $state(structuredClone(samples.storage.form));
 let ready = $state(false);
+let customIp = $state(false);
 let customRetention = $state(false);
 let duck = $state({ duckdbMemoryLimit: "256MB", duckdbThreads: 2 });
 let duckStored = $state({ duckdbMemoryLimit: "256MB", duckdbThreads: 2 });
@@ -88,9 +89,15 @@ const show = (r, server, sent = JSON.stringify([form, duck])) => {
     };
     if (fresh) duck = { ...duckStored };
   }
-  if (fresh) customRetention = !RETENTION.includes(s.retentionDays);
+  if (fresh) {
+    customRetention = !RETENTION.includes(s.retentionDays);
+    customIp = ownIp(s);
+  }
   ready = true;
 };
+
+const ownIp = ({ ipMode, anonymizeDays }) =>
+  ipMode === "full" && !!anonymizeDays && !ANONYMIZE.includes(anonymizeDays);
 
 if (recall("/settings/analytics"))
   show(recall("/settings/analytics"), recall("/settings/server"));
@@ -108,7 +115,7 @@ $effect(() => {
 
 const dirty = $derived(
   Number(form.retentionDays) !== stored.retentionDays ||
-    form.anonymizeDays !== stored.anonymizeDays ||
+    Number(form.anonymizeDays) !== stored.anonymizeDays ||
     form.ipMode !== stored.ipMode ||
     form.logChallenges !== stored.logChallenges ||
     duck.duckdbMemoryLimit.trim() !== duckStored.duckdbMemoryLimit ||
@@ -130,17 +137,17 @@ const ipName = (choice) =>
     none: "Don't keep",
   })[choice] ?? `Shorten after ${days(Number(choice))}`;
 const ipOptions = $derived(
-  [
-    "full",
-    ...[...new Set([...ANONYMIZE, stored.anonymizeDays])]
-      .filter(Boolean)
-      .sort((a, b) => b - a)
-      .map(String),
-    "truncate",
-    "none",
-  ].map((choice) => [choice, ipName(choice)]),
+  ["full", ...ANONYMIZE.map(String).reverse(), "truncate", "none"]
+    .map((choice) => [choice, ipName(choice)])
+    .toSpliced(ANONYMIZE.length + 1, 0, ["custom", "Shorten after..."]),
 );
 const pickIp = (choice) => {
+  customIp = choice === "custom";
+  if (customIp) {
+    form.ipMode = "full";
+    form.anonymizeDays ||= 60;
+    return;
+  }
   const full = !["truncate", "none"].includes(choice);
   form.ipMode = full ? "full" : choice;
   form.anonymizeDays = full ? Number(choice) || 0 : stored.anonymizeDays;
@@ -188,9 +195,9 @@ const changes = $derived(
   ].filter(Boolean),
 );
 
-const draft = () => [form, duck, customRetention];
+const draft = () => [form, duck, customRetention, customIp];
 const restore = (kept) => {
-  [form, duck, customRetention] = kept;
+  [form, duck, customRetention, customIp] = kept;
 };
 
 const discard = () => {
@@ -200,6 +207,7 @@ const discard = () => {
   form = { ...stored };
   duck = { ...duckStored };
   customRetention = !RETENTION.includes(stored.retentionDays);
+  customIp = ownIp(stored);
   return () => restore(kept);
 };
 
@@ -215,6 +223,16 @@ const save = async () => {
   ) {
     error = "Keep events for between 1 and 3,650 days.";
     invalid = "retention-custom";
+    document.getElementById(invalid)?.focus();
+    return false;
+  }
+  const shorten = Number(form.anonymizeDays);
+  if (
+    customIp &&
+    !(Number.isInteger(shorten) && shorten >= 1 && shorten <= 3650)
+  ) {
+    error = "Shorten IP addresses after between 1 and 3,650 days.";
+    invalid = "ip-custom";
     document.getElementById(invalid)?.focus();
     return false;
   }
@@ -262,7 +280,7 @@ const save = async () => {
   }
   const res = await api("PUT", "/settings/analytics", {
     retentionDays: keep,
-    anonymizeDays: form.anonymizeDays,
+    anonymizeDays: shorten,
     ipMode: form.ipMode,
     logChallenges: form.logChallenges,
   });
@@ -299,14 +317,12 @@ const save = async () => {
           <p class="text-sm text-destructive @2xl/row:text-end" role="alert">{status.lastError}</p>
         </Unfold>
       </div>
-      {#if status.backend === "duckdb" || counters || off}
+      {#if counters || off}
         <p class="text-sm text-pretty text-muted-foreground @2xl/row:col-span-2">
-          {#if status.backend === "duckdb"}
-            Each container keeps its own history. Set <code class="text-[0.9em]">CLICKHOUSE_URL</code> to share one.
-          {:else if counters}
-            Hourly totals only, so events, locations and insights stay empty. Set <code class="text-[0.9em]">ANALYTICS=duckdb</code> or <code class="text-[0.9em]">CLICKHOUSE_URL</code> to record them.
+          {#if counters}
+            Only storing hourly totals. Set <code class="text-[0.9em]">ANALYTICS=duckdb</code> or <code class="text-[0.9em]">CLICKHOUSE_URL</code> to record them.
           {:else}
-            <code class="text-[0.9em]">ANALYTICS=off</code> is set. Verification, rules and webhooks still work.
+            Analytics disabled.
           {/if}
         </p>
       {/if}
@@ -314,7 +330,7 @@ const save = async () => {
 
     {#if !off}
       <Row inline label="Keep events for" for="retention">
-        <div class="flex flex-wrap items-center justify-end gap-2">
+        <div class="flex items-center justify-end gap-2 max-sm:flex-wrap">
           {#if customRetention}
             <label for="retention-custom" class="sr-only">Days to keep events</label>
             <Input
@@ -331,7 +347,7 @@ const save = async () => {
           {/if}
           <Select
             id="retention"
-            options={[...RETENTION.map((d) => [String(d), days(d)]), ["other", "Other"]]}
+            options={[...RETENTION.map((d) => [String(d), days(d)]), ["other", "Custom"]]}
             bind:value={
               () => (customRetention ? "other" : String(form.retentionDays)),
               (v) => {
@@ -350,7 +366,14 @@ const save = async () => {
 
       {#if !counters}
         <Row inline label="Visitor IP addresses" for="ip-mode">
-          <Select id="ip-mode" options={ipOptions} bind:value={() => ipChoice(form), pickIp} />
+          <div class="flex items-center justify-end gap-2 max-sm:flex-wrap">
+            {#if customIp}
+              <label for="ip-custom" class="sr-only">Days until IP addresses are shortened</label>
+              <Input id="ip-custom" class="max-w-24" type="number" inputmode="numeric" min="1" max="3650" bind:value={form.anonymizeDays} invalid={invalid === "ip-custom"} />
+              <span class="text-sm text-muted-foreground">days</span>
+            {/if}
+            <Select id="ip-mode" options={ipOptions} bind:value={() => (customIp ? "custom" : ipChoice(form)), pickIp} />
+          </div>
         </Row>
       {/if}
 

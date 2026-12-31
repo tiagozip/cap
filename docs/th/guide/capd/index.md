@@ -63,7 +63,7 @@ docker compose up -d
 CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
 ```
 
-Cap สร้างฐานข้อมูลและตารางเมื่อเริ่มทำงานครั้งแรก ผู้ใช้ต้องมีทุกสิทธิ์บนฐานข้อมูลนั้นและสิทธิ์ `SELECT` บน `system.parts` ถ้าเชื่อมต่อ ClickHouse ไม่ได้ตอนเริ่มทำงาน Cap จะเก็บเหตุการณ์ไว้ใน DuckDB จนกว่าจะรีสตาร์ต และแสดงข้อผิดพลาดที่ **Instance settings > Data and storage**
+Cap สร้างฐานข้อมูลและตารางเมื่อเริ่มทำงานครั้งแรก ผู้ใช้ต้องมีทุกสิทธิ์บนฐานข้อมูลนั้นและสิทธิ์ `SELECT` บน `system.parts` ถ้าเชื่อมต่อ ClickHouse ไม่ได้ตอนเริ่มทำงาน Cap จะเก็บเหตุการณ์ไว้ใน DuckDB และแสดงข้อผิดพลาดที่ **Instance settings > Visitor data** Cap จะลองเชื่อมต่อใหม่เรื่อย ๆ โดยเว้นไม่เกินหนึ่งนาที แล้วย้ายเหตุการณ์เหล่านั้นไป ClickHouse เมื่อเชื่อมต่อได้
 
 ### เก็บเฉพาะยอดรวมหรือปิดสถิติ {#analytics-off}
 

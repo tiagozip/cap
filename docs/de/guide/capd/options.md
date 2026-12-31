@@ -35,7 +35,7 @@ Ohne Proxy-Einstellung teilen sich alle Besucher den Rate-Limit-Bucket des Proxy
 
 ## Anmeldung über einen Proxy {#proxy-sign-in}
 
-Liegt das Dashboard hinter Authentik, Authelia, oauth2-proxy oder einem anderen Anmelde-Proxy, kann Cap jeden anmelden, den der Proxy durchlässt. Dann muss sich niemand ein zweites Mal mit `ADMIN_KEY` anmelden. Erzeuge unter **Instance settings > Proxy sign-in** ein Secret und lass deinen Proxy es als Header `X-Cap-Proxy-Secret` an die Anfragen hängen, die er angemeldet hat. Mit Caddy ist das eine Zeile im `reverse_proxy`-Block hinter deiner Forward-Auth:
+Liegt das Dashboard hinter Authentik, Authelia, oauth2-proxy oder einem anderen Anmelde-Proxy, kann Cap jeden anmelden, den der Proxy durchlässt. Dann muss sich niemand ein zweites Mal mit `ADMIN_KEY` anmelden. Erzeuge unter **Instance settings > Users and sign-in** ein Secret und lass deinen Proxy es als Header `X-Cap-Proxy-Secret` an die Anfragen hängen, die er angemeldet hat. Mit Caddy ist das eine Zeile im `reverse_proxy`-Block hinter deiner Forward-Auth:
 
 ```txt
 reverse_proxy localhost:3000 {
@@ -45,7 +45,7 @@ reverse_proxy localhost:3000 {
 
 Mit nginx ist es `proxy_set_header X-Cap-Proxy-Secret $cap_proxy_secret;` in der geschützten Location. Die Widget-Routen `/assets/*`, `/<siteKey>/challenge`, `/<siteKey>/redeem`, `/<siteKey>/siteverify` und `/health` bleiben außerhalb des Anmelde-Proxys und brauchen den Header nicht.
 
-**Proxy or admin key** meldet dich automatisch an, wenn der Header da ist, und lässt die Anmeldung mit dem Admin-Key für alle anderen bestehen. **Proxy only** schaltet die Anmeldung mit dem Admin-Key ab und prüft den Header bei jeder Dashboard-Anfrage. Wer in deinem Identity Provider entfernt wird, verliert den Zugang sofort, auch mit einem aufbewahrten Session-Token. API-Keys funktionieren in beiden Modi weiter. Cap wechselt nur dann zu Proxy only, wenn die Anfrage, die es einschaltet, den Header mitbringt, damit du dich nicht über das Dashboard aussperrst.
+Sind **Admin key** und **Sign-in proxy** beide an, meldet Cap dich automatisch an, wenn der Header da ist, und behält die Anmeldung mit dem Admin-Key für alle anderen bei. Schaltest du **Admin key** aus, endet die Anmeldung mit dem Admin-Key und Cap prüft den Header bei jeder Dashboard-Anfrage. Wer in deinem Identity Provider entfernt wird, verliert den Zugang sofort, auch mit einem aufbewahrten Session-Token. API-Keys funktionieren in beiden Modi weiter. Cap wechselt nur dann auf die reine Proxy-Anmeldung, wenn die Anfrage, die es einschaltet, den Header mitbringt, damit du dich nicht über das Dashboard aussperrst.
 
 Cap speichert nur einen Hash des Secrets. Geht es verloren, erzeuge ein neues. Sperrt dich ein defekter Proxy trotzdem aus, lösche die Einstellung mit `docker compose exec valkey valkey-cli DEL settings:proxy-auth` und setze dein `REDIS_PREFIX` vor den Schlüssel, falls du eins gesetzt hast.
 

@@ -1,4 +1,5 @@
 import { api } from "../../lib/api.js";
+import { durationText, unitsFrom } from "../../lib/duration.js";
 import { minuteFmt, until } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
 import {
@@ -7,7 +8,7 @@ import {
   openEvents,
   projectOf,
 } from "../../lib/state.svelte.js";
-import { toast, undoable } from "../../lib/ui.svelte.js";
+import { askDuration, toast, undoable } from "../../lib/ui.svelte.js";
 import { targetId } from "./phrase.js";
 import { forgetPool, warmPool } from "./pool.js";
 
@@ -148,6 +149,23 @@ export const blockCommand = (siteKey, target, blocked, measure) => {
         dynamic: true,
         run: () => block(siteKey, target, seconds, words),
       })),
+      {
+        id: `do:block:${targetId(target)}:custom`,
+        group: "Protection",
+        label: `Block ${target.name} for a custom time`,
+        icon: "ban",
+        verb: "Choose",
+        dynamic: true,
+        run: async () => {
+          const seconds = await askDuration({
+            title: `Block ${target.name} for`,
+            verb: "Block",
+            danger: true,
+          });
+          if (seconds)
+            block(siteKey, target, seconds, `for ${durationText(seconds)}`);
+        },
+      },
     ],
   };
 };
@@ -226,6 +244,21 @@ export const strictCommand = (key) => {
             verb: "Use Strict",
             run: () => setStrict(key, h),
           })),
+          {
+            id: "strict:custom",
+            group: "Protection",
+            label: "Use Strict for a custom time",
+            icon: "shield",
+            verb: "Choose",
+            run: async () => {
+              const seconds = await askDuration({
+                title: "Use Strict for",
+                verb: "Use Strict",
+                units: unitsFrom(3600),
+              });
+              if (seconds) setStrict(key, seconds / 3600);
+            },
+          },
         ],
   };
 };

@@ -8,6 +8,7 @@ import {
   Button,
   Checkbox,
   Dialog,
+  DurationPicker,
   Field,
   Icon,
   Input,
@@ -792,10 +793,10 @@ async function add() {
               <span class="truncate font-medium">{svc.name}</span>
               <span class="truncate text-xs text-muted-foreground">{svc.blurb}</span>
             </span>
-            <Icon name="selector" size={14} class="text-muted-foreground" />
+            <Icon name="down" size={14} class="text-muted-foreground" />
           </button>
         {/snippet}
-        {#each services as s (s.id)}
+        {#each services.filter((s) => !s.off || s.id === adding.service) as s (s.id)}
           <DropdownMenuItem onSelect={() => pickService(s.id)} class="gap-2.5 py-1.5">
             <ServiceIcon service={s.id} size={20} />
             <span class="flex min-w-0 flex-1 flex-col">
@@ -927,7 +928,7 @@ async function add() {
 
       <Field label="How often" for="hookDigest">
         <div class="flex flex-col gap-2">
-          <Select id="hookDigest" class="w-full" bind:value={adding.digest} options={(catalog.webhookDigests.length ? catalog.webhookDigests : [0]).map((v) => [v, DIGEST_LABELS[v] ?? `${v}s`])} onchange={() => (samples = null)} />
+          <DurationPicker id="hookDigest" name={(text) => `Every ${text}`} start={1800} max={604_800} class="w-full" bind:value={adding.digest} options={(catalog.webhookDigests.length ? catalog.webhookDigests : [0]).map((v) => [v, DIGEST_LABELS[v] ?? `${v}s`])} onchange={() => (samples = null)} />
           {#if Number(adding.digest)}
             <Select aria-label="Fewest events in a summary" class="w-full" bind:value={adding.min} options={(catalog.webhookMinCounts.length ? catalog.webhookMinCounts : [0]).map((v) => [v, MIN_LABELS[v] ?? `${v} events or more`])} />
           {/if}

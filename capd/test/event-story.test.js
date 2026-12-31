@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  decided,
-  wouldBlock,
-} from "../dashboard/src/polish/event-detail/decided.js";
+import { decided } from "../dashboard/src/polish/event-detail/decided.js";
 import { reasonLabel } from "../src/policy/reasons.js";
 
 const names = {
@@ -62,13 +59,4 @@ describe("what Cap decided", () => {
     expect(say({ type: "account", outcome: "block" })).toBeNull();
     expect(say({ type: "gate", outcome: "block" })).toBeNull();
   });
-});
-
-test("an allow that runs before a block wins", () => {
-  const block = { id: "b", action: "block", enabled: true };
-  const allow = { id: "a", action: "allow", enabled: true };
-  expect(wouldBlock([block])?.id).toBe("b");
-  expect(wouldBlock([allow, block])).toBeNull();
-  expect(wouldBlock([{ ...allow, enabled: false }, block])?.id).toBe("b");
-  expect(wouldBlock(undefined)).toBeNull();
 });

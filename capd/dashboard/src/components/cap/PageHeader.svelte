@@ -2,10 +2,12 @@
 import { untrack } from "svelte";
 import { app } from "../../lib/state.svelte.js";
 import { palette } from "../../lib/ui.svelte.js";
+import { viewOnly } from "../../views/keyTabs.js";
 import Button from "../ui/button/Button.svelte";
 import Icon from "../ui/icon/Icon.svelte";
 import { useSidebar } from "../ui/sidebar/context.svelte.js";
 import SidebarTrigger from "../ui/sidebar/SidebarTrigger.svelte";
+import Tag from "./Tag.svelte";
 
 const EDGES = 10;
 
@@ -81,6 +83,7 @@ $effect(() => {
     {/if}
     <h1 bind:this={heading} tabindex="-1" {title} class="truncate {bare ? 'sr-only' : nav ? 'md:sr-only' : ''} text-[15px] font-medium text-foreground outline-none">{title}</h1>
     {#if nav}{@render nav()}{/if}
+    {#if app.route.view === "key" && viewOnly(app.route.tab, app.route.siteKey)}<span class="ms-2.5 shrink-0"><Tag>View only</Tag></span>{/if}
     <div data-edge aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-0 -right-11 -z-10 hidden overflow-hidden rounded-tl-lg {plain ? '' : 'md:block'}">
       <div data-slab class="absolute inset-y-0 left-0 right-11 border-b border-border bg-sidebar">
         <svg class="absolute top-0 left-full h-11 w-11" viewBox="0 0 44 44"><path fill="var(--sidebar)" d="M0 0H44V.5C33 .5 28.4 5.5 25.5 13L18.5 31C15.6 38.5 11 43.5 0 43.5V44H0Z" /><clipPath id="notch-ear-l"><rect y="1.25" width="44" height="44" /></clipPath><path fill="none" stroke="var(--border)" clip-path="url(#notch-ear-l)" d="M44 .5C33 .5 28.4 5.5 25.5 13L18.5 31C15.6 38.5 11 43.5 0 43.5" /></svg>

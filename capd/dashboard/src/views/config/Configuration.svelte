@@ -9,11 +9,13 @@ import {
   Input,
   PageHeader,
   Row,
+  Section,
   SectionNav,
   Select,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
+import { can, managesProject } from "../../lib/me.svelte.js";
 import { trackSections } from "../../lib/sections.svelte.js";
 import { app, keyPath, loadKeys, projectOf } from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
@@ -32,6 +34,7 @@ import Integration from "../integration/Integration.svelte";
 import { accountsOn } from "../keyTabs.js";
 import ProjectTabs from "../ProjectTabs.svelte";
 import Webhooks from "../rules/Webhooks.svelte";
+import Users from "../settings/Users.svelte";
 import Advanced from "./Advanced.svelte";
 import DangerZone from "./DangerZone.svelte";
 import DeleteProject from "./DeleteProject.svelte";
@@ -157,7 +160,12 @@ const loadHooks = () =>
       hooksError = Array.isArray(h) ? "" : (h?.error ?? "Something went wrong");
     },
   );
-if (page === "project") loadHooks();
+const seesHooks = $derived(
+  can("keys", 2, siteKey) &&
+    can("events", 1, siteKey) &&
+    can("accounts", 1, siteKey),
+);
+if (page === "project" && seesHooks) loadHooks();
 
 $effect(() => {
   if (hooks && !hooksError)
@@ -356,7 +364,10 @@ const sections = $derived(
           label: "Project",
           dot: projectDirty,
         },
-        { id: "webhooks", label: "Webhooks" },
+        ...(managesProject(project.id)
+          ? [{ id: "users", label: "Project access" }]
+          : []),
+        ...(seesHooks ? [{ id: "webhooks", label: "Webhooks" }] : []),
         ...(accountsOn(app.key.siteKey)
           ? [{ id: "panels", label: "Panels" }]
           : []),
@@ -404,14 +415,14 @@ const { show } = spy;
 <Sections>
   {#if !projectPage}
   <form
-    class="flex flex-col gap-6"
+    class="flex flex-col gap-10"
     novalidate
     onsubmit={(e) => {
       e.preventDefault();
       save();
     }}
   >
-    <div id="sec-general" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Section id="sec-general" title="General">
     <Group id="cfgGeneral" title="General">
       <Row label="Key name" for="cfgName">
         <div class="flex w-full flex-col @2xl/row:max-w-sm">
@@ -433,72 +444,77 @@ const { show } = spy;
         </Row>
       {/if}
       <Row label="Try this widget">
-        <Button size="sm" class="self-start @2xl/row:self-auto" onpointerenter={warmDemo} onfocus={warmDemo} onclick={openDemo}>
+        <Button view size="sm" class="self-start @2xl/row:self-auto" onpointerenter={warmDemo} onfocus={warmDemo} onclick={openDemo}>
           <Icon name="eye" size={14} />
           Open demo
         </Button>
       </Row>
     </Group>
-    </div>
+    </Section>
   </form>
 
   {#if installed}
-  <div id="sec-install" class="scroll-mt-20 max-md:scroll-mt-28">
+  <Section id="sec-install" title="Install">
     <Integration {first} onreset={() => show("danger")} />
-  </div>
+  </Section>
 
   <form
-    class="flex flex-col gap-6"
+    class="flex flex-col gap-10"
     novalidate
     onsubmit={(e) => {
       e.preventDefault();
       save();
     }}
   >
-    <div id="sec-access" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Section id="sec-access" title="Access">
       <Limits bind:form bind:originBad {errors} />
-    </div>
+    </Section>
 
-    <div id="sec-puzzle" class="scroll-mt-20 max-md:scroll-mt-28">
+    <Section id="sec-puzzle" title="Puzzle">
       <Advanced bind:form {errors} {baseline} />
-    </div>
+    </Section>
   </form>
 
-  <div id="sec-share-links" class="scroll-mt-20 max-md:scroll-mt-28">
+  <Section id="sec-share-links" title="Share links">
     <ShareLinks />
-  </div>
+  </Section>
 
-  <div id="sec-danger" class="scroll-mt-20 max-md:scroll-mt-28">
+  <Section id="sec-danger" title="Danger zone">
     <DangerZone />
-  </div>
+  </Section>
   {/if}
   {:else}
-  <form
+  <Section
     id="sec-project"
-    class="scroll-mt-20 max-md:scroll-mt-28"
-    novalidate
+    title="Project"
     onsubmit={(e) => {
       e.preventDefault();
       save();
     }}
   >
     <Project {project} bind:name={projectName} error={errors.projectName} />
-  </form>
+  </Section>
 
-  <div id="sec-webhooks" class="scroll-mt-20 max-md:scroll-mt-28">
-    <Webhooks siteKey={app.key.siteKey} bind:hooks error={hooksError} onchange={loadHooks} />
-  </div>
-  {#if accountsOn(app.key.siteKey)}
-  <div id="sec-panels" class="scroll-mt-20 max-md:scroll-mt-28">
-    <Panels siteKey={app.key.siteKey} />
-  </div>
+  {#if managesProject(project.id)}
+    <Section id="sec-users" title="Project access"><Users {project} id="cfgUsers" /></Section>
   {/if}
-  <div id="sec-sync" class="scroll-mt-20 max-md:scroll-mt-28">
+
+  {#if seesHooks}
+    <Section id="sec-webhooks" title="Webhooks">
+      <Webhooks siteKey={app.key.siteKey} bind:hooks error={hooksError} onchange={loadHooks} />
+    </Section>
+  {/if}
+  {#if accountsOn(app.key.siteKey)}
+  <Section id="sec-panels" title="Panels">
+    <Panels siteKey={app.key.siteKey} />
+  </Section>
+  {/if}
+  <Section id="sec-sync" title="Feeds and syncing">
     <Sync {hooks} />
-  </div>
-  <div id="sec-danger" class="scroll-mt-20 max-md:scroll-mt-28">
+  </Section>
+  <Section id="sec-danger" title="Danger zone">
     <DeleteProject />
-  </div>
+  </Section>
   {/if}
 </Sections>
 </div>

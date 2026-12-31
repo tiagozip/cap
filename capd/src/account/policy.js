@@ -134,7 +134,10 @@ export const EMAIL_CLASSES = [
   "lowQuality",
 ];
 export const EMAIL_ACTIONS = ["off", "flag", "challenge", "block"];
-export const ALIAS_WINDOWS = ["24h", "7d", "30d"];
+export const ALIAS_WINDOW =
+  /^([1-9]\d?h|[1-6]\d\dh|7[01]\dh|720h|[1-9]d|[12]\dd|30d)$/;
+export const aliasWindowMs = (id) =>
+  Number.parseInt(id, 10) * (id.endsWith("d") ? 86_400_000 : 3_600_000);
 export const EMAIL_SIGNALS = {
   disposable: "disposable_email_domain",
   relay: "relay_email",
@@ -204,7 +207,7 @@ export function emailConfig(raw) {
     ),
     allowDomains: domainList(c.allowDomains),
     blockDomains: domainList(c.blockDomains),
-    aliasWindow: ALIAS_WINDOWS.includes(c.aliasWindow) ? c.aliasWindow : "24h",
+    aliasWindow: ALIAS_WINDOW.test(c.aliasWindow) ? c.aliasWindow : "24h",
     onLogin: c.onLogin === true,
   };
 }

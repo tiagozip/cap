@@ -85,6 +85,7 @@ export const settingsSchemas = {
   proxyAuth: t.Object({
     mode: t.Optional(t.Union(PROXY_MODES.map((m) => t.Literal(m)))),
     header: t.Optional(t.String({ pattern: "^[A-Za-z0-9-]{1,64}$" })),
+    emailHeader: t.Optional(t.String({ pattern: "^[A-Za-z0-9-]{0,64}$" })),
   }),
   loginBackground: t.Object({
     mode: t.Optional(
@@ -107,7 +108,10 @@ export const settingsSchemas = {
     interval: t.Optional(
       t.Union([
         t.Literal("daily"),
-        t.Literal("4d"),
+        t.String({
+          pattern: "^([1-9]|[12][0-9]|30)d$",
+          description: "A number of days up to 30, such as 4d",
+        }),
         t.Literal("weekly"),
         t.Literal("monthly"),
       ]),

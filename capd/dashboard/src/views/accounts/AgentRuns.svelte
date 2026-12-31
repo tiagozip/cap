@@ -71,9 +71,9 @@ const stop = () => send("stop", "Couldn't stop the agent");
     {#if info}
       <Button size="sm" variant="ghost" class="ps-2" onpointerenter={loadSettings} onclick={() => (settings = true)}><Icon name="settings" size={15} />Settings</Button>
       {#if info.running}
-        <Button size="sm" loading={busy} onclick={stop}>Stop</Button>
+        <Button needs="accounts" size="sm" loading={busy} onclick={stop}>Stop</Button>
       {:else if ready}
-        <Button size="sm" loading={busy} onclick={start}>Run now</Button>
+        <Button needs="accounts" size="sm" loading={busy} onclick={start}>Run now</Button>
       {/if}
     {/if}
   {/snippet}
@@ -88,7 +88,7 @@ const stop = () => send("stop", "Couldn't stop the agent");
     <Empty art="inbox" title="No runs yet">
       The agent asks a language model about users waiting in review.
       {#snippet action()}
-        {#if ready}<Button size="sm" loading={busy} onclick={start}>Run now</Button>{:else}<Button size="sm" onpointerenter={loadSettings} onclick={() => (settings = true)}>Set up</Button>{/if}
+        {#if ready}<Button needs="accounts" size="sm" loading={busy} onclick={start}>Run now</Button>{:else}<Button size="sm" onpointerenter={loadSettings} onclick={() => (settings = true)}>Set up</Button>{/if}
       {/snippet}
     </Empty>
   </div>

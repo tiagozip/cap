@@ -61,7 +61,7 @@ if (!redisAvailable) {
     new Request("http://localhost/server/keys", {
       method: "POST",
       headers: { Authorization: admin, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Signal detail" }),
+      body: JSON.stringify({ level: "balanced", name: "Signal detail" }),
     }),
   );
   const { siteKey } = await res.json();

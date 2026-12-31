@@ -257,6 +257,8 @@ The second route answers with the cluster that holds an account: `nodes` with it
 | Route | What it does | MCP operation |
 | --- | --- | --- |
 | `GET /server/keys/<site key>/review` | The users waiting for a decision, 7 days by default, highest score first | `list_review_queue` |
+| `POST /server/keys/<site key>/review` | Decides on up to 500 accounts in `accounts`, each with an `account` hash and optional `note` | `decide_review_accounts` |
+| `POST /server/keys/<site key>/review/undo` | Undoes the latest decision for up to 500 hashes in `accounts` | `undo_review_decisions` |
 | `POST /server/keys/<site key>/review/<account hash>` | Decides on one account | `decide_review_account` |
 | `POST /server/keys/<site key>/review/<account hash>/undo` | Puts the account back to how it was before the latest decision | `undo_review_decision` |
 | `GET /server/keys/<site key>/review/quality` | For each signal and rule, how many accounts decided as fraud and as legitimate it fired on, 90 days by default | `get_review_quality` |

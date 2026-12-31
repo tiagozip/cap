@@ -12,9 +12,11 @@ import {
   patientFetch,
   qs,
   signOut,
+  spanOf,
   url,
   useReads,
 } from "./api.js";
+import { can, me } from "./me.svelte.js";
 
 const FRESH = 10_000;
 const CALM_FRESH = 30_000;
@@ -161,7 +163,27 @@ const same = (a, b) =>
   a.siteKey === b.siteKey &&
   a.query === b.query;
 
-const usualPaths = (page) => {
+const EVERYONES =
+  /^\/settings\/(headers|ratelimit|cors|filtering|ipdb|analytics|assets|sessions|apikeys)$/;
+const askable = (path) => {
+  if (me.admin) return true;
+  const [, siteKey, own] =
+    /^\/keys\/([^/]+)\/(webhooks|shares)/.exec(path) ?? [];
+  if (own === "webhooks")
+    return (
+      can("keys", 2, siteKey) &&
+      can("events", 1, siteKey) &&
+      can("accounts", 1, siteKey)
+    );
+  if (own === "shares")
+    return can("keys", 1, siteKey) && can("events", 1, siteKey);
+  return (
+    !(path.startsWith("/settings/") || path.startsWith("/audit")) ||
+    EVERYONES.test(path)
+  );
+};
+
+const knownPaths = (page) => {
   const recipe = recipes.get(page.name);
   if (!recipe) return firstVisit(page);
   if (recipe.siteKey === page.siteKey) return [...recipe.paths];
@@ -174,6 +196,8 @@ const usualPaths = (page) => {
         : path,
     );
 };
+
+const usualPaths = (page) => knownPaths(page).filter(askable);
 
 const eventPaths = ({ siteKey, query }, usual) => {
   const known = readFilters(query);
@@ -228,14 +252,15 @@ const pathsFor = (page) => {
   const usual = usualPaths(page);
   const paths = page.query
     ? [...usual.filter((path) => CALM.test(path)), ...askedPaths(page, usual)]
-    : usual.map((path) =>
-        path.replace(
+    : usual.flatMap((path) => {
+        const at =
           page.name === "key/accounts" && path.includes("/explore ")
             ? ASKED
-            : PICKED,
-          `$1${rangeIn(RANGES)}`,
-        ),
-      );
+            : PICKED;
+        const range = rangeIn(RANGES);
+        if (spanOf(range) === range) return path.replace(at, `$1${range}`);
+        return at.test(path) ? [] : path;
+      });
   return paths.filter(
     (path) =>
       loaded.get(lastPart(path)) !== path ||

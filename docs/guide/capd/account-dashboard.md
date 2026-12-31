@@ -27,7 +27,7 @@ Clicking a user opens a profile with their scores and the events behind them, sy
 | --- | --- |
 | B | Block |
 | C | Ask for a code |
-| S | Mark safe, until you undo it or for a time from 1 hour to 30 days |
+| S | Mark safe, until you undo it or for a time you pick |
 | U | Undo the last decision |
 
 Users in the queue who share a device are grouped together. **Block** on a group blocks all of its users but not the device, and one undo brings them back. It leaves out accounts that look taken over, so their real owners aren't locked out, but you can include them.
@@ -38,7 +38,7 @@ The review agent asks a language model about the users in the queue and shows it
 
 1. Pick a provider. **Claude API** needs an API key from the [Claude Console](https://platform.claude.com). **Claude Code** and **Codex** use [the plan you already pay for](#use-your-claude-code-or-codex-login). **Other** takes the URL of any server with a chat completions API and support for JSON schemas, such as `https://models.example.com/v1`. For a model on your own network, turn on [private addresses](./webhooks.md#private-addresses) first.
 2. Add instructions if your site has something the model should know, such as what spam usually looks like there.
-3. Save it, then choose **Run now** or turn on **Run on a schedule** to run it every hour, every 6 hours or every day.
+3. Save it, then choose **Run now** or turn on **Run on a schedule** to run it as often as you pick, up to every 30 days.
 
 Users who share a device or network, have aliases of one mailbox or signed up in the same burst go to the model together, up to 20 per request, and everyone else gets a request of their own. Your provider bills you for the requests or counts them towards your plan, and you can limit how many users a run covers. A user is only sent again after they do something new, or after you change the model, the instructions or what gets sent.
 
@@ -85,7 +85,7 @@ When the project has more than one key, **This key** and **Project** at the top 
 
 A filter in the search bar matches an exact value. **Filter** at the end of the bar can also compare numbers, check lists and combine filters with "or", such as a takeover score above 70 or a login from a new country.
 
-**View** switches the chart between time, the top values, a map and the hours of the week, splits the time chart by any field, picks the table's columns and exports the events. **Group by** turns the events into rows per user, IP address or another field, and you can select groups or single events to block them, ask them for a code or add them to a list. To come back to the same filters, grouping and columns later, save them under **View > Presets**. Every key keeps up to 30 presets.
+**View** switches the chart between time, the top values, a map and the hours of the week, splits the time chart by any field, picks the table's columns and exports the events as CSV, NDJSON, SQLite or DuckDB. **Group by** turns the events into rows per user, IP address or another field, and you can select groups or single events to block them, ask them for a code or add them to a list. To come back to the same filters, grouping and columns later, save them under **View > Presets**. Every key keeps up to 30 presets.
 
 To look into a spike, drag across it on the chart to list only the events from that time.
 

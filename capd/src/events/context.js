@@ -17,7 +17,7 @@ const warnForwarding = (request, socketIp) => {
   if (!FORWARDING_HEADERS.some((h) => request.headers.has(h))) return;
   warnedForwarding = true;
   console.warn(
-    `[cap] A request from ${socketIp} carried a forwarding header, so Cap is probably behind a proxy. Until you pick your proxy under Settings > Visitor location > Your proxy or CDN, every visitor is rate limited as the proxy's IP.`,
+    `[cap] A request from ${socketIp} carried a forwarding header, so Cap is probably behind a proxy. Until you pick your proxy under Instance settings > Visitor data > Your proxy or CDN, every visitor is rate limited as the proxy's IP.`,
   );
 };
 

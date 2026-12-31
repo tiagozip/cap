@@ -67,6 +67,35 @@ describe("CIDR", () => {
   });
 });
 
+test("decoded path expressions use the configured functions and count the request once", async () => {
+  const policy = buildPolicy(
+    {
+      bots: [
+        {
+          name: "protected",
+          action: "DENY",
+          expression: 'path == "/group/item" && verifyFCrDNS(remoteAddress)',
+        },
+        {
+          name: "public",
+          action: "ALLOW",
+          path_regex: "^/public",
+          rate_limit: { requests: 2, per: "1m" },
+        },
+        { name: "rest", action: "CHALLENGE", path_regex: ".*" },
+      ],
+    },
+    { functions: { verifyFCrDNS: async () => true } },
+  );
+  expect((await policy.evaluate(r("browser", "/group%2F%69tem"))).action).toBe(
+    "DENY",
+  );
+  for (const action of ["ALLOW", "ALLOW", "CHALLENGE"])
+    expect(
+      (await policy.evaluate(r("browser", "/public%2F%69tem"))).action,
+    ).toBe(action);
+});
+
 describe("CEL subset", () => {
   const headers = {
     has: (k) => k.toLowerCase() === "x-a",

@@ -265,6 +265,7 @@ if (!redisAvailable) {
       const a = await start({ ANALYTICS: "redis" });
       const b = await start({ ANALYTICS: "redis" });
       const { siteKey } = await a.call("POST", "/server/keys", {
+        level: "balanced",
         name: "modes",
       });
       expect(siteKey).toBeTruthy();
@@ -329,6 +330,7 @@ if (!redisAvailable) {
     test("serves challenges and stores nothing", async () => {
       const s = await start({ ANALYTICS: "off" });
       const { siteKey } = await s.call("POST", "/server/keys", {
+        level: "balanced",
         name: "off",
       });
       for (let i = 0; i < 3; i++)
@@ -361,6 +363,124 @@ if (!redisAvailable) {
       client.close();
       expect(counts).toEqual([]);
       expect(existsSync(s.eventsDb)).toBe(false);
+    });
+  });
+
+  describe("ClickHouse that starts after Cap", () => {
+    const standIn = (port) => {
+      const state = { rows: [], loseNextAnswer: false, deletes: [] };
+      state.server = Bun.serve({
+        port,
+        hostname: "127.0.0.1",
+        async fetch(req) {
+          const url = new URL(req.url);
+          const text = await req.text();
+          const sql = url.searchParams.get("query") ?? text;
+          const param = (name) => url.searchParams.get(`param_${name}`);
+          if (sql.startsWith("INSERT INTO events")) {
+            state.rows.push(...text.split("\n").map((l) => JSON.parse(l)));
+            if (state.loseNextAnswer) {
+              state.loseNextAnswer = false;
+              return new Response("lost", { status: 500 });
+            }
+            return new Response("");
+          }
+          if (sql.startsWith("DELETE FROM events")) {
+            const site = param("sk") ?? param("s");
+            state.deletes.push(site);
+            state.rows = state.rows.filter((r) => r.site_key !== site);
+          }
+          if (sql.startsWith("SELECT id FROM events"))
+            return Response.json({
+              data: state.rows
+                .filter((r) => r.ts >= param("p0") && r.ts <= param("p1"))
+                .map(({ id }) => ({ id })),
+            });
+          return Response.json({ data: [] });
+        },
+      });
+      return state;
+    };
+    const status = async (cap) =>
+      (await cap.call("GET", "/server/settings/analytics")).status;
+    const idsIn = (rows) => rows.map((r) => r.id).sort();
+
+    test("Cap switches to it and moves the events over once each", async () => {
+      const port = 34_000 + Math.floor(Math.random() * 2000);
+      const env = { CLICKHOUSE_URL: `http://127.0.0.1:${port}/cap` };
+      const cap = await start(env);
+      const created = async () =>
+        (
+          await cap.call("POST", "/server/keys", {
+            level: "balanced",
+            name: "late",
+          })
+        ).siteKey;
+      const [kept, gone] = [await created(), await created()];
+      for (let i = 0; i < 5; i++) await cap.challenge(kept);
+      await cap.challenge(gone);
+      const before = await waitFor(async () => {
+        const s = await status(cap);
+        return s.info?.events >= 6 && s;
+      });
+      expect(before.backend).toBe("duckdb");
+      expect(before.configured).toBe("clickhouse");
+      expect(before.healthy).toBe(false);
+      expect(before.lastError).toBeTruthy();
+      expect(existsSync(`${cap.eventsDb}.held`)).toBe(true);
+      await cap.call("DELETE", `/server/keys/${gone}`);
+
+      const clickhouse = standIn(port);
+      try {
+        clickhouse.rows.push({ id: "old", site_key: gone, ts: 1 });
+        clickhouse.loseNextAnswer = true;
+        const after = await waitFor(async () => {
+          const s = await status(cap);
+          return (
+            s.backend === "clickhouse" &&
+            !existsSync(`${cap.eventsDb}.held`) &&
+            s
+          );
+        });
+        expect(after.backend).toBe("clickhouse");
+        expect(after.healthy).toBe(true);
+        expect(existsSync(`${cap.eventsDb}.held`)).toBe(false);
+        expect([...new Set(clickhouse.deletes)]).toEqual([gone]);
+        const moved = clickhouse.rows.filter((r) => r.site_key === kept);
+        expect(moved.length).toBe(5);
+        expect(new Set(idsIn(moved)).size).toBe(5);
+        expect(clickhouse.rows.some((r) => r.site_key === gone)).toBe(false);
+
+        await cap.challenge(kept);
+        await waitFor(() => clickhouse.rows.length === 6);
+        expect(clickhouse.rows.length).toBe(6);
+      } finally {
+        clickhouse.server.stop(true);
+      }
+    });
+
+    test("events held through a restart still move over", async () => {
+      const port = 36_000 + Math.floor(Math.random() * 2000);
+      const env = { CLICKHOUSE_URL: `http://127.0.0.1:${port}/cap` };
+      const first = await start(env);
+      const { siteKey } = await first.call("POST", "/server/keys", {
+        level: "balanced",
+        name: "held",
+      });
+      for (let i = 0; i < 3; i++) await first.challenge(siteKey);
+      await first.stop();
+
+      const clickhouse = standIn(port);
+      try {
+        await start({ ...env, DATA_DIR: dirname(first.eventsDb) });
+        await waitFor(() => !existsSync(`${first.eventsDb}.held`));
+        expect(existsSync(`${first.eventsDb}.held`)).toBe(false);
+        expect(
+          clickhouse.rows.filter((r) => r.site_key === siteKey).length,
+        ).toBe(3);
+      } finally {
+        clickhouse.server.stop(true);
+      }
     });
   });
 }

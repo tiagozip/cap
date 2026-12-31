@@ -1,10 +1,11 @@
 <script>
 import {
+  DurationPicker,
   Row,
-  Segmented,
   Switch,
   Textarea,
 } from "../../components/cap/index.js";
+import { unitsFrom, windowId, windowSeconds } from "../../lib/duration.js";
 import { badDomain } from "../config/form.js";
 
 let { email = $bindable() } = $props();
@@ -15,15 +16,18 @@ const badBlock = $derived(badDomain(email.block));
 
 <div class="divide-y divide-border">
     <Row label="Remember used mailboxes for">
-      <Segmented
+      <DurationPicker
+        as="segmented"
         size="sm"
+        units={unitsFrom(3600)}
+        max={2_592_000}
         label="Remember used mailboxes for"
         options={[
-          ["24h", "24 hours"],
-          ["7d", "7 days"],
-          ["30d", "30 days"],
+          ["86400", "24 hours"],
+          ["604800", "7 days"],
+          ["2592000", "30 days"],
         ]}
-        bind:value={email.aliasWindow}
+        bind:value={() => String(windowSeconds(email.aliasWindow)), (v) => (email.aliasWindow = windowId(v))}
       />
     </Row>
     <Row label="Also check logins" for="emailOnLogin">

@@ -18,9 +18,11 @@ Pick one and tell the user why. Skip this section if they already have a Cap ser
 - **capd on Cloudflare Workers.** For projects already on Cloudflare with no container host. Experimental: https://trycap.dev/guide/capd/workers
 - **capjs-core.** A JavaScript-only library for backends that can't run a second service. You write replay protection and token storage yourself: https://trycap.dev/guide/capjs-core
 
-Ask where to host capd, and prefer where the project already runs. It needs a public HTTPS URL because the widget calls it from visitors' browsers. Behind a proxy, the user must pick it under **Instance settings > Visitor location > Your proxy or CDN**, or every visitor shares one rate-limit bucket.
+Ask where to host capd, and prefer where the project already runs. It needs a public HTTPS URL because the widget calls it from visitors' browsers. Behind a proxy, the user must pick it under **Your proxy or CDN** in **Instance settings**, or every visitor shares one rate-limit bucket.
 
-There are three credentials. The `ADMIN_KEY` is the dashboard password and never leaves the server. The site key is 10 hex characters and public. The secret key starts with `sk-` and is what the backend sends to `/siteverify`. Ask the user to create a key in the dashboard (**Create site key**) and paste the site key and secret, or to connect capd's MCP server so you can create it yourself: `claude mcp add --transport http capd https://<instance>/mcp`. Keep the secret in the project's usual secret store, never in client code or git. Use separate keys for production and staging.
+There are three credentials. The `ADMIN_KEY` is the dashboard password and never leaves the server. The site key is 10 hex characters and public. The secret key starts with `sk-` and is what the backend sends to `/siteverify`. Ask the user to create a key in the dashboard (**Create site key**) and paste the site key and secret, or to connect capd's MCP server so you can create it yourself: `claude mcp add --transport http capd https://<instance>/mcp`.
+
+A key needs a protection level. We recommend defaulting to **Balanced** for most projects -- it blocks obvious bots such as Puppeteer and Selenium and flags the rest. **Relaxed** only flags bots, so scripts still get through. **Strict** also blocks disguised bots such as stealth browsers, and its puzzle takes about three times as long as Balanced's. Send your choice as `level` (`relaxed`, `balanced` or `strict`) when you create the key. Keep the secret in the project's usual secret store, never in client code or git. Use separate keys for production and staging.
 
 ## 3. Widget
 

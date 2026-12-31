@@ -1,4 +1,4 @@
-import { api, qs } from "../../lib/api.js";
+import { api, qs, spanOf } from "../../lib/api.js";
 
 const DAY = 86_400_000;
 const MOST = 0.9;
@@ -8,7 +8,7 @@ const is = (field, value) => ({ field, op: "eq", value });
 
 const explore = async (siteKey, range, filters, groupBy = null) => {
   const r = await api("POST", `/keys/${siteKey}/explore`, {
-    range,
+    range: spanOf(range),
     filters: { $and: [is("type", "account"), ...filters] },
     groupBy,
     sort: groupBy ? "last" : undefined,

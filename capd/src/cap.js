@@ -31,6 +31,7 @@ import {
   asksAfterSolve,
   HARDER_FACTOR,
 } from "./policy/signals.js";
+import { SPLIT_SIGNALS } from "./policy/split-signals.js";
 import { cleanZone } from "./policy/timezone.js";
 import valkeyRateLimit from "./ratelimit.js";
 import { getServerSettings } from "./server-settings.js";
@@ -66,7 +67,10 @@ const heavyWaiting = [];
 let signedHosts = new Set();
 let signedHostsAt = 0;
 const MAX_REDEEM_BYTES = 256 * 1024;
-const RANDOMIZED_FLAGS = new Set(["canvas_noise", "signals_tamper"]);
+const RANDOMIZED_FLAGS = new Set([
+  "canvas_noise",
+  ...SPLIT_SIGNALS.signals_tamper,
+]);
 const TOO_LARGE = Object.freeze({});
 const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -297,7 +301,7 @@ export const capServer = new Elysia({
         heavyRunning >= HEAVY_SLOTS &&
         heavyWaiting.length >= HEAVY_QUEUE;
       const gated = costly && !overflow;
-      const deferred = !allowed && defersBlocks(keyConfig);
+      const deferred = !allowed && defersBlocks(keyConfig, rules);
       const reportOnly = allowed || deferred;
       const instrumentation = instrumentationPolicy(keyConfig, reportOnly);
       const instrumentationOpts = instrumentation && {

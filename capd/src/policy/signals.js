@@ -1,3 +1,5 @@
+import { partsOf, SPLIT_SIGNALS, splitActions } from "./split-signals.js";
+
 export const SIGNAL_GROUPS = [
   {
     id: "instrumentation",
@@ -30,20 +32,13 @@ export const SIGNAL_GROUPS = [
         "Client hints are empty, as with nodriver or Helium's privacy flag",
         "weak",
       ],
-      [
-        "stealth_patches",
-        "Stealth plugin patches found, like a fake window.chrome.runtime",
-      ],
+      ["iframe_patched", "Frames were patched, as stealth plugins do"],
+      ["chrome_runtime_forged", "window.chrome.runtime is fake"],
       ["engine_mismatch", "The JavaScript engine doesn't match the browser"],
       ["os_mismatch", "Claims Windows but renders like Linux or macOS"],
       [
         "timezone_override",
-        "The timezone was overridden through DevTools, as automation tools do",
-      ],
-      [
-        "timezone_country_mismatch",
-        "The browser's timezone doesn't fit the IP's country, as behind a proxy or VPN",
-        "weak",
+        "The timezone was overridden, as automation tools do",
       ],
       [
         "solver_browser_changed",
@@ -70,11 +65,6 @@ export const SIGNAL_GROUPS = [
       ],
       ["webgl_render_mismatch", "WebGL draws in software but names a real GPU"],
       [
-        "canvas_noise",
-        "Canvas reads back differently each time, as in Brave, private windows and noise extensions",
-        "weak",
-      ],
-      [
         "drawing_mismatch",
         "The browser drew Cap's random picture wrong, or didn't draw it",
         "weak",
@@ -87,10 +77,8 @@ export const SIGNAL_GROUPS = [
         "injected_globals",
         "A script added variables to every frame, as init scripts do",
       ],
-      [
-        "devtools_globals",
-        "DevTools variables or forged event trust found in the page",
-      ],
+      ["devtools_variable", "A DevTools variable was left in the page"],
+      ["event_trust_forged", "Scripted events pass as real input"],
       [
         "stealth_descriptors",
         "Browser properties were redefined, as stealth plugins do",
@@ -142,19 +130,22 @@ export const SIGNAL_GROUPS = [
         "nodriver or zendriver drew its click marker in the page",
       ],
       ["chromedriver_globals", "ChromeDriver looked for its own variables"],
+      ["node_process", "Node.js is running in the page"],
+      ["frame_webdriver", "navigator.webdriver is true in a new frame"],
+      ["math_random_fixed", "Math.random always returns the same number"],
       [
-        "signals_bot",
-        "Browser signals found Node, webdriver, an automation framework or a constant Math.random, or no signal result came back",
+        "framework_globals",
+        "Selenium, PhantomJS or a similar framework left its variables",
       ],
-      [
-        "signals_bot_hints",
-        "Browser signals found an embedded browser, missing APIs or attack-tool globals",
-        "weak",
-      ],
-      [
-        "signals_tamper",
-        "Browser signals found patched navigator values or forged prototypes",
-      ],
+      ["automation_stack", "An automation tool shows up in the error stack"],
+      ["signals_missing", "Part of the browser check never came back"],
+      ["embedded_browser", "The browser is embedded in a .NET app", "weak"],
+      ["stripped_browser", "The browser lacks several common features", "weak"],
+      ["attack_tool_globals", "An attack tool left its variables", "weak"],
+      ["navigator_patched", "Navigator's values or functions were patched"],
+      ["user_agent_changed", "The user agent changed during the check"],
+      ["plugin_prototypes_forged", "The plugin list has made-up objects"],
+      ["signal_check_threw", "A browser check crashed"],
       ["plugin_list_forged", "The browser's plugin list was forged"],
       [
         "request_init_engine",
@@ -180,7 +171,6 @@ export const SIGNAL_GROUPS = [
         "language_header_mismatch",
         "The Accept-Language header doesn't match the browser's languages",
       ],
-      ["signals_missing", "The browser signal result is missing", "weak"],
       [
         "juggler_package",
         "Firefox with Playwright's Juggler package registered",
@@ -217,6 +207,38 @@ export const SIGNAL_GROUPS = [
       [
         "wasm_fallback",
         "Solved SHA-256 because the browser couldn't run WebAssembly",
+      ],
+    ],
+  },
+  {
+    id: "privacy",
+    label: "Privacy tools",
+    requires: "instrumentation",
+    signals: [
+      [
+        "geo_spoofed",
+        "An extension that fakes the location and timezone is installed",
+      ],
+      ["timezone_faked", "Only the page's timezone was changed", "weak"],
+      ["location_faked", "The location functions were replaced", "weak"],
+      [
+        "user_agent_faked",
+        "The browser gives a made-up name or version",
+        "weak",
+      ],
+      ["canvas_altered", "Steady noise is added to canvas images", "weak"],
+      ["canvas_noise", "Canvas reads back differently each time", "weak"],
+      ["canvas_patched", "Canvas functions were replaced", "weak"],
+      ["cores_masked", "The number of CPU cores is made up", "weak"],
+      ["gpu_masked", "The graphics card's name is hidden", "weak"],
+      ["audio_altered", "Audio samples read back changed", "weak"],
+      ["font_sizes_patched", "Text size functions were replaced", "weak"],
+      ["clock_rounded", "The clock is rounded", "weak"],
+      ["lockdown_mode", "The browser is in Lockdown Mode", "weak"],
+      [
+        "timezone_country_mismatch",
+        "The browser's timezone doesn't fit the IP's country",
+        "weak",
       ],
     ],
   },
@@ -339,11 +361,7 @@ export const KNOWN_AGENTS = [
   ["mistral-user", "Mistral (browser fetch)"],
   ["meta-externalfetcher", "Meta (fetcher)"],
   ["harkbot", "Hark (agent)"],
-  [
-    "cdp-automation",
-    "Playwright or Puppeteer",
-    "Clicked the way their default click() does, with no mouse travel and no time between press and release.",
-  ],
+  ["cdp-automation", "Playwright or Puppeteer"],
 ];
 
 export const DETECTION_ACTIONS = ["off", "report", "harder", "block", "allow"];
@@ -355,7 +373,7 @@ const AGENT_ACTIONS = new Set(["allow", "off", "report", "harder", "block"]);
 
 export function cleanSignalActions(input) {
   const out = {};
-  for (const [k, v] of Object.entries(input ?? {}).slice(0, 200)) {
+  for (const [k, v] of Object.entries(splitActions(input)).slice(0, 200)) {
     if (
       /^[a-z0-9_:-]{1,48}$/.test(k) &&
       SIGNAL_ACTIONS.has(v) &&
@@ -408,17 +426,17 @@ export const BLOCKED_WITH = {
     "window_exceeds_screen",
     "viewport_override",
     "headless_token",
-    "stealth_patches",
+    ...SPLIT_SIGNALS.stealth_patches,
     "juggler_package",
     "chrome_object_missing",
     "worker_mismatch",
     "webgl_render_mismatch",
     "arch_mismatch",
-    "devtools_globals",
+    ...SPLIT_SIGNALS.devtools_globals,
     "gecko_window_geometry",
     "driver_flash",
     "chromedriver_globals",
-    "signals_bot",
+    ...SPLIT_SIGNALS.signals_bot,
     "plugin_list_forged",
     "request_init_engine",
   ],
@@ -436,6 +454,9 @@ export const OBVIOUS_BOT = new Set([
 ]);
 const BROWSER_MARKS = new Set([
   ...BLOCKED_WITH.automation,
+  "stealth_patches",
+  "devtools_globals",
+  "signals_bot",
   "automation_globals",
   "html_automation_attr",
 ]);
@@ -488,7 +509,7 @@ const agentAllowed = (config, agent) => {
 };
 
 export function bypassFor(config, result) {
-  const actions = config.signalActions ?? {};
+  const actions = splitActions(config.signalActions);
   const flags = result.riskFlags ?? [];
   const signal = flags.find((f) => actions[f] === "allow");
   if (signal) return `signal:${signal}`;
@@ -516,7 +537,7 @@ export const agentIgnored = (config, agent) => {
 };
 
 export function harderFor(config, result) {
-  const actions = config.signalActions ?? {};
+  const actions = splitActions(config.signalActions);
   const flags = result.riskFlags ?? [];
   const signal = flags.find((f) => actions[f] === "harder");
   if (signal) return `signal:${signal}`;
@@ -536,8 +557,8 @@ export function harderFor(config, result) {
 }
 
 export const signalIgnored = (config, flag) =>
-  signalAction(config.signalActions, flag) === "off" ||
-  (!config.signalActions?.[flag] &&
+  signalAction(splitActions(config.signalActions), flag) === "off" ||
+  (!splitActions(config.signalActions)[flag] &&
     (config.obviousBots && OBVIOUS_BOT.has(flag)
       ? config.obviousBots === "off"
       : config.ignore?.includes("automation") === true &&
@@ -547,7 +568,10 @@ export function stopsBot(config, marks) {
   if (bypassFor(config, { riskFlags: marks })) return null;
   if (blocksBrowser(config, marks))
     return setsObvious(config, marks) ? "obvious" : "automation";
-  const signal = marks.find((f) => config.signalActions?.[f] === "block");
+  const actions = splitActions(config.signalActions);
+  const signal = marks.find((f) =>
+    partsOf(f).some((x) => actions[x] === "block"),
+  );
   return signal ? `signal:${signal}` : null;
 }
 
@@ -559,7 +583,7 @@ export const asksAfterSolve = (config, rules) =>
   rules.some((r) => r.enabled && r.action === "harder" && !r.requestOnly);
 
 export function applySignalPolicy(config, result) {
-  const actions = config.signalActions ?? {};
+  const actions = splitActions(config.signalActions);
   const flags = [];
   let blockedBy = null;
   for (const flag of result.riskFlags ?? []) {

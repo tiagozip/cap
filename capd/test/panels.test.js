@@ -286,7 +286,12 @@ if (!redisAvailable) {
           hash: login.json.hashed_token,
         }),
       )}`;
-      const key = await call("POST", "/server/keys", { name: "A" }, admin);
+      const key = await call(
+        "POST",
+        "/server/keys",
+        { level: "balanced", name: "A" },
+        admin,
+      );
       sk = key.json.siteKey;
       secret = key.json.secretKey;
       base = `/server/keys/${sk}`;

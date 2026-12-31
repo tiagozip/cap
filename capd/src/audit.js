@@ -8,6 +8,13 @@ import { CAP_ACTOR, diffCount } from "./policy/revisions.js";
 import { notifyConfigChange } from "./policy/webhooks.js";
 import { settingWords } from "./setting-words.js";
 
+const BLOCK_NOUNS = {
+  cidr: "IP range",
+  asn: "network",
+  country: "country",
+  device: "device",
+};
+
 const KEEP = 10_000;
 const KEEP_MS = 90 * 86_400_000;
 const SCAN = 250;
@@ -330,11 +337,13 @@ const CHANGES = {
   "DELETE /keys/:siteKey/shares/:id": ["shares", () => "revoked a share link"],
   "POST /keys/:siteKey/block-ip": [
     "blocks",
-    (c) => `blocked the IP ${c.body?.ip || c.body?.value || ""}`.trim(),
+    (c) =>
+      `blocked the ${BLOCK_NOUNS[c.body?.type] ?? "IP"} ${c.body?.ip || c.body?.value || ""}`.trim(),
   ],
   "POST /keys/:siteKey/unblock-ip": [
     "blocks",
-    (c) => `unblocked the IP ${c.body?.ip || c.body?.value || ""}`.trim(),
+    (c) =>
+      `unblocked the ${BLOCK_NOUNS[c.body?.type] ?? "IP"} ${c.body?.ip || c.body?.value || ""}`.trim(),
   ],
   "POST /keys/:siteKey/blocks": ["blocks", blocksChange],
   "POST /keys/:siteKey/bots/:id/blocks": [
@@ -346,7 +355,7 @@ const CHANGES = {
         network: ["network", "networks"],
         country: ["country", "countries"],
       }[c.body?.by] ?? ["source", "sources"];
-      return `${c.body?.action === "unblock" ? "unblocked" : "blocked"} ${n} ${n === 1 ? one : many} a bot used`;
+      return `${c.body?.action === "unblock" ? "unblocked" : "blocked"} ${n} ${n === 1 ? one : many} a signal cluster used`;
     },
   ],
   ...webhookRoutes("/keys/:siteKey/webhooks", ""),
@@ -486,6 +495,57 @@ const CHANGES = {
     "apikeys",
     (c) => `deleted the API key ${quoted(c.apiKeyName || c.params.id)}`,
   ],
+  "POST /logout": ["access", () => "ended a dashboard session"],
+  "POST /people": [
+    "access",
+    (c) =>
+      c.res?.added ? `gave ${c.body.email} access` : `invited ${c.body.email}`,
+  ],
+  "PUT /people/:id": [
+    "access",
+    (c) =>
+      c.body.disabled !== undefined
+        ? `turned ${c.body.disabled ? "off" : "on"} the account of ${c.personName}`
+        : c.body.admin !== undefined && c.body.admin !== c.auditAdmin
+          ? `${c.body.admin ? "made" : "stopped"} ${c.personName} ${c.body.admin ? "an instance admin" : "being an instance admin"}`
+          : c.body.access
+            ? `changed what ${c.personName} can do`
+            : `changed the details of ${c.personName}`,
+  ],
+  "PUT /people/:id/projects/:pid": [
+    "access",
+    (c) => ({
+      summary: c.body.grant
+        ? `changed what ${c.personName} can do in the project`
+        : `removed ${c.personName} from the project`,
+      project: c.params.pid,
+      inProjectLog: true,
+    }),
+  ],
+  "POST /people/:id/link": [
+    "access",
+    (c) => `made a new sign-in link for ${c.personName}`,
+  ],
+  "POST /people/:id/sign-out": [
+    "access",
+    (c) => `signed ${c.personName} out everywhere`,
+  ],
+  "DELETE /people/:id": ["access", (c) => `removed ${c.personName}`],
+  "PUT /me/password": ["access", () => "changed their own password"],
+  "POST /me/passkeys": ["access", () => "added a passkey"],
+  "PATCH /me/passkeys/:id": ["access", () => "renamed a passkey"],
+  "DELETE /me/passkeys/:id": ["access", () => "removed a passkey"],
+  "DELETE /me/providers/:id": [
+    "access",
+    () => "disconnected a sign-in provider",
+  ],
+  "PUT /settings/sign-in": ["access", () => "changed how people sign in"],
+  "POST /settings/sign-in/sign-out-all": [
+    "access",
+    () => "signed all users out",
+  ],
+  "PUT /settings/email": ["settings", () => "changed how Cap sends email"],
+  "DELETE /settings/email": ["settings", () => "turned off sending email"],
   "PUT /settings/headers": ["settings", () => "changed the location headers"],
   "PUT /settings/server": ["settings", () => "changed the network settings"],
   "PUT /settings/proxy-auth": [
@@ -551,7 +611,9 @@ const SKIP = new Set([
   "POST /keys/:siteKey/webhooks/:id/resend",
   "POST /settings/webhooks/:id/test",
   "POST /settings/assets/refresh",
-  "POST /logout",
+  "PUT /me",
+  "POST /me/passkeys/options",
+  "POST /settings/email/test",
 ]);
 
 export const isDescribed = (key) => key in CHANGES || SKIP.has(key);
@@ -585,11 +647,25 @@ const fallback = (c) => {
   };
 };
 
+const personName = async (id) => {
+  if (!id) return null;
+  const [name, email] = await db
+    .hmget(`person:${id}`, ["name", "email"])
+    .catch(() => []);
+  return name || email || "Someone who was removed";
+};
+
 export async function resolveActor(actor) {
   if (!actor) return CAP_ACTOR;
+  const person = await personName(actor.person);
   if (actor.type === "api") {
     const name = await db.hget(`apikey:${actor.id}`, "name").catch(() => "");
-    return { type: "api", id: actor.id, name: name || "API key" };
+    return {
+      type: "api",
+      id: actor.id,
+      name: name || "API key",
+      ...(person && { person }),
+    };
   }
   if (actor.type === "mcp") {
     const grant = parse(await db.get(`oauth:grant:${actor.grant}`)) ?? {};
@@ -597,6 +673,7 @@ export async function resolveActor(actor) {
       type: "mcp",
       id: actor.grant ? String(actor.grant).slice(-14) : undefined,
       name: grant.clientName || "MCP app",
+      ...(person && { person }),
     };
   }
   if (actor.type === "dashboard") {
@@ -606,8 +683,10 @@ export async function resolveActor(actor) {
       : {};
     return {
       type: "dashboard",
-      ...(actor.session && { id: actor.session.slice(-14) }),
-      name: session.user || "Dashboard",
+      ...((actor.person || actor.session) && {
+        id: actor.person ?? actor.session.slice(-14),
+      }),
+      name: person || session.user || "Dashboard",
       ...(session.method && { via: session.method }),
       ...((session.browser || session.os) && {
         device: [session.browser, session.os].filter(Boolean).join(" on "),
@@ -841,6 +920,7 @@ const routeKey = (ctx) =>
 export const auditHook = new Elysia({ name: "audit" })
   .onBeforeHandle({ as: "global" }, async (ctx) => {
     const key = routeKey(ctx);
+    const path = key.slice(key.indexOf(" ") + 1);
     const sk = ctx.params?.siteKey;
     if (key === "PUT /keys/:siteKey/config" && sk) {
       ctx.auditBefore = await keyState(sk).catch(() => {});
@@ -857,6 +937,15 @@ export const auditHook = new Elysia({ name: "audit" })
     }
     if (key === "DELETE /keys/:siteKey" && sk)
       ctx.auditKeyName = await db.hget(`key:${sk}`, "name").catch(() => "");
+    if (path.startsWith("/people/:id")) {
+      const [name, email, admin] = await db.hmget(`person:${ctx.params.id}`, [
+        "name",
+        "email",
+        "admin",
+      ]);
+      ctx.auditPerson = name || email;
+      ctx.auditAdmin = admin === "true";
+    }
     if (key === "DELETE /settings/apikeys/:id" && ctx.params?.id)
       ctx.auditApiKey = await db
         .hget(`apikey:${ctx.params.id}`, "name")
@@ -870,7 +959,8 @@ export const auditHook = new Elysia({ name: "audit" })
     if (status >= 400 || res?.success === false) return;
     const path = String(route ?? "").replace(/^\/server(?=\/)/, "");
     const key = `${request.method} ${path}`;
-    if (SKIP.has(key)) return;
+    if (SKIP.has(key) || (key === "POST /logout" && actor.type === "dashboard"))
+      return;
     const spec = CHANGES[key];
     if (!spec && !String(route).startsWith("/server/")) return;
     try {
@@ -900,6 +990,8 @@ export const auditHook = new Elysia({ name: "audit" })
         after,
         listName: ctx.auditList,
         apiKeyName: ctx.auditApiKey,
+        personName: ctx.auditPerson,
+        auditAdmin: ctx.auditAdmin,
         rules: ctx.auditRules,
       });
       const items = [out].flat().filter(Boolean);

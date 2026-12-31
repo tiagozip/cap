@@ -10,7 +10,7 @@ const torchLines = [
   { text: "puppeteer-extra-stealth · webdriver_stripped · blocked", kind: 1 },
   { text: "python-requests · no token · rejected", kind: 1 },
   { text: "Safari on iPhone · 2.4 s · passed", kind: 2 },
-  { text: "Puppeteer · stealth_patches · blocked", kind: 1 },
+  { text: "Puppeteer · chrome_runtime_forged · blocked", kind: 1 },
   { text: "chrome-headless-shell · chrome_object_missing · blocked", kind: 1 },
   { text: "Canvas Blocker extension · native_tamper · harder puzzle", kind: 3 },
   { text: "HeadlessChrome/142 · headless_token · blocked", kind: 1 },

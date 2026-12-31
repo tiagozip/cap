@@ -143,7 +143,7 @@ const apply = async () => {
     <p class="max-w-md text-sm text-pretty text-muted-foreground" role="status">
       At {t}%, Cap would act on <span class="font-medium text-foreground tabular-nums">{nf.format(at.caught)}</span> solves{#if at.change}, <span class="font-medium text-foreground tabular-nums">{nf.format(Math.abs(at.change))}</span> {at.change > 0 ? "more" : "fewer"} than at {current}%{/if}.
     </p>
-    <Button size="sm" disabled={saving} aria-busy={saving} onclick={apply}>Use {t}%</Button>
+    <Button needs="rules" size="sm" disabled={saving} aria-busy={saving} onclick={apply}>Use {t}%</Button>
   </div>
 {/if}
 

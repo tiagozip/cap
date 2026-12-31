@@ -1,6 +1,7 @@
 <script>
 import { Button, Empty, Icon, PageHeader } from "../../components/cap/index.js";
 import { compact } from "../../lib/format.js";
+import { canCreateKey } from "../../lib/me.svelte.js";
 import { app, keyHref } from "../../lib/state.svelte.js";
 
 const missing = $derived(app.route.error === "Key not found");
@@ -14,7 +15,7 @@ const missing = $derived(app.route.error === "Key not found");
       <Empty class="py-0" art={missing ? "search" : "offline"} title={missing ? "This key doesn't exist" : "Couldn't open this key"}>
         {missing ? "Someone may have deleted it, or the link is wrong." : app.route.error}
         {#snippet action()}
-          {#if !app.keys.length}
+          {#if !app.keys.length && canCreateKey()}
             <Button variant="primary" onclick={() => (app.createKeyOpen = true)}>Create site key</Button>
           {:else if !missing}
             <Button onclick={() => location.reload()}>Try again</Button>
@@ -41,5 +42,11 @@ const missing = $derived(app.route.error === "Key not found");
 {:else if app.keysError}
   <div class="px-4 md:px-5"><Empty art="offline" title="Couldn't load your site keys">{app.keysError}</Empty></div>
 {:else if !app.keys.length}
-  {#await import("./EmptyKeys.svelte") then { default: EmptyKeys }}<EmptyKeys />{/await}
+  {#if canCreateKey()}
+    {#await import("./EmptyKeys.svelte") then { default: EmptyKeys }}<EmptyKeys />{/await}
+  {:else}
+    <div class="grid flex-1 place-items-center px-4 pb-16">
+      <Empty art="keys" title="No site keys yet">Ask a project admin to give you access to a site key.</Empty>
+    </div>
+  {/if}
 {/if}

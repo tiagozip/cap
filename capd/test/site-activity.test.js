@@ -63,7 +63,7 @@ if (!redisAvailable) {
   const createKey = async (name) => {
     const { siteKey } = (
       await call("POST", "/server/keys", {
-        body: { name },
+        body: { level: "balanced", name },
         authorization: admin,
       })
     ).json;

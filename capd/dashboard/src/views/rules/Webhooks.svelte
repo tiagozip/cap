@@ -30,7 +30,7 @@ import { app, projectOf } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import { remembered } from "../../polish/config-general/remembered.js";
 import {
-  DIGEST_LABELS,
+  digestText,
   TRIGGER_LABELS,
 } from "../../polish/lists-hooks/conditions.js";
 import DeliveryLog from "../../polish/lists-hooks/DeliveryLog.svelte";
@@ -339,7 +339,7 @@ async function remove(h) {
     projectKeys.length > 1 && h.keys?.map((k) => keyNames[k] ?? k).join(", "),
     names.map((n, i) => (i && /^[A-Z][a-z]/.test(n) ? `${n[0].toLowerCase()}${n.slice(1)}` : n)).join(", "),
   ].filter(Boolean).join(" / ")}
-  <span class="block truncate text-muted-foreground" title={h.digest ? `${text}, ${DIGEST_LABELS[h.digest].toLowerCase()}` : text}>{text}</span>
+  <span class="block truncate text-muted-foreground" title={h.digest ? `${text}, ${digestText(h.digest).toLowerCase()}` : text}>{text}</span>
 {/snippet}
 
 <Group id={groupId} title="Webhooks" flush>

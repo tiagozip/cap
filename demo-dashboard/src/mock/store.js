@@ -359,6 +359,7 @@ function seed() {
         ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
         browser: "Safari",
         os: "iOS",
+        method: "Passkey",
         country: "GB",
       },
       {
@@ -369,6 +370,7 @@ function seed() {
         ua: "Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0",
         browser: "Firefox",
         os: "Linux",
+        personId: "mika",
         country: "DE",
       },
     ],

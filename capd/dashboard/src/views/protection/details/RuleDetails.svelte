@@ -18,10 +18,12 @@ import {
   LIMIT_NOUNS,
 } from "../../config/form.js";
 import Choice from "../Choice.svelte";
+import { OBVIOUS_BOT } from "../defaults.js";
 import TimeLeft from "../TimeLeft.svelte";
 import CodeParts from "./CodeParts.svelte";
 import { details, idOf, loadRuleCode, ruleJson } from "./details.svelte.js";
 import Matches from "./Matches.svelte";
+import { loadEvidence, reportUrl } from "./report.js";
 import SignalList from "./SignalList.svelte";
 
 let {
@@ -38,16 +40,6 @@ const SCORES = [
   ["abuse", "Abuse score"],
   ["bot", "Bot score"],
 ];
-const SENTENCES = {
-  automation:
-    "Cap runs these checks in the browser, and any one of them is enough.",
-  scripted:
-    "Cap counts the clicks and key presses that a script sent instead of a person.",
-  behavior:
-    "Each signal adds to a score, and Cap acts when the score gets high enough.",
-  agents:
-    "Cap looks for the marks an agent leaves in the page, in its user agent and in signed requests.",
-};
 
 let code = $state.raw(null);
 let codeFailed = $state(false);
@@ -83,13 +75,14 @@ const signalItem = (id) => ({
   text: signalInfo(id).text,
   count: countOf("flags", id),
   parts: partsOf(code.signals[id]),
-  note: code.without[id],
+  about: code.about.signals[id],
 });
 const byCount = (items) =>
   items.toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0));
 
 const COVERS = {
-  automation: () => code.gating,
+  obvious: () => [...OBVIOUS_BOT],
+  automation: () => code.gating.filter((id) => !OBVIOUS_BOT.has(id)),
   scripted: () =>
     Object.keys(code.signals).filter((id) => id.startsWith("interaction_")),
   behavior: () =>
@@ -106,6 +99,7 @@ const covered = $derived.by(() => {
         text: name,
         count: countOf("agents", id),
         parts: partsOf(code.agents[id]),
+        about: code.about.agents[id],
       })),
     );
   return byCount((COVERS[kind]?.() ?? []).map(signalItem));
@@ -121,19 +115,60 @@ const parts = $derived.by(() => {
     }[kind] ?? code.account[account],
   );
 });
-const sentence = $derived.by(() => {
-  if (!builtIn) return "";
-  if (SENTENCES[row.id]) return SENTENCES[row.id];
-  if (kind === "signal") return code?.without[row.id.slice(7)] ?? "";
-  if (kind === "ready" || row.custom) return row.hover || row.note;
-  if (account && code && !code.account[account])
-    return `${row.hover ? `${row.hover.replace(/\.$/, "")}. ` : ""}A connector reports this one, so it has no code in Cap.`;
-  const tuned = code?.limits[account]?.some(
-    (name) =>
-      ACCOUNT_LIMITS[name] && Number(limits[name]) !== ACCOUNT_LIMITS[name][0],
-  );
-  return (tuned && row.note) || row.hover || "";
+const about = $derived.by(() => {
+  if (!builtIn) return [];
+  if (kind === "ready" || row.custom)
+    return [row.hover || row.note].filter(Boolean);
+  if (!code) return [];
+  const id = row.id.slice(kind.length + 1);
+  const told =
+    code.about.builtIn[row.id] ??
+    { signal: code.about.signals[id], agent: code.about.agents[id] }[kind] ??
+    code.about.account[account];
+  if (told) return told;
+  return [
+    row.hover && `${row.hover.replace(/\.$/, "")}.`,
+    account &&
+      !code.account[account] &&
+      "A connector reports this one, so it has no code in Cap.",
+  ].filter(Boolean);
 });
+const reportable = $derived(
+  builtIn &&
+    !!code &&
+    kind !== "ready" &&
+    !row.custom &&
+    (!account || !!code.account[account]),
+);
+const evidenceOf = $derived(
+  row?.filter
+    ? [row.filter].flat()
+    : covered
+        .filter((item) => item.count)
+        .slice(0, 20)
+        .map((item) => (item.agent ? item.id : `flag:${item.id}`)),
+);
+let evidence = $state.raw(null);
+let gathering = null;
+const gather = () => {
+  if (gathering?.row !== row.id)
+    gathering = { row: row.id, done: loadEvidence(evidenceOf) };
+  const asked = gathering;
+  return asked.done.then((found) => {
+    if (row?.id === asked.row) evidence = { row: asked.row, found };
+    return found;
+  });
+};
+const report = (found) => reportUrl({ row, id, text: about, code }, found);
+const openReport = async (event) => {
+  if (evidence?.row === row.id) return;
+  event.preventDefault();
+  const tab = window.open("", "_blank");
+  const found = await gather();
+  if (!tab) return;
+  tab.opener = null;
+  tab.location.href = report(found);
+};
 const limitRows = $derived(
   (code?.limits[account] ?? [])
     .filter((name) => LIMIT_NOUNS[name] && limits[name] != null)
@@ -245,10 +280,13 @@ $effect(() => {
           </section>
         {/if}
 
-        {#if builtIn && (sentence || parts.length || covered.length || codeFailed)}
+        {#if builtIn && (about.length || parts.length || covered.length || codeFailed)}
           <section>
-            {@render heading("How this is triggered")}
-            {#if sentence}<p class="text-pretty text-muted-foreground">{sentence}</p>{/if}
+            <div class="flex items-baseline justify-between gap-4">
+              {@render heading("How this is triggered")}
+              {#if reportable}<a href={report(evidence?.row === row.id ? evidence.found : {})} target="_blank" rel="noopener" class="shrink-0 rounded-sm text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:underline" onpointerenter={gather} onfocus={gather} onclick={openReport}>Report false positive</a>{/if}
+            </div>
+            {#each about as paragraph (paragraph)}<p class="text-pretty">{paragraph}</p>{/each}
             {#if codeFailed}
               <div class="flex items-center gap-3"><span>Couldn't load the code.</span><Button size="sm" onclick={fetchCode}>Try again</Button></div>
             {/if}

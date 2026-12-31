@@ -28,8 +28,8 @@ const base = $props.id();
       </button>
       <Unfold open={on} id="{base}-{i}">
           <div class="flex flex-col gap-4 pt-1 pb-4 ps-6">
+            {#each item.about ?? [] as paragraph (paragraph)}<p class="text-sm text-pretty">{paragraph}</p>{/each}
             <CopyText value={item.id} label="Copy ID" />
-            {#if item.note}<p class="text-sm text-muted-foreground">{item.note}</p>{/if}
             <CodeParts parts={item.parts} />
           </div>
       </Unfold>

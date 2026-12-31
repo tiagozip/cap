@@ -3,6 +3,7 @@ import {
   isAccountFlag,
   ruleConditions,
 } from "../../../../src/policy/rule-order.js";
+import { withSplit } from "../../../../src/policy/split-signals.js";
 import { api, qs } from "../../lib/api.js";
 import { catalog } from "../../lib/catalog.svelte.js";
 
@@ -231,7 +232,7 @@ function compileCondition(c, lists, strict) {
     c.field === "visitor"
       ? (e) => e.fp
       : c.field === "flag"
-        ? (e) => e.flags ?? []
+        ? (e) => withSplit(e.flags ?? [])
         : c.field === "asn"
           ? (e) => e.asn ?? 0
           : (e) => e[c.field];

@@ -84,8 +84,8 @@ const closeOnEscape = (ev) => {
 
 {#snippet head(Title, Description)}
   {#if lead}{@render lead()}{/if}
-  <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-    <Title class="truncate {titleClass}">{title}</Title>
+  <div class="flex min-w-0 flex-1 flex-col">
+    <Title class="truncate leading-5 {titleClass}">{title}</Title>
     {#if description}<Description class="line-clamp-2 text-pretty">{description}</Description>{/if}
   </div>
   <div class="flex shrink-0 items-center gap-1">
@@ -104,8 +104,8 @@ const closeOnEscape = (ev) => {
     >
       <header class="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-5 py-3">
         {#if lead}{@render lead()}{/if}
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 class="truncate text-base font-semibold {titleClass}">{title}</h2>
+        <div class="flex min-w-0 flex-1 flex-col">
+          <h2 class="truncate text-base leading-5 font-semibold {titleClass}">{title}</h2>
           {#if description}<p class="line-clamp-2 text-sm text-pretty text-muted-foreground">{description}</p>{/if}
         </div>
         <div class="flex shrink-0 items-center gap-1">

@@ -69,7 +69,7 @@ export const read = () => {
   return {
     body: {
       name: title,
-      ...preset.config,
+      level,
       ...(list.length && { corsOrigins: list }),
     },
     name: title,

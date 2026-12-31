@@ -22,5 +22,5 @@ const body = $derived(
     {@html body}
   </svg>
 {:else}
-  <Icon name="link" {size} class="shrink-0 text-muted-foreground {className}" />
+  <Icon name={service === "email" ? "mail" : "link"} {size} class="shrink-0 text-muted-foreground {className}" />
 {/if}

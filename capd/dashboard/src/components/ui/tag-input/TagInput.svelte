@@ -2,6 +2,7 @@
 import { tick } from "svelte";
 import { flip } from "svelte/animate";
 import { cubicOut } from "svelte/easing";
+import { lockState } from "../../../lib/locked.js";
 import { cn } from "../../../lib/utils.js";
 import Icon from "../icon/Icon.svelte";
 
@@ -22,6 +23,7 @@ let {
   ...rest
 } = $props();
 
+const locked = lockState();
 const messageId = $props.id();
 let draft = $state("");
 let input = $state(null);
@@ -199,6 +201,7 @@ $effect.pre(() => {
         bind:this={input}
         {id}
         data-slot="tag-input-field"
+        disabled={locked()}
         data-filled={value.length ? "" : undefined}
         aria-label={ariaLabel}
         aria-invalid={!!error || outerInvalid || undefined}

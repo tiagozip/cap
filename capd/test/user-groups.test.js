@@ -61,6 +61,7 @@ if (!redisAvailable) {
     }),
   )}`;
   const { json: key } = await call("POST", "/server/keys", admin, {
+    level: "balanced",
     name: "Groups",
   });
   const sk = key.siteKey;

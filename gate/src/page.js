@@ -480,8 +480,8 @@ if(!c.redeem)window.CAP_CUSTOM_FETCH=(u,o={})=>{
   pre=null;
   const h=new Headers(o.headers);
   h.set("x-cap-ray",c.ray);
-  return fetch(url,{...o,headers:h}).then((r)=>{
-    if(!r.ok&&url.endsWith("/redeem"))r.clone().json().then((j)=>{reason=j.reason??""}).catch(()=>{});
+  return fetch(url,{...o,headers:h}).then(async(r)=>{
+    if(!r.ok&&url.split("?")[0].endsWith("/redeem"))reason=(await r.clone().json().catch(()=>null))?.reason??"";
     return r;
   },(e)=>{reason="network";throw e});
 };

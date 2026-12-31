@@ -127,15 +127,7 @@ async function save() {
         {@const type = typeOf(c)}
         <li class="flex items-start gap-1.5">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-border bg-muted p-1">
-            <Select id="csigField{i}" size="sm" class="w-40 max-w-full max-sm:w-full" aria-label="Condition {i + 1} field" value={c.field} onchange={(e) => setField(c, e.currentTarget.value)}>
-              {#each STAGES as [stage, label] (stage)}
-                <optgroup {label}>
-                  {#each fieldsIn(stage) as [id, f] (id)}
-                    <option value={id}>{shortField(f.label)}</option>
-                  {/each}
-                </optgroup>
-              {/each}
-            </Select>
+            <Select id="csigField{i}" size="sm" class="w-40 max-w-full max-sm:w-full" aria-label="Condition {i + 1} field" value={c.field} onchange={(v) => setField(c, v)} options={STAGES.flatMap(([stage, label]) => fieldsIn(stage).map(([id, f]) => ({ value: id, label: shortField(f.label), group: label })))} />
             {#if type === "header" || type === "keyed"}
               <div class={type === "keyed" ? "w-40" : "w-32"}><Input id="csigHeader{i}" size="sm" aria-label="Name" placeholder={type === "keyed" ? "ipqs.fraud_score" : c.field === "account_property" ? "plan" : "header-name"} bind:value={c.header} /></div>
             {/if}
@@ -144,11 +136,7 @@ async function save() {
               {#if type === "list"}
                 <Select id="csigValue{i}" size="sm" class="max-w-full min-w-0 shrink" aria-label="List" bind:value={c.value} options={lists.map((l) => [l.id, l.name])} />
               {:else if c.field === "account_signal"}
-                <Select id="csigValue{i}" size="sm" class="min-w-28 flex-1 max-sm:w-full" aria-label="Condition {i + 1} signal" bind:value={c.value}>
-                  <option value="" disabled>Choose a signal</option>
-                  {#if c.value && !accountSignals.some(([id]) => id === c.value)}<option value={c.value}>{c.value}</option>{/if}
-                  {#each accountSignals as [id, text] (id)}<option value={id}>{text}</option>{/each}
-                </Select>
+                <Select id="csigValue{i}" size="sm" class="min-w-28 flex-1 max-sm:w-full" aria-label="Condition {i + 1} signal" placeholder="Choose a signal" bind:value={c.value} options={[...(c.value && !accountSignals.some(([id]) => id === c.value) ? [[c.value, c.value]] : []), ...accountSignals]} />
               {:else}
                 <div class="min-w-28 flex-1">
                   <Input
@@ -158,7 +146,7 @@ async function save() {
                     type={type === "number" || (type === "keyed" && ["gt", "gte", "lt", "lte"].includes(c.op)) ? "number" : "text"}
                     inputmode={type === "number" || type === "keyed" ? "decimal" : undefined}
                     step={type === "number" || type === "keyed" ? "any" : undefined}
-                    list={type === "flag" ? "csigFlags" : undefined}
+                    suggestions={type === "flag" ? catalog.signals.flatMap((g) => g.signals.map(([id, text]) => ({ value: id, label: text, hint: id }))) : undefined}
                     placeholder="Value"
                     bind:value={c.value}
                   />
@@ -209,12 +197,6 @@ async function save() {
   {#if error}
     <p class="text-sm text-destructive" role="alert">{error}</p>
   {/if}
-
-  <datalist id="csigFlags">
-    {#each catalog.signals as g (g.label)}
-      {#each g.signals as [id, text] (id)}<option value={id}>{text}</option>{/each}
-    {/each}
-  </datalist>
 
   {#snippet footer()}
     <Button variant="ghost" onclick={onclose}>Cancel</Button>

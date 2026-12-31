@@ -278,7 +278,7 @@ const revoke = async (what, item, name) => {
   {#if past || data.activity.series.length}
     {@const pick = (from, to) => drill([...explore, `window:${from}-${to}`])}
     <Section title="Activity">
-      {#snippet aside()}{#if past}<RangePicker class="-me-3" value={graphRange} ranges={RANGES} onchange={setGraphRange} />{/if}{/snippet}
+      {#snippet aside()}{#if past}<RangePicker class="-me-3" value={graphRange} ranges={RANGES} dates onchange={setGraphRange} />{/if}{/snippet}
       {#if lived}<ProfileActivity series={lived} name={title} onpick={pick} />{:else}<ActivityChart series={data.activity.series} range={data.activity.range} label="Attempts, failures and codes passed for {title}" onpick={pick} />{/if}
     </Section>
   {/if}
@@ -362,19 +362,19 @@ const revoke = async (what, item, name) => {
               {/if}
               {#if trust.networks.length + trust.browsers.length}
                 <Section title="Trusted" count={trust.networks.length + trust.browsers.length}>
-                  {#snippet aside()}<Button size="sm" variant="danger-ghost" class="-me-2.5" onclick={async () => (await forgetAll(siteKey, id, title)) && load()}>Revoke all</Button>{/snippet}
+                  {#snippet aside()}<Button needs="accounts" size="sm" variant="danger-ghost" class="-me-2.5" onclick={async () => (await forgetAll(siteKey, id, title)) && load()}>Revoke all</Button>{/snippet}
                   <EntityList size={1}>
                     {#each trust.networks as n (n.id)}
                       {@const name = `AS${n.asn}, ${countryName(n.country) || "unknown country"}`}
                       <EntityRow primary={name} secondary="Network" meta={n.at ? ago(n.at) : null}>
-                        {#snippet end()}<Button size="sm" variant="ghost" onclick={() => revoke("network", n, name)} aria-label="Revoke {name}">Revoke</Button>{/snippet}
+                        {#snippet end()}<Button needs="accounts" size="sm" variant="ghost" onclick={() => revoke("network", n, name)} aria-label="Revoke {name}">Revoke</Button>{/snippet}
                       </EntityRow>
                     {/each}
                     {#each trust.browsers as b (b.id)}
                       {@const device = devices.find((d) => d.fp === b.fp)}
                       {@const name = b.fp ? pawName(b.fp) : "Unknown browser"}
                       <EntityRow href={b.fp ? pageHref(profilePath("device", b.fp)) : null} primary={name} title={b.fp ? `Device ${b.fp}` : `Browser ${b.id}`} secondary={device ? deviceName(device) : "Browser"} meta={b.at ? ago(b.at) : null}>
-                        {#snippet end()}<Button size="sm" variant="ghost" onclick={() => revoke("browser", b, name)} aria-label="Revoke {name}">Revoke</Button>{/snippet}
+                        {#snippet end()}<Button needs="accounts" size="sm" variant="ghost" onclick={() => revoke("browser", b, name)} aria-label="Revoke {name}">Revoke</Button>{/snippet}
                       </EntityRow>
                     {/each}
                   </EntityList>

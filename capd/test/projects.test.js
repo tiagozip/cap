@@ -94,7 +94,11 @@ if (!redisAvailable) {
     test("the first key fills the project and becomes its ID", async () => {
       const { id } = (await call("POST", "/projects", { name: "Checkout" }))
         .json.project;
-      const key = await call("POST", "/keys", { name: "Web", project: id });
+      const key = await call("POST", "/keys", {
+        level: "balanced",
+        name: "Web",
+        project: id,
+      });
       expect(key.status).toBe(200);
       const { siteKey } = key.json;
       expect(key.json.project).toMatchObject({
@@ -105,6 +109,7 @@ if (!redisAvailable) {
       expect(await listed(id)).toBeUndefined();
       expect(await listed(siteKey)).toMatchObject({ name: "Checkout" });
       const second = await call("POST", "/keys", {
+        level: "balanced",
         name: "App",
         project: siteKey,
       });
@@ -115,10 +120,18 @@ if (!redisAvailable) {
       const { id } = (await call("POST", "/projects", { name: "Toggle" })).json
         .project;
       const { siteKey: pid } = (
-        await call("POST", "/keys", { name: "Web", project: id })
+        await call("POST", "/keys", {
+          level: "balanced",
+          name: "Web",
+          project: id,
+        })
       ).json;
       const { siteKey: other } = (
-        await call("POST", "/keys", { name: "App", project: pid })
+        await call("POST", "/keys", {
+          level: "balanced",
+          name: "App",
+          project: pid,
+        })
       ).json;
       const stored = async (sk) =>
         JSON.parse(await db.hget(`key:${sk}`, "config")).account;
@@ -165,7 +178,11 @@ if (!redisAvailable) {
       const { id } = (await call("POST", "/projects", { name: "Blog" })).json
         .project;
       const { siteKey } = (
-        await call("POST", "/keys", { name: "Main", project: id })
+        await call("POST", "/keys", {
+          level: "balanced",
+          name: "Main",
+          project: id,
+        })
       ).json;
       const del = await call("DELETE", `/keys/${siteKey}`);
       expect(del.json.success).toBe(true);
@@ -180,7 +197,11 @@ if (!redisAvailable) {
       const { id } = (await call("POST", "/projects", { name: "Logged" })).json
         .project;
       const { siteKey } = (
-        await call("POST", "/keys", { name: "Main", project: id })
+        await call("POST", "/keys", {
+          level: "balanced",
+          name: "Main",
+          project: id,
+        })
       ).json;
       const log = async (pid, query = "") =>
         (await call("GET", `/projects/${pid}/audit${query}`)).json.entries.map(
@@ -191,14 +212,18 @@ if (!redisAvailable) {
       const { project } = (await call("DELETE", `/keys/${siteKey}`)).json;
       expect(await log(project)).toEqual(["own", "shared"]);
       expect(await log(project, "?siteKey=project")).toEqual(["shared"]);
-      const next = (await call("POST", "/keys", { name: "New", project })).json;
+      const next = (
+        await call("POST", "/keys", { level: "balanced", name: "New", project })
+      ).json;
       expect(await log(next.siteKey)).toEqual(["own", "shared"]);
       const own = await call("GET", `/keys/${next.siteKey}/audit`);
       expect(own.json.entries).toEqual([]);
     });
 
     test("deleting a plain key leaves no empty project behind", async () => {
-      const { siteKey } = (await call("POST", "/keys", { name: "Solo" })).json;
+      const { siteKey } = (
+        await call("POST", "/keys", { level: "balanced", name: "Solo" })
+      ).json;
       const del = await call("DELETE", `/keys/${siteKey}`);
       expect(del.json.success).toBe(true);
       expect(del.json.project).toBeUndefined();
@@ -208,7 +233,11 @@ if (!redisAvailable) {
       const { id } = (await call("POST", "/projects", { name: "Gone" })).json
         .project;
       const { siteKey } = (
-        await call("POST", "/keys", { name: "Main", project: id })
+        await call("POST", "/keys", {
+          level: "balanced",
+          name: "Main",
+          project: id,
+        })
       ).json;
       expect((await call("DELETE", `/projects/${siteKey}`)).status).toBe(200);
       const names = (await call("GET", "/projects")).json.map((p) => p.name);
@@ -219,14 +248,18 @@ if (!redisAvailable) {
       const { id } = (await call("POST", "/projects", { name: "Race" })).json
         .project;
       const [a, b] = await Promise.all([
-        call("POST", "/keys", { name: "A", project: id }),
-        call("POST", "/keys", { name: "B", project: id }),
+        call("POST", "/keys", { level: "balanced", name: "A", project: id }),
+        call("POST", "/keys", { level: "balanced", name: "B", project: id }),
       ]);
       expect(a.json.project.id).toBe(b.json.project.id);
       const project = await listed(a.json.project.id);
       expect(project.name).toBe("Race");
       expect(project.keys).toHaveLength(2);
-      const late = await call("POST", "/keys", { name: "C", project: id });
+      const late = await call("POST", "/keys", {
+        level: "balanced",
+        name: "C",
+        project: id,
+      });
       expect(late.json.project.id).toBe(project.id);
       expect(late.json.project.keys).toHaveLength(3);
     });
@@ -235,7 +268,11 @@ if (!redisAvailable) {
       const { id } = (await call("POST", "/projects", { name: "Erase" })).json
         .project;
       const { siteKey } = (
-        await call("POST", "/keys", { name: "Main", project: id })
+        await call("POST", "/keys", {
+          level: "balanced",
+          name: "Main",
+          project: id,
+        })
       ).json;
       await db.set(`csig:${siteKey}`, "[]");
       await call("DELETE", `/keys/${siteKey}`);
@@ -243,7 +280,9 @@ if (!redisAvailable) {
     });
 
     test("deleting a key forgets its connector keys", async () => {
-      const { siteKey } = (await call("POST", "/keys", { name: "Conn" })).json;
+      const { siteKey } = (
+        await call("POST", "/keys", { level: "balanced", name: "Conn" })
+      ).json;
       await db.set(`conn:${siteKey}`, '{"ipqs":{"secret":"sealed"}}');
       await db.send("HSET", [`connst:${siteKey}`, "ipqs", "{}"]);
       await call("DELETE", `/keys/${siteKey}`);
@@ -265,8 +304,13 @@ if (!redisAvailable) {
         { field: "ua", op: "contains", value: "curl" },
       ]);
       const newKey = async (name, project) =>
-        (await call("POST", "/keys", { name, ...(project && { project }) }))
-          .json.siteKey;
+        (
+          await call("POST", "/keys", {
+            level: "balanced",
+            name,
+            ...(project && { project }),
+          })
+        ).json.siteKey;
       const names = async (key) =>
         (await call("GET", `/keys/${key}/rules`)).json.map((r) => r.name);
       const account = async (key) =>
@@ -394,6 +438,7 @@ if (!redisAvailable) {
 
     test("an unknown project ID is refused when creating a key", async () => {
       const r = await call("POST", "/keys", {
+        level: "balanced",
         name: "x",
         project: "p_000000000000",
       });

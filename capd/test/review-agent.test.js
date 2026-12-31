@@ -95,6 +95,7 @@ if (!redisAvailable) {
     }),
   )}`;
   const { json: made } = await call("POST", "/server/keys", admin, {
+    level: "balanced",
     name: "Agent",
   });
   const sk = made.siteKey;
@@ -396,6 +397,7 @@ if (!redisAvailable) {
   test("a slow project doesn't hold up another one", async () => {
     await agents.deleteReviewAgent(sk);
     const { json } = await call("POST", "/server/keys", admin, {
+      level: "balanced",
       name: "Second",
     });
     const second = json.siteKey;

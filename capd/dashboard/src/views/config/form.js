@@ -157,9 +157,7 @@ const emailFrom = (e = {}) => ({
   ),
   allow: (e.allowDomains ?? []).join("\n"),
   block: (e.blockDomains ?? []).join("\n"),
-  aliasWindow: ["24h", "7d", "30d"].includes(e.aliasWindow)
-    ? e.aliasWindow
-    : "24h",
+  aliasWindow: e.aliasWindow ?? "24h",
   onLogin: e.onLogin === true,
 });
 

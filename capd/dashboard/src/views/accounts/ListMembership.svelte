@@ -1,6 +1,7 @@
 <script>
 import Icon from "../../components/Icon.svelte";
 import { api } from "../../lib/api.js";
+import { edits } from "../../lib/me.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import AccountListDialog from "./AccountListDialog.svelte";
 import { entityHover } from "./entity/hover.svelte.js";
@@ -37,9 +38,9 @@ const remove = async (l) => {
     {#each lists as l, i (l.id)}
       <span class="flex items-center">
         <span class="max-w-56 truncate" {@attach entityHover("list", l.id)}>{l.name}</span>
-        <button type="button" class="ms-0.5 grid size-6 cursor-pointer place-items-center rounded-md text-faint-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" aria-label="Remove from {l.name}" onclick={() => remove(l)}>
+        {#if edits("rules")}<button type="button" class="ms-0.5 grid size-6 cursor-pointer place-items-center rounded-md text-faint-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground" aria-label="Remove from {l.name}" onclick={() => remove(l)}>
           <Icon name="x" size={12} />
-        </button>{#if i < lists.length - 1}<span class="me-1 text-faint-foreground" aria-hidden="true">,</span>{/if}
+        </button>{/if}{#if i < lists.length - 1}<span class="me-1 text-faint-foreground" aria-hidden="true">,</span>{/if}
       </span>
     {/each}
   </div>

@@ -14,7 +14,7 @@ const SHAPE = {
   ...leaves("v el vp ag ia ce lw is wa"),
   p: {
     ...leaves(
-      "ua productSub webdriver oscpu deviceMemory uaDataPresent pdfViewerEnabled outerWH isExtended fontWidths maxTouchPoints juggler evalLen langs activeText lies cv dr tzo ws na ig sd no fm em urlq sm mct gp mz voices lc nl mc kbd tm",
+      "ua productSub webdriver oscpu deviceMemory uaDataPresent pdfViewerEnabled outerWH isExtended fontWidths maxTouchPoints juggler evalLen langs activeText lies cv dr tzo ws na ig sd no fm em urlq sm mct gp mz voices lc nl mc kbd tm au ck ld",
     ),
     uaData: leaves("mobile brands"),
     plugins: leaves("length"),

@@ -1,5 +1,12 @@
-import { existsSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { clickhouseConfig } from "../config.js";
 import { getServerSettings } from "../server-settings.js";
 import { createClickhouseStore } from "./clickhouse.js";
@@ -168,3 +175,26 @@ export async function openStore(s) {
 }
 
 export const fallbackStore = () => openDuckdb();
+
+const heldPath = () => `${duckdbOptions().path}.held`;
+
+export const heldEvents = {
+  recovers: BACKEND === "clickhouse" && !configError,
+  read() {
+    try {
+      const { since, owed } = JSON.parse(readFileSync(heldPath(), "utf8"));
+      return since > 0 && Array.isArray(owed) ? { since, owed } : null;
+    } catch {
+      return null;
+    }
+  },
+  save({ since, owed }) {
+    const path = heldPath();
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(`${path}.new`, JSON.stringify({ since, owed }));
+    renameSync(`${path}.new`, path);
+  },
+  clear() {
+    rmSync(heldPath(), { force: true });
+  },
+};

@@ -4,6 +4,7 @@ import { isAccountFlag, laneOrder } from "../../../../src/policy/rule-order.js";
 import {
   Button,
   Dialog,
+  DurationPicker,
   Icon,
   Input,
   Segmented,
@@ -17,7 +18,6 @@ import { locale } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
 import RuleImpact from "../../polish/protection/RuleImpact.svelte";
 import { unfold } from "../../polish/settings-c/motion.js";
-import { DURATIONS } from "../accounts/blocking.svelte.js";
 import { accountsOn } from "../keyTabs.js";
 import ListEditor from "../lists/ListEditor.svelte";
 import {
@@ -188,22 +188,29 @@ $effect(() => {
   });
 });
 
-const datalistFor = (c) =>
-  seen[DIMS[c.field]]?.length
-    ? `ruleSeen-${c.field}`
-    : typeOf(c) === "flag"
-      ? "ruleFlagOptions"
-      : c.field === "agent"
-        ? "ruleAgentOptions"
-        : c.field === "verdict"
-          ? "ruleVerdictOptions"
-          : c.field === "agent_confidence"
-            ? "ruleConfOptions"
-            : c.field === "account_event"
-              ? "ruleAccountEvents"
-              : undefined;
-
-const used = $derived(new Set(everyCondition.map(datalistFor)));
+const suggestionsFor = (c) => {
+  const rows = seen[DIMS[c.field]];
+  if (rows?.length)
+    return rows.map((row) => ({
+      value: row.value,
+      label: c.field === "country" ? countryName(row.value) : row.value,
+      hint: `${compact(row.n)} this week`,
+    }));
+  if (typeOf(c) === "flag")
+    return [
+      ...catalog.signals.flatMap((g) =>
+        g.signals.map(([id, text]) => ({ value: id, label: text, hint: id })),
+      ),
+      { value: "agent:*", label: "Any AI agent", hint: "agent:*" },
+      { value: "rule:*", label: "Any of your rules", hint: "rule:*" },
+    ];
+  if (c.field === "agent") return catalog.agents;
+  if (c.field === "verdict") return VERDICTS.map((v) => [v, v]);
+  if (c.field === "agent_confidence")
+    return ["high", "medium", "low"].map((v) => [v, v]);
+  if (c.field === "account_event")
+    return ["login", "signup", "password_reset", "custom"].map((v) => [v, v]);
+};
 
 const placeholderFor = (c) =>
   c.op === "in" || c.op === "not_in"
@@ -333,16 +340,13 @@ async function save() {
               class="w-36 max-w-full max-sm:w-auto max-sm:min-w-32 max-sm:flex-1"
               aria-label="Condition {i + 1} field"
               value={c.field}
-              onchange={(e) => setField(c, e.currentTarget.value)}
-            >
-              {#each stagesFor(group) as [stage, label] (stage)}
-                <optgroup {label}>
-                  {#each Object.entries(catalog.fields).filter(([, f]) => (f.type === "metric" ? "metric" : f.stage) === stage) as [id, f] (id)}
-                    <option value={id}>{shortField(f.label)}</option>
-                  {/each}
-                </optgroup>
-              {/each}
-            </Select>
+              options={stagesFor(group).flatMap(([stage, label]) =>
+                Object.entries(catalog.fields)
+                  .filter(([, f]) => (f.type === "metric" ? "metric" : f.stage) === stage)
+                  .map(([id, f]) => ({ value: id, label: shortField(f.label), group: label })),
+              )}
+              onchange={(v) => setField(c, v)}
+            />
             {#if type === "header" || type === "keyed"}
               <div class={type === "keyed" ? "w-40" : "w-32"}><Input id="condHeader{at}" size="sm" mono aria-label={type === "keyed" ? "Connector value" : c.field === "account_property" ? "Property name" : "Header name"} placeholder={type === "keyed" ? "ipqs.fraud_score" : c.field === "account_property" ? "plan" : "header-name"} bind:value={c.header} /></div>
             {/if}
@@ -387,7 +391,8 @@ async function save() {
                     type="number"
                     step="any"
                     inputmode="decimal"
-                    list={datalistFor(c)}
+                    suggestions={suggestionsFor(c)}
+                    several={["in", "not_in"].includes(c.op)}
                     bind:value={c.value}
                     invalid={missing === at && !filled(c)}
                     aria-describedby={missing === at && !filled(c) ? `condError${at}` : undefined}
@@ -400,7 +405,8 @@ async function save() {
                     size="sm"
                     mono={["ip", "ua", "header", "visitor"].includes(c.field) || type === "flag"}
                     aria-label="Condition {i + 1} value"
-                    list={datalistFor(c)}
+                    suggestions={suggestionsFor(c)}
+                    several={["in", "not_in"].includes(c.op)}
                     placeholder={placeholderFor(c)}
                     bind:value={c.value}
                     invalid={missing === at && !filled(c)}
@@ -486,9 +492,9 @@ async function save() {
         </span>
       {/if}
       {#if ends}
-        <Select
+        <DurationPicker
           size="sm"
-          aria-label="How long this rule lasts"
+          label="How long this rule lasts"
           options={[["kept", `${until(ends)} left`], ...DURATIONS]}
           bind:value={lasts}
         />
@@ -514,48 +520,6 @@ async function save() {
   {#if error}
     <p class="text-sm text-destructive" role="alert">{error}</p>
   {/if}
-
-  {#each Object.entries(DIMS) as [field, dim] (field)}
-    {#if seen[dim]?.length}
-      <datalist id="ruleSeen-{field}">
-        {#each seen[dim] as row (row.value)}
-          <option value={row.value}>{field === "country" ? `${countryName(row.value)}, ` : ""}{compact(row.n)} this week</option>
-        {/each}
-      </datalist>
-    {/if}
-  {/each}
-  {#if used.has("ruleFlagOptions")}
-    <datalist id="ruleFlagOptions">
-      {#each catalog.signals.flatMap((g) => g.signals) as [id] (id)}
-        <option value={id}></option>
-      {/each}
-      <option value="agent:*"></option>
-      <option value="rule:*"></option>
-    </datalist>
-  {/if}
-  {#if used.has("ruleAgentOptions")}
-    <datalist id="ruleAgentOptions">
-      {#each catalog.agents as [id, n] (id)}
-        <option value={id}>{n}</option>
-      {/each}
-    </datalist>
-  {/if}
-  <datalist id="ruleVerdictOptions">
-    {#each VERDICTS as v (v)}
-      <option value={v}></option>
-    {/each}
-  </datalist>
-  <datalist id="ruleAccountEvents">
-    <option value="login"></option>
-    <option value="signup"></option>
-    <option value="password_reset"></option>
-    <option value="custom"></option>
-  </datalist>
-  <datalist id="ruleConfOptions">
-    <option value="high"></option>
-    <option value="medium"></option>
-    <option value="low"></option>
-  </datalist>
 
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>

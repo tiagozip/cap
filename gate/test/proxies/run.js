@@ -52,6 +52,19 @@ for (const [name, base] of entries) {
     `status ${curl.status}`,
   );
 
+  if (name.startsWith("Traefik")) {
+    const encoded = await fetch(`${base}/enctest%2F`, {
+      headers: { "user-agent": "curl/8" },
+      redirect: "manual",
+    });
+    check(
+      "forward auth accepts an encoded slash",
+      encoded.status === 200 &&
+        (await encoded.text()).includes("Hello from the app"),
+      `status ${encoded.status}`,
+    );
+  }
+
   const bot = await fetch(`${base}/`, {
     headers: {
       "user-agent": "Mozilla/5.0 HeadlessChrome/131.0",

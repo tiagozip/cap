@@ -469,7 +469,7 @@ const textKeys = (e) => {
         }}
       >
         <span class="truncate">{nameOf(field)}</span>
-        <Icon name="selector" size={13} class="shrink-0 text-muted-foreground" />
+        <Icon name="down" size={13} class="shrink-0 text-muted-foreground" />
       </button>
       <Select size="sm" class="ms-auto w-40" aria-label="Operator" bind:value={op} options={ops.map((o) => [o, OP_LABELS[o] ?? o])} onchange={focusInput} />
     </div>

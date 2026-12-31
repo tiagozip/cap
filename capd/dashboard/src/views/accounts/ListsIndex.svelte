@@ -126,7 +126,7 @@ const created = (id) => {
   <div class="flex flex-1 items-center justify-center p-6">
     <Empty art="offline" title="Couldn't load lists">
       {error}
-      {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
+      {#snippet action()}<Button view size="sm" onclick={load}>Try again</Button>{/snippet}
     </Empty>
   </div>
 {:else if data && !data.lists.length}
@@ -148,7 +148,7 @@ const created = (id) => {
     <div class="flex flex-1 items-center justify-center p-6">
       <Empty art="search" variant="filtered">
         No list name or description has "{query.trim()}" in it.
-        {#snippet action()}<Button size="sm" onclick={() => (query = "")}>Clear search</Button>{/snippet}
+        {#snippet action()}<Button view size="sm" onclick={() => (query = "")}>Clear search</Button>{/snippet}
       </Empty>
     </div>
   {:else}

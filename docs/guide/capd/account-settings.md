@@ -146,7 +146,7 @@ The [email checks](./account-signals.md#email-checks) are `account.email` on the
 | `disposable`, `relay`, `subaddress`, `alias`, `generated`, `invalid`, `unreachable`, `fraudulent`, `lowQuality` | `off`, `flag`, `challenge` or `block` |
 | `allowDomains`, `blockDomains` | Lists of up to 200 domains |
 | `onLogin` | `true` to apply the actions on logins too |
-| `aliasWindow` | `24h`, `7d` or `30d` |
+| `aliasWindow` | Hours or days up to 30 days, such as `24h` or `7d` |
 
 ## Data retention
 

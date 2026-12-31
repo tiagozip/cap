@@ -3,6 +3,7 @@ import { toast } from "../../components/ui/toast.svelte.js";
 import { api } from "../../lib/api.js";
 import { ago } from "../../lib/format.js";
 import { locale, nf } from "../../lib/locale.js";
+import { can } from "../../lib/me.svelte.js";
 import { projectOf } from "../../lib/state.svelte.js";
 import { forgetAnswers } from "./answers.js";
 
@@ -41,6 +42,7 @@ export const ENTITY_KINDS = { user: "user", device: "device", ip: "ip" };
 export const blocker = $state({ request: null });
 
 export const openBlock = (request) => {
+  if (!can("accounts", 2, request.siteKey)) return;
   blocker.request = request;
 };
 

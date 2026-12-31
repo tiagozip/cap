@@ -7,6 +7,7 @@ const thumbClasses = {
 
 <script>
 import { Slider } from "bits-ui";
+import { lockState } from "../../../lib/locked.js";
 import { cn } from "../../../lib/utils.js";
 
 let {
@@ -19,6 +20,7 @@ let {
   ...rest
 } = $props();
 
+const locked = lockState();
 let pointer = false;
 let keyboardFocus = $state(false);
 const detents = $derived((max - min) / (rest.step ?? 1) <= 40);
@@ -42,6 +44,7 @@ const detents = $derived((max - min) / (rest.step ?? 1) <= 40);
     keyboardFocus = false;
   }}
   {...rest}
+  disabled={rest.disabled || locked()}
 >
   {#snippet children({ thumbItems })}
     <span

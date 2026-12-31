@@ -16,7 +16,7 @@ $effect(() => setAccountRange(range));
 <ProfileBody {kind} {id} {range} onrange={(r) => (range = r)}>
   {#snippet top(title)}
     <PageHeader {title} back={{ href: pageHref(`/keys/${app.key.siteKey}/${tab}`), label: all }}>
-      {#snippet actions()}{#if kind === "cluster"}<RangePicker value={range} ranges={RANGES} onchange={(r) => (range = r)} />{/if}{/snippet}
+      {#snippet actions()}{#if kind === "cluster"}<RangePicker value={range} ranges={RANGES} dates onchange={(r) => (range = r)} />{/if}{/snippet}
     </PageHeader>
   {/snippet}
 </ProfileBody>

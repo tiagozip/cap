@@ -24,9 +24,9 @@ $effect(() => {
 });
 </script>
 
-<span class="relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-foreground/8 font-medium text-muted-foreground {size === 'lg' ? 'size-10 text-base' : 'size-6 text-[11px]'}" aria-hidden="true">
+<span class="relative grid shrink-0 place-items-center overflow-hidden rounded-[30%] bg-foreground/8 font-medium text-muted-foreground {size === 'lg' ? 'size-10 text-base' : 'size-6 text-[11px]'}" aria-hidden="true">
   {#if !pictured}{#if hashed}<Icon name="user" size={size === "lg" ? 18 : 12} />{:else}{initial(shown)}{/if}{/if}
   {#if picture && failed !== picture}
-    <img src={picture} alt="" width={px} height={px} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="absolute inset-0 size-full rounded-full object-cover {pictured ? 'outline outline-1 -outline-offset-1 outline-black/8 dark:outline-white/8' : 'opacity-0'}" onload={() => (loaded = picture)} onerror={() => (failed = picture)} />
+    <img src={picture} alt="" width={px} height={px} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="absolute inset-0 size-full rounded-[30%] object-cover {pictured ? 'outline outline-1 -outline-offset-1 outline-black/8 dark:outline-white/8' : 'opacity-0'}" onload={() => (loaded = picture)} onerror={() => (failed = picture)} />
   {/if}
 </span>

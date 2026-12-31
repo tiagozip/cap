@@ -40,7 +40,7 @@ export async function loadHeaders() {
   const raw = await seedFromEnv(
     "settings:headers",
     "RATELIMIT_IP_HEADER",
-    "Settings > Visitor location > Your proxy or CDN",
+    "Instance settings > Visitor data > Your proxy or CDN",
     (v) => ({ ipHeader: v.trim(), countryHeader: "", asnHeader: "" }),
   );
   _headers = raw
@@ -77,7 +77,7 @@ export async function loadCorsDefault() {
   const raw = await seedFromEnv(
     "settings:cors",
     "CORS_ORIGIN",
-    "Settings > Default protection > Only allow my websites",
+    "Instance settings > All site keys > Only allow my websites",
     (v) => {
       const origins = v
         .split(",")

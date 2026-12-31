@@ -892,6 +892,7 @@ if (!redisAvailable) {
         headers,
       )
     ).json();
+    expect(res).toMatchObject({ success: true, token: expect.any(String) });
     if (device) devices.set(res.token, device);
     const factor = ch.challenge.c / 2;
     return { ...res, ...(factor > 1 && { factor }) };
@@ -948,6 +949,8 @@ if (!redisAvailable) {
   });
 
   describe("account flow", () => {
+    beforeEach(calmSite);
+
     test("siteverify without account is unchanged", async () => {
       const t = await token(visitor("198.51.100.1"));
       const v = await verify(t.token);
@@ -1190,11 +1193,6 @@ if (!redisAvailable) {
     test("lastActive from the site makes a new-country login ask for a code", async () => {
       const email = "sleeper@example.com";
       const home = visitor("198.51.100.60", "PT", 3243);
-      for (const kind of ["att", "fail", "unk", "ok"]) {
-        const site = await db.send("KEYS", [`acs:${SK}:${kind}:*`]);
-        if (site.length) await db.send("DEL", site);
-      }
-      clearSiteCache(SK);
       const first = await token(home, email);
       await verify(first.token, { identifier: email });
       await post(`${SK}/report`, {
@@ -1466,15 +1464,18 @@ if (!redisAvailable) {
       });
       for (let i = 0; i < 8; i++) {
         const t = await token(visitor(`198.51.100.${i + 10}`, "US", 64700 + i));
-        await verify(t.token, {
+        const verified = await verify(t.token, {
           identifier: i % 2 ? "splitter" : "split@example.com",
         });
-        await post(`${SK}/report`, {
+        expect(verified.success).toBe(true);
+        expect(verified.account.error).toBeUndefined();
+        const report = await post(`${SK}/report`, {
           secret: SECRET,
           response: t.token,
           status: "failed",
           reason: "bad_password",
         });
+        expect(await report.json()).toMatchObject({ success: true });
       }
       await post(`${SK}/accounts/sync`, {
         secret: SECRET,
@@ -1551,7 +1552,7 @@ if (!redisAvailable) {
       const { resolveIdentity } = await import("../src/account/identity.js");
       const { scopeOf } = await import("../src/account/scope.js");
       const sk = await scopeOf(SK);
-      const t = await token(visitor("192.0.2.141"));
+      const t = await token(visitor("198.18.42.1", "PT", 64842));
       await verify(t.token, {
         event: "signup",
         identifier: " Fresh.Signup@Example.COM ",
@@ -1563,14 +1564,19 @@ if (!redisAvailable) {
       expect((await people(sk, [short]))[short]?.label).toBe(
         "f•••@example.com",
       );
-      const t2 = await token(visitor("192.0.2.141"));
-      await verify(t2.token, { identifier: "fresh.signup@example.com" });
-      await post(`${SK}/report`, {
+      const t2 = await token(visitor("198.18.42.1", "PT", 64842));
+      const verified = await verify(t2.token, {
+        identifier: "fresh.signup@example.com",
+      });
+      expect(verified.success).toBe(true);
+      expect(verified.account.error).toBeUndefined();
+      const report = await post(`${SK}/report`, {
         secret: SECRET,
         response: t2.token,
         status: "succeeded",
       });
-      const t3 = await token(visitor("192.0.2.141"));
+      expect(await report.json()).toMatchObject({ success: true });
+      const t3 = await token(visitor("198.18.42.1", "PT", 64842));
       await verify(t3.token, { identifier: "fresh.signup@example.com" });
       expect((await people(sk, [short]))[short]?.label).toBe(
         "fresh.signup@example.com",

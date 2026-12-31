@@ -2,7 +2,7 @@
 let { children } = $props();
 </script>
 
-<div class="sections flex w-full max-w-[52rem] min-w-0 flex-1 flex-col gap-6">
+<div class="sections flex w-full max-w-[52rem] min-w-0 flex-1 flex-col gap-10">
   {@render children()}
 </div>
 

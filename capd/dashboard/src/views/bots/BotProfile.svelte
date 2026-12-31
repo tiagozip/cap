@@ -98,16 +98,16 @@ const saveRule = async (rule) => {
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
       {#if bot.block}
         <Blocked block={bot.block} />
-        <Button size="sm" aria-busy={opening} onpointerenter={fetchEditor} onfocus={fetchEditor} onclick={openEditor}>Edit rule</Button>
+        <Button needs="rules" size="sm" aria-busy={opening} onpointerenter={fetchEditor} onfocus={fetchEditor} onclick={openEditor}>Edit rule</Button>
       {:else}
         <p class="text-[15px] leading-6 tabular-nums">
           <a href={keyHref("events", [`bot:${bot.id}`, window])} class="rounded-sm underline decoration-foreground/25 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground"><span class="font-semibold">{nf.format(bot.n)}</span> {bot.n === 1 ? "attempt" : "attempts"}</a>{#if bot.passed}, <span class="font-semibold {isStopped(bot) ? '' : 'text-destructive'}">{bot.passed < bot.n ? nf.format(bot.passed) : bot.n === 1 ? "" : "all"} let in</span>{:else}, {bot.n === 1 ? "not" : "none"} let in{/if}
         </p>
         {#if bot.setting}<a href={keyHref("protection")} class="rounded-sm text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline">Blocked by {SETTINGS[bot.setting] ?? "one of your checks"}</a>{/if}
         <div class="ms-auto flex gap-2">
-          <Button size="sm" aria-haspopup="dialog" onpointerenter={warmIps} onfocus={warmIps} onclick={() => (blockingIps = true)}>Block its IPs</Button>
+          <Button needs="rules" size="sm" aria-haspopup="dialog" onpointerenter={warmIps} onfocus={warmIps} onclick={() => (blockingIps = true)}>Block its IPs</Button>
           {#if getsThrough(bot)}
-            <Button size="sm" variant="primary" aria-haspopup="dialog" onclick={onblock}>Block this bot</Button>
+            <Button needs="rules" size="sm" variant="primary" aria-haspopup="dialog" onclick={onblock}>Block this cluster</Button>
           {/if}
         </div>
       {/if}
@@ -121,7 +121,7 @@ const saveRule = async (rule) => {
   {/if}
 
   <section class="flex flex-col gap-2">
-    <h3 class="text-sm font-semibold">What gives it away</h3>
+    <h3 class="text-sm font-semibold">Signals</h3>
     <ul class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
       {#each tells(bot.marks) as sign (sign)}<li>{sign}</li>{/each}
     </ul>

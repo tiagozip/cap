@@ -18,6 +18,7 @@ import {
   useSidebar,
 } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
+import { canCreateKey, me } from "../../lib/me.svelte.js";
 import {
   app,
   heading,
@@ -37,6 +38,7 @@ import {
 import {
   ACCOUNT_NAV,
   accountsOn as accountsFor,
+  canOpen,
   isAccountTab,
   KEY_TABS,
   keyTab,
@@ -97,7 +99,10 @@ const project = $derived(
     projects.find((p) => p.id === projectOf(current?.siteKey)?.id) ||
     (current && { id: current.siteKey, name: current.name, keys: [current] }),
 );
-const accountsOn = $derived(accountsFor(current?.siteKey));
+const accountsOn = $derived(
+  accountsFor(current?.siteKey) && canOpen("accounts", current?.siteKey),
+);
+const creates = $derived(canCreateKey(project?.id));
 const onProjectPage = $derived(PROJECT_SETTINGS_TABS.some((t) => t.id === tab));
 const inAccounts = $derived(isAccountTab(tab));
 const keyTabs = KEY_TABS.filter(
@@ -290,11 +295,13 @@ const openCreate = () => {
             <span class="flex items-center gap-2"><span class="truncate">{p.name}</span>{#if p.keys.some(needsCare)}<span class="shrink-0 text-warning-ink" title="A key needs attention"><Icon name="alert" size={14} /><span class="sr-only">, a key needs attention</span></span>{/if}</span>
           </MenuItem>
         {/each}
-        <MenuSeparator />
-        <MenuItem icon="plus" onselect={() => {
-          app.createProject = true;
-          openCreate();
-        }}>New project</MenuItem>
+        {#if me.admin}
+          <MenuSeparator />
+          <MenuItem icon="plus" onselect={() => {
+            app.createProject = true;
+            openCreate();
+          }}>New project</MenuItem>
+        {/if}
       </Menu>
     {/if}
     <SidebarTrigger class="ms-auto -me-1 shrink-0 text-muted-foreground not-hover:before:bg-transparent! max-md:hidden" label="Close sidebar" title="Close sidebar" aria-keyshortcuts="Control+B Meta+B" />
@@ -310,10 +317,10 @@ const openCreate = () => {
         hint={leader}
         {tab}
         onpick={(route) => go(null, route)}
-        oncreate={() => {
+        oncreate={creates ? () => {
           app.createKeyProject = project?.id ?? null;
           openCreate();
-        }}
+        } : null}
       />
     {:else}
       <SwitchTrigger
@@ -327,7 +334,7 @@ const openCreate = () => {
       />
     {/if}
   {:else if fresh}
-    {#if route.view === "home" && !route.error}
+    {#if !creates || (route.view === "home" && !route.error)}
       <SwitchTrigger name="No site keys" disabled />
     {:else}
       {@render createFirst()}
@@ -341,7 +348,7 @@ const openCreate = () => {
     <SidebarGroup class="p-0">
       <SidebarGroupLabel class="h-7 px-2 text-xs text-faint-foreground">Key</SidebarGroupLabel>
       <SidebarMenu class="gap-px">
-        {#each keyTabs.filter((t) => t.id !== "gate" || current.gate) as t (t.id)}
+        {#each keyTabs.filter((t) => (t.id !== "gate" || current.gate) && canOpen(t.id, current.siteKey)) as t (t.id)}
           {@render navItem(t.id, keyLabel(t), onKey && (tab === t.id || (t.id === "events" && tab === "bots")), { alert: t.id === "configuration" && current.secretOutdated })}
         {/each}
       </SidebarMenu>
@@ -373,8 +380,8 @@ const openCreate = () => {
             </Unfold>
           </li>
         {/if}
-        {@render navItem("lists", "Lists", onKey && tab === "lists")}
-        {@render navItem("project", "Project settings", onKey && onProjectPage)}
+        {#if canOpen("lists", current.siteKey)}{@render navItem("lists", "Lists", onKey && tab === "lists")}{/if}
+        {#if canOpen("project", current.siteKey)}{@render navItem("project", "Project settings", onKey && onProjectPage)}{/if}
       </SidebarMenu>
     </SidebarGroup>
   {:else if fresh}
@@ -391,15 +398,15 @@ const openCreate = () => {
         {@render offItem("project", "Project settings")}
       </SidebarMenu>
     </SidebarGroup>
-  {:else}
+  {:else if creates}
     <SidebarGroup class="p-0">{@render createFirst()}</SidebarGroup>
   {/if}
 
   <SidebarGroup class="mt-auto p-0">
-    {#if app.ready}
+    {#if app.ready && me.admin}
       {#await import("./UpdateNotice.svelte") then { default: UpdateNotice }}<UpdateNotice />{:catch}{/await}
     {/if}
-    <SetupEntry />
+    {#if creates}<SetupEntry />{/if}
     <SidebarMenu class="relative gap-px">
       <SidebarMenuItem>
         <SidebarMenuButton
@@ -409,7 +416,7 @@ const openCreate = () => {
           onclick={(e) => go(e, { view: "settings" })}
         >
           <Icon name="server" size={16} />
-          <span class="flex-1">Instance settings</span>
+          <span class="flex-1">{me.admin ? "Instance settings" : "Settings"}</span>
           {@render hint("i")}
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -420,10 +427,18 @@ const openCreate = () => {
           <Icon name="external" size={13} class="sb-docs-arrow" />
         </SidebarMenuButton>
       </SidebarMenuItem>
+      {#if me.person}
+        <SidebarMenuItem>
+          {#await import("./UserMenu.svelte") then { default: UserMenu }}
+            <UserMenu onpick={() => { sidebar.openMobile = false; }} />
+          {:catch}{/await}
+        </SidebarMenuItem>
+      {/if}
     </SidebarMenu>
   </SidebarGroup>
 </SidebarContent>
 {/if}
+
 
 <style>
   .sb-end {

@@ -304,7 +304,138 @@ describe("detectAutomation humans", () => {
     S.tamper.toDataURL = false;
     const r = detectAutomation(S);
     expect(r.pass).toBe(true);
-    expect(r.riskFlags).toEqual(["native_tamper"]);
+    expect(r.riskFlags).toEqual(["canvas_patched"]);
+    S.lies = ["getParameterWebGL"];
+    expect(detectAutomation(S).riskFlags).toEqual(["native_tamper"]);
+  });
+
+  test("privacy tools that change audio, text sizes, the clock or the GPU only label the visitor", () => {
+    const S = chromeHuman();
+    const clean = detectAutomation(S).riskFlags;
+    for (const [change, flag] of [
+      [{ au: [1, 1] }, "audio_altered"],
+      [{ au: [0, 1] }, "audio_altered"],
+      [{ lies: ["offsetWidth", "offsetHeight"] }, "font_sizes_patched"],
+      [{ ck: 1 }, "clock_rounded"],
+      [{ ld: true }, "lockdown_mode"],
+    ]) {
+      const r = detectAutomation({ ...S, ...change });
+      expect(r.pass).toBe(true);
+      expect(r.riskFlags).toEqual([...clean, flag]);
+    }
+    for (const same of [
+      { au: [0, 0] },
+      { au: [0, null] },
+      { au: null },
+      { ck: 0 },
+      { ck: null },
+      { ld: false },
+    ])
+      expect(detectAutomation({ ...S, ...same }).riskFlags).toEqual(clean);
+  });
+
+  test("a number for the GPU name is a mask unless the worker names a software one", () => {
+    const S = chromeHuman();
+    const ua = S.ua;
+    const real = "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified)";
+    S.mainNav = { ua, gl: 4096 };
+    S.workerNav = { ua, gl: real };
+    const masked = detectAutomation(S);
+    expect(masked.blockedBy).not.toContain("worker_mismatch");
+    expect(masked.riskFlags).toContain("gpu_masked");
+    S.workerNav = { ua, gl: "ANGLE (Google, Vulkan 1.3 (SwiftShader Device))" };
+    expect(detectAutomation(S).blockedBy).toContain("worker_mismatch");
+    S.mainNav = { ua, gl: "ANGLE (NVIDIA, GeForce RTX 4090)" };
+    S.workerNav = { ua, gl: real };
+    expect(detectAutomation(S).blockedBy).toContain("worker_mismatch");
+  });
+
+  test("Firefox's fingerprinting protection isn't called screen emulation", () => {
+    const S = firefoxHuman();
+    S.sm = 0;
+    expect(detectAutomation(S).riskFlags).toContain("screen_override");
+    S.ck = 1;
+    expect(detectAutomation(S).riskFlags).not.toContain("screen_override");
+    const C = chromeHuman();
+    C.sm = 0;
+    C.ck = 1;
+    expect(detectAutomation(C).riskFlags).toContain("screen_override");
+  });
+
+  test("a masked core count gets its own flag and any other one still blocks", () => {
+    const S = chromeHuman();
+    const ua = S.ua;
+    S.mainNav = { ua, hc: 8, ddg: true };
+    S.workerNav = { ua, hc: 11 };
+    const masked = detectAutomation(S);
+    expect(masked.blockedBy).not.toContain("worker_mismatch");
+    expect(masked.riskFlags).toContain("cores_masked");
+    S.mainNav = { ua, hc: 11, ddg: true };
+    expect(detectAutomation(S).riskFlags).not.toContain("cores_masked");
+    S.mainNav = { ua, hc: 64 };
+    const other = detectAutomation(S);
+    expect(other.blockedBy).toContain("worker_mismatch");
+    expect(other.riskFlags).not.toContain("cores_masked");
+  });
+
+  test("a replaced core count getter that says 4 or 8 is a mask, with or without canvas", () => {
+    const S = chromeHuman();
+    const ua = S.ua;
+    S.mainNav = { ua, hc: 4 };
+    S.workerNav = { ua, hc: 24 };
+    expect(detectAutomation(S).blockedBy).toContain("worker_mismatch");
+    S.lies = ["hardwareConcurrency"];
+    const masked = detectAutomation(S);
+    expect(masked.pass).toBe(true);
+    expect(masked.riskFlags).toEqual(["cores_masked"]);
+    S.lies = ["hardwareConcurrency", "toDataURL", "getImageData"];
+    expect(detectAutomation(S).riskFlags).toEqual([
+      "cores_masked",
+      "canvas_patched",
+    ]);
+    S.lies = ["hardwareConcurrency", "webdriver"];
+    const stealth = detectAutomation(S);
+    expect(stealth.blockedBy).toContain("worker_mismatch");
+    expect(stealth.riskFlags).toContain("native_tamper");
+    expect(stealth.riskFlags).not.toContain("cores_masked");
+    S.lies = ["hardwareConcurrency"];
+    S.mainNav = { ua, hc: 6 };
+    S.workerNav = { ua, hc: 24 };
+    expect(detectAutomation(S).blockedBy).toContain("worker_mismatch");
+  });
+
+  test("privacy tools get their own flags and faked timezones and names still block", () => {
+    const S = chromeHuman();
+    const ua = S.ua;
+    S.mainNav = { ua, tz: "Etc/GMT" };
+    S.workerNav = { ua, tz: "Europe/Lisbon" };
+    const zone = detectAutomation(S);
+    expect(zone.blockedBy).toContain("worker_mismatch");
+    expect(zone.riskFlags).toContain("timezone_faked");
+    S.geoSpoof = true;
+    expect(detectAutomation(S).riskFlags).not.toContain("timezone_faked");
+    delete S.geoSpoof;
+    S.mainNav = { ua };
+    S.workerNav = { ua: ua.replace(/Chrome\/\d+/, "Chrome/1") };
+    const named = detectAutomation(S);
+    expect(named.blockedBy).toContain("worker_mismatch");
+    expect(named.riskFlags).toContain("user_agent_faked");
+    for (const gl of ["Brave", "Mozilla"]) {
+      S.mainNav = { ua, gl };
+      S.workerNav = { ua, gl };
+      expect(detectAutomation(S).riskFlags).toContain("gpu_masked");
+    }
+    S.mainNav = { ua, gl: "ANGLE (Apple, Apple M3)" };
+    S.workerNav = S.mainNav;
+    S.cv = [1, 2486, 1];
+    S.host = { loc: false };
+    expect(detectAutomation(S).riskFlags).toEqual([]);
+    S.cv = [1, 2486, 0];
+    S.host = { loc: true };
+    expect(detectAutomation(S)).toMatchObject({
+      pass: true,
+      riskFlags: ["location_faked", "canvas_altered"],
+    });
   });
 
   test("CDP console trap and patched attachShadow are risk flags, not blocks", () => {
@@ -1107,7 +1238,7 @@ describe("verifyInstrumentationResult with probe", () => {
     S.dr = drawnFor(r);
     const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
     expect(v.valid).toBe(true);
-    expect(v.riskFlags).toEqual(["webdriver_true", "native_tamper"]);
+    expect(v.riskFlags).toEqual(["webdriver_true", "canvas_patched"]);
     expect(v.blockedBy).toEqual(["webdriver_true"]);
   });
 
@@ -1186,7 +1317,10 @@ describe("detectAutomation headless research checks", () => {
   test("a fake chrome.runtime or attached iframe proxy blocks", () => {
     const S = human();
     S.stealth = { iframe: true, runtime: true };
-    expect(detectAutomation(S).blockedBy).toEqual(["stealth_patches"]);
+    expect(detectAutomation(S).blockedBy).toEqual([
+      "iframe_patched",
+      "chrome_runtime_forged",
+    ]);
   });
 
   test("proxied getters join native_tamper as a risk flag", () => {
@@ -1210,6 +1344,25 @@ describe("detectAutomation headless research checks", () => {
     expect(detectAutomation(S).riskFlags).toContain("os_mismatch");
     S.activeText = ["rgb(0, 102, 204)", false];
     expect(detectAutomation(S).riskFlags).not.toContain("os_mismatch");
+  });
+
+  test("GeoSpoof gets its own flag instead of blocking", () => {
+    const S = human();
+    S.mainNav = nav({ ua: S.ua, tz: "Europe/Berlin" });
+    S.workerNav = nav({ ua: S.ua, tz: "Asia/Kolkata" });
+    S.tamper.fnToString = false;
+    S.tzo = 210;
+    const plain = detectAutomation(S);
+    expect(plain.blockedBy).toContain("worker_mismatch");
+    expect(plain.riskFlags).toContain("native_tamper");
+    S.geoSpoof = true;
+    const spoofed = detectAutomation(S);
+    expect(spoofed.pass).toBe(true);
+    expect(spoofed.riskFlags).toEqual(["geo_spoofed"]);
+    S.tamper.getParameterWebGL = false;
+    expect(detectAutomation(S).riskFlags).toContain("native_tamper");
+    S.workerNav = nav({ ua: "Mozilla/5.0 other", tz: "Asia/Kolkata" });
+    expect(detectAutomation(S).blockedBy).toContain("worker_mismatch");
   });
 
   test("a DevTools timezone override is flagged", () => {
@@ -1506,7 +1659,7 @@ describe("fingerprint consistency checks", () => {
   test("forged isTrusted blocks, redefined descriptors flag", () => {
     const S = { ...real(), sd: ["isTrusted", "screen", "toStringProxy"] };
     const r = detectAutomation(S);
-    expect(r.blockedBy).toContain("devtools_globals");
+    expect(r.blockedBy).toContain("event_trust_forged");
     expect(r.riskFlags).toContain("stealth_descriptors");
   });
 
@@ -1626,32 +1779,29 @@ describe("detectAutomation browser signal checks", () => {
   };
 
   test("a Node process, iframe webdriver, constant Math.random or automation framework blocks", () => {
-    expect(withSignals({ nodeProcess: ok(true) }).blockedBy).toEqual([
-      "signals_bot",
-    ]);
+    for (const [over, id] of [
+      [{ nodeProcess: ok(true) }, "node_process"],
+      [{ frameWebdriver: ok(true) }, "frame_webdriver"],
+      [{ mathRandom: ok([5, 5, 5, 5, 5, 5]) }, "math_random_fixed"],
+      [{ automationMarkers: ok(["selenium"]) }, "framework_globals"],
+    ])
+      expect(withSignals(over).blockedBy).toEqual([id]);
     expect(withSignals({ nodeProcess: ok(false) }).pass).toBe(true);
-    expect(withSignals({ frameWebdriver: ok(true) }).blockedBy).toEqual([
-      "signals_bot",
-    ]);
-    expect(
-      withSignals({ mathRandom: ok([5, 5, 5, 5, 5, 5]) }).blockedBy,
-    ).toEqual(["signals_bot"]);
     const r = withSignals({ automationMarkers: ok(["selenium"]) });
-    expect(r.blockedBy).toEqual(["signals_bot"]);
-    expect(r.checks.find((c) => c.id === "signals_bot").detail).toBe(
-      "automation:selenium",
+    expect(r.checks.find((c) => c.id === "framework_globals").detail).toBe(
+      "found: selenium",
     );
   });
 
   test("embedded browsers, stripped APIs and known bad globals are risk flags only", () => {
-    for (const over of [
-      { automationMarkers: ok(["cefsharp"]) },
-      { strippedBrowser: ok(true) },
-      { attackGlobals: ok(["beef_init"]) },
+    for (const [over, id] of [
+      [{ automationMarkers: ok(["cefsharp"]) }, "embedded_browser"],
+      [{ strippedBrowser: ok(true) }, "stripped_browser"],
+      [{ attackGlobals: ok(["beef_init"]) }, "attack_tool_globals"],
     ]) {
       const r = withSignals(over);
       expect(r.pass).toBe(true);
-      expect(r.riskFlags).toEqual(["signals_bot_hints"]);
+      expect(r.riskFlags).toEqual([id]);
     }
   });
 
@@ -1662,17 +1812,24 @@ describe("detectAutomation browser signal checks", () => {
 
   test("tampering reasons are risk flags", () => {
     const cases = [
-      { languagesWritable: ok(true) },
-      { getterToStringTrap: ok(true) },
-      { navigatorMethodNames: ok([["javaEnabled", "patched"]]) },
-      { userAgent: ok("Mozilla/5.0 spoofed") },
-      { pluginPrototypes: ok(false) },
-      { navigatorMethodNames: { e: "TypeError: boom" } },
+      [{ languagesWritable: ok(true) }, "navigator_patched"],
+      [{ getterToStringTrap: ok(true) }, "navigator_patched"],
+      [
+        { navigatorMethodNames: ok([["javaEnabled", "patched"]]) },
+        "navigator_patched",
+      ],
+      [{ userAgent: ok("Mozilla/5.0 spoofed") }, "user_agent_changed"],
+      [{ pluginPrototypes: ok(false) }, "plugin_prototypes_forged"],
+      [{ mimeTypePrototypes: ok(false) }, "plugin_prototypes_forged"],
+      [
+        { navigatorMethodNames: { e: "TypeError: boom" } },
+        "signal_check_threw",
+      ],
     ];
-    for (const over of cases) {
+    for (const [over, id] of cases) {
       const r = withSignals(over);
       expect(r.pass).toBe(true);
-      expect(r.riskFlags).toEqual(["signals_tamper"]);
+      expect(r.riskFlags).toEqual([id]);
     }
   });
 
@@ -1681,7 +1838,7 @@ describe("detectAutomation browser signal checks", () => {
       const S = chromeHuman();
       S.sg = sg;
       const r = detectAutomation(S);
-      expect(r.blockedBy).toEqual(["signals_bot"]);
+      expect(r.blockedBy).toEqual(["signals_missing"]);
       expect(r.riskFlags).toEqual([]);
     }
   });
@@ -1702,10 +1859,10 @@ describe("detectAutomation browser signal checks", () => {
       { frameWebdriver: "ok" },
     ]) {
       const r = withSignals(over);
-      expect(r.blockedBy).toEqual(["signals_bot"]);
-      expect(r.checks.find((c) => c.id === "signals_bot").detail).toStartWith(
-        "missing: ",
-      );
+      expect(r.blockedBy).toEqual(["signals_missing"]);
+      expect(
+        r.checks.find((c) => c.id === "signals_missing").detail,
+      ).toStartWith("missing: ");
     }
   });
 

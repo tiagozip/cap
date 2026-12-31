@@ -187,10 +187,13 @@ const compileRule = (rule, options = {}) => {
         `rule "${rule.name}" uses ${key}, which Cap Gate doesn't support`,
       );
   const lenient = action === "ALLOW" || Number(rule.weight?.adjust ?? 0) < 0;
-  const onEveryPath = (match) => (r) =>
-    whenReady(match(r), (matched) =>
-      !r.plain || Boolean(matched) !== lenient ? matched : match(r.plain),
-    );
+  const onEveryPath = (match) => {
+    const check = (r) =>
+      whenReady(match(r), (matched) =>
+        !r.plain || Boolean(matched) !== lenient ? matched : check(r.plain),
+      );
+    return check;
+  };
   const checks = [];
   if (rule.user_agent_regex != null) {
     const re = goRegex(rule.user_agent_regex);
@@ -349,6 +352,9 @@ const headerView = (headers) => ({
   get: (k) => headers.get(k) ?? "",
 });
 
+export const pathSeparators = (path) =>
+  path.replace(/%2f/gi, "/").replace(/%2e/gi, ".");
+
 const plainPath = (path) =>
   path
     .replace(/%([0-9a-f]{2})/gi, (code, hex) => {
@@ -389,8 +395,15 @@ export const describeRequest = ({
     query: Object.fromEntries(u.searchParams),
     functions,
   };
-  const path = plainPath(r.path);
-  if (path !== r.path) r.plain = { ...r, path, env: { ...r.env, path } };
+  const separated = pathSeparators(r.path);
+  const path = plainPath(separated);
+  if (separated !== r.path) {
+    r.plain = { ...r, path: separated, env: { ...r.env, path: separated } };
+  }
+  if (path !== separated) {
+    const last = r.plain ?? r;
+    last.plain = { ...last, path, env: { ...r.env, path } };
+  }
   return r;
 };
 
@@ -427,8 +440,11 @@ export const buildPolicy = (
   };
 
   const evaluate = async (request) => {
-    if (overrides)
-      request.env.functions = { ...request.env.functions, ...overrides };
+    if (overrides) {
+      const active = { ...request.env.functions, ...overrides };
+      for (let view = request; view; view = view.plain)
+        view.env.functions = active;
+    }
     let weight = 0;
     const weighed = [];
     for (const rule of rules) {

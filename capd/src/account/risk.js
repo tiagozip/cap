@@ -1,3 +1,4 @@
+import { partsOf } from "../policy/split-signals.js";
 import { CONNECTOR_SIGNALS } from "./connector-catalog.js";
 
 const HEADLESS_FLAGS = new Set([
@@ -8,10 +9,10 @@ const HEADLESS_FLAGS = new Set([
   "cdp_console_trap",
   "automation_globals",
   "html_automation_attr",
-  "signals_bot",
+  ...partsOf("signals_bot"),
   "juggler_package",
   "document_intercepted",
-  "devtools_globals",
+  ...partsOf("devtools_globals"),
   "injected_globals",
 ]);
 
@@ -30,7 +31,7 @@ const BOT_FLAGS = new Set([
 ]);
 
 const SPOOF_FLAGS = new Set([
-  "stealth_patches",
+  ...partsOf("stealth_patches"),
   "stealth_descriptors",
   "native_tamper",
   "engine_mismatch",

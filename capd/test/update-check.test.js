@@ -86,7 +86,7 @@ if (!redisAvailable) {
   )}`;
   const siteKey = (
     await call("POST", "/server/keys", {
-      body: { name: "Private shop name" },
+      body: { level: "balanced", name: "Private shop name" },
       auth: admin,
     })
   ).json.siteKey;
@@ -222,6 +222,23 @@ if (!redisAvailable) {
         auth: admin,
       });
       expect(bad.status).toBe(422);
+      const custom = await call("PUT", "/server/settings/update-check", {
+        body: { interval: "12d" },
+        auth: admin,
+      });
+      expect(custom.json.interval).toBe("12d");
+      expect(custom.json.nextCheck - custom.json.lastSent).toBe(
+        12 * 86_400_000,
+      );
+      for (const interval of ["0d", "31d", "400d"])
+        expect(
+          (
+            await call("PUT", "/server/settings/update-check", {
+              body: { interval },
+              auth: admin,
+            })
+          ).status,
+        ).toBe(422);
     });
 
     test("turning it off stops sending", async () => {

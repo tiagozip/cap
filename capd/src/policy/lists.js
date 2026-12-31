@@ -851,6 +851,7 @@ export async function ensureKeyAllowList(siteKey) {
 
 export function legacyEntry(type, value) {
   if (type === "asn" && !/^(AS)?\d+$/i.test(value)) return ["org", value];
+  if (type === "device") return ["visitor", value.toLowerCase()];
   return [type || "ip", value];
 }
 

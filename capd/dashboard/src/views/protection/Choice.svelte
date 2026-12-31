@@ -1,5 +1,6 @@
 <script>
 import { Icon } from "../../components/cap/index.js";
+import { lockState } from "../../lib/locked.js";
 import { hideHint, showHint } from "./hint.svelte.js";
 
 let {
@@ -13,6 +14,8 @@ let {
   disabled = false,
   onpick,
 } = $props();
+
+const locked = lockState();
 
 const CHOICES = {
   allow: [
@@ -85,7 +88,7 @@ const step = (event, from) => {
   {#each slots as id (id)}
     {@const [name, icon, tone] = CHOICES[id]}
     {@const on = id === value}
-    {@const usable = options.includes(id) && !disabled}
+    {@const usable = options.includes(id) && !disabled && !locked()}
     <button
       type="button"
       role="radio"

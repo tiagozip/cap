@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   Drawer,
+  DurationPicker,
   Field,
   Icon,
   Input,
@@ -232,7 +233,7 @@ async function disconnect() {
       </fieldset>
       {#if form.acts.length}
         <Field label="Keep them" for="agentKeep">
-          <Select id="agentKeep" class="w-full" options={KEEP} bind:value={() => form.keep, (v) => (form.keep = Number(v))} />
+          <DurationPicker id="agentKeep" class="w-full" scale={86_400} options={KEEP} bind:value={() => form.keep, (v) => (form.keep = Number(v))} />
         </Field>
       {/if}
 
@@ -243,7 +244,7 @@ async function disconnect() {
         </div>
         {#if form.enabled}
           <Field label="How often" for="agentEvery">
-            <Select id="agentEvery" class="w-full" options={EVERY} bind:value={() => form.every, (v) => (form.every = Number(v))} />
+            <DurationPicker id="agentEvery" class="w-full" scale={3600} max={2_592_000} name={(text) => `Every ${text}`} options={EVERY} bind:value={() => form.every, (v) => (form.every = Number(v))} />
           </Field>
         {/if}
         <Field label="Most users per run" for="agentLimit" error={field === "agentLimit" ? error : ""}>

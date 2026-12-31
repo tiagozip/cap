@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { db, hgetall } from "#db";
-import { BACKEND, fallbackStore, openStore } from "#event-store";
+import { BACKEND, fallbackStore, heldEvents, openStore } from "#event-store";
 import { bufferEvents, defer, every, later, uuidv7 } from "#platform";
 import { maskIp, setVisitorSalt } from "./context.js";
 import { createQueries } from "./queries.js";
-import { normalizeEvent } from "./schema.js";
+import { COLUMN_NAMES, normalizeEvent } from "./schema.js";
 
 const FLUSH_MS = 1000;
 const FLUSH_SOON_MS = 250;
@@ -13,6 +13,8 @@ const BUFFER_MAX = 100_000;
 const SPLIT_AFTER = 3;
 const SALVAGE_BASE = 8;
 const BACKOFF_MAX_MS = 60_000;
+const MOVE_AT_ONCE = 5000;
+const LONGEST_READ_MS = 60_000;
 const DAY = 86_400_000;
 const ANONYMIZE_WINDOWS = 30;
 const ANONYMIZE_CHUNK = 500;
@@ -36,6 +38,9 @@ let pruning = null;
 let failures = 0;
 let pausedUntil = 0;
 let lastError = null;
+let held = null;
+let spare = null;
+let closing = false;
 const listeners = new Set();
 const flushListeners = new Set();
 
@@ -93,12 +98,126 @@ const bufferedDeletes = (target) =>
           buffer = buffer.filter(
             (e) => e.site_key !== siteKey || !matches(e, account),
           );
+          if (held?.from === target) {
+            held.owed.push([name, siteKey, account]);
+            heldEvents.save(held);
+          } else if (held) {
+            await held.from[name](siteKey, account);
+            await held.step?.catch(() => {});
+          }
           return target[name](siteKey, account);
         },
       ]),
   );
 
+const backoff = (tries) => Math.min(BACKOFF_MAX_MS, 1000 * 2 ** tries);
+
+const useStore = (target) => {
+  store = { ...target, ...bufferedDeletes(target), source: target };
+  queries = store.queries ?? createQueries(store);
+  if (store.insertRollups)
+    defer(
+      importLegacyCounters(store).catch((e) =>
+        console.warn(
+          `[cap] Couldn't import the analytics counters from Cap 3, so it will retry on the next start: ${e.message}`,
+        ),
+      ),
+    );
+};
+
+const moveNext = async (target, sure) => {
+  const { from, since } = held;
+  const [{ first, last }] = await from.query(
+    `SELECT min(ts) AS first, max(ts) AS last FROM (SELECT ts FROM events WHERE ts >= $since ORDER BY ts LIMIT ${MOVE_AT_ONCE})`,
+    { since },
+  );
+  if (first == null) return 0;
+  let rows = await from.query(
+    `SELECT ${COLUMN_NAMES.join(", ")} FROM events WHERE ts >= $first AND ts <= $last`,
+    { first, last },
+  );
+  const found = rows.length;
+  if (!sure) {
+    const p = target.dialect.param;
+    const saved = await target.query(
+      `SELECT id FROM events WHERE ts >= ${p("p0", "Int64")} AND ts <= ${p("p1", "Int64")}`,
+      { p0: first, p1: last },
+    );
+    const ids = new Set(saved.map((r) => r.id));
+    rows = rows.filter((r) => !ids.has(r.id));
+  }
+  await target.insert(rows);
+  await from.deleteBetween(first, last);
+  return found;
+};
+
+async function moveHeld(target, tries = 0) {
+  try {
+    while (held.owed.length) {
+      const [name, ...args] = held.owed[0];
+      await target[name](...args);
+      held.owed.shift();
+      heldEvents.save(held);
+    }
+    let sure = false;
+    while (!closing) {
+      held.step = moveNext(target, sure);
+      const count = await held.step;
+      if (!count) break;
+      held.moved += count;
+      sure = true;
+    }
+    if (closing) return;
+    const { from, since, moved } = held;
+    if (Number(await db.get("analytics:anonymized")) > since)
+      await db.set("analytics:anonymized", String(since));
+    heldEvents.clear();
+    held = null;
+    spare = from;
+    later(() => {
+      if (spare !== from) return;
+      spare = null;
+      from.close().catch(() => {});
+    }, LONGEST_READ_MS);
+    if (moved)
+      console.log(
+        `[cap] Moved ${moved} ${moved === 1 ? "event" : "events"} from DuckDB to ClickHouse.`,
+      );
+  } catch (e) {
+    if (closing) return;
+    console.warn(
+      `[cap] Couldn't move the events in DuckDB to ClickHouse, so Cap will try again: ${e.message}`,
+    );
+    later(() => moveHeld(target, tries + 1), backoff(tries));
+  }
+}
+
+const reopen = (tries = 0) =>
+  later(async () => {
+    if (closing) return;
+    let target;
+    try {
+      target = await openStore(settings);
+    } catch (e) {
+      held.error = e.message;
+      return reopen(tries + 1);
+    }
+    while (flushing) await flushing;
+    if (closing) return target.close();
+    useStore(target);
+    failures = 0;
+    pausedUntil = 0;
+    lastError = null;
+    held.error = null;
+    console.log(
+      "[cap] ClickHouse is reachable, so Cap stores events there again.",
+    );
+    flushLater();
+    moveHeld(target);
+  }, backoff(tries));
+
 export async function initEvents() {
+  closing = false;
   try {
     const raw = await db.get("settings:analytics");
     if (raw) {
@@ -121,27 +240,47 @@ export async function initEvents() {
   }
   setVisitorSalt(salt);
 
+  let opened;
   try {
-    store = await openStore(settings);
+    opened = await openStore(settings);
   } catch (e) {
     lastError = e.message;
     console.error(
-      `[cap] ${BACKEND} event store unavailable, falling back to DuckDB:`,
+      heldEvents?.recovers
+        ? `[cap] ${BACKEND} event store unavailable, so Cap stores events in DuckDB and keeps trying:`
+        : `[cap] ${BACKEND} event store unavailable, falling back to DuckDB:`,
       e.message,
     );
-    store = await fallbackStore();
+    opened = await fallbackStore();
+    if (heldEvents?.recovers) {
+      held = {
+        since: Math.floor(Date.now() - performance.now()),
+        owed: [],
+        ...heldEvents.read(),
+        from: opened,
+        error: e.message,
+        moved: 0,
+      };
+      heldEvents.save(held);
+    }
   }
-  store = { ...store, ...bufferedDeletes(store) };
-  queries = store.queries ?? createQueries(store);
+  useStore(opened);
 
-  if (store.insertRollups)
-    defer(
-      importLegacyCounters(store).catch((e) =>
-        console.warn(
-          `[cap] Couldn't import the analytics counters from Cap 3, so it will retry on the next start: ${e.message}`,
+  if (held) reopen();
+  else if (heldEvents?.recovers) {
+    const left = heldEvents.read();
+    const from =
+      left &&
+      (await fallbackStore().catch((e) =>
+        console.error(
+          `[cap] Couldn't open DuckDB to move its events to ClickHouse: ${e.message}`,
         ),
-      ),
-    );
+      ));
+    if (from) {
+      held = { ...left, from, moved: 0 };
+      moveHeld(opened);
+    }
+  } else heldEvents?.clear();
 
   if (!bufferEvents) return;
   flushLater();
@@ -152,11 +291,19 @@ export async function initEvents() {
 async function anonymizeIps() {
   const target = store;
   if (!target?.replaceIps || !settings.anonymizeDays) return 0;
+  const holding = held;
+  if (holding && !holding.error) return 0;
+  const note = (at) => {
+    if (holding) holding.anonymized = at;
+    else return db.set("analytics:anonymized", String(at));
+  };
   const p = target.dialect.param;
   const cutoff = Date.now() - settings.anonymizeDays * DAY;
   const { everySite } = target.dialect;
   const range = `${everySite ? `${everySite} AND ` : ""}ts >= ${p("p0", "Int64")} AND ts < ${p("p1", "Int64")}`;
-  let from = Number(await db.get("analytics:anonymized")) || 0;
+  let from = holding
+    ? (holding.anonymized ?? holding.since)
+    : Number(await db.get("analytics:anonymized")) || 0;
   let changed = 0;
   for (let i = 0; i < ANONYMIZE_WINDOWS && from < cutoff; i++) {
     const next = target.firstIpTs
@@ -189,9 +336,9 @@ async function anonymizeIps() {
     }
     changed += pairs.length;
     from = to;
-    await db.set("analytics:anonymized", String(from));
+    await note(from);
   }
-  await db.set("analytics:anonymized", String(from));
+  await note(from);
   return changed;
 }
 
@@ -393,8 +540,8 @@ export async function storageStatus() {
   return {
     backend: store?.kind ?? BACKEND,
     configured: BACKEND,
-    healthy: healthy && !lastError,
-    lastError,
+    healthy: healthy && !lastError && !held?.error,
+    lastError: held?.error ?? lastError,
     buffered: buffer.length,
     dropped,
     info,
@@ -419,13 +566,18 @@ export async function updateSettings(patch) {
 }
 
 export async function closeEvents() {
+  closing = true;
   let attempts = 0;
   while ((buffer.length || flushing) && attempts < 5) {
     if (!flushing) attempts++;
     await flush();
   }
-  const closing = store;
+  const last = store;
+  const others = [held?.from === last?.source ? null : held?.from, spare];
+  await held?.step?.catch(() => {});
   store = null;
+  held = null;
+  spare = null;
   await pruning;
-  await closing?.close();
+  await Promise.all([last, ...others].map((s) => s?.close()));
 }

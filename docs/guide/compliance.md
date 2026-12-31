@@ -21,7 +21,7 @@ capd is the Cap server. Everything in this table stays in your own database.
 | Pointer movement and key timing, never which keys | Collected on keys made with the Balanced or Strict level, and Balanced is the default | Set [**Robotic movement**](./instrumentation.md#behavior-scoring) to **Allow** for a key |
 | Accounts, by a keyed hash of the email or username | Not collected | Send [account data](./capd/accounts.md) from your backend, and [export or erase it](./capd/account-settings.md#data-requests) on request |
 
-The first two settings are under **Instance settings > Data and storage**. In many places, including the EU, an IP address is personal data, so your privacy policy should mention it if you keep it.
+The first two settings are under **Instance settings > Visitor data**. In many places, including the EU, an IP address is personal data, so your privacy policy should mention it if you keep it.
 
 capd also asks `updates.trycap.dev` for new versions once a day and sends anonymous usage counts and scrubbed crash reports with it. No visitor data is included, and you can [turn it off](./capd/options.md#update-checks).
 

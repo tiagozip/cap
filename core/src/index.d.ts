@@ -271,6 +271,9 @@ export interface ProbeVector {
   mc?: [number | null, number] | null;
   kbd?: [string, string] | null;
   tm?: [number, number, number][];
+  au?: [0 | 1, 0 | 1 | null] | null;
+  ck?: 0 | 1 | null;
+  ld?: boolean | null;
   cdp?: { trap: boolean; shadow: boolean } | null;
   host?: Record<string, unknown> | null;
   bhn?: number[] | null;

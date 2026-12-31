@@ -50,7 +50,7 @@ if (!redisAvailable) {
   const { siteKey } = await (
     await send("POST", "/server/keys", {
       headers: { authorization },
-      body: { name },
+      body: { level: "balanced", name },
     })
   ).json();
   afterAll(() =>

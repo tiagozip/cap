@@ -1,7 +1,8 @@
 <script>
-import { Button, Menu, MenuItem } from "../../components/cap/index.js";
+import { Button, DurationItems, Menu } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { api } from "../../lib/api.js";
+import { unitsFrom } from "../../lib/duration.js";
 import { minuteFmt } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
@@ -9,8 +10,10 @@ import { toast } from "../../lib/ui.svelte.js";
 
 let { siteKey, until = $bindable(null) } = $props();
 
-const HOURS = [1, 8, 24];
-const label = (h) => `${h} ${h === 1 ? "hour" : "hours"}`;
+const OPTIONS = [1, 8, 24].map((h) => [
+  String(h * 3600),
+  `${h} ${h === 1 ? "hour" : "hours"}`,
+]);
 
 let busy = $state(false);
 
@@ -71,6 +74,6 @@ const endsAt = $derived.by(() => {
 {:else}
   <Menu width="w-36">
     {#snippet trigger(props)}<Button {...props} size="sm" variant="ghost" class="-me-2.5" loading={busy}>Strict for<Icon name="down" size={14} class="text-muted-foreground" /></Button>{/snippet}
-    {#each HOURS as h (h)}<MenuItem onselect={() => start(h)}>{label(h)}</MenuItem>{/each}
+    <DurationItems options={OPTIONS} title="Use Strict for" verb="Use Strict" units={unitsFrom(3600)} onpick={(seconds) => start(seconds / 3600)} />
   </Menu>
 {/if}

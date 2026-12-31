@@ -31,7 +31,7 @@ export const readEvents = async (
     )
       return refuse(
         403,
-        "Forbidden. This API key is not scoped to every key in this project.",
+        "Forbidden. This needs access to every key in this project.",
       );
     const keys =
       query.keys === "all" ? await readableKeys(scope, siteKey) : siteKey;

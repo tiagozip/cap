@@ -15,7 +15,7 @@ import {
   SOURCE_KINDS,
 } from "./events/bots.js";
 import { checkActivity } from "./events/checks.js";
-import { exportEvents } from "./events/export.js";
+import { EXPORT_FORMATS, exportEvents } from "./events/export.js";
 import { getQueries, getStore } from "./events/index.js";
 import { movers } from "./events/movers.js";
 import { profileQueries } from "./events/profile-queries.js";
@@ -31,6 +31,8 @@ import {
 import { checkBudget } from "./events/query-engine.js";
 import { ENUMS, SIGNALS } from "./events/schema.js";
 import { coversProject, scopeGuard, usesList } from "./guards.js";
+import { hidesPersonal, reachesKeys } from "./people/access.js";
+import { asksForPersonal } from "./people/personal.js";
 import { backtestAccountRules } from "./policy/backtest.js";
 import { botMarks } from "./policy/bots.js";
 import { eventContextDetail } from "./policy/event-context.js";
@@ -140,6 +142,7 @@ const listEntryLive = (raw) => {
 
 export async function attachLists(rows, siteKey, scope) {
   if (!rows.length) return rows;
+  if (scope?.keyAccess && !scope.keyAccess.get(siteKey)?.rules) return rows;
   if (scope?.siteKeys && !(await coversProject(scope, siteKey))) return rows;
   const lists = (await keyLists(siteKey)).filter((l) => l.count);
   if (!lists.length) return rows.map((r) => ({ ...r, lists: [] }));
@@ -481,9 +484,9 @@ export const insightRoutes = new Elysia({
       }),
       detail: {
         tags: ["Analytics"],
-        summary: "Bots",
+        summary: "Signal clusters",
         description:
-          "Groups solve attempts by the marks an automation tool leaves, whatever browser, IP or language it claims. Each bot has its attempts, how many passed, its networks and claimed browsers, and 90 days of history. When a rule on the key blocks every attempt of a bot, block has the rule's id and name, since (when the current block started, null when the rule history doesn't say), stopped (attempts that rule turned away since from, up to 90 days back) and last (the bot's latest attempt). block.compare has the attempts and passes in the same number of days before and after the block, up to 30. block.disguise is a bot that first showed up within 30 days after the block, shares at least three marks and two thirds of all marks with the blocked one, and used one of its networks. Everything in block covers the time up to now, whatever range you ask for. setting names the key setting that stops the bot when no rule does: obvious, automation or signal:<id>. The same tool set up the same way gets the same id and name on every server. Visitors with only weak marks aren't listed.",
+          "Groups solve attempts that set off the same signals, whatever browser, IP or language it claims. Each cluster has its attempts, how many passed, its networks and claimed browsers, and 90 days of history. When a rule on the key blocks every attempt of a cluster, block has the rule's id and name, since (when the current block started, null when the rule history doesn't say), stopped (attempts that rule turned away since from, up to 90 days back) and last (the cluster's latest attempt). block.compare has the attempts and passes in the same number of days before and after the block, up to 30. block.disguise is a cluster that first showed up within 30 days after the block, shares at least three marks and two thirds of all marks with the blocked one, and used one of its networks. Everything in block covers the time up to now, whatever range you ask for. setting names the key setting that stops the cluster when no rule does: obvious, automation or signal:<id>. The same tool set up the same way gets the same id and name on every server. Visitors with only weak marks aren't listed.",
       },
     },
   )
@@ -504,9 +507,9 @@ export const insightRoutes = new Elysia({
       }),
       detail: {
         tags: ["Analytics"],
-        summary: "A bot's sources",
+        summary: "A signal cluster's sources",
         description:
-          "The IPs, networks or countries a bot used, busiest first, 50 per page or up to 1,000 with limit, with attempts, how many passed and whether each is on the key's block list. by is ip, network or country. passed keeps only sources with attempts that were flagged but not blocked.",
+          "The IPs, networks or countries a cluster used, busiest first, 50 per page or up to 1,000 with limit, with attempts, how many passed and whether each is on the key's block list. by is ip, network or country. passed keeps only sources with attempts that were flagged but not blocked.",
       },
     },
   )
@@ -556,9 +559,9 @@ export const insightRoutes = new Elysia({
       }),
       detail: {
         tags: ["Lists"],
-        summary: "Block a bot's sources",
+        summary: "Block a signal cluster's sources",
         description:
-          "Puts IPs, networks or countries a bot used on the key's block list, or takes them off. values picks them. Leave it out to block every one the bot used in the range that isn't blocked yet, up to 10,000. expires is seconds, or null for forever. changed lists what the call changed, with the entry it replaced in previous. To undo a block, send action unblock with the changed values, and pass the ones that have a previous entry in restore instead of values.",
+          "Puts IPs, networks or countries a cluster used on the key's block list, or takes them off. values picks them. Leave it out to block every one the cluster used in the range that isn't blocked yet, up to 10,000. expires is seconds, or null for forever. changed lists what the call changed, with the entry it replaced in previous. To undo a block, send action unblock with the changed values, and pass the ones that have a previous entry in restore instead of values.",
       },
     },
   )
@@ -767,7 +770,7 @@ export const insightRoutes = new Elysia({
   )
   .get(
     "/keys/:siteKey/explore/views",
-    async ({ params, query, set, scope }) => {
+    async ({ params, query, set, scope, access }) => {
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
       const views = await readViews(params.siteKey);
@@ -783,6 +786,8 @@ export const insightRoutes = new Elysia({
           while (next < views.length && Date.now() < stopAt) {
             const v = counted[next++];
             if (!seesLists && usesList(v.filters)) continue;
+            if (hidesPersonal({ scope, access }) && asksForPersonal(v))
+              continue;
             try {
               const r = await resolveExploreRange(params.siteKey, v.range);
               const ctx = {
@@ -841,9 +846,9 @@ export const insightRoutes = new Elysia({
   )
   .get(
     "/keys/:siteKey/events/:id/context",
-    async ({ params, scope, set }) => {
+    async ({ params, scope, set, access }) => {
       const out = await eventContextDetail(params.siteKey, params.id, {
-        scoped: !!scope?.siteKeys,
+        scoped: !reachesKeys(scope) || (!!access && !access.accounts),
       });
       return out ?? fail(set, 404, "Event not found");
     },
@@ -947,7 +952,7 @@ export const exportRoutes = new Elysia({
     {
       query: t.Object({
         ...EVENT_SCOPE,
-        format: t.Optional(t.Union([t.Literal("csv"), t.Literal("ndjson")])),
+        format: t.Optional(t.Union(EXPORT_FORMATS.map((f) => t.Literal(f)))),
         range: t.Optional(
           t.Union([
             t.Literal("1h"),

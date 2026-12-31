@@ -86,7 +86,13 @@ import { ruleDraft } from "../rules/draft.svelte.js";
 import AddToListModal, { prefetchLists } from "./AddToListModal.svelte";
 import { asRule } from "./asRule.js";
 import Cell from "./Cell.svelte";
-import { columnLabel, columnsFor, defaultColumns, inOrder } from "./columns.js";
+import {
+  columnLabel,
+  columnsFor,
+  defaultColumns,
+  inOrder,
+  SHORT_FIELDS,
+} from "./columns.js";
 import EventDrawer from "./EventDrawer.svelte";
 import {
   fromView,
@@ -323,6 +329,7 @@ let custom = $state(null);
 let zoomed = $state(false);
 let live = $state(false);
 let drawerId = $state(null);
+let drawerStep = $state(null);
 let drawerKey = $state(sk);
 let drawerGroup = $state(null);
 let drawerOpen = $state(false);
@@ -822,12 +829,16 @@ const pickPage = (v) => {
 
 const possible = $derived(columnsFor({ people, project }));
 const withLists = $derived(!!columns?.includes("lists") || undefined);
+let namedOn = $state(false);
+$effect(() => {
+  if (rows.some((e) => e.account)) namedOn = true;
+});
 const shownColumns = $derived.by(() => {
   if (columns)
     return possible.filter(
       (id) => id === "time" || id === "event" || columns.includes(id),
     );
-  const named = rows.some((e) => e.account);
+  const named = namedOn || rows.some((e) => e.account);
   return defaultColumns({ people, project }).filter(
     (id) => id !== "user" || named,
   );
@@ -850,20 +861,35 @@ const HEADS = {
   policy: "w-px min-w-28 max-lg:hidden",
   scores: "w-px min-w-15 max-lg:hidden",
   event: "w-full",
-  visitor: "min-w-40 max-lg:hidden min-[1360px]:min-w-44",
+  visitor: "w-px min-w-50 max-lg:hidden",
 };
-const tight = $derived(shownColumns.length > 7);
-const TIGHT = {
-  visitor: "min-w-40 max-lg:hidden",
-  key: "w-px min-w-20 max-lg:hidden",
+const ASN_SIZES = [
+  ["w-64 min-[1400px]:w-76", ""],
+  ["w-44 min-[1600px]:w-76", "max-[1599px]:hidden"],
+  ["w-44 min-[1800px]:w-76", "max-[1799px]:hidden"],
+];
+const asnSize = $derived(
+  dense
+    ? ASN_SIZES[Math.min(2, Math.max(0, shownColumns.length - 6))]
+    : ["w-52", ""],
+);
+const WIDTHS = {
+  key: "min-w-40",
+  user: "min-w-52",
+  device: "min-w-48",
+  lists: "min-w-48",
+  changes: "min-w-48",
+  signals: "min-w-64",
 };
+const widthOf = (col) =>
+  WIDTHS[col] ?? (SHORT_FIELDS.has(col) ? "min-w-40" : "min-w-64");
 const seen = (col) =>
   columns
     ? "max-lg:hidden"
     : col === "location"
-      ? "max-[1359px]:hidden min-w-48"
+      ? "max-[1359px]:hidden"
       : col === "user"
-        ? "min-w-52 max-xl:hidden"
+        ? "max-xl:hidden"
         : "max-lg:hidden";
 const keyName = (id) => app.keys.find((k) => k.siteKey === id)?.name ?? id;
 const openMenu = (target) => {
@@ -1025,6 +1051,13 @@ async function goPage(i) {
 }
 
 let exporting = $state(false);
+
+const EXPORTS = [
+  ["csv", "CSV"],
+  ["ndjson", "NDJSON"],
+  ["sqlite", "SQLite", true],
+  ["duckdb", "DuckDB", true],
+];
 
 async function exportEvents(format) {
   if (exporting) return;
@@ -1831,6 +1864,7 @@ function openDrawer(id, found, from) {
   drawerKey = g?.main.site_key ?? from ?? drawerKey;
   drawerGroup = g ?? null;
   drawerId = g?.events.length > 1 ? g.main.id : id;
+  drawerStep = id;
   drawerOpen = true;
 }
 
@@ -1908,7 +1942,7 @@ const outcomeIntent = (id) => (node) => {
     data-state={selected ? "selected" : undefined}
     data-key={e.id}
     data-group={g.events.length > 1 ? g.id : undefined}
-    class="ev-row cursor-pointer {open ? 'ev-open' : ''} {picked(e.id) ? 'ev-chosen' : ''}"
+    class="ev-row cursor-pointer {open ? 'ev-open' : ''} {picked(e.id) ? 'ev-chosen' : ''} {g.timedOut ? 'ev-faded' : ''}"
     {@attach rowClick(e.id)}
 {@attach readyOnRest(e.site_key, e.id)}
     {@attach flash(g.events)}
@@ -1993,7 +2027,7 @@ const outcomeIntent = (id) => (node) => {
     {:else if col === "visitor"}
     <TableCell class="whitespace-nowrap max-lg:hidden">
       {#if who.ip && who.type !== "siteverify"}
-        <span class="flex min-w-0 flex-col">
+        <span class="flex w-42 flex-col">
           {#snippet ipButton()}
             <Value plain={people} {@attach entityHover(people && "ip", who.ip, { siteKey: who.site_key, known: { country: who.country, city: who.city, asn: who.asn, org: who.asn_org } })} field="ip" value={who.ip} text={who.ip} onfilter={filterOn} onmore={openMenu} class="self-start font-mono text-xs {who.ip.length > 20 ? 'w-[20ch] shrink-0 leading-[15.5px] text-balance break-all whitespace-normal!' : ''}" />
           {/snippet}
@@ -2019,6 +2053,7 @@ const outcomeIntent = (id) => (node) => {
     {:else if col === "location"}
     <TableCell class="whitespace-nowrap {seen(col)}">
       {@const network = who.asn_org || (who.asn ? `AS${who.asn}` : "")}
+      <div class={asnSize[0]}>
       {#if network || who.country}
         <span class="flex items-center gap-2.5">
           {#if who.asn}
@@ -2031,13 +2066,14 @@ const outcomeIntent = (id) => (node) => {
               <Value plain={people && !!who.asn} {@attach entityHover(people && "network", who.asn, { siteKey: who.site_key, known: { org: who.asn_org, country: who.country } })} field={who.asn_org ? "asn_org" : "asn"} value={who.asn_org || who.asn} text={network} onfilter={filterOn} onmore={openMenu} class="max-w-44 self-start" />
             {/if}
             {#if who.country}
-              <Value field="country" value={who.country} text={countryName(who.country)} onfilter={filterOn} onmore={openMenu} class="max-w-32 {network ? 'text-xs text-muted-foreground' : ''}" />
+              <Value field="country" value={who.country} text={countryName(who.country)} onfilter={filterOn} onmore={openMenu} class="max-w-32 {network ? 'shrink-0 text-xs text-muted-foreground' : ''} {network ? asnSize[1] : ''}" />
             {/if}
           </span>
         </span>
       {:else}
         <span class="text-faint-foreground">Unknown</span>
       {/if}
+      </div>
     </TableCell>
     {:else}
     <TableCell class="whitespace-nowrap {seen(col)}">
@@ -2088,7 +2124,7 @@ const outcomeIntent = (id) => (node) => {
     {#snippet trigger(props)}
       <Button {...props} variant="ghost" size="sm" class="gap-1.5 pe-1.5">
         {by ? `By ${lowerLabel(GROUPS[by].one)}` : "Group by"}
-        <Icon name="selector" size={13} class="text-muted-foreground" />
+        <Icon name="down" size={13} class="text-muted-foreground" />
       </Button>
     {/snippet}
     <DropdownMenuRadioGroup bind:value={() => by ?? "event", (v) => setGroup(v === "event" ? null : v)}>
@@ -2104,7 +2140,7 @@ const outcomeIntent = (id) => (node) => {
       <Button {...props} variant="ghost" size="sm" class="gap-1.5 pe-1.5" onpointerenter={warmMenu} onfocus={warmMenu} title={saved && dirty ? `${saved.name}, changed since you saved it` : undefined}>
         <span class="max-w-36 truncate max-sm:max-w-20">{saved?.name ?? "View"}</span>
         {#if dirty || (!saved && (splitting || kindShown !== "all"))}<span class="text-muted-foreground">edited</span>{/if}
-        <Icon name="selector" size={13} class="text-muted-foreground" />
+        <Icon name="down" size={13} class="text-muted-foreground" />
       </Button>
     {/snippet}
     <DropdownMenuRadioGroup bind:value={() => view, setView}>
@@ -2147,13 +2183,13 @@ const outcomeIntent = (id) => (node) => {
           <MenuSeparator />
         {/if}
         {#if saved && dirty}
-          <MenuItem icon="save" disabled={saving} onselect={updateView}>Save changes</MenuItem>
+          <MenuItem needs="rules" icon="save" disabled={saving} onselect={updateView}>Save changes</MenuItem>
           <MenuItem icon="undo" onselect={() => pickView(saved)}>Undo changes</MenuItem>
         {/if}
-        <MenuItem icon="plus" disabled={saving} onselect={() => (naming = true)}>Save as {saved ? "new preset" : "preset"}</MenuItem>
+        <MenuItem needs="rules" icon="plus" disabled={saving} onselect={() => (naming = true)}>Save as {saved ? "new preset" : "preset"}</MenuItem>
         {#if saved}
           <MenuItem icon="x" onselect={closeView}>Close preset</MenuItem>
-          <MenuItem icon="trash" danger disabled={saving} onselect={deleteView}>Delete preset</MenuItem>
+          <MenuItem needs="rules" icon="trash" danger disabled={saving} onselect={deleteView}>Delete preset</MenuItem>
         {/if}
       </MenuSub>
     {/if}
@@ -2170,9 +2206,10 @@ const outcomeIntent = (id) => (node) => {
     {/if}
     {#if !totalsOnly}
       <MenuSeparator />
-      <MenuSub label="Export" width="w-56">
-        <MenuItem disabled={exporting} onselect={() => exportEvents("csv")} hint="CSV">For spreadsheets</MenuItem>
-        <MenuItem disabled={exporting} onselect={() => exportEvents("ndjson")} hint="NDJSON">One event per line</MenuItem>
+      <MenuSub label="Export" width="w-36">
+        {#each EXPORTS.filter(([, , file]) => !file || overview?.storage !== "d1") as [format, name] (format)}
+          <MenuItem disabled={exporting} onselect={() => exportEvents(format)}>{name}</MenuItem>
+        {/each}
       </MenuSub>
     {/if}
   </Menu>
@@ -2333,7 +2370,7 @@ const outcomeIntent = (id) => (node) => {
       </Button>
     {/if}
     {#if summary && ruleable}
-      <Button variant="ghost" size="sm" class="gap-1.5" title="Make a rule from this" onclick={makeRule}>
+      <Button needs="rules" variant="ghost" size="sm" class="gap-1.5" title="Make a rule from this" onclick={makeRule}>
         <Icon name="rules" size={14} />
         <span class={custom ? "max-2xl:sr-only" : "max-[88rem]:sr-only"}>Make a rule from this</span>
       </Button>
@@ -2447,7 +2484,7 @@ const outcomeIntent = (id) => (node) => {
               </span>
             </TableHead>
             {#each shownColumns as col (col)}
-              <TableHead class={(tight && TIGHT[col]) || HEADS[col] || `w-px min-w-24 ${seen(col)}`} title={col === "scores" ? "Risk score from 0 to 100" : undefined}>{columnLabel(col)}</TableHead>
+              <TableHead class={HEADS[col] || `w-px ${col === "location" ? "" : widthOf(col)} ${seen(col)}`} title={col === "scores" ? "Risk score from 0 to 100" : undefined}>{columnLabel(col)}</TableHead>
             {/each}
           </TableRow>
         </TableHeader>
@@ -2530,7 +2567,7 @@ const outcomeIntent = (id) => (node) => {
           <div class="pointer-events-auto flex items-center gap-1 rounded-xl bg-popover p-1.5 ps-3.5 text-sm text-popover-foreground shadow-overlay" role="toolbar" aria-label="Selected events">
             <span class="me-2 font-medium whitespace-nowrap tabular-nums">{n(chosen.size)} selected</span>
             <Button size="sm" variant="ghost" onclick={copyIps} disabled={!chosenIps.length}>Copy IPs</Button>
-            <Button size="sm" variant="ghost" onclick={addChosen} onpointerenter={prefetchLists} onfocus={prefetchLists} disabled={!chosenIps.length}>Add IPs to list</Button>
+            <Button needs="rules" size="sm" variant="ghost" onclick={addChosen} onpointerenter={prefetchLists} onfocus={prefetchLists} disabled={!chosenIps.length}>Add IPs to list</Button>
             {#if !pageAll}<Button size="sm" variant="ghost" class="lg:hidden" onclick={() => pickPage(true)}>Select all</Button>{/if}
             <Button size="sm" variant="ghost" icon aria-label="Clear the selection" title="Clear the selection" onclick={unpick}>
               <Icon name="x" size={14} />
@@ -2588,10 +2625,10 @@ const outcomeIntent = (id) => (node) => {
   bind:open={drawerOpen}
   id={drawerId}
   solve={drawerGroup?.events.length > 1 ? drawerGroup : null}
+  step={drawerStep}
   preview={drawerGroup?.main}
   timedOut={drawerGroup?.timedOut}
   siteKey={drawerKey}
-  onmenu={openMenu}
   onopen={openDrawer}
   onstep={step}
   named={project}
@@ -2685,6 +2722,15 @@ const outcomeIntent = (id) => (node) => {
 
   :global(#evTable tr.ev-row:has(.ev-main:focus-visible) > td:first-child) {
     box-shadow: inset 2px 0 0 var(--brand);
+  }
+
+  :global(
+    #evTable
+      tr.ev-faded:not(:hover, .ev-chosen, [data-state="selected"], :focus-within)
+      > td:not(:first-child)
+      > *
+  ) {
+    opacity: 0.5;
   }
 
   :global(#evTable tr.ev-row) {

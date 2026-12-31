@@ -16,8 +16,10 @@ import {
 } from "../../components/cap/index.js";
 import ScrollThumb from "../../components/cap/ScrollThumb.svelte";
 import { api, qs } from "../../lib/api.js";
+import { durationText } from "../../lib/duration.js";
 import { ago, compact } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
+import { edits } from "../../lib/me.svelte.js";
 import { app, go, linkRoute, pageHref } from "../../lib/state.svelte.js";
 import { forgetEvents } from "../../polish/event-detail/known.js";
 import { unfold } from "../../polish/settings-c/motion.js";
@@ -26,7 +28,6 @@ import { loadPanels, panelsAhead } from "../panels/panels.svelte.js";
 import Avatar from "./Avatar.svelte";
 import { DECISIONS } from "./agent.js";
 import { forgetAnswers, warm } from "./answers.js";
-import { DURATIONS } from "./blocking.svelte.js";
 import DeviceIcon from "./DeviceIcon.svelte";
 import { entityHover } from "./entity/hover.svelte.js";
 import ProfileBody from "./ProfileBody.svelte";
@@ -441,13 +442,13 @@ const decide = (decision) => {
   });
 };
 
-const safeText = $derived(DURATIONS.find(([id]) => id === safeFor)?.[1]);
+const safeText = $derived(safeFor === "forever" ? "" : durationText(safeFor));
 const expiresFor = (decision) =>
   decision === "allow" && safeFor !== "forever" ? Number(safeFor) : null;
 
 const doneText = (decision, who, expires) =>
   decision === "allow" && expires
-    ? `Marked ${who} safe for ${DURATIONS.find(([id]) => Number(id) === expires)[1]}`
+    ? `Marked ${who} safe for ${durationText(expires)}`
     : `${DONE[decision]} ${who}`;
 
 const GROUP = {
@@ -642,7 +643,7 @@ const point = (e) => {
 };
 
 const press = (decision, length = "forever") => {
-  if (busy || asking) return;
+  if (busy || asking || !edits("accounts")) return;
   safeFor = length;
   if (chosen.length) return askGroup(decision, chosen);
   if (trail.length)
@@ -934,7 +935,7 @@ const railRow = (on) =>
   {#if chosen.length}
     <SelectionBar label="{people(chosen.length)} selected" region="Selected users" onclear={() => picked.clear()}>
       {#each [["allow", "Mark safe"], ["challenge", "Ask for a code"], ["block", "Block"]] as [decision, text] (decision)}
-        <Button size="sm" variant="ghost" disabled={busy} onclick={() => press(decision)}>{text}</Button>
+        <Button needs="accounts" size="sm" variant="ghost" disabled={busy} onclick={() => press(decision)}>{text}</Button>
       {/each}
     </SelectionBar>
   {/if}

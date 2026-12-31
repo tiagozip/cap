@@ -1,6 +1,7 @@
 <script>
 import { tick } from "svelte";
 import { botId } from "../../../../src/policy/bots.js";
+import { splitActions } from "../../../../src/policy/split-signals.js";
 import {
   Button,
   Icon,
@@ -22,6 +23,7 @@ import { api, qs } from "../../lib/api.js";
 import { catalog, loadCatalog } from "../../lib/catalog.svelte.js";
 import { firstRows } from "../../lib/first-rows.svelte.js";
 import { compact } from "../../lib/format.js";
+import { lockState } from "../../lib/locked.js";
 import { trackSections } from "../../lib/sections.svelte.js";
 import { app, navigate } from "../../lib/state.svelte.js";
 import { toast, undoable } from "../../lib/ui.svelte.js";
@@ -49,12 +51,14 @@ import {
   DEFAULTS,
   DIFFICULTIES,
   difficultyStep,
+  EXAMPLES,
   HARDER_FACTOR,
   laptopTime,
   levelForm,
   matchingLevel,
   OBVIOUS_BOT,
   phoneTime,
+  toolTags,
   withAction,
 } from "./defaults.js";
 import { details } from "./details/details.svelte.js";
@@ -101,7 +105,7 @@ const configOnly = (c) => ({
   behavior: c.behavior ?? "off",
   agents: c.blockAgents ?? "off",
   signedAgents: !!c.allowVerifiedAgents,
-  signals: { ...(c.signalActions ?? {}) },
+  signals: { ...splitActions(c.signalActions) },
   agentActions: { ...(c.agentActions ?? {}) },
   threshold: c.behaviorThreshold ?? 0.75,
   strict: !!c.behaviorStrict,
@@ -139,6 +143,7 @@ const toPatch = (f) => ({
 });
 
 const kept = protectionDraft.get(sk);
+const locked = lockState();
 let saved = $state.raw(fromConfig(key.config ?? {}));
 let form = $state({ ...fromConfig(key.config ?? {}), ...kept?.form });
 let added = $state({ ...kept?.added });
@@ -352,6 +357,7 @@ const FIELDS_OF = {
 };
 const SECTION_NAMES = {
   "Headless browser detection": ["headless", "Headless browsers"],
+  "Privacy tools": ["privacy", "Privacy tools"],
   "Interaction flags": ["interaction", "Clicks and typing"],
 };
 
@@ -405,7 +411,7 @@ const builtInRow = (d) => {
     id: d.id,
     title: d.title,
     hover: d.hover,
-    pieces: d.examples?.map((text) => ({ text })),
+    pieces: toolTags(d.examples),
     value: FROM_CONFIG[actionOf(view, d.id)],
     options: d.options.map((id) => FROM_CONFIG[id]),
     about: SKIPS,
@@ -450,6 +456,7 @@ const signalRow = (group) => {
       id: `signal:${id}`,
       title: text,
       note: muted ? "Runs once Robotic movement is on" : "",
+      pieces: toolTags(EXAMPLES[id]),
       tag: strength === "strong" ? "Strong" : "",
       value: parent ? "block" : FROM_CONFIG[at(form)],
       options: parent
@@ -470,7 +477,7 @@ const signalRow = (group) => {
   };
 };
 
-const agentRow = ([id, name, about]) => {
+const agentRow = ([id, name]) => {
   const def = (f) =>
     f.signedAgents && catalog.signedAgents.includes(id)
       ? "allow"
@@ -483,7 +490,6 @@ const agentRow = ([id, name, about]) => {
     id: `agent:${id}`,
     agent: id,
     title: name,
-    hover: about,
     value: FROM_CONFIG[form.agentActions[id] ?? def(form)],
     options: ["allow", "none", "flag", "harder", "block"],
     about: SKIPS,
@@ -501,6 +507,7 @@ const agentRow = ([id, name, about]) => {
 
 const ICONS = {
   headless: "terminal",
+  privacy: "lock",
   interaction: "pointer",
 };
 
@@ -681,7 +688,7 @@ function discard() {
 
 <PageHeader title="Protection">
   {#snippet actions()}
-    <Button size="sm" variant="ghost" onpointerenter={() => warmHistory(sk)} onfocus={() => warmHistory(sk)} onclick={() => (historyOpen = true)}><Icon name="clock" size={15} />History</Button>
+    <Button view size="sm" variant="ghost" onpointerenter={() => warmHistory(sk)} onfocus={() => warmHistory(sk)} onclick={() => (historyOpen = true)}><Icon name="clock" size={15} />History</Button>
   {/snippet}
 </PageHeader>
 
@@ -699,7 +706,7 @@ function discard() {
             type="button"
             role="radio"
             aria-checked={on}
-            disabled={!!strictUntil}
+            disabled={!!strictUntil || locked()}
             tabindex={on || (!shownLevel && !i) ? 0 : -1}
             class="flex flex-col gap-1 rounded-lg border p-4 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring {on ? 'border-foreground/70 bg-foreground/[0.06]' : 'border-border bg-card'} {strictUntil ? '' : `cursor-pointer motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:active:scale-[0.98] ${on ? '' : '[@media(hover:hover)]:hover:bg-muted/60'}`}"
             onclick={() => pickLevel(p.id)}
@@ -737,7 +744,7 @@ function discard() {
               min={0}
               max={DIFFICULTIES.length - 1}
               step={1}
-              disabled={!!strictUntil}
+              disabled={!!strictUntil || locked()}
               thumbLabel="Puzzle difficulty"
             />
           </div>
