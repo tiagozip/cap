@@ -33,6 +33,7 @@ if (!redisAvailable) {
   const { createApp } = await import("../src/app.js");
   const lists = await import("../src/policy/lists.js");
   const { db } = await import("../src/db.js");
+  const { getServerSettings } = await import("../src/server-settings.js");
   const app = createApp({}, { docs: false });
   const realFetch = globalThis.fetch;
   const FEED = "https://203.0.114.7/bots.json";
@@ -79,6 +80,7 @@ if (!redisAvailable) {
 
   beforeEach(async () => {
     await wipe();
+    getServerSettings().webhookAllowPrivate = false;
     admin = null;
     const { json } = await send("POST", "/auth/login", {
       admin_key: process.env.ADMIN_KEY,

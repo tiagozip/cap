@@ -98,6 +98,8 @@ describe("IP list downloads", async () => {
     const url = "https://203.0.114.7/vpn.txt";
     let text = "192.0.5.0/24\n";
     const files = () => readdirSync(dir).filter((f) => f.startsWith("vpn-own"));
+    const { webhookAllowPrivate } = settings;
+    settings.webhookAllowPrivate = false;
     settings.ipListUpdates = true;
     serve();
     const builtIn = globalThis.fetch;
@@ -123,6 +125,7 @@ describe("IP list downloads", async () => {
       expect(ipKinds({ ip: "45.0.3.9" })).toEqual(["datacenter", "vpn"]);
       expect(files()).toHaveLength(0);
     } finally {
+      settings.webhookAllowPrivate = webhookAllowPrivate;
       settings.vpnListUrl = "";
     }
   });
