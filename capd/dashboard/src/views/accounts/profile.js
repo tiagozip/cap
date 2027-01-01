@@ -283,9 +283,7 @@ export const topScore = (s) => {
   const all = [
     ["Takeover", s?.ato ?? null],
     ["Abuse", s?.abuse ?? null],
+    ["Bot", s?.bot ?? null],
   ].filter(([, v]) => v != null);
-  const top = all.length
-    ? all.reduce((a, b) => (b[1] > a[1] ? b : a))
-    : ["", null];
-  return top[1] || s?.bot == null ? top : ["Bot", s.bot];
+  return all.length ? all.reduce((a, b) => (b[1] > a[1] ? b : a)) : ["", null];
 };

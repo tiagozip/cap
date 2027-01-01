@@ -1,12 +1,20 @@
 <script>
-import { Input } from "../../components/cap/index.js";
+import { Dialog, Input, LoadError } from "../../components/cap/index.js";
 import { loadTools } from "./tools.js";
+
+let { open = $bindable(false) } = $props();
 
 let data = $state.raw(null);
 let query = $state("");
 
-loadTools().then((t) => {
-  data = t;
+const load = async () => {
+  data = await loadTools();
+};
+
+$effect(() => {
+  if (!open) return;
+  query = "";
+  load();
 });
 
 const gist = (text) => text.split(/(?<=\.) /)[0];
@@ -28,13 +36,16 @@ const groups = $derived(
 );
 </script>
 
-{#if !data}
-  <div class="h-96"></div>
-{:else if !data.tools.length}
-  <p class="text-sm text-destructive" role="alert">Couldn't load the tools.</p>
-{:else}
-  <div class="flex flex-col gap-8">
-    <Input size="sm" type="search" icon="search" class="sm:max-w-xs" placeholder="Filter tools and operations" aria-label="Filter tools and operations" bind:value={query} />
+<Dialog bind:open title="MCP tools" size="lg">
+  {#snippet header()}
+    <p class="text-lg font-semibold" aria-hidden="true">MCP tools</p>
+    <div class="find mt-3"><Input type="search" icon="search" placeholder="Search tools" aria-label="Search tools" bind:value={query} /></div>
+  {/snippet}
+  <div class="tools" aria-busy={!data}>
+    {#if data && !data.tools.length}
+      <LoadError what="the tools" onretry={load} />
+    {:else if data}
+      <div class="flex flex-col gap-8">
     {#if !tools.length && !groups.length}
       <p class="text-sm text-muted-foreground">Nothing matches.</p>
     {/if}
@@ -71,5 +82,19 @@ const groups = $derived(
         {/each}
       </div>
     {/if}
+      </div>
+    {/if}
   </div>
-{/if}
+</Dialog>
+
+<style>
+  .find {
+    margin-inline-end: -2rem;
+  }
+
+  .tools {
+    height: min(36rem, 100dvh - 14rem);
+    overflow-y: auto;
+    border-block-end: 1px solid var(--color-border);
+  }
+</style>

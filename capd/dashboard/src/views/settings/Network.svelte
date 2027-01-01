@@ -1,5 +1,5 @@
 <script>
-import { Input, LoadError, Row, Switch } from "../../components/cap/index.js";
+import { LoadError, Row, Switch } from "../../components/cap/index.js";
 import { TagInput } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
 import {
@@ -10,25 +10,23 @@ import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
 import { serverSettings } from "../../polish/instance-settings/server.js";
 import Ready from "../../polish/settings-c/Ready.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
-import Unfold from "../../polish/settings-c/Unfold.svelte";
+import ListSource from "./ListSource.svelte";
 
 let { part } = $props();
-
-const LIST_URL =
-  "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
 
 let stored = $state({
   hosts: [],
   allowPrivate: false,
   updates: true,
-  url: "",
+  ipLists: true,
 });
 let form = $state({
   hosts: [],
   allowPrivate: false,
   updates: true,
-  url: "",
+  ipLists: true,
 });
+let settings = $state.raw({});
 let ready = $state(false);
 let error = $state("");
 let loadError = $state("");
@@ -53,11 +51,12 @@ const show = (s, sent = JSON.stringify(form)) => {
     return;
   }
   loadError = "";
+  settings = s;
   stored = {
     hosts: [...(s.webBotAuthHosts ?? [])],
     allowPrivate: !!s.webhookAllowPrivate,
     updates: s.disposableUpdates !== false,
-    url: s.disposableUrl ?? "",
+    ipLists: s.ipListUpdates !== false,
   };
   if (JSON.stringify(form) === sent)
     form = { ...stored, hosts: [...stored.hosts] };
@@ -70,7 +69,7 @@ const dirty = $derived(
   form.hosts.join() !== stored.hosts.join() ||
     form.allowPrivate !== stored.allowPrivate ||
     form.updates !== stored.updates ||
-    form.url.trim() !== stored.url,
+    form.ipLists !== stored.ipLists,
 );
 
 const changes = $derived(
@@ -78,7 +77,7 @@ const changes = $derived(
     form.hosts.join() !== stored.hosts.join() &&
       listChange(
         "hosts",
-        "Hostnames for signed AI agents",
+        "Extra hostnames for signed AI agents",
         "bot-hosts",
         stored.hosts,
         form.hosts,
@@ -93,17 +92,17 @@ const changes = $derived(
     },
     form.updates !== stored.updates && {
       key: "updates",
-      label: "Update the temporary email list",
+      label: "Update temporary email domains",
       target: "list-updates",
       from: onOff(stored.updates),
       to: onOff(form.updates),
     },
-    form.url.trim() !== stored.url && {
-      key: "url",
-      label: "Temporary email list address",
-      target: "list-url",
-      from: stored.url || "Built in",
-      to: form.url.trim() || "Built in",
+    form.ipLists !== stored.ipLists && {
+      key: "ipLists",
+      label: "Update VPN, datacenter and Tor IPs",
+      target: "ip-lists",
+      from: onOff(stored.ipLists),
+      to: onOff(form.ipLists),
     },
   ].filter(Boolean),
 );
@@ -122,14 +121,6 @@ const discard = () => {
 
 const save = async () => {
   error = "";
-  const url = form.url.trim();
-  if (url && !/^https?:\/\/[^\s@]+$/.test(url)) {
-    error = "Enter a web address like https://example.com/domains.txt.";
-    form.updates = true;
-    document.getElementById("list-url")?.focus();
-    return false;
-  }
-  form.url = url;
   const sent = JSON.stringify(form);
   const r = await api(
     "PUT",
@@ -137,7 +128,8 @@ const save = async () => {
     {
       agents: { webBotAuthHosts: form.hosts },
       addresses: { webhookAllowPrivate: form.allowPrivate },
-      emails: { disposableUpdates: form.updates, disposableUrl: url },
+      iplists: { ipListUpdates: form.ipLists },
+      emails: { disposableUpdates: form.updates },
     }[part],
   );
   if (!r?.success) {
@@ -150,26 +142,31 @@ const save = async () => {
 
 <Ready form loading={!ready && !loadError} error={ready ? "" : loadError}>
   {#snippet errorMessage()}
-    <LoadError message={loadError} onretry={() => load()} />
+    <LoadError what="these settings" message={loadError} onretry={() => load()} />
   {/snippet}
   <div class="flex flex-col divide-y divide-border">
     {#if part === "agents"}
-    <Row label="Hostnames for signed AI agents" for="bot-hosts" help="Cap also accepts any hostname you've signed in to the dashboard on.">
-      <TagInput id="bot-hosts" class="@2xl/row:max-w-80" placeholder="cap.example.com" aria-label="Hostnames for signed AI agents" separators={[",", " "]} normalize={host} invalidMessage="Enter a hostname like cap.example.com." duplicateMessage="That hostname is already on the list." bind:value={form.hosts} />
+    <Row label="Extra hostnames for signed AI agents" for="bot-hosts" hint="Cap also accepts any hostname you've signed in to the dashboard on.">
+      <TagInput id="bot-hosts" class="@2xl/row:max-w-80" placeholder="cap.example.com" aria-label="Extra hostnames for signed AI agents" separators={[",", " "]} normalize={host} invalidMessage="Enter a hostname like cap.example.com." duplicateMessage="That hostname is already on the list." bind:value={form.hosts} />
     </Row>
     {:else if part === "addresses"}
     <Row label="Let webhooks and feeds reach private addresses" for="allow-private">
       <Switch id="allow-private" bind:checked={form.allowPrivate} />
     </Row>
-    {:else}
-    <Row label="Update the temporary email list every week" for="list-updates">
-      <Switch id="list-updates" bind:checked={form.updates} />
+    {:else if part === "iplists"}
+    <Row inline label="Update VPN, datacenter and Tor IPs" for="ip-lists">
+      <div class="ms-3 flex items-center gap-3">
+        {#if form.ipLists}<ListSource kind="ip" bind:settings />{/if}
+        <Switch id="ip-lists" bind:checked={form.ipLists} />
+      </div>
     </Row>
-    <Unfold nested open={form.updates}>
-      <Row label="Download the list from" for="list-url" help="A text file with one domain per line.">
-        <Input id="list-url" class="@2xl/row:max-w-80" type="url" inputmode="url" placeholder={LIST_URL} bind:value={form.url} />
-      </Row>
-    </Unfold>
+    {:else}
+    <Row inline label="Update temporary email domains" for="list-updates">
+      <div class="ms-3 flex items-center gap-3">
+        {#if form.updates}<ListSource kind="emails" bind:settings />{/if}
+        <Switch id="list-updates" bind:checked={form.updates} />
+      </div>
+    </Row>
     {/if}
     <SaveBar section={part} {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
   </div>

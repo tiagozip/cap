@@ -194,6 +194,8 @@ export const SIGNALS = [
   "high_activity_account",
   "high_activity_device",
   "busy_network_browser",
+  "busy_ip",
+  "blocked_user_ip",
   "high_activity_ip",
   "bot_behavior",
   "headless_browser",

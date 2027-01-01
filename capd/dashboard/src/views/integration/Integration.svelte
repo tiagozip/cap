@@ -5,7 +5,6 @@ import {
   CodeBlock,
   CopyButton,
   CopyText,
-  Group,
   Icon,
   Row,
   Segmented,
@@ -24,6 +23,7 @@ import { provideCommands, toast } from "../../lib/ui.svelte.js";
 import { readUnchecked } from "../../polish/config-general/install-state.js";
 import { remembered } from "../../polish/config-general/remembered.js";
 import { promptText, setupPrompt } from "../../polish/first-run/prompt.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import {
   currentSecret,
@@ -278,23 +278,26 @@ $effect(() =>
   </button>
 {/snippet}
 
-{#snippet status(st)}
-  <p class="flex min-h-6 items-start pt-1 text-[13px] leading-5 text-pretty {st?.tone === 'warn' ? 'text-warning-ink' : st?.tone === 'fail' ? 'text-destructive' : st?.tone === 'done' ? 'text-foreground/85' : 'text-muted-foreground'}">
+{#snippet status(st, guide)}
+  <p class="text-[13px] leading-5 text-pretty text-muted-foreground">
+    {#if guide}
+      <a
+        class="rounded-[4px] text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground"
+        href={guide.href}
+        target="_blank"
+        rel="noreferrer">{guide.label}</a>
+    {/if}
     {#if st}
-      <span class="min-w-0">
-        {st.text}
-        {#if st.events}
-          <button type="button" class="ms-1.5 cursor-pointer rounded-[4px] whitespace-nowrap text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground" onclick={() => openEvents(st.events)}>View events</button>
-        {/if}
-      </span>
+      {#if guide}<span class="mx-1 text-faint-foreground" aria-hidden="true">/</span>{/if}
+      <span class={st.tone === "warn" ? "text-warning-ink" : st.tone === "fail" ? "text-destructive" : st.tone === "done" ? "text-foreground/85" : ""}>{st.text}</span>
+      {#if st.events}
+        <button type="button" class="ms-1 cursor-pointer rounded-[4px] whitespace-nowrap text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:decoration-foreground" onclick={() => openEvents(st.events)}>View events</button>
+      {/if}
     {/if}
   </p>
 {/snippet}
 
-<Group
-  id="cfgSetup"
-  title="Add Cap to your site"
->
+<Block id="sec-install" title="Install">
   {#snippet action()}
     <Button view
       size="sm"
@@ -381,15 +384,7 @@ $effect(() =>
       <div class="flex min-w-0 flex-col gap-3">
           <div class="flex min-w-0 flex-col gap-1">
             <h3 class="text-sm font-medium">Add the widget to your form</h3>
-            <p class="text-sm text-pretty text-muted-foreground">
-              {framework === "html" ? "Paste this into your page." : "Install the widget, then add it to your form."}
-              <a
-                class="text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] [@media(hover:hover)]:hover:decoration-foreground"
-                href="https://trycap.dev/guide/widget.html#usage"
-                target="_blank"
-                rel="noreferrer">Widget guide</a>
-            </p>
-            {@render status(solveStatus)}
+            {@render status(solveStatus, { label: "Widget guide", href: "https://trycap.dev/guide/widget.html#usage" })}
           </div>
         {@render codeToggle(widgetCode, "widget-code", () => (widgetCode = !widgetCode))}
         <Unfold open={widgetCode} id="widget-code" class="flex min-w-0 flex-col gap-3">
@@ -414,11 +409,7 @@ $effect(() =>
       <div class="flex min-w-0 flex-col gap-3">
         <div class="flex flex-col gap-1">
           <h3 class="text-sm font-medium">Check the token on your server</h3>
-          <p class="text-sm text-pretty text-muted-foreground">
-            Send the <code class="font-mono text-[0.9em] text-foreground">cap-token</code> field to <code class="font-mono text-[0.9em] text-foreground">/siteverify</code> with your secret and only accept the form when
-            <code class="font-mono text-[0.9em] text-foreground">success</code> is true.
-          </p>
-          {@render status(verifyStatus)}
+          {@render status(verifyStatus, { label: "Server guide", href: "https://trycap.dev/guide/#_3-verify-the-token" })}
           {#if live.verify}
             {#each unchecked ?? [] as s (s.origin)}
               {@render status({
@@ -474,7 +465,7 @@ $effect(() =>
     </li>
   </ol>
   </Unfold>
-</Group>
+</Block>
 
 <style>
   .step {

@@ -91,6 +91,12 @@ export function canonicalCidr(cidr) {
   return ip ? `${ip}/${Number(prefix)}` : null;
 }
 
+export function narrowRange(line) {
+  const [ip, bits] = line.split("/");
+  if (bits === undefined) return !!parseIp(ip);
+  return Number(bits) >= (ip.includes(":") ? 19 : 8) && !!parseCidr(line);
+}
+
 export function parseCidr(cidr) {
   const [range, prefix, extra] = String(cidr).trim().split("/");
   if (!range || extra !== undefined || !/^\d{1,3}$/.test(prefix ?? ""))

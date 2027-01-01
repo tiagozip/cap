@@ -1,10 +1,9 @@
 <script>
 import { app } from "../../lib/state.svelte.js";
 import AuditLog from "../history/AuditLog.svelte";
-import InstanceTabs from "./InstanceTabs.svelte";
 
 const KINDS = [
-  ["", "All changes"],
+  ["", "Everything"],
   ["rules", "Rules"],
   ["config", "Settings"],
   ["blocks", "Blocks"],
@@ -18,19 +17,18 @@ const KINDS = [
   ["keys", "Site keys"],
   ["projects", "Projects"],
   ["apikeys", "API keys"],
-  ["access", "Sign-in and MCP"],
+  ["signins", "Sign-ins"],
+  ["failed_signins", "Failed sign-ins"],
+  ["access", "Access"],
   ["settings", "Server settings"],
 ];
 </script>
 
 <AuditLog
-  title="Instance settings"
+  title="Audit log"
   path="/audit"
   kinds={KINDS}
   sources={[["dashboard", "Dashboard"]]}
   keys={app.keys}
   everywhere={[["", "All keys"]]}
-  blank="Changes to settings, rules, blocks and lists show up here with who made them."
->
-  {#snippet tabs()}<InstanceTabs />{/snippet}
-</AuditLog>
+/>

@@ -91,7 +91,7 @@ export const reviewRoutes = new Elysia({
       detail: {
         summary: "List accounts waiting for review",
         description:
-          "Users from account events in a range, 7 days by default, whose latest takeover or abuse score is 70 or more or who were asked for a code, and that nobody has decided on yet. Accounts with a review decision or on the key's block, challenge or allow list are left out. Rows are ordered by the higher of the latest takeover and abuse scores, and each has scores from 0 to 100, the top signals, the rules that matched with how often, the latest and recent events, devices, IPs and countries. agent is what the review agent suggests with its reason, or null. skip is a comma-separated list of account hashes to leave out, such as the ones you skipped. total is how many are left. limit 0 returns the counts without rows.",
+          "Users from account events in a range, 7 days by default, whose latest takeover, abuse or bot score reaches the project's risky score, 70 by default, and that nobody has decided on yet. Accounts with a review decision or on the key's block, challenge or allow list are left out. Rows are ordered by the highest of the latest takeover, abuse and bot scores, and each has scores from 0 to 100, the top signals, the rules that matched with how often, the latest and recent events, devices, IPs and countries. agent is what the review agent suggests with its reason, or null. skip is a comma-separated list of account hashes to leave out, such as the ones you skipped. total is how many are left. limit 0 returns the counts without rows.",
       },
     },
   )

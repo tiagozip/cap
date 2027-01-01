@@ -5,7 +5,7 @@ export const SECTION = Symbol("section");
 <script>
 import { setContext } from "svelte";
 
-let { id, title, action, children, onsubmit } = $props();
+let { id, title, action, children, onsubmit, untitled = false } = $props();
 const uid = $props.id();
 
 let handed = $state();
@@ -25,7 +25,7 @@ const shown = $derived(action ?? handed);
 </script>
 
 {#snippet body()}
-  <div class="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
+  <div class={untitled ? "sr-only" : "mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1"}>
     <h2 id={uid} class="text-xl font-semibold tracking-tight">{title}</h2>
     {#if shown}<div class="flex items-center gap-2">{@render shown()}</div>{/if}
   </div>

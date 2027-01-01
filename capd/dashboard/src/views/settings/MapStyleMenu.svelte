@@ -39,7 +39,7 @@ const pick = (value) => {
 
 <Menu width="w-56">
   {#snippet trigger(props)}
-    <button {...props} {id} {disabled} type="button" class="field-control flex h-9 min-w-0 items-center gap-2 rounded-lg ps-3 pe-2.5 text-sm">
+    <button {...props} {id} {disabled} type="button" class="field-control flex h-9 w-fit max-w-full min-w-0 items-center gap-2 rounded-lg ps-3 pe-2.5 text-sm">
       <span class="min-w-0 flex-1 truncate text-start">{label}</span>
       <Icon name="down" size={16} class="shrink-0 text-muted-foreground" />
     </button>

@@ -3,13 +3,13 @@ import {
   Button,
   CopyText,
   Dialog,
-  Group,
   Input,
   Row,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { app, loadKeys, navigate } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import { setSecret } from "./secret.svelte.js";
 import TransferKey from "./TransferKey.svelte";
 
@@ -66,7 +66,7 @@ async function remove() {
 }
 </script>
 
-<Group id="cfgDanger" title="Danger zone">
+<Block id="sec-danger" title="Danger zone">
   <TransferKey />
   <Row
     label="Reset secret key"
@@ -97,7 +97,7 @@ async function remove() {
       Delete
     </Button>
   </Row>
-</Group>
+</Block>
 
 {#snippet newSecret()}
   <CopyText fit value={secret} label="Copy secret key" />

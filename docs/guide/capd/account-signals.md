@@ -139,6 +139,8 @@ The device signals need your own `device` ID, a `fingerprint` you send, or the w
 | `account_ring` | The account is in a likely ring under [clusters](./account-dashboard.md#clusters) |
 | `signup_surge` | 20 or more signups on the site in the last 5 minutes, at least 5 times its usual rate |
 | `busy_network_browser` | 10 or more accounts on one IP with the same browser and language in a day, without a pawprint |
+| `busy_ip` | 25 or more accounts on one IP in the last 24 hours, whether or not they failed |
+| `blocked_user_ip` | A user on the block list tried this IP in the last 7 days, and fewer than 25 accounts share the IP |
 
 ### Browser
 
@@ -164,6 +166,8 @@ The device signals need your own `device` ID, a `fingerprint` you send, or the w
 | `proxy_ip` | The IP is a known proxy, or the request carried a proxy header |
 | `solver_network_changed` | The puzzle was asked for on one network and solved on another, which also happens when a phone leaves Wi-Fi |
 | `login_ip_mismatch` | The `remoteip` is on a different network from the one that solved the puzzle |
+
+An IP can be several of these at once, such as a VPN that runs in a datacenter. Each score only counts the one worth the most points.
 
 ## Device pawprints
 
@@ -214,7 +218,9 @@ Two addresses are the same mailbox when they differ only by a plus tag, dots in 
 
 ## IP types
 
-capd has built-in lists of datacenter, Tor, VPN and proxy networks, and you can add entries to them in two optional files in capd's data directory, which it reloads within 10 minutes of a change:
+capd downloads the VPN and datacenter ranges from [X4BNet/lists_vpn](https://github.com/X4BNet/lists_vpn) and the Tor Project's [exit list](https://check.torproject.org/torbulkexitlist) every day, and recognizes other networks by their number and name. iCloud Private Relay never counts as a datacenter because of these lists. Under **Instance settings > Data**, you can change how often it downloads them, use your own list for any of the three, or turn the downloads off. Your own list is a text file with one IP address or range per line. capd on Cloudflare Workers doesn't download them.
+
+To add your own entries, put one or both of these files in capd's data directory. capd reloads them within 10 minutes of a change:
 
 | File | Format |
 | --- | --- |

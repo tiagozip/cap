@@ -365,7 +365,7 @@ if (!redisAvailable) {
             status: 302,
             headers: { location: "http://127.0.0.1/" },
           });
-        expect((await lists.refreshDisposableList()).error).toContain(
+        await expect(lists.refreshDisposableList()).rejects.toThrow(
           "redirected",
         );
         expect(await has("own.example")).toBe("email_domain:own.example");

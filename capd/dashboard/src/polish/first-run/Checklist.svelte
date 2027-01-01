@@ -446,9 +446,6 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
               {#if active}
                 <div class="body flex min-w-0 flex-col gap-2">
                 {#if i === 0}
-                  <p class="text-sm text-pretty text-muted-foreground">
-                    {framework === "html" ? "Paste this into your page, with the widget inside your form." : "Install the widget, then add it to your form."}
-                  </p>
                   <Segmented
                     label="Framework"
                     size="sm"
@@ -476,20 +473,19 @@ const watching = $derived(!hidden && startedDone !== true && !finished);
                     </p>
                   {/if}
                 {:else if i === 1}
-                  <p class="text-sm text-pretty text-muted-foreground">
-                    Open your page and complete the check.
-                    {#if counts?.challenges}
+                  {#if counts?.challenges}
+                    <p class="text-sm text-pretty text-muted-foreground">
                       Cap has issued <span class="text-foreground tabular-nums">{counts.challenges}</span> {counts.challenges === 1 ? "challenge" : "challenges"} so far.
-                    {/if}
-                  </p>
+                    </p>
+                  {/if}
                 {:else}
                   <p class="text-sm text-pretty text-muted-foreground">
-                    Send the token to /siteverify with your secret key, and only accept the form when <code class="font-mono text-[0.9em] text-foreground">success</code> is true.
+                    <a class="text-foreground underline underline-offset-2 duration-150 [@media(hover:hover)]:hover:text-primary" href="https://trycap.dev/guide/#_3-verify-the-token" target="_blank" rel="noreferrer">Server guide</a>
                     {#if app.key?.config && !app.key.config.blockAutomatedBrowsers}
-                      This key lets {app.key.config.obviousBots === "block" ? "disguised bots" : "bots"} in, and lists what gave them away in <code class="font-mono text-[0.9em] text-foreground">riskFlags</code>.
+                      <br />This key lets {app.key.config.obviousBots === "block" ? "disguised bots" : "bots"} in, and lists what gave them away in <code class="font-mono text-[0.9em] text-foreground">riskFlags</code>.
                     {/if}
                     {#if counts?.solved}
-                      <span class="text-foreground tabular-nums">{counts.solved}</span> {counts.solved === 1 ? "token is" : "tokens are"} waiting for your server.
+                      <br /><span class="text-foreground tabular-nums">{counts.solved}</span> {counts.solved === 1 ? "token is" : "tokens are"} waiting for your server.
                     {/if}
                   </p>
                   {#if app.key?.secretOutdated || entry.error}

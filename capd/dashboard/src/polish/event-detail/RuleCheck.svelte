@@ -86,7 +86,7 @@ const verdict = $derived.by(() => {
 
 <div class="flex flex-col gap-3">
   {#if failed}
-    <LoadError class="py-2" message={failed} onretry={load} />
+    <LoadError what="the rule check" class="py-2" message={failed} onretry={load} />
   {:else if rules && !rules.length}
     <p class="text-muted-foreground">This key has no rules yet. <a href={pageHref(`/keys/${siteKey}/rules`)} class="text-foreground {LINK}">Add a rule</a></p>
   {:else if rules}

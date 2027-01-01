@@ -2,7 +2,6 @@
 import {
   Button,
   Checkbox,
-  Group,
   Icon,
   Input,
   Row,
@@ -10,6 +9,7 @@ import {
 } from "../../components/cap/index.js";
 import { me } from "../../lib/me.svelte.js";
 import { app, pageHref } from "../../lib/state.svelte.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { BROWSER_HEADERS } from "./form.js";
 import OriginList from "./OriginList.svelte";
@@ -47,7 +47,7 @@ const customize = (on) => {
 };
 </script>
 
-<Group id="cfgAccess" title="Access">
+<Block id="sec-access" title="Request limits">
   <Row
     label="Use the server defaults"
     inline
@@ -160,4 +160,4 @@ const customize = (on) => {
     </Unfold>
   </div>
   </Unfold>
-</Group>
+</Block>

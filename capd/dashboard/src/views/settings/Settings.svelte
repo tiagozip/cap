@@ -1,43 +1,36 @@
 <script>
 import { onDestroy, tick, untrack } from "svelte";
-import {
-  Button,
-  Group,
-  Icon,
-  LoadError,
-  PageHeader,
-  Section,
-  SectionNav,
-} from "../../components/cap/index.js";
-import { api, authHash, signOut, url } from "../../lib/api.js";
+import { PageHeader, Section } from "../../components/cap/index.js";
+import { api, authHash, url } from "../../lib/api.js";
 import { me } from "../../lib/me.svelte.js";
-import { samples } from "../../lib/samples.js";
 import { trackSections } from "../../lib/sections.svelte.js";
-import { undoable } from "../../lib/ui.svelte.js";
+import { addEntry, app, pageHref } from "../../lib/state.svelte.js";
 import {
   drafts,
   unsaved,
 } from "../../polish/instance-settings/dirty.svelte.js";
+import PageNav from "../../polish/instance-settings/PageNav.svelte";
 import SettingsSearch from "../../polish/instance-settings/SettingsSearch.svelte";
 import Transfer from "../../polish/instance-settings/Transfer.svelte";
 import SaveBar from "../../polish/key-settings/SaveBar.svelte";
-import Ready from "../../polish/settings-c/Ready.svelte";
+import Block from "../../polish/settings-c/Block.svelte";
 import Sections from "../../polish/settings-c/Sections.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
 import ApiAccess from "../api/ApiAccess.svelte";
 import McpAccess from "../api/McpAccess.svelte";
+import About from "./About.svelte";
 import Appearance from "./Appearance.svelte";
 import Email from "./Email.svelte";
 import History from "./History.svelte";
-import InstanceTabs from "./InstanceTabs.svelte";
 import Location from "./Location.svelte";
 import Network from "./Network.svelte";
 import Protection from "./Protection.svelte";
+import SecuritySwitch from "./SecuritySwitch.svelte";
 import ServerWebhooks from "./ServerWebhooks.svelte";
 import Sessions from "./Sessions.svelte";
+import SessionsDialog from "./SessionsDialog.svelte";
 import SignInMethod from "./SignInMethod.svelte";
 import Storage from "./Storage.svelte";
-import UpdateCheck from "./UpdateCheck.svelte";
 import Users from "./Users.svelte";
 import WidgetFiles from "./WidgetFiles.svelte";
 import YourAccount from "./YourAccount.svelte";
@@ -51,115 +44,80 @@ const SECTIONS = [
     ? [
         {
           id: "account",
+          bare: true,
           nav: "account",
-          title: "Your account",
+          title: "Account",
           view: YourAccount,
           items: [
             ["Profile", "name avatar photo picture email account"],
             ["Password", "change password security"],
+            [
+              "Two-factor codes",
+              "2fa totp mfa otp authenticator app email recovery backup codes lost phone security passkey",
+            ],
+            ["Connected accounts", "google github openid oauth link connect"],
             ["Passkeys", "webauthn touch id face id security key"],
-          ],
-        },
-        {
-          id: "sessions",
-          nav: "account",
-          title: "Signed-in browsers",
-          view: Sessions,
-          items: [
-            ["Signed-in browsers", "my sessions log out sign out devices"],
           ],
         },
       ]
     : []),
   {
+    id: "users",
+    nav: "users",
+    title: "Users",
+    view: Users,
+    bare: true,
+    items: [
+      [
+        "Users",
+        "people team members invite roles access admin active sessions",
+      ],
+    ],
+  },
+  {
+    id: "sessions",
+    block: "Signed-in browsers",
+    nav: me.person ? "account" : "users",
+    title: "Signed-in browsers",
+    view: Sessions,
+    items: [
+      ["Signed-in browsers", "my sessions log out sign out devices"],
+      ...(me.person
+        ? [["Email me about new browsers", "alert notify login security"]]
+        : []),
+    ],
+  },
+  {
     id: "method",
-    nav: "signin",
-    title: "Ways to sign in",
+    nav: "users",
+    bare: true,
+    title: "Sign-in",
     view: SignInMethod,
     items: [
       [
         "Ways to sign in",
-        "users admin key proxy sso authentik authelia oidc google github passkey password magic link recovery",
+        "users admin key proxy sso authentik authelia oidc google github passkey password magic link email code otp recovery",
       ],
-    ],
-  },
-  {
-    id: "users",
-    nav: "signin",
-    title: "Users",
-    view: Users,
-    bare: true,
-    items: [["Users", "people team members invite roles access admin"]],
-  },
-  {
-    id: "active-sessions",
-    nav: "active-sessions",
-    title: "Active sessions",
-    view: Sessions,
-    items: [["Active sessions", "all users browsers devices sign out"]],
-  },
-  {
-    id: "api",
-    nav: "api",
-    title: "API",
-    view: ApiAccess,
-    items: [
-      ["API keys", "rest token bot authorization swagger"],
-      ["Base URL", "endpoint server address"],
-    ],
-  },
-  {
-    id: "mcp",
-    nav: "api",
-    title: "MCP",
-    view: McpAccess,
-    items: [
-      ["Connected apps", "oauth agents revoke disconnect"],
-      ["Agent setup", "claude code cursor codex gemini vscode mcp"],
-    ],
-  },
-  {
-    id: "webhooks",
-    nav: "webhooks",
-    title: "Server webhooks",
-    view: ServerWebhooks,
-    bare: true,
-    items: [
-      [
-        "Webhooks",
-        "notifications alerts discord slack telegram sign-in login mcp changes audit",
-      ],
+      ["Require two-factor codes", "2fa mfa force everyone enforce"],
+      ["Stay signed in for", "session length timeout expire sign out days"],
     ],
   },
   {
     id: "email",
-    nav: "webhooks",
+    nav: "users",
+    block: "Email",
     title: "Email",
     view: Email,
-    loose: true,
     items: [
       ["Email", "smtp resend postmark cloudflare send test"],
       ["Dashboard address in links", "url domain origin invite callback"],
     ],
   },
   {
-    id: "addresses",
-    nav: "webhooks",
-    title: "Private addresses",
-    view: Network,
-    part: "addresses",
-    loose: true,
-    items: [
-      [
-        "Let webhooks and feeds reach private addresses",
-        "private loopback lan localhost n8n ssrf",
-      ],
-    ],
-  },
-  {
     id: "security",
-    nav: "keys",
-    title: "Who can request challenges",
+    nav: "captcha",
+    block: "Defaults",
+    title: "Defaults",
     view: Protection,
     items: [
       [
@@ -176,37 +134,23 @@ const SECTIONS = [
   },
   {
     id: "agents",
-    nav: "keys",
+    nav: "captcha",
+    block: "Defaults",
     title: "Signed AI agents",
     view: Network,
     part: "agents",
-    loose: true,
     items: [
       [
-        "Hostnames for signed AI agents",
+        "Extra hostnames for signed AI agents",
         "web bot auth signature agents hosts domains",
       ],
     ],
   },
   {
-    id: "emails",
-    nav: "keys",
-    title: "Temporary emails",
-    view: Network,
-    part: "emails",
-    loose: true,
-    items: [
-      [
-        "Update the temporary email list every week",
-        "disposable temp mail throwaway domains download github mirror url",
-      ],
-    ],
-  },
-  {
     id: "widget",
-    nav: "widget",
+    nav: "captcha",
+    block: "Widget files",
     title: "Widget files",
-    loose: true,
     view: WidgetFiles,
     items: [
       [
@@ -217,7 +161,8 @@ const SECTIONS = [
   },
   {
     id: "ipdata",
-    nav: "visitors",
+    nav: "data",
+    block: "Visitor location",
     title: "Visitor location",
     view: Location,
     items: [
@@ -232,8 +177,37 @@ const SECTIONS = [
     ],
   },
   {
+    id: "iplists",
+    nav: "data",
+    block: "Downloaded lists",
+    title: "VPN and datacenter IPs",
+    view: Network,
+    part: "iplists",
+    items: [
+      [
+        "Update VPN, datacenter and Tor IPs",
+        "ip list hosting cloud exit node proxy download github own url address schedule",
+      ],
+    ],
+  },
+  {
+    id: "emails",
+    nav: "data",
+    block: "Downloaded lists",
+    title: "Temporary emails",
+    view: Network,
+    part: "emails",
+    items: [
+      [
+        "Update temporary email domains",
+        "disposable temp mail throwaway domains download github mirror url schedule",
+      ],
+    ],
+  },
+  {
     id: "analytics",
-    nav: "visitors",
+    nav: "data",
+    block: "Event storage",
     title: "Event storage",
     view: Storage,
     items: [
@@ -241,78 +215,166 @@ const SECTIONS = [
       ["Keep events for", "retention delete old days"],
       ["Visitor IP addresses", "privacy gdpr anonymize shorten full"],
       ["Record every challenge shown", "logging log challenges"],
-      ["DuckDB memory and threads", "duckdb memory limit threads cpu ram"],
+      ["DuckDB memory", "limit ram"],
+      ["DuckDB threads", "cpu"],
+    ],
+  },
+  {
+    id: "api",
+    bare: true,
+    nav: "api",
+    title: "API",
+    view: ApiAccess,
+    items: [
+      ["API keys", "rest token bot authorization swagger"],
+      ["Base URL", "endpoint server address"],
+    ],
+  },
+  {
+    id: "mcp",
+    bare: true,
+    nav: "api",
+    title: "MCP",
+    view: McpAccess,
+    items: [
+      [
+        "Connected apps",
+        "oauth agents revoke disconnect connect claude code cursor codex gemini vscode",
+      ],
+      ["Server URL", "mcp address tools"],
     ],
   },
   {
     id: "appearance",
-    nav: "appearance",
+    nav: "general",
+    bare: true,
     title: "Appearance",
     view: Appearance,
     items: [
-      ["Theme", "dark mode light mode system"],
+      ...(me.person ? [] : [["Theme", "dark mode light mode system"]]),
       [
         "Charts style",
         "pride flag rainbow trans lesbian gay bi pan lgbt colors chart",
       ],
-      [
-        "Map style",
-        "event map openfreemap versatiles maplibre tiles address hide map",
-      ],
-      ["Sign-in background", "login page wallpaper image color pride flag"],
+      ...(me.admin
+        ? [
+            [
+              "Map style",
+              "event map openfreemap versatiles maplibre tiles address hide map",
+            ],
+            [
+              "Sign-in background",
+              "login page wallpaper image color pride flag",
+            ],
+          ]
+        : []),
     ],
   },
   {
     id: "about",
-    nav: "updates",
-    title: "Versions",
-    items: [["About", "version bun updates upgrade release"]],
+    nav: "general",
+    block: "Updates",
+    title: "Updates",
+    view: About,
+    items: [
+      [
+        "Update checks",
+        "version bun upgrade release security about notices telemetry",
+      ],
+    ],
+  },
+  {
+    id: "webhooks",
+    nav: "general",
+    title: "Server webhooks",
+    view: ServerWebhooks,
+    bare: true,
+    items: [
+      [
+        "Webhooks",
+        "notifications alerts discord slack telegram sign-in login mcp changes audit",
+      ],
+    ],
+  },
+  {
+    id: "addresses",
+    nav: "general",
+    within: true,
+    title: "Private addresses",
+    view: Network,
+    part: "addresses",
+    items: [
+      [
+        "Let webhooks and feeds reach private addresses",
+        "private loopback lan localhost n8n ssrf",
+      ],
+    ],
   },
   {
     id: "transfer",
-    nav: "updates",
+    nav: "general",
+    block: "Backup",
     title: "Backup",
-    loose: true,
     view: Transfer,
-    items: [["Settings file", "export import backup json migrate copy"]],
+    items: [
+      ["Export settings", "settings file backup json migrate copy download"],
+      ["Import settings", "settings file restore json migrate upload"],
+    ],
+  },
+  {
+    id: "audit",
+    nav: "audit",
+    title: "Audit log",
+    items: [
+      [
+        "Audit log",
+        "history changes logs sign-ins failed logins who ip retention keep days delete",
+      ],
+    ],
   },
 ].filter((s) => me.admin || OWN.has(s.id));
 
 const cardsOf = (nav) =>
-  SECTIONS.filter((s) => s.nav === nav).reduce((cards, s) => {
-    if (s.loose && cards.at(-1)?.[0].loose) cards.at(-1).push(s);
+  SECTIONS.filter((s) => s.nav === nav && !s.within).reduce((cards, s) => {
+    const last = cards.at(-1)?.[0];
+    if (last && !last.bare && !s.bare && last.block === s.block)
+      cards.at(-1).push(s);
     else cards.push([s]);
     return cards;
   }, []);
 
 const MOVED = {
-  ...(!me.person && { sessions: "active-sessions" }),
+  "active-sessions": me.person ? "users" : "sessions",
   network: "agents",
   server: "about",
   proxy: "method",
+  history: "audit",
 };
 
-const NAV = [
-  ["account", "Your account"],
-  ["signin", me.admin ? "Users and sign-in" : "Sign-in"],
-  ["active-sessions", "Active sessions"],
-  ["api", "API and MCP"],
-  ["webhooks", "Webhooks and email"],
-  ["keys", "All site keys"],
-  ["widget", "Widget files"],
-  ["visitors", "Visitor data"],
-  ["appearance", "Appearance"],
-  ["updates", "Updates and backup"],
+const PAGES = [
+  ["account", "Account", "user"],
+  ["general", "General", "settings"],
+  ["captcha", "Captcha", "shield"],
+  ["data", "Data", "database"],
+  ["users", "Users", "users"],
+  ["api", "API & MCP", "key"],
+  ["audit", "Audit log", "clock"],
 ]
-  .map(([id, label]) => {
-    const parts = SECTIONS.filter((s) => s.nav === id).map((s) => s.id);
-    return { id, label, parts };
-  })
-  .filter((n) => n.parts.length);
-const navOf = (id) => SECTIONS.find((s) => s.id === id)?.nav ?? NAV[0].id;
-const firstOf = (id) => NAV.find((n) => n.id === id).parts[0];
-const auditPage = $derived(
-  me.admin && (section === "audit" || section === "history"),
+  .map(([id, label, icon]) => ({
+    id,
+    label,
+    icon,
+    parts: SECTIONS.filter((s) => s.nav === id).map((s) => s.id),
+  }))
+  .filter((p) => p.parts.length);
+
+const ORDER = PAGES.flatMap((p) => p.parts);
+const pageOf = (id) => PAGES.find((p) => p.parts.includes(id)) ?? PAGES[0];
+const SEARCHED = ORDER.map((id) => SECTIONS.find((s) => s.id === id)).map(
+  (s) => ({ ...s, title: pageOf(s.id).label }),
+);
+const openUser = $derived(
+  me.admin && section === "users" ? (app.route.id ?? null) : null,
 );
 
 let about = $state(recall("/about") ?? null);
@@ -327,23 +389,32 @@ const asked = () => {
   return SECTIONS.some((s) => s.id === id) ? id : "";
 };
 const spy = trackSections({
-  ids: () => SECTIONS.map((s) => s.id),
+  ids: () => ORDER,
   body: "settingsBody",
   prefix: "settings-",
   asked,
-  routed: asked,
-  pathOf: (id) => `/settings/${id}`,
+  routed: () => app.route && (asked() || ORDER[0]),
+  pathOf: (id) =>
+    `/settings/${id}${id === "users" && app.route.id ? `/${app.route.id}` : ""}`,
   targetOf: (id) =>
     document.getElementById(
-      NAV.some((n) => n.parts[0] === id)
-        ? `settings-nav-${navOf(id)}`
+      pageOf(id).parts[0] === id
+        ? `settings-nav-${pageOf(id).id}`
         : `settings-${id}`,
     ),
 });
 const { show } = spy;
+const page = $derived(pageOf(spy.current).id);
+
+const go = (id) => {
+  if (pageOf(id).id !== page || app.route.id) addEntry();
+  app.route = { view: "settings", section: id };
+  return show(id);
+};
 
 let directory = $state(null);
-let filter = $state("");
+let sessionsOf = $state(null);
+let sessionsOpen = $state(false);
 let browsers = $state({ rows: null, error: "", leaving: new Set() });
 let request = 0;
 const loadSessions = async () => {
@@ -368,16 +439,18 @@ const loadSessions = async () => {
     );
 };
 
-$effect(() => {
-  if (!auditPage) untrack(loadSessions);
-});
+untrack(loadSessions);
 
-const viewSessions = async (id) => {
-  filter = id;
-  await tick();
-  show("active-sessions");
+const viewSessions = (id) => {
+  sessionsOf = id;
+  sessionsOpen = true;
   loadSessions();
 };
+
+$effect(() => {
+  if (section === "active-sessions" && me.admin && me.person)
+    untrack(() => viewSessions("all"));
+});
 
 const arrived = (el) =>
   new Promise((resolve) => {
@@ -416,8 +489,7 @@ const jump = async (id, label) => {
   const turn = ++jumpTurn;
   clearTimeout(flashTimer);
   flash = null;
-  show(id);
-  await tick();
+  await go(id);
   const box = document.getElementById(`settings-${id}`);
   const hit =
     label !== SECTIONS.find((s) => s.id === id)?.title &&
@@ -447,9 +519,7 @@ const loadAbout = async () => {
   aboutError = r?.ver || about ? "" : r?.error || "Couldn't load the version";
   if (r?.ver) about = remember("/about", r);
 };
-$effect(() => {
-  if (!auditPage) untrack(loadAbout);
-});
+loadAbout();
 
 onDestroy(() => clearTimeout(flashTimer));
 
@@ -461,6 +531,7 @@ const pending = $derived(
 );
 
 let failure = $state("");
+let undo = $state(null);
 $effect(() => {
   JSON.stringify(pending);
   failure = "";
@@ -471,52 +542,48 @@ const saveAll = async () => {
   failure = "";
   saving = true;
   let failed = null;
+  const before = [...unsaved.values()].map((s) => s.before());
   for (const [id, s] of [...unsaved])
     if ((await s.save()) === false) failed ??= id;
   await tick();
   if (failed)
     failure = `${SECTIONS.find((s) => s.id === failed).title} didn't save`;
+  if (!failed && !unsaved.size)
+    undo = () => {
+      for (const put of before) put();
+    };
   saving = false;
   if (!failed) return;
-  show(failed);
-  await tick();
+  await go(failed);
   document
     .querySelector(`#settings-${failed} [role=alert]`)
     ?.scrollIntoView({ block: "center" });
 };
 
+const reveal = async (item) => {
+  const id = item.key.split(":")[0];
+  if (pageOf(id).id !== page) await go(id);
+};
+
 const discardAll = () => {
   const restore = [...unsaved.values()].map((s) => s.discard());
-  undoable({
-    message: "Changes discarded",
-    commit: () => null,
-    undo: () => {
-      for (const put of restore) put();
-    },
-  });
+  return () => {
+    for (const put of restore) put();
+  };
 };
 </script>
-
-{#snippet signOutAction()}
-  <Button size="sm" class="ps-2" onclick={() => signOut({ revoke: true })}>
-    <Icon name="logout" size={14} />
-    Sign out this browser
-  </Button>
-{/snippet}
-
-{#snippet apiDocsAction()}
-  <Button size="sm" class="ps-2 {about ? '' : 'invisible'}" href={url("swagger")} target="_blank" rel="noopener">
-    <Icon name="external" size={14} />
-    API docs
-  </Button>
-{/snippet}
 
 {#snippet view(s)}
   {#key s.id === "transfer" ? 0 : generation}
     {#if s.view === Sessions}
-      <Sessions instance={s.id === "active-sessions"} bind:browsers bind:filter people={directory?.people ?? []} reload={loadSessions} />
+      <Sessions bind:browsers people={directory?.people ?? []} reload={loadSessions} />
+      {#if me.person?.canChangeEmail || me.person?.alerts}<SecuritySwitch icon="bell" label="Email me about new browsers" field="alerts" />{/if}
     {:else if s.view === YourAccount}
       <YourAccount onSessionsChanged={loadSessions} />
+    {:else if s.view === About}
+      <About {about} error={aboutError} onretry={loadAbout} />
+    {:else if s.view === ApiAccess}
+      <ApiAccess docs={!!about && about.runtime !== "cloudflare-workers"} />
     {:else}
     <s.view part={s.part} onapplied={() => {
       drafts.clear();
@@ -526,12 +593,7 @@ const discardAll = () => {
   {/key}
 {/snippet}
 
-{#if auditPage}
-<History />
-{:else}
 <PageHeader title={me.admin ? "Instance settings" : "Settings"} />
-
-{#if me.admin}<InstanceTabs />{/if}
 
 <div id="settingsBody" class="relative flex items-start gap-10 px-4 pt-5 pb-20 max-lg:flex-col max-lg:gap-5 md:px-5">
   {#if flash}
@@ -543,87 +605,70 @@ const discardAll = () => {
       ></span>
     {/key}
   {/if}
-  <SectionNav
-    label="Settings sections"
-    class="lg:w-44 max-md:sticky max-md:top-1 max-md:z-20 max-md:-mx-4 max-md:-my-2 max-md:w-auto! max-md:self-stretch! max-md:bg-background max-md:px-4 max-md:py-2"
-    items={NAV.map((n) => ({ id: n.id, label: n.label, dot: n.parts.some((id) => unsaved.has(id)) }))}
-    bind:current={() => navOf(spy.current), (id) => show(firstOf(id))}
-    href={(id) => spy.href(firstOf(id))}
+  <nav
+    aria-label="Settings sections"
+    class="side shrink-0 self-start max-lg:w-full max-md:sticky max-md:top-1 max-md:z-20 max-md:-mx-4 max-md:-my-2 max-md:w-auto max-md:self-stretch max-md:bg-background max-md:px-4 max-md:py-2 lg:sticky lg:top-16 [scrollbar-width:none]"
   >
-    {#snippet wrap(links)}
-      <SettingsSearch sections={SECTIONS} onpick={jump}>
-        {@render links()}
-      </SettingsSearch>
-    {/snippet}
-  </SectionNav>
+    <SettingsSearch sections={SEARCHED} onpick={jump}>
+      <PageNav
+        pages={PAGES.map((p) => ({ ...p, dot: p.parts.some((id) => unsaved.has(id)) }))}
+        {page}
+        href={(id) => pageHref(`/settings/${PAGES.find((p) => p.id === id).parts[0]}`)}
+        onpage={(id) => go(PAGES.find((p) => p.id === id).parts[0])}
+      />
+    </SettingsSearch>
+  </nav>
 
+  {#each PAGES as n (n.id)}
+  <div class="w-full min-w-0 flex-1" hidden={n.id !== page}>
+  {#if n.id === "audit"}
+    {#if page === "audit"}<div id="settings-nav-audit" class="max-w-[52rem]"><div id="settings-audit"><History /></div></div>{/if}
+  {:else}
   <Sections>
-    {#each NAV as n (n.id)}
-      <Section id="settings-nav-{n.id}" title={n.label}>
+      <Section id="settings-nav-{n.id}" title={n.label} untitled={n.id === "account" || (n.id === "users" && !!openUser)}>
         {#each cardsOf(n.id) as card (card[0].id)}
         {@const s = card[0]}
-        {#if s.loose}
-          <Group title={n.label}>
+        <div class="contents" hidden={n.id === "users" && !!openUser && s.view !== Users}>
+        {#if s.view === Users}
+          <div id="settings-users" class="scroll-mt-20 max-md:scroll-mt-28">
+            <Users open={openUser} bind:browsers bind:data={directory} {viewSessions} onSessionsChanged={loadSessions} />
+          </div>
+        {:else if s.bare}
+          <div id="settings-{s.id}" class="flex scroll-mt-20 flex-col gap-6 max-md:scroll-mt-28">{@render view(s)}</div>
+        {:else}
+          <Block title={s.block}>
             {#each card as part (part.id)}
-              <div id="settings-{part.id}" class="scroll-mt-20 max-md:scroll-mt-28">
+              <div id="settings-{part.id}" class="divide-y divide-border scroll-mt-20 max-md:scroll-mt-28">
                 {@render view(part)}
               </div>
             {/each}
-          </Group>
-        {:else}
-          <div id="settings-{s.id}" class="scroll-mt-20 max-md:scroll-mt-28">
-            {#if s.view === Users}
-              <Users bind:data={directory} {viewSessions} onSessionsChanged={loadSessions} />
-            {:else if s.bare}
-              <s.view />
-            {:else}
-            <Group id="settings-{s.id}-title" title={s.title} action={s.id === "sessions" || (!me.person && s.id === "active-sessions") ? signOutAction : s.id === "api" && about?.runtime !== "cloudflare-workers" ? apiDocsAction : undefined}>
-              {#if s.view}
-                {@render view(s)}
-              {:else}
-                <Ready form data={about} sample={samples.about} error={aboutError}>
-                  {#snippet errorMessage()}
-                    <LoadError message={aboutError} onretry={loadAbout} />
-                  {/snippet}
-                  {#snippet children(a)}
-                    <dl class="flex flex-col divide-y divide-border py-2 text-sm [&>div]:flex [&>div]:min-h-14 [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&>div]:py-3">
-                      <div>
-                        <dt class="font-medium">Cap</dt>
-                        <dd class="text-muted-foreground tabular-nums">v{a.ver}</dd>
-                      </div>
-                      <div>
-                        <dt class="font-medium">Bun</dt>
-                        <dd class="text-muted-foreground tabular-nums">v{a.bun}</dd>
-                      </div>
-                      <div>
-                        {#key generation}<UpdateCheck />{/key}
-                      </div>
-                    </dl>
-                  {/snippet}
-                </Ready>
-              {/if}
-            </Group>
-            {/if}
-          </div>
+          </Block>
         {/if}
+        </div>
         {/each}
       </Section>
-    {/each}
   </Sections>
+  {/if}
+  </div>
+  {/each}
 </div>
-<SaveBar dirty={unsaved.size > 0} items={pending} error={failure} {saving} onsave={saveAll} ondiscard={discardAll} />
-{/if}
-
-<svelte:window
-  onkeydown={(e) => {
-    if (e.key.toLowerCase() !== "s" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
-    if (!unsaved.size || document.querySelector("[role=dialog], [role=alertdialog]")) return;
-    e.preventDefault();
-    saveAll();
-  }}
-/>
+<SessionsDialog bind:open={sessionsOpen} of={sessionsOf} bind:browsers people={directory?.people ?? []} reload={loadSessions} />
+<SaveBar bind:undo dirty={unsaved.size > 0} items={pending} error={failure} {saving} onjump={reveal} onsave={saveAll} ondiscard={discardAll} />
 
 <style>
+  @media (min-width: 64rem) {
+    .side {
+      width: 13rem;
+      max-height: calc(100dvh - 5rem);
+      overflow-y: auto;
+      padding-bottom: 1rem;
+    }
+  }
+  @media (min-width: 80rem) {
+    .side {
+      width: 14rem;
+    }
+  }
   @media (prefers-reduced-motion: no-preference) {
     .flash {
       animation: flash 1.6s var(--ease-out) both;

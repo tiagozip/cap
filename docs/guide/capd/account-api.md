@@ -54,7 +54,7 @@ A profile has the latest and the highest score in the range for each:
 }
 ```
 
-capd works out each score from [scores and signals](./account-signals.md), and a score is `null` when no event in the range had one. A user, device or IP counts as risky when the larger of its latest takeover and abuse scores reaches the project's `riskyScore`, which is 70 by default.
+capd works out each score from [scores and signals](./account-signals.md), and a score is `null` when no event in the range had one. A user, device or IP counts as risky when the highest of its latest takeover, abuse and bot scores reaches the project's `riskyScore`, which is 70 by default.
 
 Lists in responses come as `{ "id": "l_8f2a", "name": "Blocked devices" }`, and only include entries that haven't expired.
 
@@ -277,6 +277,7 @@ The queue takes `page`, `limit` up to 50, and `skip`, a comma-separated list of 
 | --- | --- | --- |
 | `GET /server/keys/<site key>/blocks` | Blocked and challenged users, devices and IPs, with expiry, note and who added them. `action=allow` lists the accounts marked safe | `list_blocks` |
 | `POST /server/keys/<site key>/blocks` | Blocks, challenges, allows or unblocks up to 10,000 entries at once | `block_entities` |
+| `POST /server/keys/<site key>/flags` | Flags users, devices and IPs with `"flagged": true`, or removes their flag with `false`. They go on the project's **Flagged** list, which doesn't affect visitors unless a rule uses it | `flag_entities` |
 
 ```json
 {
@@ -290,7 +291,7 @@ The queue takes `page`, `limit` up to 50, and `skip`, a comma-separated list of 
 }
 ```
 
-`action` is `block`, `challenge`, `allow` or `unblock`, and `kind` is `user`, `email`, `device`, `ip` or `cidr`. With `dryRun`, capd answers with the count and a sample and changes nothing. To ban from your own backend with the site key's secret instead, use the [sync API](./feeds-and-syncing.md#sync-api).
+`action` is `block`, `challenge`, `allow` or `unblock`, and `kind` is `user`, `email`, `device`, `ip` or `cidr`. A target can carry its own `expires`, such as a day for an IP next to users blocked for good. With `dryRun`, capd answers with the count and a sample and changes nothing. To ban from your own backend with the site key's secret instead, use the [sync API](./feeds-and-syncing.md#sync-api).
 
 ## Signals
 
@@ -447,9 +448,10 @@ A list belongs to one project, and its entries can be [several kinds](./account-
 | Route | What it does | MCP operation |
 | --- | --- | --- |
 | `GET /server/lists` | Every list with its `project`. Add `?project=<project id or site key>` for the lists one project can use | `list_lists` |
-| `POST /server/lists` | Creates a list from `name`, `project` as a project ID or a site key, an optional `description`, optional `items` and an optional `kind`, which is what the list mostly holds: `user`, `device`, `ip`, `asn`, `country`, `ua`, `email_domain`, `origin`, `lang` or `mixed`. You can leave `project` out when the server has one project. It answers 409 when the project already has a list with that name | `create_list` |
+| `POST /server/lists` | Creates a list from `name`, `project` as a project ID or a site key, an optional `description`, optional `items` and an optional `kind`, which is what the list mostly holds: `user`, `device`, `ip`, `asn`, `country`, `ua`, `email_domain`, `origin`, `lang` or `mixed`. You can leave `project` out when the server has one project. Send `url` to [download the entries](./account-rules.md#lists-from-a-url), with `hours` between downloads from 1 to 8760, 24 by default. It answers 400 when the download fails and 409 when the project already has a list with that name | `create_list` |
 | `GET /server/lists/<id>` | A list and its entries | `get_list` |
-| `PUT /server/lists/<id>` | Renames a list or changes its description | `update_list` |
+| `PUT /server/lists/<id>` | Changes a list's `name`, `description`, `url` or `hours`. An empty `url` stops the downloads and keeps the entries | `update_list` |
+| `POST /server/lists/<id>/refresh` | Downloads the list's `url` now and answers with how many entries it `added` and `removed` | `refresh_list` |
 | `DELETE /server/lists/<id>` | Deletes a list and the rules that only check it. It answers 409 while a rule with other conditions or a custom signal still uses it | `delete_list` |
 | `POST /server/lists/<id>/items` | Adds up to 10,000 entries | `add_list_items` |
 | `PATCH /server/lists/<id>/items` | Changes the note or expiry of up to 1,000 entries | `update_list_items` |

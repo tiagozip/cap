@@ -10,6 +10,7 @@ import {
 } from "./account/blocking.js";
 import { ACCOUNTS_OFF, accountConfig } from "./account/policy.js";
 import { labels } from "./account/profiles.js";
+import { dropVerdicts } from "./account/review.js";
 import { checkSecret } from "./account/routes.js";
 import { accountsGate, readableKeys, scopeOf } from "./account/scope.js";
 import { record } from "./audit.js";
@@ -22,6 +23,7 @@ import {
   filterLists,
   resolveExploreRange,
 } from "./insight-routes.js";
+import { setFlags } from "./policy/lists.js";
 import valkeyRateLimit from "./ratelimit.js";
 
 const MASS_CAP = 10_000;
@@ -107,6 +109,14 @@ export const blockRoutes = new Elysia({
         by: addedBy(actor),
       });
       if (res.error) return fail(set, 400, res.error);
+      await dropVerdicts(
+        pid,
+        [...targets, ...res.changed]
+          .filter((t) => t.kind === "user")
+          .map((t) => t.value),
+        body.action,
+        addedBy(actor),
+      );
       return {
         success: true,
         ...res,
@@ -124,6 +134,7 @@ export const blockRoutes = new Elysia({
             t.Object({
               kind: t.Union(ENTRY_KINDS.map((k) => t.Literal(k))),
               value: t.String({ minLength: 1, maxLength: 512 }),
+              expires: expiresSchema,
             }),
             { maxItems: MASS_CAP },
           ),
@@ -151,6 +162,43 @@ export const blockRoutes = new Elysia({
         summary: "Block, challenge or unblock users, devices and IPs",
         description:
           "action is block, challenge, allow or unblock. targets is a list of { kind, value } where kind is user (account hash or the site's user id), email, device (pawprint), ip or cidr. Instead of, or with, targets, pass a filter tree in filter with entity user, device or ip and a range, which picks every distinct one that matched, up to 10,000. Blocked entries go on the key's block list and the siteverify account verdict denies them. Challenged entries go on the key's challenge list and siteverify asks the site to step up. Allowed entries go on the key's allow list, whose rule sits above every other account rule, so siteverify lets them through. Unblock removes an entry from all three. expires is seconds, or null for forever. dryRun returns count and a sample without changing anything.",
+      },
+    },
+  )
+  .post(
+    "/keys/:siteKey/flags",
+    async ({ params, body, set, actor }) => {
+      if (!(await db.exists(`key:${params.siteKey}`)))
+        return fail(set, 404, "Key not found");
+      const res = await setFlags(
+        await scopeOf(params.siteKey),
+        body.targets,
+        body.flagged,
+        addedBy(actor),
+      );
+      if (res.error) set.status = 400;
+      return res;
+    },
+    {
+      body: t.Object({
+        flagged: t.Boolean(),
+        targets: t.Array(
+          t.Object({
+            kind: t.Union([
+              t.Literal("user"),
+              t.Literal("device"),
+              t.Literal("ip"),
+            ]),
+            value: t.String({ minLength: 1, maxLength: 128 }),
+          }),
+          { minItems: 1, maxItems: MASS_CAP },
+        ),
+      }),
+      detail: {
+        tags: ["Lists"],
+        summary: "Flag users, devices and IPs, or remove their flag",
+        description:
+          "Flagged entries go on the project's Flagged list, which Cap creates with the first flag. A flag changes nothing for the visitor unless one of your rules uses that list. kind is user (account hash), device (pawprint) or ip. changed has the entries that weren't already in the state you asked for.",
       },
     },
   )

@@ -408,6 +408,64 @@ if (!redisAvailable) {
   });
 
   describe("admin routes", () => {
+    test("gives each target its own expiry and drops older review decisions", async () => {
+      const { decideAccount, reviewVerdicts } = await import(
+        "../src/account/review.js"
+      );
+      const who = "00aa11bb22cc33dd";
+      await decideAccount(SK, who, { decision: "challenge" });
+      const r = await send("POST", `/keys/${SK}/blocks`, {
+        action: "block",
+        targets: [
+          { kind: "user", value: who },
+          { kind: "ip", value: "192.0.2.201", expires: 3600 },
+        ],
+      });
+      expect(r.json.applied).toBe(2);
+      const state = await blockState(SK, [`account:${who}`, "ip:192.0.2.201"]);
+      expect(state[`account:${who}`].expiresAt).toBeNull();
+      const left = state["ip:192.0.2.201"].expiresAt - Date.now();
+      expect(left).toBeGreaterThan(3_500_000);
+      expect(left).toBeLessThanOrEqual(3_600_000);
+      expect((await reviewVerdicts(SK, [who]))[who]).toBeFalsy();
+      await decideAccount(SK, who, { decision: "allow" });
+      await send("POST", `/keys/${SK}/blocks`, {
+        action: "unblock",
+        targets: [
+          { kind: "user", value: who },
+          { kind: "ip", value: "192.0.2.201" },
+        ],
+      });
+      expect((await reviewVerdicts(SK, [who]))[who]).toBeFalsy();
+      expect(await blockState(SK, [`account:${who}`], { allow: true })).toEqual(
+        {},
+      );
+    });
+
+    test("flags put entries on one project list and block nobody", async () => {
+      const targets = [
+        { kind: "user", value: "00aa11bb22cc33ee" },
+        { kind: "ip", value: "192.0.2.202" },
+      ];
+      const flag = (flagged, list = targets) =>
+        send("POST", `/keys/${SK}/flags`, { flagged, targets: list });
+      expect((await flag(false)).json).toMatchObject({ changed: [] });
+      const first = await flag(true);
+      expect(first.json.list.name).toBe("Flagged");
+      expect(first.json.changed).toEqual(targets);
+      expect((await flag(true)).json.changed).toEqual([]);
+      const { getList } = await import("../src/policy/lists.js");
+      expect((await getList(first.json.list.id)).items).toHaveLength(2);
+      expect(
+        await blockState(SK, ["account:00aa11bb22cc33ee", "ip:192.0.2.202"]),
+      ).toEqual({});
+      expect((await flag(false, [targets[0]])).json.changed).toEqual([
+        targets[0],
+      ]);
+      const left = (await getList(first.json.list.id)).items;
+      expect(left.map((i) => i.value)).toEqual(["192.0.2.202"]);
+    });
+
     test("previews and blocks everyone an Explore filter matches", async () => {
       const filter = { field: "country", op: "eq", value: "PT" };
       const dry = await send("POST", `/keys/${SK}/blocks`, {

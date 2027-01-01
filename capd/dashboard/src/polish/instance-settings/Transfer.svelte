@@ -2,6 +2,7 @@
 import { flagName } from "../../../../src/flags.js";
 import { Button, Dialog, Icon, Row } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
+import { durationText, windowSeconds } from "../../lib/duration.js";
 import { refreshSettings } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
 import { mapStyleName } from "../../views/events/map-styles.js";
@@ -101,7 +102,7 @@ const FIELDS = [
   [
     "server",
     "webBotAuthHosts",
-    "Hostnames for signed AI agents",
+    "Extra hostnames for signed AI agents",
     (v) => (v?.length ? v.join("\n") : "None"),
   ],
   [
@@ -116,6 +117,33 @@ const FIELDS = [
     "disposableUrl",
     "Temporary email list address",
     (v) => v || "Built in",
+  ],
+  [
+    "server",
+    "ipListUpdates",
+    "Update the VPN, datacenter and Tor lists",
+    onOff,
+  ],
+  ["server", "ipListHours", "Hours between IP list downloads", String],
+  ["server", "vpnListUrl", "VPN list address", (v) => v || "Built in"],
+  [
+    "server",
+    "datacenterListUrl",
+    "Datacenter list address",
+    (v) => v || "Built in",
+  ],
+  ["server", "torListUrl", "Tor list address", (v) => v || "Built in"],
+  [
+    "server",
+    "disposableHours",
+    "Hours between temporary email list downloads",
+    String,
+  ],
+  [
+    "server",
+    "auditDays",
+    "Keep the audit log for",
+    (v) => (v ? durationText(v * 86_400) : "Forever"),
   ],
   ["server", "eventMap", "Show a map on events", onOff],
   ["server", "eventMapUrl", "Map style", mapStyleName],
@@ -290,18 +318,18 @@ const apply = async () => {
 };
 </script>
 
-<Row label="Settings file" help="Secrets won't get exported.">
-  <div class="flex flex-wrap items-center gap-2">
-    <Button size="sm" loading={busy === "export"} onclick={exportFile}>
-      <span class="grid place-items-center">
-        <span class="tr-face" data-off={exported || undefined}>Export</span>
-        <span class="tr-face flex text-success-ink" data-off={!exported || undefined}><Icon name="check" size={16} /></span>
-      </span>
-      <span class="sr-only" role="status">{exported ? "Exported" : ""}</span>
-    </Button>
-    <Button size="sm" loading={busy === "import"} onclick={() => picker?.click()}>Import</Button>
-    <input bind:this={picker} type="file" accept="application/json,.json" class="hidden" tabindex="-1" aria-hidden="true" onchange={readFile} />
-  </div>
+<input bind:this={picker} type="file" accept="application/json,.json" class="hidden" tabindex="-1" aria-hidden="true" onchange={readFile} />
+<Row label="Export settings" help="Doesn't include secrets, site keys, users or events.">
+  <Button size="sm" loading={busy === "export"} onclick={exportFile}>
+    <span class="grid place-items-center">
+      <span class="tr-face" data-off={exported || undefined}>Download file</span>
+      <span class="tr-face flex text-success-ink" data-off={!exported || undefined}><Icon name="check" size={16} /></span>
+    </span>
+    <span class="sr-only" role="status">{exported ? "Exported" : ""}</span>
+  </Button>
+</Row>
+<Row label="Import settings">
+  <Button size="sm" loading={busy === "import"} onclick={() => picker?.click()}>Choose file</Button>
 </Row>
 
 {#if plan}

@@ -1,41 +1,29 @@
 <script>
-import {
-  Group,
-  Input,
-  Row,
-  Segmented,
-  Select,
-  Switch,
-} from "../../components/cap/index.js";
-import { app } from "../../lib/state.svelte.js";
-import SolveCost from "../../polish/key-settings/SolveCost.svelte";
+import { Input, Row, Select, Switch } from "../../components/cap/index.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { OBFUSCATION, obfuscationOf } from "./form.js";
 
-let { form = $bindable(), errors = {}, baseline } = $props();
+let { form = $bindable(), errors = {} } = $props();
+
+const canFallBack = $derived(
+  form.protocol === "hashwx" && form.instrumentation,
+);
 </script>
 
-<Group
-  id="cfgPuzzle"
-  title="Puzzle"
->
-  <Row label="Puzzle type">
-    <div id="cfgChallengeProtocol" class="w-full @2xl/row:max-w-sm">
-    <Segmented
-      label="Puzzle type"
-      class="w-full"
+<Block id="sec-puzzle" title="Puzzle">
+  <Row label="Puzzle type" for="cfgChallengeProtocol">
+    <Select
+      id="cfgChallengeProtocol"
       options={[
         ["hashwx", "HashWX (recommended)"],
         ["sha256-pow", "SHA-256"],
       ]}
       bind:value={form.protocol}
     />
-    </div>
   </Row>
 
-  <SolveCost siteKey={app.key.siteKey} {form} baseline={baseline ?? form} />
-
-  <Unfold open={form.protocol === "hashwx"}>
+  <Unfold open={canFallBack}>
     <Row
       label="Allow SHA-256 when WebAssembly is off"
       for="cfgSha256Fallback"
@@ -45,16 +33,16 @@ let { form = $bindable(), errors = {}, baseline } = $props();
     </Row>
   </Unfold>
 
-  <Unfold nested={form.protocol === "hashwx"} open={form.protocol === "sha256-pow" || form.sha256Fallback} class="divide-y divide-border">
+  <Unfold nested={canFallBack} open={form.protocol === "sha256-pow" || (canFallBack && form.sha256Fallback)} class="divide-y divide-border">
     <Row label="Difficulty" for="cfgDifficulty" hint="Each step is about 16 times harder">
-      <div class="flex w-full flex-col @2xl/row:max-w-sm">
+      <div class="flex w-full flex-col @2xl/row:max-w-sm @2xl/row:items-end">
         <Input
           type="number"
           id="cfgDifficulty"
           inputmode="numeric"
           min="1"
           max="8"
-          class="tabular-nums"
+          class="w-24 tabular-nums"
           invalid={!!errors.difficulty}
           aria-describedby={errors.difficulty ? "cfgDifficulty-error" : undefined}
           bind:value={form.difficulty}
@@ -63,14 +51,14 @@ let { form = $bindable(), errors = {}, baseline } = $props();
       </div>
     </Row>
     <Row label="Puzzles per solve" for="cfgChallengeCount">
-      <div class="flex w-full flex-col @2xl/row:max-w-sm">
+      <div class="flex w-full flex-col @2xl/row:max-w-sm @2xl/row:items-end">
         <Input
           type="number"
           id="cfgChallengeCount"
           inputmode="numeric"
           min="1"
           max="500"
-          class="tabular-nums"
+          class="w-24 tabular-nums"
           invalid={!!errors.challengeCount}
           aria-describedby={errors.challengeCount ? "cfgChallengeCount-error" : undefined}
           bind:value={form.challengeCount}
@@ -80,11 +68,17 @@ let { form = $bindable(), errors = {}, baseline } = $props();
     </Row>
   </Unfold>
 
-  {#if form.instrumentation}
-    <Row label="Browser check obfuscation" for="cfgObfuscation" hint="Stronger levels use more server CPU for every challenge">
+  <Row
+    label="Instrumentation"
+    for="cfgInstrumentation"
+    help={form.instrumentation ? "" : "Cap can't tell bots from people without it, so only the puzzle slows them down."}
+  >
+    <Switch id="cfgInstrumentation" bind:checked={form.instrumentation} />
+  </Row>
+  <Unfold open={form.instrumentation}>
+    <Row label="Instrumentation obfuscation" for="cfgObfuscation" hint="Stronger levels use more server CPU for every challenge">
       <Select
         id="cfgObfuscation"
-        class="w-full @2xl/row:max-w-sm"
         options={Object.entries(OBFUSCATION)}
         bind:value={
           () => String(obfuscationOf(form.obfuscationLevel)),
@@ -92,5 +86,5 @@ let { form = $bindable(), errors = {}, baseline } = $props();
         }
       />
     </Row>
-  {/if}
-</Group>
+  </Unfold>
+</Block>

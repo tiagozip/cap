@@ -6,6 +6,7 @@ import {
   Button,
   Checkbox,
   Empty,
+  Failed,
   Icon,
   Menu,
   MenuItem,
@@ -64,6 +65,7 @@ import {
   hideCard,
   showCard,
 } from "./entity/hover.svelte.js";
+import { isFlagged, isFlagList, setFlag } from "./flags.svelte.js";
 import {
   entityLists,
   hashList,
@@ -284,6 +286,9 @@ const allPicked = $derived(
 const somePicked = $derived(
   !allPicked && pageRows.some((r) => selected.has(r.v)),
 );
+const shownList = (l) => !isKeyList(sk, l.id) && !isFlagList(l.id);
+const flaggedOf = (r) =>
+  isFlagged(sk, r, { kind: ENTITY_KINDS[kind], value: r.v });
 const pickedRows = $derived(
   [...selected].map((v) => known.get(v)).filter(Boolean),
 );
@@ -293,7 +298,7 @@ const pickedLists = $derived(
       pickedRows.flatMap((r) => r.lists).map((l) => [l.id, l]),
     ).values(),
   ]
-    .filter((l) => !isKeyList(sk, l.id))
+    .filter(shownList)
     .sort((a, b) => a.name.localeCompare(b.name)),
 );
 const labels = new SvelteMap();
@@ -472,6 +477,17 @@ const act = (action, rows = pickedRows) => {
   });
 };
 
+const flagRows = (rows = pickedRows) => {
+  if (!rows.length) return;
+  setFlag(
+    sk,
+    targetsOf(rows),
+    !rows.every(flaggedOf),
+    countName(rows.map((r) => r.v)),
+    refreshAfterChange,
+  );
+};
+
 async function clearPicked() {
   const rows = pickedHeld;
   busy = true;
@@ -553,7 +569,7 @@ const sortBy = (id) => {
 };
 
 const showLists = $derived(
-  !list && pageRows.some((r) => r.lists.some((l) => !isKeyList(sk, l.id))),
+  !list && pageRows.some((r) => r.lists.some(shownList)),
 );
 const long = $derived(rangeLong(range));
 const pages = $derived(data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1);
@@ -838,7 +854,7 @@ const emptyText = $derived(
   list && !search && preset === "all" && !facets.length
     ? list === "none"
       ? `Every ${conf.noun[0]} seen in ${long} is on a list.`
-      : `No ${conf.noun[1]}${listText} sent account events in ${long}. Select rows in the full list and add them with Add to list.`
+      : `No ${conf.noun[1]}${listText} sent account events in ${long}.`
     : search
       ? kind === "ip" && search.includes("/")
         ? "Search for a /8, /16 or /24 range, or for the start of an IP."
@@ -935,6 +951,9 @@ const onkeydown = (e) => {
         key === "b" ? "block" : "allow",
         selected.size ? pickedRows : group.rows,
       );
+    } else if (key === "f") {
+      e.preventDefault();
+      flagRows(selected.size ? pickedRows : group.rows);
     }
     return;
   }
@@ -953,6 +972,9 @@ const onkeydown = (e) => {
     e.preventDefault();
     const rows = selected.size ? pickedRows : [pageRows[cursor]];
     act(key === "b" ? "block" : "allow", rows);
+  } else if (key === "f") {
+    e.preventDefault();
+    flagRows(selected.size ? pickedRows : [pageRows[cursor]]);
   }
 };
 </script>
@@ -989,7 +1011,7 @@ const onkeydown = (e) => {
 {#snippet status(row)}
   {@const s = statusOf(row)}
   {@const v = kind === "user" ? row.review?.verdict : null}
-  {@const mark = s?.action === "block" ? ["ban", "text-destructive", STATUS_TEXT.block] : v === "fraud" ? ["flag", "text-destructive", "Marked fraud"] : s?.action === "challenge" ? ["shield", "text-warning-ink", STATUS_TEXT.challenge] : v === "suspect" ? ["flag", "text-warning-ink", "Flagged"] : s?.action === "allow" || v === "legit" ? ["check", "text-success-ink", "Safe"] : null}
+  {@const mark = s?.action === "block" ? ["ban", "text-destructive", STATUS_TEXT.block] : v === "fraud" ? ["ban", "text-destructive", "Marked fraud"] : s?.action === "challenge" ? ["shield", "text-warning-ink", STATUS_TEXT.challenge] : v === "suspect" ? ["shield", "text-warning-ink", "Marked suspicious"] : s?.action === "allow" || v === "legit" ? ["check", "text-success-ink", "Safe"] : null}
   {#if mark}
     <Tip label={[s && blockSummary(s), row.review && kind === "user" && reviewSummary(row.review)].filter(Boolean).join(". ")}>
       {#snippet children(props)}
@@ -1000,6 +1022,7 @@ const onkeydown = (e) => {
       {/snippet}
     </Tip>
   {/if}
+  {#if flaggedOf(row)}<span class="grid size-5 shrink-0 place-items-center text-warning-ink" title="Flagged"><Icon name="flag" size={13} fill="currentColor" /><span class="sr-only">Flagged</span></span>{/if}
 {/snippet}
 
 {#snippet cell(row, id, hide)}
@@ -1135,30 +1158,23 @@ const onkeydown = (e) => {
   {/if}
 {/snippet}
 
-<div class="@container flex flex-col">
-  {#if !data || data.total || filtered}
-  <div class="relative z-20 flex items-center gap-2 bg-muted px-4 pt-2 pb-1 md:-mt-11 md:px-5 md:pt-13 {!data || data.rows.length ? '' : 'border-b border-border pb-2'}">
+<div class="@container flex flex-1 flex-col">
+  <div class="relative z-20 flex items-center gap-2 bg-muted px-4 pt-2 pb-1 md:-mt-11 md:px-5 md:pt-13 {data && !data.rows.length && filtered ? 'border-b border-border pb-2' : ''}">
     <div class="min-w-0 flex-1">
       <DataSearch {kind} {filters} query={search} {range} {choices} searching={loading && !!data} onfilter={setFilters} onquery={onSearch} />
     </div>
   </div>
-  {/if}
 
   {#if error && !data}
-    <div class="px-4 md:px-5">
-      <Empty art="offline" title="Couldn't load {conf.noun[1]}">
-        {error}
-        {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
-      </Empty>
+    <div class="flex flex-1 flex-col px-4 md:px-5">
+      <Failed what="{conf.noun[1]}" error={error} onretry={load} />
     </div>
-  {:else if data && !data.rows.length}
-    <div class="px-4 md:px-5">
-      <Empty art={filtered ? "search" : { user: "people", device: "devices", ip: "location" }[kind]} variant={filtered ? "filtered" : "full"} title={filtered ? "No results" : `No ${conf.noun[1]} yet`}>
+  {:else if data && !data.rows.length && filtered}
+    <div class="flex flex-1 flex-col px-4 md:px-5">
+      <Empty art="search" variant="filtered" title="No results">
         {emptyText}
         {#snippet action()}
-          {#if filtered}
-            <Button size="sm" onclick={() => { search = ""; setFilters([]); }}>Clear filters</Button>
-          {/if}
+          <Button size="sm" onclick={() => { search = ""; setFilters([]); }}>Clear filters</Button>
         {/snippet}
       </Empty>
     </div>
@@ -1251,7 +1267,7 @@ const onkeydown = (e) => {
                 </TableCell>
                 {#each columns as [id, , , hide = ""] (id)}
                   {#if id === "signals" && showLists}
-                    {@const names = row.lists.filter((x) => !isKeyList(sk, x.id))}
+                    {@const names = row.lists.filter(shownList)}
                     <TableCell class="max-w-0 {wide}">
                       <span class="block truncate text-muted-foreground" title={names.map((x) => x.name).join(", ")}>
                         {#each names as x, j (x.id)}{j ? ", " : ""}<a href={pageHref(`/keys/${sk}/lists/${x.id}`)} class={linkCls}>{x.name}</a>{/each}
@@ -1269,7 +1285,11 @@ const onkeydown = (e) => {
       </Table>
     </div>
 
-    {#if data}
+    {#if data && !data.rows.length}
+      <div class="flex flex-1 flex-col px-4 md:px-5">
+        <Empty art={{ user: "people", device: "devices", ip: "location" }[kind]} title="No {conf.noun[1]} yet">{emptyText}</Empty>
+      </div>
+    {:else if data}
       <div class="flex items-center gap-3 border-t border-border px-4 py-2 text-[13px] md:px-5">
         <span role="status" class="me-auto text-muted-foreground tabular-nums">{nf.format((page - 1) * PAGE + 1)} to {nf.format((page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)} {data.total === 1 ? conf.noun[0] : conf.noun[1]}</span>
         {#if pages > 1}
@@ -1298,6 +1318,8 @@ const onkeydown = (e) => {
       onallow={() => act("allow")}
       onunblock={pickedHeld.length ? clearPicked : undefined}
       unblockText={pickedHeld.every((r) => statusOf(r).action === "allow") ? "Remove safe mark" : "Unblock"}
+      onflag={() => flagRows()}
+      flagged={pickedRows.every(flaggedOf)}
       onadd={() => (adding = true)}
       onexport={exportPicked}
       onclear={() => selected.clear()}

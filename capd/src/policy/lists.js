@@ -8,6 +8,7 @@ import {
   canonicalIp,
   cidrIndex,
   ipv4Index,
+  narrowRange,
   parseCidr,
   parseIp,
 } from "./ip.js";
@@ -30,6 +31,8 @@ const DOMAIN =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 
 const MAX_ITEMS = 100_000;
+const HOUR = 3_600_000;
+const DEFAULT_HOURS = 24;
 export const LIST_KINDS = [
   "user",
   "device",
@@ -164,6 +167,16 @@ const projectOfList = (id, meta) =>
 export const listProject = async (id) =>
   projectOfList(id, { project: await db.hget(`list:${id}`, "project") });
 
+export const sourceOf = ({ source, url, hours, refreshed, problem }) => ({
+  ...((source || url) && { refreshed: Number(refreshed) || 0 }),
+  ...(source && { source }),
+  ...(url && {
+    url,
+    hours: Number(hours) || DEFAULT_HOURS,
+    ...(problem && { problem }),
+  }),
+});
+
 export async function listLists() {
   const ids = await db.smembers("lists");
   const lists = await Promise.all(
@@ -181,10 +194,7 @@ export async function listLists() {
         count: Number(count) || 0,
         project: projectOfList(id, meta),
         ...(LIST_KINDS.includes(meta.kind) && { kind: meta.kind }),
-        ...(meta.source && {
-          source: meta.source,
-          refreshed: Number(meta.refreshed) || 0,
-        }),
+        ...sourceOf(meta),
       };
     }),
   );
@@ -210,6 +220,7 @@ export async function getList(id) {
       note: m.n || "",
       added: m.a || null,
       ...(m.b && { by: m.b }),
+      ...(m.u && { downloaded: true }),
     });
   }
   if (expired.length)
@@ -222,10 +233,7 @@ export async function getList(id) {
     created: Number(meta.created) || 0,
     project: projectOfList(id, meta),
     ...(LIST_KINDS.includes(meta.kind) && { kind: meta.kind }),
-    ...(meta.source && {
-      source: meta.source,
-      refreshed: Number(meta.refreshed) || 0,
-    }),
+    ...sourceOf(meta),
     items,
   };
 }
@@ -671,28 +679,31 @@ export const DISPOSABLE_LIST_ID = "l_disposable";
 const DISPOSABLE_URL =
   "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf";
 
-async function fetchDisposable(url) {
-  const signal = AbortSignal.timeout(15_000);
-  if (!url) return fetch(DISPOSABLE_URL, { signal });
+export async function fetchOwnList(url) {
+  const signal = AbortSignal.timeout(30_000);
   const { allowPrivate, pinnedFetch } = await import("./webhooks.js");
   if (!url.startsWith("https:") && !allowPrivate())
     throw new Error("the address must use https");
-  return pinnedFetch(url, { redirect: "manual", signal }).catch((e) => {
-    throw e.message === "blocked"
-      ? new Error("the address is private or local")
-      : e;
-  });
+  const res = await pinnedFetch(url, { redirect: "manual", signal }).catch(
+    (e) => {
+      throw e.message === "blocked"
+        ? new Error("the address is private or local")
+        : new Error(`${new URL(url).host} didn't answer`);
+    },
+  );
+  if (res.status >= 300 && res.status < 400)
+    throw new Error(
+      `${new URL(url).host} redirected to another address. Use the final one instead`,
+    );
+  return res;
 }
 
 export async function refreshDisposableList() {
   const url = getServerSettings().disposableUrl;
   const host = url ? new URL(url).host : "GitHub";
-  const res = await fetchDisposable(url);
-  if (res.status >= 300 && res.status < 400)
-    return {
-      success: false,
-      error: `${host} redirected to another address. Use the final one instead`,
-    };
+  const res = await (url
+    ? fetchOwnList(url)
+    : fetch(DISPOSABLE_URL, { signal: AbortSignal.timeout(15_000) }));
   if (!res.ok)
     return { success: false, error: `${host} answered ${res.status}` };
   const text = await res.text();
@@ -738,17 +749,17 @@ export async function refreshDisposableList() {
   return { success: true, id, count: args.length / 2 };
 }
 
-const DISPOSABLE_MAX_AGE = 7 * 86_400_000;
 const DISPOSABLE_LOCK = "lock:disposable_refresh";
 
 export async function freshenDisposableList(now = Date.now()) {
-  const { disposableUpdates, disposableUrl } = getServerSettings();
+  const { disposableUpdates, disposableUrl, disposableHours } =
+    getServerSettings();
   if (!disposableUpdates) return null;
   const list = await hgetall(`list:${DISPOSABLE_LIST_ID}`);
   const refreshed = Number(list?.refreshed);
   if (
     refreshed &&
-    now - refreshed < DISPOSABLE_MAX_AGE &&
+    now - refreshed < disposableHours * 3_600_000 &&
     (list.from ?? "") === disposableUrl
   )
     return null;
@@ -756,7 +767,7 @@ export async function freshenDisposableList(now = Date.now()) {
     DISPOSABLE_LOCK,
     "1",
     "EX",
-    "3600",
+    "1800",
     "NX",
   ]);
   if (!locked) return null;
@@ -772,7 +783,191 @@ export async function freshenDisposableList(now = Date.now()) {
 export function startDisposableRefresh() {
   if (runtime !== "bun" || process.env.NODE_ENV === "test") return;
   later(() => freshenDisposableList().catch(() => {}), 15_000);
-  every(() => freshenDisposableList().catch(() => {}), 6 * 3_600_000);
+  every(() => freshenDisposableList().catch(() => {}), 3_600_000);
+}
+
+const PREFIX_FIELDS = ["ipv4Prefix", "ipv6Prefix", "ip_prefix", "ipv6_prefix"];
+const HELD_KINDS = { user: "account", device: "visitor" };
+
+const entryOf = (value, kind) => {
+  if (/^[0-9a-f:.]+(\/\d+)?$/i.test(value) && narrowRange(value)) {
+    const single = /^(.+)\/(32|128)$/.exec(value);
+    const whole =
+      single && single[2] === (single[1].includes(":") ? "128" : "32");
+    return whole || !value.includes("/")
+      ? normalizeEntry("ip", whole ? single[1] : value)
+      : normalizeEntry("cidr", value);
+  }
+  if (kind === "ip") return null;
+  if (kind) return normalizeEntry(kind, value);
+  const named = /^([a-z_]+):(.+)$/i.exec(value);
+  if (named && ENTRY_KINDS.includes(named[1].toLowerCase())) {
+    const of = named[1].toLowerCase();
+    return of === "ip" || of === "cidr"
+      ? entryOf(named[2], "ip")
+      : normalizeEntry(of, named[2]);
+  }
+  if (/^AS\d+$/i.test(value)) return normalizeEntry("asn", value);
+  return normalizeEntry("email_domain", value);
+};
+
+const jsonValues = (data) => {
+  const rows = Array.isArray(data)
+    ? data
+    : [data?.prefixes, data?.ipv6_prefixes].filter(Array.isArray).flat();
+  return rows.flatMap((row) =>
+    typeof row === "string"
+      ? row
+      : PREFIX_FIELDS.map((field) => row?.[field]).filter(Boolean),
+  );
+};
+
+export function parseDownload(text, holds) {
+  const body = text.trim();
+  if (body.startsWith("<")) return [];
+  let values;
+  if (/^[[{]/.test(body)) {
+    try {
+      values = jsonValues(JSON.parse(body));
+    } catch {
+      return [];
+    }
+  } else {
+    values = body
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*[#;]/.test(line))
+      .map((line) => line.replace(/\s[#;].*$/, ""));
+  }
+  const kind = holds === "mixed" ? undefined : (HELD_KINDS[holds] ?? holds);
+  return [
+    ...new Set(values.map((value) => entryOf(String(value).trim(), kind))),
+  ].filter(Boolean);
+}
+
+export async function download(url, holds) {
+  const { host } = new URL(url);
+  const res = await fetchOwnList(url);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`${host} answered ${res.status}`);
+  }
+  const text = await res.text();
+  if (text.length > 10_000_000) throw new Error("the file is over 10 MB");
+  const entries = parseDownload(text, holds);
+  if (!entries.length)
+    throw new Error(`${host} sent nothing this list can use`);
+  return entries;
+}
+
+const inChunks = async (items, size, work) => {
+  for (let i = 0; i < items.length; i += size)
+    await work(items.slice(i, i + size));
+};
+
+export async function fillList(id, entries) {
+  const key = `list:${id}:items`;
+  const held = (await hgetall(key)) ?? {};
+  const now = Date.now();
+  const wanted = new Set(entries);
+  const metas = Object.entries(held).map(([entry, raw]) => [
+    entry,
+    parseMeta(raw),
+  ]);
+  const live = new Set(
+    metas.filter(([, { e }]) => !e || e > now).map(([entry]) => entry),
+  );
+  const gone = metas
+    .filter(([entry, { u }]) => u && !wanted.has(entry))
+    .map(([entry]) => entry);
+  const fresh = entries.filter((entry) => !live.has(entry));
+  if (live.size - gone.length + fresh.length > MAX_ITEMS)
+    throw new Error(
+      `it has ${entries.length.toLocaleString("en")} entries, and a list holds ${MAX_ITEMS.toLocaleString("en")}`,
+    );
+  const meta = JSON.stringify({ e: 0, a: now, u: 1 });
+  await inChunks(fresh, 1000, (part) =>
+    db.send("HSET", [key, ...part.flatMap((entry) => [entry, meta])]),
+  );
+  await inChunks(gone, 2000, (part) => db.send("HDEL", [key, ...part]));
+  await db.hmset(`list:${id}`, [
+    "refreshed",
+    String(now),
+    "tried",
+    String(now),
+    "problem",
+    "",
+  ]);
+  if (fresh.length || gone.length) await changed(id);
+  emitChange(id, "created", fresh);
+  emitChange(id, "removed", gone);
+  return { added: fresh.length, removed: gone.length, count: entries.length };
+}
+
+const keepDownloaded = async (id) => {
+  const key = `list:${id}:items`;
+  const args = Object.entries((await hgetall(key)) ?? {})
+    .map(([entry, raw]) => [entry, parseMeta(raw)])
+    .filter(([, { u }]) => u)
+    .map(([entry, { u, ...meta }]) => [entry, JSON.stringify(meta)]);
+  await inChunks(args, 1000, (part) => db.send("HSET", [key, ...part.flat()]));
+};
+
+export async function setListUrl(id, { url, hours }) {
+  await db.hmset(`list:${id}`, [
+    ...(url !== undefined ? ["url", url] : []),
+    ...(hours ? ["hours", String(hours)] : []),
+    ...(url === "" ? ["problem", ""] : []),
+  ]);
+  if (url === "") await keepDownloaded(id);
+}
+
+export async function refreshList(id) {
+  const meta = await hgetall(`list:${id}`);
+  if (!meta?.url) return { success: false, error: "it has no URL" };
+  const lock = `lock:list_download:${id}`;
+  if (!(await db.send("SET", [lock, "1", "EX", "120", "NX"])))
+    return { success: false, error: "it's already downloading" };
+  try {
+    const entries = await download(meta.url, meta.kind);
+    if ((await db.hget(`list:${id}`, "url")) !== meta.url)
+      return { success: false, error: "its URL changed during the download" };
+    return { success: true, ...(await fillList(id, entries)) };
+  } catch (e) {
+    if (await db.exists(`list:${id}`))
+      await db.hmset(`list:${id}`, [
+        "problem",
+        e.message,
+        "tried",
+        String(Date.now()),
+      ]);
+    return { success: false, error: e.message };
+  } finally {
+    await db.del(lock);
+  }
+}
+
+const dueAt = ({ problem, tried, refreshed, hours }) =>
+  problem
+    ? Number(tried) + HOUR
+    : (Number(refreshed) || 0) + (Number(hours) || DEFAULT_HOURS) * HOUR;
+
+export async function refreshDueLists(now = Date.now()) {
+  const done = [];
+  for (const id of await db.smembers("lists")) {
+    const meta = await hgetall(`list:${id}`);
+    if (!meta?.url || dueAt(meta) > now) continue;
+    const res = await refreshList(id);
+    if (!res.success)
+      console.warn(`[cap] list ${id} wasn't downloaded: ${res.error}`);
+    done.push(id);
+  }
+  return done;
+}
+
+export function startListRefresh() {
+  if (runtime !== "bun" || process.env.NODE_ENV === "test") return;
+  later(() => refreshDueLists().catch(() => {}), 20_000);
+  every(() => refreshDueLists().catch(() => {}), 600_000);
 }
 
 export const keyBlocklistId = (siteKey) => `blk_${siteKey}`;
@@ -855,6 +1050,48 @@ export function legacyEntry(type, value) {
   return [type || "ip", value];
 }
 
+const FLAG_PREFIX = "flg_";
+const FLAG_ENTRY_KINDS = { user: "account", device: "visitor", ip: "ip" };
+
+const flagList = async (pid) =>
+  (await customLists(pid)).find((l) => l.id.startsWith(FLAG_PREFIX));
+
+export async function setFlags(pid, targets, flagged, by) {
+  const items = [
+    ...new Map(
+      targets.map(({ kind, value }) => {
+        const entry = normalizeEntry(FLAG_ENTRY_KINDS[kind], value);
+        return [entry, entry && { entry, ...splitEntry(entry) }];
+      }),
+    ).values(),
+  ].filter(Boolean);
+  if (!items.length) return { success: false, error: "Nothing to flag" };
+  let list = await flagList(pid);
+  if (!list && flagged) {
+    const id = `${FLAG_PREFIX}${pid}`;
+    const name = await freeName("Flagged", pid);
+    await createList({ id, name, kind: "mixed", project: pid });
+    list = { id, name };
+  }
+  if (!list) return { success: true, changed: [], list: null };
+  const held = new Set(await liveEntries(list.id));
+  const changed = items.filter((i) => held.has(i.entry) !== flagged);
+  if (changed.length) {
+    const res = flagged
+      ? await addItems(list.id, changed, by)
+      : await removeItems(list.id, changed);
+    if (!res.success) return res;
+  }
+  const kindOf = Object.fromEntries(
+    Object.entries(FLAG_ENTRY_KINDS).map(([kind, entry]) => [entry, kind]),
+  );
+  return {
+    success: true,
+    changed: changed.map((i) => ({ kind: kindOf[i.kind], value: i.value })),
+    list: { id: list.id, name: list.name },
+  };
+}
+
 const ENTITY_ENTRY_KINDS = { account: "user", visitor: "device", ip: "ip" };
 
 export const isOperatorList = (l) => !l.source && !isKeyList(l.id);
@@ -915,7 +1152,7 @@ export async function updateItems(id, items) {
       missing.push(item.value);
       return;
     }
-    const next = { ...meta };
+    const { u, ...next } = meta;
     if (item.ttl !== undefined) next.e = item.ttl ? now + item.ttl * 1000 : 0;
     if (item.expires !== undefined) next.e = item.expires || 0;
     if (item.note !== undefined) {

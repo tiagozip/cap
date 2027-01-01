@@ -37,13 +37,12 @@ import DialogOverlay from "./DialogOverlay.svelte";
 import { dialogContentVariants } from "./variants.js";
 
 let {
+  ref = $bindable(null),
   class: className,
   overlayClass,
   children,
   ...rest
 } = $props();
-
-let ref = $state(null);
 
 $effect(() => {
   if (ref) return aboveKeyboard(ref);

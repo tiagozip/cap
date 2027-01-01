@@ -92,7 +92,6 @@ const PAGES = {
     "events?range=30d&limit=1&f=type%3Asiteverify",
     "analytics/unchecked-sites",
     "shares",
-    "analytics/insights?range=7d&only=solve",
   ],
   "key/project": ["/policy/catalog", "/about", "webhooks", "feeds", "panels"],
   "settings/audit": ["/audit?limit=50"],

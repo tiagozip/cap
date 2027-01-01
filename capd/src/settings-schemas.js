@@ -55,8 +55,13 @@ export const settingsSchemas = {
     duckdbThreads: t.Optional(t.Integer({ minimum: 1, maximum: 64 })),
     disposableUpdates: t.Optional(
       t.Boolean({
+        description: "Keep the list of temporary email domains up to date.",
+      }),
+    ),
+    ipListUpdates: t.Optional(
+      t.Boolean({
         description:
-          "Download the list of temporary email domains again every week.",
+          "Keep the lists of VPN ranges, datacenter ranges and Tor exits up to date.",
       }),
     ),
     disposableUrl: t.Optional(
@@ -65,6 +70,43 @@ export const settingsSchemas = {
         maxLength: 2048,
         description:
           "Where to download that list from, as text with one domain per line. Empty uses the disposable-email-domains project on GitHub.",
+      }),
+    ),
+    disposableHours: t.Optional(
+      t.Integer({
+        minimum: 1,
+        maximum: 8760,
+        description: "Hours between downloads of that list.",
+      }),
+    ),
+    ipListHours: t.Optional(
+      t.Integer({
+        minimum: 1,
+        maximum: 8760,
+        description: "Hours between downloads of the IP lists.",
+      }),
+    ),
+    ...Object.fromEntries(
+      [
+        ["vpnListUrl", "VPN ranges"],
+        ["datacenterListUrl", "datacenter ranges"],
+        ["torListUrl", "Tor exits"],
+      ].map(([field, what]) => [
+        field,
+        t.Optional(
+          t.String({
+            pattern: "^(https?://[^\\s@]+)?$",
+            maxLength: 2048,
+            description: `Where to download ${what} from, as text with one IP address or range per line. Empty uses the built-in list.`,
+          }),
+        ),
+      ]),
+    ),
+    auditDays: t.Optional(
+      t.Integer({
+        minimum: 0,
+        maximum: 3650,
+        description: "Days to keep the audit log. 0 keeps it forever.",
       }),
     ),
     eventMap: t.Optional(

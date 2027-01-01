@@ -148,7 +148,10 @@
           "name": "list_sessions",
           "summary": "List dashboard sign-in sessions."
         },
-        { "name": "list_api_keys", "summary": "List API keys." },
+        {
+          "name": "list_api_keys",
+          "summary": "List API keys."
+        },
         {
           "name": "create_api_key",
           "summary": "Create an API key, optionally limited to some site keys or read-only.",
@@ -280,7 +283,7 @@
         },
         {
           "name": "get_change_log",
-          "summary": "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings."
+          "summary": "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings, plus dashboard sign-ins (kind signins) and failed attempts (kind failed_signins) with the IP address they came from."
         },
         {
           "name": "get_event_storage",
@@ -305,7 +308,10 @@
     {
       "area": "Projects",
       "operations": [
-        { "name": "list_projects", "summary": "List projects and their keys." },
+        {
+          "name": "list_projects",
+          "summary": "List projects and their keys."
+        },
         {
           "name": "create_project",
           "summary": "Turn a key into a named project.",
@@ -489,13 +495,21 @@
         },
         {
           "name": "create_list",
-          "summary": "Create a list in one project, optionally with entries.",
+          "summary": "Create a list in one project, optionally with entries, or with a url that Cap downloads again every few hours.",
           "write": true
         },
-        { "name": "get_list", "summary": "Read a list and its entries." },
+        {
+          "name": "get_list",
+          "summary": "Read a list and its entries."
+        },
         {
           "name": "update_list",
-          "summary": "Rename a list or change its description.",
+          "summary": "Rename a list, or change its description, its url or the hours between downloads.",
+          "write": true
+        },
+        {
+          "name": "refresh_list",
+          "summary": "Download a list's url again right away.",
           "write": true
         },
         {
@@ -549,6 +563,11 @@
           "destructive": true
         },
         {
+          "name": "flag_entities",
+          "summary": "Flag users, devices or IPs to come back to later, or remove their flag with flagged: false.",
+          "write": true
+        },
+        {
           "name": "list_blocks",
           "summary": "List the blocked and challenged users, devices and IPs of a site key's project with expiry, note and who added them."
         },
@@ -561,7 +580,11 @@
           "summary": "Add an https URL Cap fetches on a schedule to block, challenge or allow what it lists.",
           "write": true
         },
-        { "name": "update_feed", "summary": "Change a feed.", "write": true },
+        {
+          "name": "update_feed",
+          "summary": "Change a feed.",
+          "write": true
+        },
         {
           "name": "delete_feed",
           "summary": "Delete a feed and remove the entries it added.",
@@ -584,7 +607,10 @@
     {
       "area": "Webhooks",
       "operations": [
-        { "name": "list_webhooks", "summary": "List a site key's webhooks." },
+        {
+          "name": "list_webhooks",
+          "summary": "List a site key's webhooks."
+        },
         {
           "name": "create_webhook",
           "summary": "Create a webhook.",
@@ -832,7 +858,7 @@
         },
         {
           "name": "list_review_queue",
-          "summary": "List the accounts on a site key that need a human decision: users from the last 7 days by default whose latest takeover or abuse score is at or above the project's riskyScore, 70 by default, or who were asked for a code, with no decision yet."
+          "summary": "List the accounts on a site key that need a human decision: users from the last 7 days by default whose latest takeover, abuse or bot score is at or above the project's riskyScore, 70 by default, with no decision yet."
         },
         {
           "name": "get_review_quality",
@@ -920,7 +946,10 @@
           "summary": "Run one lookup through a connector with its stored key and return the signals and values it found or the error, such as a rejected key or a timeout.",
           "write": true
         },
-        { "name": "list_panels", "summary": "List a project's panels." },
+        {
+          "name": "list_panels",
+          "summary": "List a project's panels."
+        },
         {
           "name": "create_panel",
           "summary": "Create a panel from a name, the https URL on the site's server that answers with its components, and places, profile, review or both.",

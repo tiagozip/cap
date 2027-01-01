@@ -19,7 +19,7 @@ import { confirm, toast } from "../../lib/ui.svelte.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import Way from "./Way.svelte";
 
-let { settings, on, onsaved, onask } = $props();
+let { settings, on, onsaved } = $props();
 
 const TYPES = [
   ["google", "Google"],
@@ -39,6 +39,7 @@ const blank = () => ({
   trustEmails: false,
 });
 
+let wanted = $state({});
 let open = $state(false);
 let form = $state(blank());
 let domains = $state([]);
@@ -56,7 +57,7 @@ const callback = $derived(
   guessId && `${settings.url}/auth/provider/${guessId}/callback`,
 );
 
-export const start = (type) => {
+const start = (type) => {
   form = { ...blank(), type };
   domains = [];
   access = { all: { role: "viewer" }, projects: {} };
@@ -106,6 +107,7 @@ const save = async (e) => {
     return;
   }
   const isNew = !form.id;
+  wanted[form.type] = false;
   onsaved(r);
   if (isNew && form.type === "oidc") {
     change(r.providers.at(-1));
@@ -154,31 +156,28 @@ const domainOf = (v) => {
       {/if}
       <Switch id="provider-on-{p.id}" bind:checked={() => on[p.id] ?? !p.off, (v) => (on[p.id] = v)} />
     </Way>
-  {:else}
-    {#if type !== "oidc"}
-      <Way {label}>
-        {#snippet mark()}<ProviderIcon {type} />{/snippet}
-        <Button size="sm" onclick={() => (onask ? onask(type) : start(type))}>Set up</Button>
-      </Way>
-    {/if}
   {/each}
+  {#if type !== "oidc" && !settings.providers.some((p) => p.type === type)}
+    <Way {label} for="provider-want-{type}">
+      {#snippet mark()}<ProviderIcon {type} />{/snippet}
+      {#if wanted[type]}<Button size="sm" aria-label="Set up {label}" onclick={() => start(type)}>Set up</Button>{/if}
+      <Switch id="provider-want-{type}" bind:checked={() => !!wanted[type], (v) => (wanted[type] = v)} />
+    </Way>
+  {/if}
 {/each}
 
-<div class="pt-2">
-  {#if settings.providers.length < 20}
-    <Button variant="ghost" class="-ms-3 gap-3 text-muted-foreground" onclick={() => start("oidc")}>
-      <Icon name="plus" size={16} />
-      Add with OpenID Connect
-    </Button>
-  {:else}
-    <p class="py-2 text-sm text-muted-foreground">Remove a provider to add another. Cap supports up to 20.</p>
-  {/if}
-</div>
+{#if settings.providers.length >= 20}
+  <p class="py-3 text-sm text-muted-foreground">Remove a provider to add another. Cap supports up to 20.</p>
+{:else}
+  <div class="flex min-h-13 items-center">
+    <Button size="sm" variant="ghost" class="-ms-2 gap-3 px-2" onclick={() => start("oidc")}><Icon name="plus" size={16} />Add with OpenID Connect</Button>
+  </div>
+{/if}
 
 <Dialog bind:open size="md" title={form.id ? form.name : `Add ${TYPES.find(([id]) => id === form.type)[1]}`}>
   <form id="provider-form" class="flex flex-col gap-4 pb-2" novalidate onsubmit={save}>
     {#if CONSOLES[form.type] && !form.id}
-      <p class="text-sm text-pretty text-muted-foreground"><a class="text-foreground underline decoration-border underline-offset-4" href={CONSOLES[form.type]} target="_blank" rel="noopener">Create an OAuth app</a> with this callback URL, then paste its client ID and secret.</p>
+      <p class="text-sm text-pretty text-muted-foreground"><a class="text-foreground underline decoration-border underline-offset-4" href={CONSOLES[form.type]} target="_blank" rel="noopener">Create an OAuth app</a> with this callback URL.</p>
     {/if}
     {#if callback}
       <div class="flex flex-col gap-1.5"><span class="text-sm font-medium">Callback URL</span><CopyText value={callback} label="Copy callback URL" /></div>

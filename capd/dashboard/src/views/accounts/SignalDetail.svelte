@@ -4,6 +4,7 @@ import { pawName } from "../../../../src/policy/pawname.js";
 import {
   Button,
   Empty,
+  Failed,
   Menu,
   MenuItem,
   MenuLabel,
@@ -414,17 +415,14 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
   <SlidingTabs label="List" tabs={list.map((t) => ({ ...t, label: tabLabel }))} flat {value} onChange={set} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-3 py-1.5 text-sm font-medium" class="-ms-3 self-center max-w-[calc(100%+0.75rem)] gap-x-1 overflow-x-auto [scrollbar-width:none]" />
 {/snippet}
 
-<div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pt-5 pb-16 md:px-5">
+<div class="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pt-5 pb-16 md:px-5">
   {#if missing}
     <Empty art="signals" title="Cap doesn't have this signal">
       "{name}" isn't a signal or account reason Cap knows about.
       {#snippet action()}<Button href={pageHref(`/keys/${siteKey}/account-settings?section=checks`)}>Show all checks</Button>{/snippet}
     </Empty>
   {:else if failed && !data}
-    <Empty art="offline" title="Couldn't load this signal">
-      {failed}
-      {#snippet action()}<Button onclick={load}>Try again</Button>{/snippet}
-    </Empty>
+    <Failed what="this signal" error={failed} onretry={load} />
   {:else}
     <header class="flex min-h-11 flex-col gap-1 text-[13px]/5 text-muted-foreground">
       {#if data}
@@ -439,14 +437,8 @@ const deviceRings = $derived(ringsVary(data?.devices ?? []));
       <div {@attach holdPlace} class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div class="flex min-w-0 flex-col gap-4">
           <InsightCard title="Events" count={fired}>
-            {#if fired}
-              <ActionsChart series={data.series} range={data.range} height={132} onpick={(from, to) => drill([`flag:${data.flag}`, `window:${from}-${to}`])} />
-            {:else}
-              <Empty art="signals" title="Not seen in {long}">
-                Account events show up here once this signal fires.
-                {#snippet action()}{#if range !== "all"}<Button size="sm" onclick={() => (range = "all")}>Show all time</Button>{/if}{/snippet}
-              </Empty>
-            {/if}
+            <ActionsChart series={data.series} range={data.range} height={132} onpick={(from, to) => drill([`flag:${data.flag}`, `window:${from}-${to}`])} />
+            {#if !fired && range !== "all"}<Button size="sm" class="self-start" onclick={() => (range = "all")}>Show all time</Button>{/if}
           </InsightCard>
 
           {#if fired}

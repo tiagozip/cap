@@ -1,7 +1,7 @@
 <script>
 import { untrack } from "svelte";
 import { pawName } from "../../../../src/policy/pawname.js";
-import { Button } from "../../components/cap/index.js";
+import { LoadError } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { Card } from "../../components/ui/index.js";
 import { ago, compact } from "../../lib/format.js";
@@ -286,7 +286,7 @@ $effect(() => {
 </script>
 
 {#snippet partial()}
-  <div class="flex flex-col items-start gap-2 px-2 pt-2 text-[13px] text-muted-foreground" role="alert"><p>Some checks didn't load.</p><Button size="sm" variant="secondary" onclick={onretry}>Try again</Button></div>
+  <LoadError what="some checks" {onretry} class="px-2 py-2" />
 {/snippet}
 
 <Card variant="layered" class="min-w-0" role="region" aria-label="Current situation">
@@ -308,7 +308,11 @@ $effect(() => {
         </ul>
         {#if error}{@render partial()}{/if}
       {:else if settled && !error}
-        <p class="px-2 text-[13px] text-pretty text-muted-foreground">No takeovers, suspicious signups or shared devices in {settled.rangeLong}.</p>
+        <dl class="text-sm text-muted-foreground" title="Nothing found in {settled.rangeLong}">
+          {#each ["Takeovers", "Suspicious signups", "Shared devices"] as name (name)}
+            <div class="flex min-h-11 items-center justify-between px-2"><dt>{name}</dt><dd class="tabular-nums">0</dd></div>
+          {/each}
+        </dl>
       {:else if known && error}
         {@render partial()}
       {:else}

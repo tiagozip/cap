@@ -108,6 +108,7 @@ The counts behind the built-in [reasons and signals](./account-signals.md), the 
 | Flag a device after, attempts in an hour | `deviceAttempts` | 20 | 2 to 10,000 |
 | Flag an account after, attempts or codes in an hour | `accountAttempts` | 10 | 2 to 1,000 |
 | Flag a network and browser pair used by, accounts in a day | `networkBrowserAccounts` | 10 | 2 to 1,000 |
+| Flag an IP used by, accounts in a day | `ipDayAccounts` | 25 | 2 to 256 |
 
 `high_activity_ip` also counts link and code requests per IP, against `ipSendsPerHour` from the code limits.
 
@@ -117,7 +118,7 @@ The counts behind the built-in [reasons and signals](./account-signals.md), the 
 | --- | --- | --- | --- |
 | Challenge a login from an unknown device at, takeover score | `takeoverScore` | 80 | 30 to 100 |
 | Challenge a signup at, abuse score | `abuseScore` | 80 | 30 to 100 |
-| Call an account risky at, takeover or abuse score | `riskyScore` | 70 | 10 to 100 |
+| Call an account risky at, takeover, abuse or bot score | `riskyScore` | 70 | 10 to 100 |
 | Raise the bot score for a puzzle solved under 50 ms by | `fastSolveBot` | 30 | 0 to 100 |
 | Raise the bot score for an AI agent by | `agentBot` | 60 | 0 to 100 |
 | Raise the bot score for a verified AI agent by | `verifiedAgentBot` | 30 | 0 to 100 |

@@ -44,7 +44,7 @@ import { peopleRoutes } from "./people/routes.js";
 import { signInOptions, signInRoutes } from "./people/sign-in-routes.js";
 import { startFeeds } from "./policy/feeds.js";
 import { startListMigration } from "./policy/list-migration.js";
-import { startDisposableRefresh } from "./policy/lists.js";
+import { startDisposableRefresh, startListRefresh } from "./policy/lists.js";
 import { migrateLegacyBlocks } from "./policy/rules.js";
 import { startWebhooks } from "./policy/webhooks.js";
 import { policyRoutes } from "./policy-routes.js";
@@ -104,6 +104,7 @@ export async function startup() {
   startClusterSweep();
   startReviewAgents();
   startDisposableRefresh();
+  startListRefresh();
 }
 
 export async function loadSettingsCaches() {
@@ -154,7 +155,7 @@ const loginBackgroundServer = new Elysia({ name: "cap-login-background" })
   });
 
 export function createApp(options = {}, { docs = true } = {}) {
-  const loginPage = async ({ set, path }) => {
+  const loginPage = async ({ set, path, request }) => {
     const base = "../".repeat(path.split("/").length - 2) || "./";
     await loadLoginBackground().catch(() => {});
     const loginBackground = publicLoginBackground();
@@ -163,7 +164,7 @@ export function createApp(options = {}, { docs = true } = {}) {
       set,
       {
         loginBackground,
-        signIn: await signInOptions(),
+        signIn: await signInOptions(request),
         preload:
           loginBackground.mode === "image"
             ? `${base}login-background?v=${loginBackground.version}`

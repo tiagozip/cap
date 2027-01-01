@@ -2,6 +2,7 @@
 import { MediaQuery } from "svelte/reactivity";
 import {
   Button,
+  Failed,
   Icon,
   LoadError,
   PageHeader,
@@ -267,7 +268,7 @@ const itemClass = (on) =>
       {#if row.state === "skipped"}<p class="text-[13px] text-muted-foreground">{STATES.skipped}</p>{/if}
     </div>
     {#if userFailed}
-      <LoadError message={userFailed} onretry={() => loadUser(row.account)} />
+      <LoadError what="this user" message={userFailed} onretry={() => loadUser(row.account)} />
     {:else if seen}
       {#if seen.facts?.group?.shared?.length}
         <section class="flex flex-col gap-3 border-t border-border pt-4 text-[13px]">
@@ -346,7 +347,7 @@ const itemClass = (on) =>
 {/snippet}
 
 {#if failed}
-  <div class="p-4 md:p-5"><LoadError message={failed} onretry={load} /></div>
+  <Failed what="this run" error={failed} onretry={load} />
 {:else}
   <div bind:this={pane} style:--queue={width ? `${width}px` : null} class="relative flex min-h-0 min-w-0 [--queue:15rem] xl:[--queue:17rem]" style:height={height ? `${height}px` : undefined}>
     <span class="pointer-events-none absolute start-0 bottom-full hidden h-11 w-(--queue) max-w-1/2 border-e border-border min-[56rem]:block" aria-hidden="true"></span>

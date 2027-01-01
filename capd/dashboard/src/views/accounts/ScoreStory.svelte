@@ -19,19 +19,17 @@ const columns = $derived(
     const pair = explain?.[id];
     const m = pair?.[moment];
     const now = pair?.latest?.value ?? scores?.[id]?.latest ?? null;
-    const signals = (m?.factors ?? [])
-      .map((f) => ({
-        name: signalName(f.flag),
-        points: f.points,
-        href: pageHref(
-          `/keys/${app.key.siteKey}/signals/${f.flag.slice(f.flag.indexOf(":") + 1)}`,
-        ),
-        note:
-          f.flag === "signal:impossible_travel" && m.cameFrom
-            ? `${placeOf(m.cameFrom)} to ${placeOf(m)}`
-            : null,
-      }))
-      .sort((a, b) => b.points - a.points);
+    const signals = (m?.factors ?? []).map((f) => ({
+      name: signalName(f.flag),
+      points: f.points,
+      href: pageHref(
+        `/keys/${app.key.siteKey}/signals/${f.flag.slice(f.flag.indexOf(":") + 1)}`,
+      ),
+      note:
+        f.flag === "signal:impossible_travel" && m.cameFrom
+          ? `${placeOf(m.cameFrom)} to ${placeOf(m)}`
+          : null,
+    }));
     const other = m
       ? m.value - signals.reduce((sum, s) => sum + s.points, 0)
       : 0;
@@ -45,6 +43,7 @@ const columns = $derived(
               : "Other signals",
         points: other,
       });
+    signals.sort((a, b) => b.points - a.points);
     const value = m?.value ?? now;
     const total = signals.reduce((sum, x) => sum + Math.max(0, x.points), 0);
     let from = 0;

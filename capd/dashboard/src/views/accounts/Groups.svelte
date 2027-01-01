@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import {
   Button,
   Empty,
+  Failed,
   Icon,
   Menu,
   MenuItem,
@@ -202,30 +203,23 @@ const shareOf = ({ blocked, users }) =>
   <AccountListDialog kind={view.entry} value={adding.value ?? adding.name} name={adding.name} onclose={() => (adding = null)} />
 {/if}
 
-<div class="@container flex flex-col">
-  <div class="relative z-20 flex items-center gap-2 bg-muted px-4 pt-2 pb-1 md:-mt-11 md:px-5 md:pt-13 {data && !data.rows.length ? 'border-b border-border pb-2' : ''}">
+<div class="@container flex flex-1 flex-col">
+  <div class="relative z-20 flex items-center gap-2 bg-muted px-4 pt-2 pb-1 md:-mt-11 md:px-5 md:pt-13 {data && !data.rows.length && found ? 'border-b border-border pb-2' : ''}">
     <div class="min-w-0 flex-1">
       <DataSearch {kind} {filters} query={search} {range} searching={loading && !!data} onfilter={(next) => { filters = next; page = 1; }} onquery={(q) => { if (q === search) return; search = q; page = 1; }} />
     </div>
   </div>
 
   {#if error && !data}
-    <div class="px-4 md:px-5">
-      <Empty art="offline" title="Couldn't load {view.noun[1]}">
-        {error}
-        {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
-      </Empty>
+    <div class="flex flex-1 flex-col px-4 md:px-5">
+      <Failed what="{view.noun[1]}" error={error} onretry={load} />
     </div>
-  {:else if data && !data.rows.length}
-    <div class="px-4 md:px-5">
-      <Empty art={found ? "search" : field ? "location" : "people"} variant={found ? "filtered" : "full"} title={found ? "No results" : `No ${view.noun[1]} in ${long}`}>
-        {found ? `No ${view.noun[1]} match in ${long}.` : field ? "They show up once your backend sends logins and signups to siteverify." : "They show up once your backend sends each user's email with their account."}
+  {:else if data && !data.rows.length && found}
+    <div class="flex flex-1 flex-col px-4 md:px-5">
+      <Empty art="search" variant="filtered" title="No results">
+        No {view.noun[1]} match in {long}.
         {#snippet action()}
-          {#if found}
-            <Button size="sm" onclick={() => { search = ""; filters = []; page = 1; }}>Clear filters</Button>
-          {:else if range !== "all"}
-            <Button size="sm" onclick={() => (range = "all")}>Show all time</Button>
-          {/if}
+          <Button size="sm" onclick={() => { search = ""; filters = []; page = 1; }}>Clear filters</Button>
         {/snippet}
       </Empty>
     </div>
@@ -284,7 +278,16 @@ const shareOf = ({ blocked, users }) =>
       </TableBody>
     </Table>
 
-    {#if data}
+    {#if data && !data.rows.length}
+      <div class="flex flex-1 flex-col px-4 md:px-5">
+        <Empty art={field ? "location" : "people"} title="No {view.noun[1]} in {long}">
+          {field ? "They show up once your backend sends logins and signups to siteverify." : "They show up once your backend sends each user's email with their account."}
+          {#snippet action()}
+            {#if range !== "all"}<Button size="sm" onclick={() => (range = "all")}>Show all time</Button>{/if}
+          {/snippet}
+        </Empty>
+      </div>
+    {:else if data}
       <div class="flex items-center gap-3 border-t border-border px-4 py-2 text-[13px] md:px-5">
         <span role="status" class="me-auto text-muted-foreground tabular-nums">{nf.format((data.page - 1) * PAGE + 1)} to {nf.format((data.page - 1) * PAGE + data.rows.length)} of {nf.format(data.total)} {view.noun[data.total === 1 ? 0 : 1]}{data.truncated ? `, from the latest ${nf.format(data.accounts)} users` : ""}</span>
         {#if pages > 1}

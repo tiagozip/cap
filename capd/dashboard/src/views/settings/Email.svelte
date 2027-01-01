@@ -50,9 +50,14 @@ load();
 let address = $state("");
 let savedAddress = $state(null);
 let addressError = $state("");
+let addressFailed = $state("");
 const loadAddress = async () => {
   const r = await api("GET", "/settings/sign-in");
-  if (!r || r.error) return;
+  if (!r || r.error) {
+    addressFailed = r?.error || "Couldn't load email settings";
+    return;
+  }
+  addressFailed = "";
   savedAddress = r.url ?? "";
   address = savedAddress;
 };
@@ -78,6 +83,7 @@ const discardAddress = () => {
   return () => (address = kept);
 };
 
+const sender = $derived(mail?.services.find((s) => s.id === mail.service));
 const chosen = $derived(mail?.services.find((s) => s.id === service));
 const held = (key) => mail.service === service && mail.held.includes(key);
 
@@ -89,6 +95,11 @@ const setUp = () => {
   signingSecret = "";
   open = true;
 };
+
+$effect(() => {
+  signIn.setUpEmail = mail && setUp;
+  return () => (signIn.setUpEmail = null);
+});
 
 const save = async (e) => {
   e.preventDefault();
@@ -131,7 +142,7 @@ const remove = async () => {
   const ok = await confirm({
     title: "Turn off email?",
     message:
-      "Email links and password resets stop working. You copy invite links yourself.",
+      "Email sign-in and password resets stop working. You copy invite links yourself.",
     confirmText: "Turn off email",
     danger: true,
   });
@@ -148,40 +159,50 @@ const openTest = () => {
 };
 </script>
 
-{#if loadError && !mail}
-  <LoadError message={loadError} onretry={load} />
-{:else}
-  <Row label="Email" help={mail?.service && !mail.ready ? "Cap can't read the saved password any more. Set it up again." : undefined}>
-    <div class="flex items-center gap-3">
-      {#if mail?.service}
-        <span class="min-w-0 truncate text-sm text-muted-foreground">{mail.services.find((s) => s.id === mail.service)?.name}, {mail.from}</span>
-        <Menu width="w-44">
-          {#snippet trigger(props)}
-            <Button {...props} variant="ghost" size="sm" icon class="-me-1.5 shrink-0" aria-label="More for email"><Icon name="more" size={16} stroke={3} /></Button>
-          {/snippet}
-          <MenuItem icon="edit" onselect={setUp}>Change</MenuItem>
-          {#if mail.ready}<MenuItem icon="send" onselect={openTest}>Send test email</MenuItem>{/if}
-          <MenuItem icon="trash" danger onselect={remove}>Turn off email</MenuItem>
-        </Menu>
-      {:else}
-        <Button class={mail ? "" : "invisible"} onclick={setUp}>Set up email</Button>
-      {/if}
-    </div>
-  </Row>
-{/if}
+{#snippet more()}
+  <Menu width="w-44">
+    {#snippet trigger(props)}
+      <Button {...props} size="sm" variant="ghost" icon class="-me-2 shrink-0" aria-label="More for email"><Icon name="more" size={16} stroke={3} /></Button>
+    {/snippet}
+    <MenuItem icon="edit" onselect={setUp}>Change</MenuItem>
+    <MenuItem icon="trash" danger onselect={remove}>Turn off email</MenuItem>
+  </Menu>
+{/snippet}
 
-{#if savedAddress !== null}
-  <div class="border-t border-border">
-    <Row label="Dashboard address in links" for="dashboard-address">
-      <Input id="dashboard-address" type="url" class="@2xl/row:max-w-80" placeholder={location.origin} bind:value={address} />
+{#if (loadError && !mail) || (addressFailed && savedAddress === null)}
+  <LoadError what="email settings" message={loadError || addressFailed} onretry={() => Promise.all([load(), loadAddress()])} />
+{:else if !mail || savedAddress === null}
+  <div class="h-36" aria-busy="true"></div>
+{:else}
+  {#if !sender}
+    <Row label="Email isn't set up" help="Nobody can sign in or reset a password by email, and you copy invite links yourself.">
+      <Button size="sm" variant="primary" onclick={setUp}>Set up email</Button>
     </Row>
-  </div>
+  {:else if mail.ready}
+    <div class="wrap-anywhere">
+      <Row inline label={sender.name} help={mail.from}>
+        <div class="flex items-center gap-1.5">
+          <Button size="sm" onclick={openTest}>Send test</Button>
+          {@render more()}
+        </div>
+      </Row>
+    </div>
+  {:else}
+    <Row label={sender.name} tag="Not working" help="Cap can't read the saved password any more. Set it up again.">
+      <div class="flex items-center gap-1.5">
+        <Button size="sm" variant="primary" onclick={setUp}>Set up again</Button>
+        {@render more()}
+      </div>
+    </Row>
+  {/if}
+  <Row label="Dashboard address in links" for="dashboard-address">
+    <Input id="dashboard-address" type="url" class="@2xl/row:max-w-80" placeholder={location.origin} bind:value={address} />
+  </Row>
   <SaveBar section="email" dirty={addressDirty} changes={addressDirty ? [{ key: "url", label: "Dashboard address in links", target: "dashboard-address", from: savedAddress || "Not set", to: address.trim() || "Not set" }] : []} error={addressError} onsave={saveAddress} ondiscard={discardAddress} draft={() => address} onrestore={(kept) => (address = kept)} />
 {/if}
 
 {#if mail}
-<Dialog bind:open title={signingSecret ? "Check the signature" : "Email"} guard={!!signingSecret} description={signingSecret ? "Copy this secret now. Your webhook uses it to check that a request came from Cap." : undefined}>
-  <Swap key={!!signingSecret}>
+<Dialog bind:open title={signingSecret ? "Check the signature" : "Email"} guard={!!signingSecret} step={signingSecret ? 1 : 0} description={signingSecret ? "Copy this secret now. Your webhook uses it to check that a request came from Cap." : undefined}>
     {#if signingSecret}
       <CopyText value={signingSecret} label="Copy signing secret" secret />
     {:else}
@@ -191,7 +212,7 @@ const openTest = () => {
         </Field>
         <Swap key={service}>
           <div class="flex flex-col gap-4">
-            {#if service === "webhook"}<p class="text-sm text-pretty text-warning-ink">Whoever gets these requests can sign in as anyone here, because sign-in links are inside.</p>{/if}
+            {#if service === "webhook"}<p class="text-sm text-pretty text-warning-ink">Whoever gets these requests can sign in as anyone here, because sign-in links and codes are inside.</p>{/if}
             {#each chosen.fields as f (f.key)}
               <Field label={f.label} for="mail-{f.key}" optional={f.optional} error={error[f.key]}>
                 {#if f.kind === "secret"}
@@ -209,7 +230,6 @@ const openTest = () => {
         <Unfold open={!!(error.all || error.service)}><p class="text-sm text-destructive" role="alert">{error.all || error.service}</p></Unfold>
       </form>
     {/if}
-  </Swap>
   {#snippet footer()}
     {#if signingSecret}
       <Button variant="primary" onclick={() => (open = false)}>Done</Button>

@@ -4,7 +4,7 @@ import {
   Button,
   Icon,
   Row,
-  Segmented,
+  Select,
   toast,
 } from "../../components/cap/index.js";
 import { api, url } from "../../lib/api.js";
@@ -300,22 +300,74 @@ const drop = (e) => {
   {/if}
 {/snippet}
 
-<Row label="Sign-in background" wide>
-  <Segmented
-    class="self-start"
-    label="Sign-in background"
-    bind:value={selected}
-    onchange={changeMode}
+<Row label="Sign-in background" for="login-bg-mode" inline>
+  <Select
+    id="login-bg-mode"
+    class="w-36"
     options={[
       ["default", "Default"],
       ["color", "Color"],
       ["image", "Image"],
       ["flag", "Pride flag"],
     ]}
+    bind:value={() => selected, (mode) => {
+      selected = mode;
+      changeMode(mode);
+    }}
   />
-
-  <div class="flex flex-col gap-3">
-    <div class="flex w-full max-w-[34rem] items-start gap-3">
+  {#snippet below()}
+  <div class="flex w-full flex-wrap items-start justify-end gap-3 pb-2">
+    {#if selected !== "default"}
+    <div class="flex min-w-0 flex-col items-end gap-2">
+      {#if selected === "flag"}
+        <FlagSelect
+          label="Sign-in flag"
+          value={settings.flag ?? "rainbow"}
+          onready={loadPicker}
+          onopen={async () => (Picker = (await loadPicker()).default)}
+        />
+      {:else if selected === "color"}
+        <div class="flex items-center gap-2">
+          <label class="swatch relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-lg outline outline-1 -outline-offset-1 outline-foreground/15 focus-within:ring-2 focus-within:ring-ring/50" style:background-color={HEX.test(normalize(colorDraft)) ? normalize(colorDraft) : "transparent"}>
+            <span class="sr-only">Pick a color</span>
+            <input class="absolute inset-0 size-full cursor-pointer opacity-0" type="color" bind:value={colorDraft} onchange={saveColor} />
+          </label>
+          <input
+            class="h-9 w-28 rounded-lg border border-input bg-transparent px-3 text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+            aria-label="Hex color"
+            spellcheck="false"
+            autocomplete="off"
+            maxlength="7"
+            bind:value={colorDraft}
+            aria-invalid={colorInvalid ? "true" : undefined}
+            aria-describedby={colorInvalid ? "login-bg-color-error" : undefined}
+            oninput={() => (colorInvalid = false)}
+            onchange={saveColor}
+            onkeydown={(e) => e.key === "Enter" && saveColor()}
+          />
+        </div>
+        {#if colorInvalid}
+          <p id="login-bg-color-error" class="text-sm text-destructive">Use a hex color like #1d3b5a.</p>
+        {/if}
+      {:else if selected === "image"}
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <Button onclick={() => picker?.click()} aria-busy={uploading || undefined}>
+            {settings.image ? "Replace image" : "Upload image"}
+          </Button>
+          {#if settings.image}
+            <Button variant="danger-ghost" loading={removing} onclick={remove}>Remove</Button>
+          {/if}
+        </div>
+        {#if settings.image}
+          <span id="login-bg-focus-help" class="sr-only">On the focus point, arrow keys move it.</span>
+          {#if dims && dims[0] < 1600}
+            <p class="text-sm text-pretty text-muted-foreground tabular-nums">It is only {dims[0]} pixels wide, so it may look soft on large screens.</p>
+          {/if}
+        {/if}
+      {/if}
+    </div>
+    {/if}
+    <div class="sizes flex items-start gap-2">
       <div
         role="presentation"
         class:touched
@@ -351,7 +403,7 @@ const drop = (e) => {
             class="absolute inset-0 grid place-items-center rounded-[inherit] text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset [@media(hover:hover)]:hover:text-foreground"
             onclick={() => picker?.click()}
           >
-            <span class="flex flex-col items-center gap-1.5">
+            <span class="flex flex-col items-center gap-1 px-3 text-center text-xs text-balance">
               <Icon name="plus" size={16} />
               Drop, paste or browse an image
             </span>
@@ -376,58 +428,6 @@ const drop = (e) => {
       </div>
     </div>
 
-    {#if selected !== "default"}
-    <div class="flex min-w-0 flex-col gap-2">
-      {#if selected === "flag"}
-        <FlagSelect
-          label="Sign-in flag"
-          value={settings.flag ?? "rainbow"}
-          onready={loadPicker}
-          onopen={async () => (Picker = (await loadPicker()).default)}
-        />
-      {:else if selected === "color"}
-        <div class="flex items-center gap-2">
-          <label class="swatch relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-lg outline outline-1 -outline-offset-1 outline-foreground/15 focus-within:ring-2 focus-within:ring-ring/50" style:background-color={HEX.test(normalize(colorDraft)) ? normalize(colorDraft) : "transparent"}>
-            <span class="sr-only">Pick a color</span>
-            <input class="absolute inset-0 size-full cursor-pointer opacity-0" type="color" bind:value={colorDraft} onchange={saveColor} />
-          </label>
-          <input
-            class="h-9 w-28 rounded-lg border border-input bg-transparent px-3 text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
-            aria-label="Hex color"
-            spellcheck="false"
-            autocomplete="off"
-            maxlength="7"
-            bind:value={colorDraft}
-            aria-invalid={colorInvalid ? "true" : undefined}
-            aria-describedby={colorInvalid ? "login-bg-color-error" : undefined}
-            oninput={() => (colorInvalid = false)}
-            onchange={saveColor}
-            onkeydown={(e) => e.key === "Enter" && saveColor()}
-          />
-        </div>
-        {#if colorInvalid}
-          <p id="login-bg-color-error" class="text-sm text-destructive">Use a hex color like #1d3b5a.</p>
-        {/if}
-      {:else if selected === "image"}
-        <div class="flex flex-wrap items-center gap-2">
-          <Button onclick={() => picker?.click()} aria-busy={uploading || undefined}>
-            {settings.image ? "Replace image" : "Upload image"}
-          </Button>
-          {#if settings.image}
-            <Button variant="danger-ghost" loading={removing} onclick={remove}>Remove</Button>
-          {/if}
-        </div>
-        {#if settings.image}
-          <div class="flex flex-col gap-0.5 text-sm text-pretty text-muted-foreground">
-            <p>Drag the preview to choose what stays in view.<span id="login-bg-focus-help" class="sr-only"> On the focus point, arrow keys move it.</span></p>
-            {#if dims && dims[0] < 1600}
-              <p class="tabular-nums">It is only {dims[0]} pixels wide, so it may look soft on large screens.</p>
-            {/if}
-          </div>
-        {/if}
-      {/if}
-    </div>
-    {/if}
   </div>
   <input
     bind:this={picker}
@@ -439,6 +439,7 @@ const drop = (e) => {
       e.currentTarget.value = "";
     }}
   />
+  {/snippet}
 </Row>
 
 {#if Picker}
@@ -453,6 +454,10 @@ const drop = (e) => {
 {/if}
 
 <style>
+  .sizes {
+    width: 15rem;
+  }
+
   .scrim {
     background: radial-gradient(
       ellipse 60% 70% at 50% 46%,

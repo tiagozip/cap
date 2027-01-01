@@ -93,6 +93,8 @@ export async function api(method, path, body) {
     const text = await res.text();
     const data = JSON.parse(text);
     if (res.status === 401) signOut();
+    if (data?.code === "TWO_FACTOR_NEEDED")
+      dispatchEvent(new Event("cap:two-factor"));
     if (reading && res.ok) keep?.(text);
     return data;
   } catch (e) {

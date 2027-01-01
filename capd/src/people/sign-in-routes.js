@@ -2,18 +2,23 @@ import { randomBytes } from "node:crypto";
 import { Elysia, t } from "elysia";
 import { db, incrWithTtl } from "#db";
 import { defer } from "#platform";
+import { record, recordSignIn, resolveActor } from "../audit.js";
 import {
   clientOf,
   createSession,
   holdSignIn,
+  passFirstStep,
   proxyOnly,
+  readStep,
   signInFailed,
   signInPassed,
+  useStep,
 } from "../auth.js";
+import { sourceOf } from "../events/context.js";
 import { mailReady, sendMail } from "../mail/index.js";
 import { noticePage } from "../notice-page.js";
 import { publicOrigin } from "../oauth.js";
-import { proxyAuthSettings } from "../proxy-auth.js";
+import { missesProxy } from "../proxy-auth.js";
 import valkeyRateLimit from "../ratelimit.js";
 import { tokenId } from "../secret-hash.js";
 import {
@@ -29,6 +34,7 @@ import {
   PASSWORD_MIN,
 } from "./password.js";
 import {
+  connectProvider,
   finishProvider,
   personFor,
   startProvider,
@@ -40,11 +46,19 @@ import {
   endSessions,
   getPerson,
   makeLink,
+  makeMailCode,
   personByEmail,
   readLink,
   updatePerson,
   useLink,
+  useMailCode,
 } from "./store.js";
+import {
+  checkTwoFactor,
+  codeError,
+  hasAppCodes,
+  newMailCode,
+} from "./two-factor.js";
 
 const EMAILS_PER_ADDRESS = 5;
 const EMAILS_PER_CLIENT = 20;
@@ -58,10 +72,10 @@ const fail = (set, status, error, extra) => {
 export const originOf = async (request) =>
   (await signInSettings()).url || publicOrigin(request);
 
-export async function signInOptions() {
-  const [settings, proxy, email] = await Promise.all([
+export async function signInOptions(request) {
+  const [settings, proxyOnly, email] = await Promise.all([
     signInSettings(),
-    proxyAuthSettings(),
+    missesProxy(request),
     mailReady(),
   ]);
   const providers = settings.providers
@@ -82,21 +96,46 @@ export async function signInOptions() {
     magicLinks,
     resets: settings.password && email && !!settings.url,
     providers,
-    proxyOnly: proxy.mode === "require",
+    proxyOnly,
   };
 }
 
-const allowed = async (set, method) => {
-  const refused = await proxyOnly(set);
+const allowed = async (set, request, method) => {
+  const refused = await proxyOnly(set, request);
   if (refused) return refused;
-  const options = await signInOptions();
+  const options = await signInOptions(request);
   if (method && !options[method])
     return fail(set, 403, "This way of signing in is turned off.");
 };
 
-const wrong = async (set, request, srv, person, error) => {
-  await signInFailed(request, srv, person);
+const wrong = async (set, request, srv, attempt, error) => {
+  await signInFailed(request, srv, attempt);
   return fail(set, 401, error);
+};
+
+const TURNED_OFF = "This user is turned off";
+const DEAD_LINK = {
+  summary: "opened a link that no longer works",
+  reason: "The link expired or was already used",
+};
+
+const wrongCode = async (
+  set,
+  request,
+  srv,
+  { id, person, method, mailScope },
+  code,
+) => {
+  const answer = await checkTwoFactor(id, code, mailScope);
+  if (answer.ok) return;
+  if (!answer.limited)
+    await signInFailed(request, srv, {
+      person,
+      name: method,
+      method,
+      reason: "Wrong two-factor code",
+    });
+  return fail(set, ...codeError(answer));
 };
 
 export const passwordProblem = (password) =>
@@ -143,7 +182,7 @@ const LINK_MAIL = {
     lines: ["Use this link to sign in to your Cap dashboard."],
     label: "Sign in",
     footer:
-      "The link works once and expires in 15 minutes. If you didn't ask for it, you can ignore this email.",
+      "It works once and expires in 15 minutes. If you didn't ask for it, you can ignore this email.",
   },
   reset: {
     path: invitePath,
@@ -174,6 +213,52 @@ export async function mailLink(person, kind, origin, by) {
   });
 }
 
+async function mailSignIn(person, ticket, origin) {
+  const { path, subject, label, footer } = LINK_MAIL.magic;
+  const { token, code } = await makeMailCode(person, ticket);
+  await sendMail({
+    to: person.email,
+    subject,
+    lines: [
+      `Your sign-in code is ${code}.`,
+      "Enter it where you asked for it, or open this link instead.",
+    ],
+    button: { label, url: `${origin}${path(token)}` },
+    footer,
+  });
+}
+
+export async function mailSecondStep(set, person, scope) {
+  if (!(await mailReady()))
+    return fail(
+      set,
+      409,
+      "This server can't send email right now. Use a recovery code.",
+    );
+  const code = await newMailCode(person.id, scope);
+  if (!code)
+    return fail(
+      set,
+      429,
+      "Too many codes sent. Use the newest one or a recovery code.",
+    );
+  try {
+    await sendMail({
+      to: person.email,
+      subject: "Your Cap security code",
+      lines: [
+        `Your security code is ${code}.`,
+        "Enter it where you asked for it.",
+      ],
+      footer:
+        "It works once and expires in 10 minutes. If you didn't ask for it, someone may know your password, so change it.",
+    });
+  } catch {
+    return fail(set, 502, "Couldn't send the code. Try again.");
+  }
+  return { success: true, email: person.email };
+}
+
 export const tooManyEmails = async (email, client) => {
   const hour = Math.floor(Date.now() / (HOUR * 1000));
   const [address, sender] = await Promise.all([
@@ -185,6 +270,16 @@ export const tooManyEmails = async (email, client) => {
 
 const COOKIE = "cap_signin";
 
+export const keepState = (cookie, state, origin) =>
+  cookie[COOKIE].set({
+    value: state,
+    path: "/auth",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: origin.startsWith("https:"),
+    maxAge: 600,
+  });
+
 export const signInRoutes = new Elysia({
   prefix: "/auth",
   detail: { hide: true },
@@ -194,11 +289,11 @@ export const signInRoutes = new Elysia({
     set.headers["cache-control"] = "no-store";
     set.headers["referrer-policy"] = "no-referrer";
   })
-  .get("/options", () => signInOptions())
+  .get("/options", ({ request }) => signInOptions(request))
   .post(
     "/password",
     async ({ body, set, cookie, request, server: srv }) => {
-      const refused = await allowed(set, "password");
+      const refused = await allowed(set, request, "password");
       if (refused) return refused;
       const email = cleanEmail(body.email);
       const key = tokenId(email ?? "");
@@ -212,11 +307,21 @@ export const signInRoutes = new Elysia({
           set,
           request,
           srv,
-          key,
+          {
+            key,
+            person,
+            name: email,
+            method: "Password",
+            reason: !person
+              ? "No user has this email"
+              : right
+                ? TURNED_OFF
+                : "Wrong password",
+          },
           "That email and password don't match.",
         );
       await signInPassed(request, client, key);
-      return createSession(cookie, request, srv, {
+      return passFirstStep(cookie, request, srv, {
         method: "Password",
         person,
       });
@@ -231,8 +336,11 @@ export const signInRoutes = new Elysia({
   .post(
     "/email",
     async ({ body, set, request, server: srv }) => {
-      const kind = body.reset ? "reset" : "magic";
-      const refused = await allowed(set, body.reset ? "resets" : "magicLinks");
+      const refused = await allowed(
+        set,
+        request,
+        body.reset ? "resets" : "magicLinks",
+      );
       if (refused) return refused;
       const email = cleanEmail(body.email);
       if (!email) return fail(set, 400, "Enter your email address.");
@@ -242,15 +350,31 @@ export const signInRoutes = new Elysia({
         return fail(set, 429, "Too many emails. Try again in an hour.");
       }
       const { url } = await signInSettings();
+      const token = randomBytes(32).toString("base64url");
+      const from = await sourceOf(request, srv);
       const send = async () => {
         const person = await personByEmail(email);
-        if (person && !person.disabled) await mailLink(person, kind, url);
+        const refusal = !person
+          ? "No user has this email, so nothing was sent"
+          : person.disabled && TURNED_OFF;
+        await recordSignIn({
+          summary: body.reset
+            ? "asked for an email to reset their password"
+            : "asked for a sign-in email",
+          person,
+          name: email,
+          from,
+          ...(refusal && { failed: true, detail: { reason: refusal } }),
+        });
+        if (refusal) return;
+        if (body.reset) await mailLink(person, "reset", url);
+        else await mailSignIn(person, token, url);
       };
       const sending = send().catch((e) =>
         console.warn("[cap] sending a sign-in email:", e.message),
       );
       defer(sending);
-      return { success: true };
+      return { success: true, ...(!body.reset && { step: "email", token }) };
     },
     {
       body: t.Object({
@@ -260,9 +384,45 @@ export const signInRoutes = new Elysia({
     },
   )
   .post(
+    "/email/code",
+    async ({ body, set, cookie, request, server: srv }) => {
+      const refused = await allowed(set, request, "magicLinks");
+      if (refused) return refused;
+      const { client } = clientOf(request, srv);
+      const held = await holdSignIn(set, client);
+      if (held) return held;
+      const { person, limited } = await useMailCode(body.token, body.code);
+      if (limited)
+        return fail(
+          set,
+          429,
+          "Too many tries. Go back and ask for a new code.",
+        );
+      if (!person)
+        return wrong(
+          set,
+          request,
+          srv,
+          { method: "Email code", reason: "Wrong or expired code" },
+          "That code didn't work. Use the one from the newest email.",
+        );
+      await signInPassed(request, client);
+      return passFirstStep(cookie, request, srv, {
+        method: "Email code",
+        person,
+      });
+    },
+    {
+      body: t.Object({
+        token: t.String({ maxLength: 64 }),
+        code: t.String({ maxLength: 40 }),
+      }),
+    },
+  )
+  .post(
     "/link/read",
     async ({ body, set, request, server: srv }) => {
-      const refused = await allowed(set);
+      const refused = await allowed(set, request);
       if (refused) return refused;
       const held = await holdSignIn(set, clientOf(request, srv).client);
       if (held) return held;
@@ -272,10 +432,10 @@ export const signInRoutes = new Elysia({
           set,
           request,
           srv,
-          null,
+          DEAD_LINK,
           "This link expired or was already used.",
         );
-      const { password, passkeys } = await signInOptions();
+      const { password, passkeys, userMethods } = await signInOptions(request);
       const { person, kind } = link;
       return {
         success: true,
@@ -284,7 +444,9 @@ export const signInRoutes = new Elysia({
         name: person.name,
         password,
         passkeys,
+        ...(!userMethods && { closed: true }),
         passwordMin: PASSWORD_MIN,
+        ...(kind !== "magic" && { code: await hasAppCodes(person.id) }),
         ...(kind !== "magic" &&
           passkeys && {
             passkey: await registrationOptions(
@@ -300,7 +462,7 @@ export const signInRoutes = new Elysia({
   .post(
     "/link",
     async ({ body, set, cookie, request, server: srv }) => {
-      const refused = await allowed(set);
+      const refused = await allowed(set, request);
       if (refused) return refused;
       const { client } = clientOf(request, srv);
       const held = await holdSignIn(set, client);
@@ -310,12 +472,12 @@ export const signInRoutes = new Elysia({
           set,
           request,
           srv,
-          null,
+          DEAD_LINK,
           "This link expired or was already used.",
         );
       const link = await readLink(body.token);
       if (!link || !!body.once !== (link.kind === "once")) return expired();
-      const options = await signInOptions();
+      const options = await signInOptions(request);
 
       if (link.kind === "once") {
         const browser = cookie[COOKIE]?.value;
@@ -324,7 +486,7 @@ export const signInRoutes = new Elysia({
         if (!(await useLink(body.token))) return expired();
         cookie[COOKIE].remove();
         await signInPassed(request, client);
-        return createSession(cookie, request, srv, {
+        return passFirstStep(cookie, request, srv, {
           method: link.method,
           person: link.person,
         });
@@ -335,7 +497,7 @@ export const signInRoutes = new Elysia({
           return fail(set, 403, "This way of signing in is turned off.");
         if (!(await useLink(body.token))) return expired();
         await signInPassed(request, client);
-        return createSession(cookie, request, srv, {
+        return passFirstStep(cookie, request, srv, {
           method: "Email link",
           person: link.person,
         });
@@ -343,10 +505,21 @@ export const signInRoutes = new Elysia({
 
       const { person } = link;
       const patch = { ...(body.name?.trim() && { name: body.name.trim() }) };
+      const asksCode = await hasAppCodes(person.id);
       let method;
       if (body.passkey) {
         if (!options.passkeys)
           return fail(set, 403, "Passkeys are turned off.");
+        if (asksCode) {
+          const bad = await wrongCode(
+            set,
+            request,
+            srv,
+            { id: person.id, person },
+            body.code,
+          );
+          if (bad) return bad;
+        }
         const made = await registerPasskey(body.passkey, {
           purpose: `join:${person.id}`,
           origin: await originOf(request),
@@ -362,6 +535,16 @@ export const signInRoutes = new Elysia({
           return fail(set, 403, "Passwords are turned off.");
         const problem = passwordProblem(body.password ?? "");
         if (problem) return fail(set, 400, problem);
+        if (asksCode) {
+          const bad = await wrongCode(
+            set,
+            request,
+            srv,
+            { id: person.id, person },
+            body.code,
+          );
+          if (bad) return bad;
+        }
         const password = await hashPassword(body.password);
         if (!(await useLink(body.token))) return expired();
         patch.password = password;
@@ -371,20 +554,78 @@ export const signInRoutes = new Elysia({
       await db.send("HINCRBY", [`person:${person.id}`, "gen", "1"]);
       await endSessions(person.id);
       await signInPassed(request, client);
-      return createSession(cookie, request, srv, { method, person: saved });
+      return createSession(cookie, request, srv, {
+        method,
+        person: saved,
+        joined: link.kind,
+        checked: asksCode,
+      });
     },
     {
       body: t.Object({
         token: t.String({ maxLength: 64 }),
         once: t.Optional(t.Boolean()),
         name: t.Optional(t.String({ maxLength: 80 })),
+        code: t.Optional(t.String({ maxLength: 40 })),
         password: t.Optional(t.String({ maxLength: PASSWORD_MAX })),
         passkey: t.Optional(passkeyBody),
       }),
     },
   )
+  .post(
+    "/code",
+    async ({ body, set, cookie, request, server: srv }) => {
+      const refused = await allowed(set, request);
+      if (refused) return refused;
+      const { client } = clientOf(request, srv);
+      const held = await holdSignIn(set, client);
+      if (held) return held;
+      const expired = () =>
+        fail(set, 410, "This sign-in expired. Sign in again.");
+      const step = await readStep(body.token);
+      if (!step) return expired();
+      const bad = await wrongCode(
+        set,
+        request,
+        srv,
+        {
+          ...step,
+          mailScope: step.ways?.includes("email") && body.token,
+        },
+        body.code,
+      );
+      if (bad) return bad;
+      if (!(await useStep(body.token))) return expired();
+      await signInPassed(request, client);
+      return createSession(cookie, request, srv, {
+        method: step.method,
+        person: step.person,
+        checked: true,
+      });
+    },
+    {
+      body: t.Object({
+        token: t.String({ maxLength: 64 }),
+        code: t.String({ maxLength: 40 }),
+      }),
+    },
+  )
+  .post(
+    "/code/email",
+    async ({ body, set, request, server: srv }) => {
+      const refused = await allowed(set, request);
+      if (refused) return refused;
+      const held = await holdSignIn(set, clientOf(request, srv).client);
+      if (held) return held;
+      const step = await readStep(body.token);
+      if (!step?.ways?.includes("email"))
+        return fail(set, 410, "This sign-in expired. Sign in again.");
+      return mailSecondStep(set, step.person, body.token);
+    },
+    { body: t.Object({ token: t.String({ maxLength: 64 }) }) },
+  )
   .post("/passkey/options", async ({ set, request }) => {
-    const refused = await allowed(set, "passkeys");
+    const refused = await allowed(set, request, "passkeys");
     if (refused) return refused;
     return {
       challenge: await newChallenge("sign-in"),
@@ -396,7 +637,7 @@ export const signInRoutes = new Elysia({
   .post(
     "/passkey",
     async ({ body, set, cookie, request, server: srv }) => {
-      const refused = await allowed(set, "passkeys");
+      const refused = await allowed(set, request, "passkeys");
       if (refused) return refused;
       const { client } = clientOf(request, srv);
       const held = await holdSignIn(set, client);
@@ -410,21 +651,28 @@ export const signInRoutes = new Elysia({
           set,
           request,
           srv,
-          null,
+          {
+            person: found?.person,
+            method: "Passkey",
+            reason: found ? TURNED_OFF : "Cap doesn't know this passkey",
+          },
           "This passkey can't sign in here.",
         );
       const person = await updatePerson(found.person, {
         passkeys: found.passkeys,
       });
       await signInPassed(request, client);
-      return createSession(cookie, request, srv, { method: "Passkey", person });
+      const who = { method: "Passkey", person };
+      return person.codeAlways
+        ? passFirstStep(cookie, request, srv, who)
+        : createSession(cookie, request, srv, who);
     },
     { body: passkeyBody },
   )
   .get("/provider/:id", async ({ params, set, cookie, request, path }) => {
     const { providers } = await signInSettings();
     const provider = providers.find((p) => p.id === params.id && !p.off);
-    const refused = await allowed(set);
+    const refused = await allowed(set, request);
     if (refused || !provider)
       return noticePage(set, {
         title: "This way of signing in is turned off",
@@ -435,14 +683,7 @@ export const signInRoutes = new Elysia({
     try {
       const origin = await originOf(request);
       const { url, state } = await startProvider(provider, origin);
-      cookie[COOKIE].set({
-        value: state,
-        path: "/auth",
-        httpOnly: true,
-        sameSite: "lax",
-        secure: origin.startsWith("https:"),
-        maxAge: 600,
-      });
+      keepState(cookie, state, origin);
       set.status = 302;
       set.headers.location = url;
       return "";
@@ -465,7 +706,7 @@ export const signInRoutes = new Elysia({
       };
       const expired = () =>
         refuse("This sign-in expired", "Go back and sign in again.", 400);
-      const refused = await allowed(set);
+      const refused = await allowed(set, request);
       if (refused)
         return refuse("This way of signing in is turned off", refused.error);
       if (!query.state || cookie[COOKIE]?.value !== query.state)
@@ -480,15 +721,58 @@ export const signInRoutes = new Elysia({
         who = await finishProvider(provider, query.code, held);
       } catch (e) {
         console.warn(`[cap] signing in with ${provider.name}: ${e.message}`);
+        await recordSignIn({
+          summary: `failed to sign in with ${provider.name}`,
+          failed: true,
+          from: await sourceOf(request, srv),
+          detail: { reason: `${provider.name} ${e.message}` },
+        });
         return refuse(
           `Signing in with ${provider.name} failed`,
           `${provider.name} ${e.message}.`,
           502,
         );
       }
+      if (held.link) {
+        cookie[COOKIE].remove();
+        const { person: id, gen, session } = held.link;
+        const [person, alive] = await Promise.all([
+          getPerson(id),
+          db.exists(`session:${session}`),
+        ]);
+        if (!alive || !person || person.disabled || person.gen !== gen)
+          return expired();
+        const problem = await connectProvider(provider, who, person);
+        if (problem)
+          return refuse(
+            `Couldn't connect ${provider.name}`,
+            problem === "taken"
+              ? `Another user already signs in with this ${provider.name} account.`
+              : `You already connected a different ${provider.name} account. Disconnect it first.`,
+            409,
+          );
+        await record({
+          kind: "access",
+          summary: `connected ${provider.name} to their account`,
+          actor: await resolveActor({
+            type: "dashboard",
+            person: id,
+            session,
+          }),
+          from: await sourceOf(request, srv),
+        });
+        set.status = 302;
+        set.headers.location = `${held.origin}/settings/profile`;
+        return "";
+      }
       const person = await personFor(provider, who);
       if (!person || person.disabled) {
-        await signInFailed(request, srv);
+        await signInFailed(request, srv, {
+          person,
+          name: who.email || who.name,
+          method: provider.name,
+          reason: person ? TURNED_OFF : "Nobody invited them",
+        });
         return refuse(
           "You don't have access to this dashboard",
           "Ask the person who runs it to invite you, with the email address you signed in with.",

@@ -168,7 +168,7 @@ function onkeydown(e) {
           ></span>
         {/each}
       </div>
-      <span class="text-right text-[11px] tabular-nums {day === d ? 'text-foreground' : 'text-muted-foreground'}" aria-hidden="true">{byDay[d] ? compact(byDay[d]) : ""}</span>
+      <span class="text-right text-[11px] tabular-nums {day === d ? 'text-foreground' : 'text-muted-foreground'}" aria-hidden="true">{compact(byDay[d])}</span>
     </div>
   {/each}
   <div class="grid grid-cols-[2.25rem_1fr_2.5rem] gap-2">

@@ -6,11 +6,13 @@
   --overlay-depth-lg:
     0 2px 4px rgb(0 0 0 / 0.04), 0 8px 16px -4px rgb(0 0 0 / 0.06),
     0 16px 32px -8px rgb(0 0 0 / 0.08), 0 32px 64px -16px rgb(0 0 0 / 0.1);
+  --behind-dim: 0.1;
   --overlay-in: cubic-bezier(0.23, 1, 0.32, 1);
   --overlay-out: cubic-bezier(0.4, 0, 1, 1);
 }
 
 .dark {
+  --behind-dim: 0.22;
   --overlay-edge: rgb(255 255 255 / 0.1);
   --overlay-depth:
     0 1px 2px rgb(0 0 0 / 0.3), 0 4px 8px -2px rgb(0 0 0 / 0.3),
@@ -32,6 +34,26 @@
   box-shadow:
     0 0 0 1px var(--overlay-edge),
     var(--overlay-depth-lg);
+}
+
+[data-slot="dialog-content"]::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  corner-shape: inherit;
+  background: #000;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-slot="dialog-content"][data-behind] {
+  transform: translateY(var(--behind-y)) scale(var(--behind-scale));
+
+  &::after {
+    opacity: var(--behind-dim);
+  }
 }
 
 [data-slot="dialog-overlay"][data-state="open"],
@@ -106,6 +128,16 @@ body:has(> [data-slot$="-overlay"][data-ending-style]):not(
     animation:
       overlay-fade-in 120ms var(--overlay-in),
       dialog-rise 150ms var(--overlay-in);
+  }
+
+  [data-slot="dialog-content"]::after {
+    transition: opacity 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  [data-slot="dialog-content"][data-state="open"] {
+    transition:
+      transform 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      bottom 200ms var(--overlay-in);
   }
 
   [data-slot="sheet-content"] {

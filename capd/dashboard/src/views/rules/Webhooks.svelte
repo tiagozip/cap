@@ -6,8 +6,8 @@ import {
   CopyText,
   Dialog,
   Empty,
+  Failed,
   Field,
-  Group,
   Icon,
   Menu,
   MenuItem,
@@ -35,6 +35,7 @@ import {
 } from "../../polish/lists-hooks/conditions.js";
 import DeliveryLog from "../../polish/lists-hooks/DeliveryLog.svelte";
 import ServiceIcon from "../../polish/lists-hooks/ServiceIcon.svelte";
+import Block from "../../polish/settings-c/Block.svelte";
 import { lazy } from "../accounts/lazy.js";
 import { VERIFY } from "./verify.js";
 
@@ -44,10 +45,11 @@ let {
   hooks = $bindable([]),
   error = "",
   onchange,
+  children,
 } = $props();
 
 const instance = $derived(scope === "instance");
-const groupId = $derived(instance ? "settings-webhooks-title" : "webhooks");
+const groupId = $derived(instance ? "settings-webhooks-title" : "sec-webhooks");
 const base = $derived(
   instance ? "/settings/webhooks" : `/keys/${siteKey}/webhooks`,
 );
@@ -335,33 +337,36 @@ async function remove(h) {
 
 {#snippet when(h)}
   {@const names = h.triggers.map((t) => TRIGGER_LABELS[t] ?? t)}
-  {@const text = [
-    projectKeys.length > 1 && h.keys?.map((k) => keyNames[k] ?? k).join(", "),
-    names.map((n, i) => (i && /^[A-Z][a-z]/.test(n) ? `${n[0].toLowerCase()}${n.slice(1)}` : n)).join(", "),
-  ].filter(Boolean).join(" / ")}
-  <span class="block truncate text-muted-foreground" title={h.digest ? `${text}, ${digestText(h.digest).toLowerCase()}` : text}>{text}</span>
+  {@const extra = names.length > 3 ? names.length - 2 : 0}
+  {@const scopes = projectKeys.length > 1 && h.keys?.map((k) => keyNames[k] ?? k).join(", ")}
+  {@const list = (all) => [scopes, all.map((n, i) => (i && /^[A-Z][a-z]/.test(n) ? `${n[0].toLowerCase()}${n.slice(1)}` : n)).join(", ")].filter(Boolean).join(" / ")}
+  <span class="block text-pretty whitespace-normal text-muted-foreground" title={h.digest ? `${list(names)}, ${digestText(h.digest).toLowerCase()}` : list(names)}>{list(extra ? names.slice(0, 2) : names)}{extra ? ` and ${extra} more` : ""}</span>
 {/snippet}
 
-<Group id={groupId} title="Webhooks" flush>
-  {#snippet action()}{@render addButton()}{/snippet}
+<Block id={groupId} title="Webhooks" action={instance && !error && !hooks?.length ? undefined : addButton}><div>{@render list()}</div>{@render children?.()}</Block>
 
+{#snippet list()}
 {#if error}
-  <Empty art="offline" title="Couldn't load webhooks">
-    {error}
-    {#snippet action()}<Button onclick={onchange}>Try again</Button>{/snippet}
-  </Empty>
+  <Failed variant="panel" what="webhooks" error={error} onretry={onchange} />
 {:else if !hooks}
   <div class="h-37" aria-busy="true"></div>
+{:else if !hooks.length && !instance}
+  <p class="py-4 text-sm text-pretty text-muted-foreground">Get blocks, rule matches and AI agents in Discord, Slack, Telegram, ntfy or your own server.</p>
 {:else if !hooks.length}
-  <p class="px-5 py-4 text-sm text-pretty text-muted-foreground">{instance ? "Get sign-ins, changes and security advisories in Discord, Slack, Telegram, ntfy or your own server." : "Send blocks, rule matches and AI agents to Discord, Slack, Telegram, ntfy or your own server."}</p>
+  <Empty variant="panel" art="webhooks" title="No webhooks yet">
+    Get sign-ins, changes and security advisories in Discord, Slack, Telegram, ntfy or your own server.
+    {#snippet action()}
+      <Button variant="primary" class="ps-2.5" onpointerenter={warmEditor} onfocus={warmEditor} onclick={() => openEditor({})}><Icon name="plus" size={15} />Add webhook</Button>
+    {/snippet}
+  </Empty>
 {:else}
   <div class="@container/wh">
-  <Table flush>
-    <TableHeader class="@max-md/wh:sr-only">
+  <Table class="cap-inline">
+    <TableHeader class="bg-transparent @max-md/wh:sr-only">
       <TableRow>
-        <TableHead class="w-full @2xl/wh:w-[35%]">Sends to</TableHead>
-        <TableHead class="w-[65%] @max-2xl/wh:hidden">When</TableHead>
-        <TableHead class="w-px whitespace-nowrap @max-md/wh:hidden">Last delivery</TableHead>
+        <TableHead class="w-full @2xl/wh:w-[35%] text-xs text-muted-foreground">Sends to</TableHead>
+        <TableHead class="w-[65%] @max-2xl/wh:hidden text-xs text-muted-foreground">When</TableHead>
+        <TableHead class="w-px whitespace-nowrap @max-md/wh:hidden text-xs text-muted-foreground">Last delivery</TableHead>
         <TableHead class="w-px"><span class="sr-only">On</span></TableHead>
         <TableHead class="w-px"><span class="sr-only">Actions</span></TableHead>
       </TableRow>
@@ -413,7 +418,7 @@ async function remove(h) {
   </Table>
   </div>
 {/if}
-</Group>
+{/snippet}
 
 {#if editor}
   <editor.Component

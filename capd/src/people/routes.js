@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { Elysia, t } from "elysia";
 import { db, incrWithTtl } from "#db";
 import {
@@ -17,10 +17,11 @@ import {
   sendMail,
 } from "../mail/index.js";
 import { publicOrigin } from "../oauth.js";
-import { proxyAuthSettings } from "../proxy-auth.js";
+import { proxyAuthSettings, signsPeopleIn } from "../proxy-auth.js";
 import valkeyRateLimit from "../ratelimit.js";
 import { sameHex, tokenId } from "../secret-hash.js";
 import { AREAS, accessOf, cleanAccess, cleanGrant, ROLES } from "./access.js";
+import { rememberBrowsers } from "./alerts.js";
 import {
   claimPasskey,
   dropPasskey,
@@ -36,16 +37,20 @@ import {
 import {
   discover,
   linkedProviders,
+  startProvider,
   unlinkPersonProvider,
   unlinkProvider,
 } from "./providers.js";
 import {
   invitePath,
+  keepState,
   mailLink,
+  mailSecondStep,
   originOf,
   passkeyBody,
   passwordProblem,
   registrationOptions,
+  signInOptions,
   tooManyEmails,
 } from "./sign-in-routes.js";
 import {
@@ -55,11 +60,14 @@ import {
   KEY_USES,
   PROVIDER_TYPES,
   providerSecret,
+  publicProvider,
   saveSignInSettings,
   sealProviderSecret,
   signInSettings,
 } from "./sign-in-settings.js";
 import {
+  apiKeysOf,
+  appsOf,
   cancelLinks,
   canSignIn,
   cleanEmail,
@@ -75,8 +83,24 @@ import {
   managesProject,
   otherAdmins,
   personByEmail,
+  seenTimes,
   updatePerson,
 } from "./store.js";
+import {
+  ADMIN_KEY_ID,
+  checkTwoFactor,
+  codeError,
+  dropSecondStep,
+  dropTwoFactor,
+  finishEmailCodes,
+  finishTwoFactor,
+  hasAppCodes,
+  hasEmailCodes,
+  hasTwoFactor,
+  newRecoveryCodes,
+  startTwoFactor,
+  twoFactorState,
+} from "./two-factor.js";
 
 const FRESH_MS = 15 * 60_000;
 
@@ -250,10 +274,23 @@ const inviteFor = async (person, ctx, kind) => {
   };
 };
 
+const digest = (value) => createHash("sha256").update(value).digest();
+
 const proveIt = async (ctx, password) => {
   const { person, set } = ctx;
   const session = await sessionOf(ctx);
-  if (Date.now() - session.created < FRESH_MS) return;
+  if (
+    Date.now() - session.created < FRESH_MS &&
+    (person || session.method === "Admin key")
+  )
+    return;
+  if (!person) {
+    if (timingSafeEqual(digest(password ?? ""), digest(process.env.ADMIN_KEY)))
+      return;
+    return fail(set, 403, "That isn't your admin key.", {
+      code: "PASSWORD_NEEDED",
+    });
+  }
   if (!person.password)
     return fail(
       set,
@@ -372,20 +409,22 @@ async function cleanProvider(input, current) {
   return { provider, moved };
 }
 
-const stillWorks = (settings, method) =>
+const stillWorks = (settings, method, proxySignsIn) =>
   ({
     Password: settings.password,
     Passkey: settings.passkeys,
     "Email link": settings.magicLinks,
-    "Sign-in proxy": true,
+    "Email code": settings.magicLinks,
+    "Sign-in proxy": proxySignsIn,
   })[method] ?? settings.providers.some((p) => p.name === method && !p.off);
 
 const people = new Elysia({ prefix: "/people" })
   .onBeforeHandle(managersOnly)
-  .get("", async ({ person }) => {
+  .get("", async ({ person, request }) => {
     const manager = managerOf(person);
     const all = await listPeople();
     const names = new Map(all.map((p) => [p.id, p.name || p.email]));
+    const seen = await seenTimes(all.map((p) => p.id));
     return {
       people: await Promise.all(
         all
@@ -393,9 +432,13 @@ const people = new Elysia({ prefix: "/people" })
           .map(async (p) => ({
             ...describePerson(p, manager, names),
             picture: await pictureOf(p),
+            twoFactor: await hasTwoFactor(p.id),
+            passkey: p.passkeys.length > 0,
+            seen: seen.get(p.id),
           })),
       ),
       emailReady: !!(await signInSettings()).url && (await mailReady()),
+      signInOff: !(await signInOptions(request)).userMethods,
     };
   })
   .post(
@@ -465,6 +508,64 @@ const people = new Elysia({ prefix: "/people" })
       }),
     },
   )
+  .get("/:id", async ({ params, set, person }) => {
+    if (managerOf(person))
+      return fail(set, 403, "Only instance admins can do this.");
+    const who = await getPerson(params.id);
+    if (!who) return fail(set, 404, "Person not found");
+    const inviter = who.invitedBy && (await getPerson(who.invitedBy));
+    const names = new Map(
+      inviter ? [[inviter.id, inviter.name || inviter.email]] : [],
+    );
+    const [picture, twoFactor, seen, { providers }, keys, apps] =
+      await Promise.all([
+        pictureOf(who),
+        twoFactorState(who.id),
+        seenTimes([who.id]),
+        signInSettings(),
+        apiKeysOf(who.id),
+        appsOf(who.id),
+      ]);
+    return {
+      ...describePerson(who, null, names),
+      picture,
+      twoFactor,
+      seen: seen.get(who.id),
+      hasPassword: !!who.password,
+      passkeys: who.passkeys.map(publicPasskey),
+      providers: await linkedProviders(who.id, providers),
+      apiKeys: await Promise.all(
+        keys.map(async (id) => {
+          const [[name, created, readonly], used] = await Promise.all([
+            db.hmget(`apikey:${id}`, ["name", "created", "readonly"]),
+            db.hget("apikeys:used", id),
+          ]);
+          return {
+            id,
+            name,
+            created: Number(created),
+            used: Number(used) || null,
+            readonly: readonly === "true",
+          };
+        }),
+      ),
+      apps: (
+        await Promise.all(
+          apps.map(async (id) =>
+            JSON.parse((await db.get(`oauth:grant:${id}`)) ?? "null"),
+          ),
+        )
+      )
+        .filter(Boolean)
+        .map(({ id, clientName, created, lastUsed, access }) => ({
+          id,
+          name: clientName,
+          created,
+          used: lastUsed ?? null,
+          readonly: access === "read",
+        })),
+    };
+  })
   .put(
     "/:id",
     async ({ params, body, set, person }) => {
@@ -593,6 +694,20 @@ const people = new Elysia({ prefix: "/people" })
     await cancelLinks(who);
     return { success: true };
   })
+  .delete("/:id/two-factor", async ({ params, set, person, actor }) => {
+    if (managerOf(person) || actor.type !== "dashboard")
+      return fail(
+        set,
+        403,
+        "Only instance admins can do this, in the dashboard.",
+      );
+    const who = await getPerson(params.id);
+    if (!who) return fail(set, 404, "Person not found");
+    if (who.id === person?.id)
+      return fail(set, 403, "Use Your account to turn off your own codes.");
+    await dropTwoFactor(who.id);
+    return { success: true };
+  })
   .delete("/:id", async ({ params, set, person }) => {
     const who = await getPerson(params.id);
     const manager = managerOf(person);
@@ -608,13 +723,32 @@ const people = new Elysia({ prefix: "/people" })
 
 const pictureOf = (person) => db.hget(`person:${person.id}`, "picture");
 
+const factorOf = (person) => person?.id ?? ADMIN_KEY_ID;
+
+const codeBody = { body: t.Object({ code: t.String({ maxLength: 40 }) }) };
+
+const mailScope = (actor, what = "check") => `${what}:${actor.session}`;
+
+const needsCode = async ({ person, body, set, actor }) => {
+  const id = factorOf(person);
+  const answer = await checkTwoFactor(
+    id,
+    body.code,
+    (await hasEmailCodes(id)) && mailScope(actor),
+  );
+  if (!answer.ok) return fail(set, ...codeError(answer));
+};
+
 const me = new Elysia({ prefix: "/me" })
   .get("", async (ctx) => {
     const { person, scope } = ctx;
     const settings = await signInSettings();
-    const { password, passkeys } = settings;
+    const { password, passkeys, requireTwoFactor } = settings;
     const mode = hasUserMethods(settings) ? "people" : "key";
-    if (!person) return { admin: true, manages: true, mode, person: null };
+    const twoFactor = await twoFactorState(factorOf(person));
+    if (!person)
+      return { admin: true, manages: true, mode, person: null, twoFactor };
+    const linked = await linkedProviders(person.id, settings.providers);
     const names = await Promise.all(
       Object.keys(person.access.projects).map(async (pid) => [
         pid,
@@ -623,6 +757,9 @@ const me = new Elysia({ prefix: "/me" })
     );
     return {
       mode,
+      twoFactor,
+      requireTwoFactor,
+      needsTwoFactor: !!ctx.needsTwoFactor,
       admin: person.admin,
       manages: managesAny(managerOf(person)),
       access: await visibleAccess(person, scope),
@@ -633,16 +770,186 @@ const me = new Elysia({ prefix: "/me" })
         email: person.email,
         picture: await pictureOf(person),
         canChangeEmail: await mailReady(),
+        alerts: person.alerts,
+        codeAlways: person.codeAlways,
         passwordEnabled: password,
         passkeysEnabled: passkeys,
         hasPassword: !!person.password,
         passkeys: person.passkeys.map(publicPasskey),
-        providers: await linkedProviders(person.id, settings.providers),
+        providers: linked,
+        otherProviders: settings.providers
+          .filter((p) => !p.off && !linked.some(({ id }) => id === p.id))
+          .map(publicProvider),
         passwordMin: PASSWORD_MIN,
       },
     };
   })
+  .post(
+    "/two-factor/setup",
+    async (ctx) => {
+      const { person, body, set } = ctx;
+      if (await hasAppCodes(factorOf(person)))
+        return fail(set, 409, "Two-factor codes are already on.");
+      const refused = await proveIt(ctx, body?.current);
+      if (refused) return refused;
+      return {
+        success: true,
+        ...(await startTwoFactor(
+          factorOf(person),
+          person?.email ?? "Admin key",
+        )),
+      };
+    },
+    {
+      body: t.Optional(
+        t.Object({
+          current: t.Optional(t.String({ maxLength: PASSWORD_MAX })),
+        }),
+      ),
+    },
+  )
+  .post(
+    "/two-factor",
+    async ({ person, body, set }) => {
+      if (await hasAppCodes(factorOf(person)))
+        return fail(set, 409, "Two-factor codes are already on.");
+      const made = await finishTwoFactor(factorOf(person), body.code);
+      if (!made.codes) return fail(set, ...codeError(made));
+      return { success: true, codes: made.codes };
+    },
+    codeBody,
+  )
+  .post(
+    "/two-factor/codes",
+    async (ctx) => {
+      const refused = await needsCode(ctx);
+      if (refused) return refused;
+      return {
+        success: true,
+        codes: await newRecoveryCodes(factorOf(ctx.person)),
+      };
+    },
+    codeBody,
+  )
+  .post(
+    "/two-factor/off",
+    async (ctx) => {
+      const { email } = ctx.body;
+      if (!email && ctx.person && (await signInSettings()).requireTwoFactor)
+        return fail(
+          ctx.set,
+          409,
+          "This server requires two-factor codes, so you can't turn them off.",
+        );
+      const refused = await needsCode(ctx);
+      if (refused) return refused;
+      await dropSecondStep(factorOf(ctx.person), email ? "email" : "app");
+      return { success: true };
+    },
+    {
+      body: t.Object({
+        code: t.String({ maxLength: 40 }),
+        email: t.Optional(t.Boolean()),
+      }),
+    },
+  )
   .onBeforeHandle(ownAccount)
+  .post("/two-factor/code", async ({ person, set, actor }) =>
+    (await hasEmailCodes(person.id))
+      ? mailSecondStep(set, person, mailScope(actor))
+      : fail(set, 409, "Codes by email are off."),
+  )
+  .post(
+    "/two-factor/email",
+    async (ctx) => {
+      const { person, body, set, actor } = ctx;
+      if (await hasEmailCodes(person.id))
+        return fail(set, 409, "Codes by email are already on.");
+      const scope = mailScope(actor, "setup");
+      if (body?.code === undefined) {
+        if (!(await mailReady()))
+          return fail(
+            set,
+            409,
+            "An instance admin needs to set up email first.",
+          );
+        const refused = await proveIt(ctx, body?.current);
+        return refused ?? mailSecondStep(set, person, scope);
+      }
+      const made = await finishEmailCodes(person.id, scope, body.code);
+      if (!made.on) return fail(set, ...codeError(made));
+      return { success: true, ...(made.codes && { codes: made.codes }) };
+    },
+    {
+      body: t.Optional(
+        t.Object({
+          code: t.Optional(t.String({ maxLength: 40 })),
+          current: t.Optional(t.String({ maxLength: PASSWORD_MAX })),
+        }),
+      ),
+    },
+  )
+  .put(
+    "/security",
+    async (ctx) => {
+      const { person, body, set } = ctx;
+      const { alerts, codeAlways } = body;
+      const weaker =
+        (alerts === false && person.alerts) ||
+        (codeAlways === false && person.codeAlways);
+      const refused = weaker && (await proveIt(ctx, body.current));
+      if (refused) return refused;
+      if (alerts && !person.alerts) {
+        if (!(await mailReady()))
+          return fail(
+            set,
+            409,
+            "An instance admin needs to set up email first.",
+          );
+        await rememberBrowsers(person.id);
+      }
+      await updatePerson(person, { alerts, codeAlways });
+      return { success: true };
+    },
+    {
+      body: t.Object({
+        alerts: t.Optional(t.Boolean()),
+        codeAlways: t.Optional(t.Boolean()),
+        current: t.Optional(t.String({ maxLength: PASSWORD_MAX })),
+      }),
+    },
+  )
+  .post(
+    "/providers/:id/connect",
+    async (ctx) => {
+      const { person, params, body, set, cookie, actor, request } = ctx;
+      const { providers } = await signInSettings();
+      const provider = providers.find((p) => p.id === params.id && !p.off);
+      if (!provider)
+        return fail(set, 404, "This way of signing in is turned off.");
+      const refused = await proveIt(ctx, body?.current);
+      if (refused) return refused;
+      try {
+        const origin = await originOf(request);
+        const { url, state } = await startProvider(provider, origin, {
+          person: person.id,
+          gen: person.gen,
+          session: actor.session,
+        });
+        keepState(cookie, state, origin);
+        return { success: true, url };
+      } catch (e) {
+        return fail(set, 502, `${provider.name} ${e.message}.`);
+      }
+    },
+    {
+      body: t.Optional(
+        t.Object({
+          current: t.Optional(t.String({ maxLength: PASSWORD_MAX })),
+        }),
+      ),
+    },
+  )
   .put(
     "",
     async (ctx) => {
@@ -888,7 +1195,14 @@ const signIn = new Elysia({ prefix: "/settings" })
       const now = await signInSettings();
       const patch = {};
       const changed = [];
-      for (const key of ["adminKey", "password", "passkeys", "magicLinks"])
+      for (const key of [
+        "adminKey",
+        "password",
+        "passkeys",
+        "magicLinks",
+        "requireTwoFactor",
+        "sessionDays",
+      ])
         if (body[key] !== undefined) patch[key] = body[key];
       if (body.url !== undefined) {
         const url = cleanOrigin(body.url);
@@ -912,7 +1226,21 @@ const signIn = new Elysia({ prefix: "/settings" })
           if (moved) changed.push(provider.id);
         }
       }
+      if (
+        patch.requireTwoFactor &&
+        !now.requireTwoFactor &&
+        person &&
+        !(await hasAppCodes(person.id)) &&
+        (ctx.actor.type !== "dashboard" ||
+          (await sessionOf(ctx)).method !== "Passkey")
+      )
+        return fail(
+          set,
+          409,
+          "Set up your own two-factor codes first, under Account.",
+        );
       const next = { ...now, ...patch };
+      const proxySignsIn = signsPeopleIn((await proxyAuthSettings()).mode);
       if (!now.url && !patch.url && hasUserMethods(next)) {
         if (ctx.actor.type !== "dashboard")
           return fail(
@@ -928,14 +1256,14 @@ const signIn = new Elysia({ prefix: "/settings" })
         !now.magicLinks &&
         (!next.url || !(await mailReady()))
       )
-        return fail(set, 409, "Set up email before turning on email links.");
+        return fail(set, 409, "Set up email before turning on email sign-in.");
       if (
         next.adminKey === "off" &&
         !next.password &&
         !next.passkeys &&
         !next.magicLinks &&
         !next.providers.some((p) => !p.off) &&
-        (await proxyAuthSettings()).mode === "off"
+        !proxySignsIn
       )
         return fail(set, 409, "Keep at least one sign-in method turned on.");
       if (next.adminKey === "off") {
@@ -945,14 +1273,14 @@ const signIn = new Elysia({ prefix: "/settings" })
             409,
             "Use the dashboard to edit sign-in while the admin key is off.",
           );
-        if (!person)
+        const { method } = await sessionOf(ctx);
+        if (!person && !(proxySignsIn && method === "Sign-in proxy"))
           return fail(
             set,
             409,
             "Sign in with your own account before turning the admin key off.",
           );
-        const { method } = await sessionOf(ctx);
-        if (!stillWorks(next, method))
+        if (!stillWorks(next, method, proxySignsIn))
           return fail(
             set,
             409,
@@ -970,6 +1298,8 @@ const signIn = new Elysia({ prefix: "/settings" })
         password: t.Optional(t.Boolean()),
         passkeys: t.Optional(t.Boolean()),
         magicLinks: t.Optional(t.Boolean()),
+        requireTwoFactor: t.Optional(t.Boolean()),
+        sessionDays: t.Optional(t.Integer({ minimum: 1, maximum: 365 })),
         providers: t.Optional(t.Array(providerSchema, { maxItems: 20 })),
       }),
     },

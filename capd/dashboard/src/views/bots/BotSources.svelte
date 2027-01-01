@@ -9,7 +9,7 @@ export const refresh = () => live?.reset();
 <script>
 import { onDestroy, tick, untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
-import { Button, Checkbox, DurationItems, Empty, Icon, Menu, MenuLabel, More, Segmented, Tag, toast } from "../../components/cap/index.js";
+import { Button, Checkbox, DurationItems, Empty, Failed, Icon, Menu, MenuLabel, More, Segmented, Tag, toast } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { countryName, flagUrl } from "../../lib/geo.js";
 import { keyHref } from "../../lib/state.svelte.js";
@@ -294,12 +294,9 @@ const href = (r) =>
       </ul>
     </div>
   {:else if error}
-    <Empty art="offline" title="Couldn't load the list">
-      {error}
-      {#snippet action()}<Button size="sm" aria-busy={loading} onclick={() => load()}>Try again</Button>{/snippet}
-    </Empty>
+    <Failed variant="panel" what="the list" error={error} onretry={() => load()} />
   {:else if data && !rows.length}
-    <Empty title="None in this period" />
+    <Empty variant="panel" art="signals" title="None in this period" />
   {:else}
     <div inert={!!data && pending} aria-busy={pending}>
       <div class="flex h-9 items-center gap-3 border-b border-border text-xs text-muted-foreground">

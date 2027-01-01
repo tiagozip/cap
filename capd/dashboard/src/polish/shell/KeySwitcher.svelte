@@ -106,7 +106,7 @@ const hits = (name) => {
   return { rank: 3, at: at2 };
 };
 
-const statusOf = (k) => activity.sites[k.siteKey]?.status ?? null;
+const statusOf = (k) => activity.sites[k.siteKey]?.status;
 
 const arrange = () =>
   own.toSorted((a, b) => !statusOf(a) - !statusOf(b)).map((k) => k.siteKey);
@@ -147,12 +147,6 @@ const segments = (name, at) => {
     else out.push({ on, text: c });
   }
   return out;
-};
-
-const reason = ({ kind, hours, usual }) => {
-  if (kind === "down") return `Usually about ${compact(usual)} solves a day`;
-  if (hours >= 48) return `No solves for ${Math.floor(hours / 24)} days`;
-  return `No solves for ${hours} ${hours === 1 ? "hour" : "hours"}`;
 };
 
 $effect(() => {
@@ -270,7 +264,6 @@ const keydown = (e) => {
       class="scroll-slim scroll-end-1.5 overflow-y-auto overscroll-contain py-1.5 ps-1.5 ks-list"
     >
       {#each rows as { k, at }, i (k.siteKey)}
-        {@const status = statusOf(k)}
         <a
           id="{uid}-{i}"
           href={href(k)}
@@ -294,9 +287,8 @@ const keydown = (e) => {
           </span>
           <span class="min-w-0 flex-1 truncate" class:dim={at.length} title={label(k)}>{#each segments(label(k), at) as seg, j (j)}{#if seg.on}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
           {#if away(k) && k.projectName !== k.name}<span class="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{k.projectName}</span>{/if}
-          {#if k.secretOutdated}<span class="shrink-0 text-xs text-destructive">Secret outdated</span>{/if}
-          {#if status}<span class="shrink-0 text-warning-ink" title={reason(status)}><Icon name="alert" size={14} /><span class="sr-only">, {reason(status)}, </span></span>{/if}
           <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{compact(k.solvesLast24h)} {k.solvesLast24h === 1 ? "solve" : "solves"} in 24h</span>
+          <activity.Drop keys={[k]} />
         </a>
       {:else}
         <p class="ks-empty" role="status">Nothing matches “{query.trim()}”</p>

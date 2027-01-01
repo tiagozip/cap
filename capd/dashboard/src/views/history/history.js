@@ -9,8 +9,14 @@ export const actorName = (a) => {
   if (a.type === "mcp") return a.name || "An MCP app";
   if (a.type === "feed") return `Ban feed ${a.name || ""}`.trim();
   if (a.type === "sync") return "Your site's sync";
+  if (a.type === "unknown") return a.name || "Unknown";
   if (a.type === "cap") return a.name || "Cap";
-  return a.name || "Dashboard";
+  return a.name === "Dashboard" && a.via ? a.via : a.name || "Dashboard";
+};
+
+export const actorUser = (a) => {
+  if (a?.person) return a.person;
+  return a?.type === "dashboard" && a.name !== "Dashboard" ? a.name : "";
 };
 
 export const actorDetail = (a) =>
@@ -50,7 +56,10 @@ export const entryName = (entry) => {
 
 const isObject = (v) => v !== null && typeof v === "object";
 
-export const hasDetail = ({ detail: d }) => {
+export const isSignIn = (e) => /^(failed_)?signins$/.test(e.kind);
+
+export const hasDetail = ({ detail: d, from }) => {
+  if (from) return true;
   if (!d) return false;
   const named = [d.added, d.removed, d.changed].reduce(
     (n, list) => n + (list?.length ?? 0),

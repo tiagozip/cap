@@ -165,8 +165,3 @@ export const keyTab = (tab, siteKey = app.route.siteKey) => {
     ) ?? "activity"
   );
 };
-
-export const PROJECT_SETTINGS_TABS = [
-  { id: "project", label: "Settings" },
-  { id: "audit", label: "Audit log" },
-];

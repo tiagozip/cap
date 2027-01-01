@@ -162,6 +162,16 @@ export const RULE_FIELDS = {
     stage: "account",
     label: "Accounts tried from this IP in the last hour",
   },
+  ip_accounts_24h: {
+    type: "number",
+    stage: "account",
+    label: "Accounts tried from this IP in the last 24 hours",
+  },
+  ip_blocked_accounts_7d: {
+    type: "number",
+    stage: "account",
+    label: "Blocked users who tried this IP in the last 7 days",
+  },
   ip_unknown_accounts_1h: {
     type: "number",
     stage: "account",

@@ -285,9 +285,9 @@ const liveNamed = (names) =>
         {/if}
     </div>
   {:else if error}
-    <LoadError class="py-0" message={error} onretry={loadList} />
+    <LoadError what="the history" class="py-0" message={error} onretry={loadList} />
   {:else if list?.length === 0}
-    <Empty art="history" title="No saved versions yet">Save the rules once and you can compare and restore versions here.</Empty>
+    <Empty variant="panel" art="history" title="No saved versions yet" />
   {:else}
     {#if list?.length > 1}
       <div class="mb-4 flex flex-col gap-2" role="group" aria-label="Filter history">

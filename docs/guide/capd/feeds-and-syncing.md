@@ -80,7 +80,7 @@ An alias is an email, username or phone that points at a synced account, and a l
 
 ## Block, challenge and allow lists
 
-The sync API, mirror webhooks and feeds all work on the project's three lists, and you set them up in **Project settings**, under **Feeds and syncing**.
+The sync API, mirror webhooks and feeds all work on the project's three lists, and you set them up under **Project settings > Feeds**.
 
 | List | What Cap does with an entry |
 | --- | --- |
@@ -92,7 +92,7 @@ An entry is a user, an email, a device, an IP or an IP range, and it sits on one
 
 ## Sync API
 
-Your backend sends `POST /<site key>/sync` with the same secret that siteverify takes, to the URL shown in the **Push endpoint** row under **Feeds and syncing**. This request blocks a user for a day, marks another user safe and removes an IP:
+Your backend sends `POST /<site key>/sync` with the same secret that siteverify takes, to the URL shown in the **Push endpoint** row under **Project settings > Syncing**. This request blocks a user for a day, marks another user safe and removes an IP:
 
 ::: code-group
 
@@ -175,7 +175,7 @@ A project webhook can tell your site when the project's lists change, so a ban y
 | Unblocked | An entry is removed with unblock |
 | Asked for a code | An entry goes on the challenge list |
 
-Click **Add mirror webhook** in **Feeds and syncing** to open the [webhook dialog](./webhooks.md#add-a-webhook) with the three conditions picked. Allow list changes and changes from the sync API don't send anything, so a site that both pushes and mirrors doesn't get its own bans back.
+Click **Add mirror webhook** under **Syncing** to open the [webhook dialog](./webhooks.md#add-a-webhook) with the three conditions picked. Allow list changes and changes from the sync API don't send anything, so a site that both pushes and mirrors doesn't get its own bans back.
 
 The body looks like this:
 
@@ -210,7 +210,7 @@ A feed is an https URL on your site that lists users, emails, devices or IPs, wh
 
 ### Feed setup
 
-1. In **Project settings**, go to **Feeds and syncing** and click **Add feed**.
+1. Go to **Project settings > Feeds** and click **Add feed**.
 2. Enter a **Name**, the **URL** and the settings below.
 3. Click **Add feed**. Cap shows the feed's signing secret once, so copy it for the [signature check](#check-the-signature).
 
@@ -299,7 +299,7 @@ The big drop check stops an error page served with a `200` from clearing the lis
 
 The feeds table shows each feed's last run and any error. On [Cloudflare Workers](./workers.md), a feed runs at most every 30 minutes by default, whatever its **Check** setting.
 
-Feed URLs must use https and can't hold a username or password. Cap also refuses private, loopback and link-local addresses unless you turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Webhooks and email**, which also allows plain http.
+Feed URLs must use https and can't hold a username or password. Cap also refuses private, loopback and link-local addresses unless you turn on **Let webhooks and feeds reach private addresses** under **Instance settings > General**, which also allows plain http.
 
 ### Feed ownership
 

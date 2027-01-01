@@ -4,7 +4,8 @@ import { sameHex, tokenId } from "./secret-hash.js";
 
 const KEY = "settings:proxy-auth";
 const TTL_MS = 5_000;
-export const PROXY_MODES = ["off", "allow", "require"];
+export const PROXY_MODES = ["off", "allow", "guard", "require"];
+const PROXY_NEEDED = new Set(["guard", "require"]);
 export const DEFAULT_PROXY_HEADER = "X-Cap-Proxy-Secret";
 
 const RESERVED = new Set([
@@ -70,6 +71,13 @@ export async function proxyAuthPasses(request) {
   const { mode, header, secretHash } = await proxyAuthSettings();
   return mode !== "off" && headerMatches(request, header, secretHash);
 }
+
+export async function missesProxy(request) {
+  const { mode, header, secretHash } = await proxyAuthSettings();
+  return PROXY_NEEDED.has(mode) && !headerMatches(request, header, secretHash);
+}
+
+export const signsPeopleIn = (mode) => mode === "allow" || mode === "require";
 
 export async function saveProxyAuth({ mode, header, emailHeader }) {
   const current = await proxyAuthSettings();

@@ -20,6 +20,8 @@ By default the frame shares your page's origin, so it can see clicks and key pre
 
 ## capd settings
 
+To turn instrumentation off for a key, open **Key settings > Puzzle** and switch off **Instrumentation**. Visitors then only solve the puzzle, and none of the checks below run. This also turns **Robotic movement** off, so set it again if you turn instrumentation back on later.
+
 Each check has a setting on the key's **Protection** page in capd, and an option in the [core library](./capjs-core.md#instrumentation-options). **Flag** lets the solve through and adds a risk flag, a short label that your backend gets from `/siteverify` in `riskFlags` and that you can see in the dashboard. **Block** fails the solve. To read the code behind a check, open its **…** menu and pick **Details**.
 
 | Check | capd setting | New keys | Failure code |

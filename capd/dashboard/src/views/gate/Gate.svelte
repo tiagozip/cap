@@ -5,12 +5,7 @@ const kept = new Map();
 <script>
 import { onNewer } from "../../lib/ahead.js";
 import { onMount, untrack } from "svelte";
-import {
-  Button,
-  PageHeader,
-  RangePicker,
-  toast,
-} from "../../components/cap/index.js";
+import { Button, Failed, PageHeader, RangePicker, toast } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { Card } from "../../components/ui/index.js";
 import { api, liveEvents, qs } from "../../lib/api.js";
@@ -73,7 +68,7 @@ const path = $derived(`/keys/${siteKey}/gate${qs(where())}`);
 let data = $state.raw(untrack(() => kept.get(path) ?? null));
 let shown = $state.raw({ range: "24h", custom: null });
 let loading = $state(true);
-let failed = $state(false);
+let failed = $state("");
 let seq = 0;
 let nextAt = 0;
 let wait = null;
@@ -107,7 +102,7 @@ async function load() {
   loading = false;
   const ended = performance.now();
   nextAt = ended + Math.max(REFRESH, (ended - began) * REST);
-  failed = !!res?.error;
+  failed = res?.error ?? "";
   if (!failed) {
     if (kept.size >= 20) kept.clear();
     kept.set(asked, res);
@@ -254,12 +249,9 @@ const tabs = $derived(tabsFor(data?.top));
   {/snippet}
 </PageHeader>
 
-<div class="flex flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
+<div class="flex flex-1 flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
   {#if failed && !data}
-    <section class="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-popover p-6 text-center">
-      <p class="text-sm font-medium" role="status">Couldn't load gate data.</p>
-      <Button size="sm" aria-busy={loading} onclick={load}>Try again</Button>
-    </section>
+    <Failed what="gate data" error={failed} onretry={load} />
   {:else}
     {#if data?.storage === "redis" || data?.storage === "off"}
       <p class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-pretty text-muted-foreground">

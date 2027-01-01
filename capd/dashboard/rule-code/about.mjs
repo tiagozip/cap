@@ -486,6 +486,14 @@ export const ACCOUNT = {
     "More accounts than your limit logged in from one IP within 24 hours, all with the same browser version and language. Cap only counts browsers that it couldn't tell apart by their pawprint.",
     "Schools and offices with identical computers look the same, so it's worth few points.",
   ],
+  busy_ip: [
+    "More accounts than your limit logged in or signed up from one IP within 24 hours. They don't have to fail.",
+    "Offices, schools and mobile networks share IPs too, so it's worth few points.",
+  ],
+  blocked_user_ip: [
+    "Somebody on your block list tried to log in or sign up from this IP in the last 7 days.",
+    "Cap ignores it on an IP that many accounts share, because the blocked user is probably a stranger there.",
+  ],
   disposable_email_domain: [
     "The address belongs to a temporary mail service. Cap checks a list of known domains, the domains you block, and whether the domain's mail goes to a server that temporary mail services use.",
   ],

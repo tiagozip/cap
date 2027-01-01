@@ -352,7 +352,20 @@ export const CHANGES = {
     ({ apiKey }) => `deleted the API key ${quoted(apiKey.name)}`,
   ],
   "PUT /settings/headers": ["settings", () => "changed the location headers"],
-  "PUT /settings/server": ["settings", () => "changed the network settings"],
+  "PUT /settings/server": [
+    "settings",
+    ({ body }) => {
+      if (body.auditDays !== undefined)
+        return body.auditDays
+          ? `set the audit log to be kept for ${body.auditDays} days`
+          : "set the audit log to be kept forever";
+      if ("ipListHours" in body || "ipListUpdates" in body)
+        return "changed how the VPN, datacenter and Tor lists are downloaded";
+      if ("disposableHours" in body || "disposableUpdates" in body)
+        return "changed how the temporary email list is downloaded";
+      return "changed the network settings";
+    },
+  ],
   "PUT /settings/proxy-auth": [
     "access",
     () => "changed the sign-in proxy settings",

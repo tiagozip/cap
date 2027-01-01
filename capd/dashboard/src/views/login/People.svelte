@@ -34,8 +34,8 @@ let step = $state(page ? "loading" : "sign-in");
 let email = $state("");
 let password = $state("");
 let name = $state("");
+let code = $state("");
 let link = $state(null);
-let sent = $state("");
 let waiting = $state("");
 let caps = $state(false);
 let emailField = $state(null);
@@ -94,13 +94,13 @@ const run = async (what, work, field) => {
   busy = true;
   waiting = what;
   const data = await work().catch((e) => ({ error: passkeyError(e) }));
-  if (!data?.session_token) waiting = "";
+  if (!data?.success) waiting = "";
   if (!data) {
     busy = false;
     return;
   }
   if (data.error) return fail(data.error, field?.());
-  if (data.session_token && !keep(data)) {
+  if ((data.session_token || data.step) && !keep(data)) {
     waiting = "";
     return fail(storageBlocked);
   }
@@ -124,12 +124,13 @@ const mailMe = async (reset) => {
   if (busy || needEmail()) return;
   const done = await run(
     "email",
-    () => send("email", { email, ...(reset && { reset }) }),
+    async () => ({
+      ...(await send("email", { email, ...(reset && { reset }) })),
+      email: email.trim(),
+    }),
     () => emailField,
   );
-  if (!done) return;
-  sent = reset ? "a link to set a new password" : "a sign-in link";
-  show("sent");
+  if (done && reset) show("sent");
 };
 
 const submit = (e) => {
@@ -151,7 +152,7 @@ const join = (e) => {
     return fail(`Use at least ${link.passwordMin} characters.`, passwordField);
   run(
     "password",
-    () => send("link", { token, name, password }),
+    () => send("link", { token, name, password, ...(code && { code }) }),
     () => passwordField,
   );
 };
@@ -161,14 +162,14 @@ const joinWithPasskey = () =>
     const fresh = await send("link/read", { token });
     if (fresh.error) return fresh;
     const passkey = await createPasskey(fresh.passkey);
-    return send("link", { token, name, passkey });
+    return send("link", { token, name, passkey, ...(code && { code }) });
   });
 
 onMount(async () => {
   if (!page) return show("sign-in");
   if (location.search === "?signed-in") {
     const data = await send("link", { token, once: true });
-    if (data.session_token && keep(data)) return;
+    if ((data.session_token || data.step) && keep(data)) return;
     link = { error: data.error ?? storageBlocked };
     return show("expired");
   }
@@ -187,7 +188,7 @@ const action = (method, progress = "Signing in") => ({
 });
 
 const canType = options.password || options.magicLinks;
-const adminKey = options.adminKey === "recovery" && !options.proxyOnly;
+const adminKey = options.adminKey === "recovery";
 const hasAlts = adminKey || passkeys || options.providers.length > 0;
 const providerGrid =
   options.providers.length === 2 ? "grid-cols-2" : "grid-cols-1";
@@ -294,7 +295,10 @@ const joinReady = $derived(
 {:else if step === "join"}
   <form class="flex flex-col gap-4" novalidate onsubmit={join}>
     {@render title(link.kind === "reset" ? "Set a new password" : "Join this dashboard")}
-    {#if !link.password && !(link.passkeys && passkeysWork())}
+    {#if link.closed}
+      <p class="text-center text-sm text-pretty text-muted-foreground">Nobody can sign in with an account here yet. Ask whoever sent you this link to turn on a way to sign in, then open this link again.</p>
+      <Button variant="primary" class="h-10 w-full" onclick={() => location.reload()}>Try again</Button>
+    {:else if !link.password && !(link.passkeys && passkeysWork())}
       <p class="text-center text-sm text-pretty text-muted-foreground">{link.passkeys ? "Open this link in a browser that supports passkeys over HTTPS." : "This dashboard uses another sign-in method. Sign in with the email below."}</p>
       <p class="text-center text-sm break-all">{link.email}</p>
       <Button href={url("")} variant="primary" class="h-10 w-full">Go to sign in</Button>
@@ -330,6 +334,12 @@ const joinReady = $derived(
       {:else}
         <p class="text-center text-sm text-muted-foreground [overflow-wrap:anywhere]">{link.email}</p>
       {/if}
+      {#if link.code}
+        <div>
+          <label for="code" class="block pb-1.5 text-sm font-medium text-foreground">Two-factor or recovery code</label>
+          <Input id="code" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" class="h-10" bind:value={code} oninput={() => (error = "")} />
+        </div>
+      {/if}
       {@render problem()}
       <div class="flex flex-col gap-2">
         {#if link.password}
@@ -348,7 +358,7 @@ const joinReady = $derived(
   <div class="flex flex-col gap-4">
     {@render title("Check your email")}
     <p class="text-center text-sm text-pretty text-muted-foreground">
-      If someone here uses <span class="font-medium text-foreground [overflow-wrap:anywhere]">{email.trim()}</span>, we sent {sent}.
+      If someone here uses <span class="font-medium text-foreground [overflow-wrap:anywhere]">{email.trim()}</span>, we sent a link to set a new password.
     </p>
     <Button class="h-10 w-full" onclick={() => show("sign-in")}>Back to sign in</Button>
   </div>
@@ -384,11 +394,11 @@ const joinReady = $derived(
           <Button type="submit" variant="primary" class="h-10 w-full" {...action("password")}>Sign in</Button>
           {#if options.magicLinks}
             <Button type="button" variant="ghost" class="h-9 w-full text-muted-foreground [@media(hover:hover)]:hover:text-foreground" {...action("email", "Sending email")} onclick={() => mailMe()}>
-              Email me a link instead
+              Email me a code instead
             </Button>
           {/if}
         {:else if options.magicLinks}
-          <Button type="submit" variant="primary" class="h-10 w-full" {...action("email", "Sending email")}>Email me a link</Button>
+          <Button type="submit" variant="primary" class="h-10 w-full" {...action("email", "Sending email")}>Email me a code</Button>
         {/if}
       </div>
     {/if}

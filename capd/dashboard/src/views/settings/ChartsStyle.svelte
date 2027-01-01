@@ -25,7 +25,7 @@ const pick = (id) =>
   );
 </script>
 
-<Row label="Charts style">
+<Row label="Charts style" inline>
   <FlagSelect
     label="Charts style"
     value={flag.value?.id ?? null}

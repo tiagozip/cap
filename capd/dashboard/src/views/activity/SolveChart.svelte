@@ -15,7 +15,7 @@ const step = (v) =>
 const edge = (k) => solve.size * 2 ** (k / PER_DOUBLING);
 
 const span = $derived.by(() => {
-  if (!solve.rows.length) return { lo: 0, hi: 1 };
+  if (!solve.rows.length) return { lo: step(250), hi: step(10_000) + 1 };
   const ks = solve.rows.map((r) => step(ms(r)));
   return { lo: Math.min(...ks), hi: Math.max(...ks) + 1 };
 });
@@ -82,5 +82,4 @@ const median = $derived.by(() => {
   label="Solves by how long the proof of work took"
   title={(b) => `${latency(b.from)} to ${latency(b.to)}`}
   {ticks}
-  empty="No solves in this period"
 />

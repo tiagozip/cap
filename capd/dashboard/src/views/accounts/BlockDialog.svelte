@@ -1,6 +1,7 @@
 <script>
 import {
   Button,
+  Checkbox,
   Dialog,
   DurationPicker,
   Field,
@@ -47,17 +48,14 @@ let action = $state(
   ACTIONS.some(([id]) => id === request.action) ? request.action : "block",
 );
 const current = request.block;
-let duration = $state(
-  current
-    ? current.expiresAt
-      ? "keep"
-      : "forever"
-    : action === "allow"
-      ? "2592000"
-      : onlyIps
-        ? "86400"
-        : "forever",
+const IP_TIME = "86400";
+let picked = $state(current ? (current.expiresAt ? "keep" : "forever") : null);
+const duration = $derived(
+  picked ?? (onlyIps && action !== "allow" ? IP_TIME : "forever"),
 );
+const linked = $state({ device: false, ip: false });
+let ipPicked = $state(null);
+const ipTime = $derived(ipPicked ?? (action === "allow" ? "forever" : IP_TIME));
 let note = $state(current?.note ?? request.note ?? "");
 let text = $state("");
 let saving = $state(false);
@@ -85,6 +83,20 @@ let found = $state.raw(
     ? null
     : { targets: request.targets, summary: request.summary },
 );
+const chosen = $derived(
+  found?.targets.filter((t) => !request.linked || (linked[t.kind] ?? true)),
+);
+const extras = $derived(
+  ["device", "ip"]
+    .map((kind) => [
+      kind,
+      request.linked
+        ? (found?.targets.filter((t) => t.kind === kind).length ?? 0)
+        : 0,
+    ])
+    .filter(([, n]) => n),
+);
+const secondsOf = (length) => (length === "forever" ? null : Number(length));
 let gatherError = $state("");
 const gather = async () => {
   gatherError = "";
@@ -117,7 +129,7 @@ const count = $derived(
     ? (preview?.count ?? null)
     : paste
       ? good.length
-      : (found?.targets.length ?? null),
+      : (chosen?.length ?? null),
 );
 const who = $derived(
   bulk
@@ -198,13 +210,18 @@ async function submit() {
     : [];
   const body = {
     action,
-    ...(bulk ? scope() : { targets: paste ? pasted : found.targets }),
-    expires:
-      duration === "keep"
-        ? secondsLeft(current)
-        : duration === "forever"
-          ? null
-          : Number(duration),
+    ...(bulk
+      ? scope()
+      : {
+          targets: paste
+            ? pasted
+            : request.linked
+              ? chosen.map((t) =>
+                  t.kind === "ip" ? { ...t, expires: secondsOf(ipTime) } : t,
+                )
+              : chosen,
+        }),
+    expires: duration === "keep" ? secondsLeft(current) : secondsOf(duration),
     ...(note.trim() && { note: note.trim() }),
   };
   const r = await applyBlocks(request.siteKey, body, {
@@ -284,7 +301,7 @@ async function submit() {
 
   {#if gatherError}
     <p class="min-h-5 text-[13px] text-destructive" role="alert">{gatherError}</p>
-  {:else if request.gather || found?.summary}
+  {:else if found?.summary}
     <p class="min-h-5 text-[13px] text-pretty tabular-nums" role="status">{found?.summary ?? ""}</p>
   {/if}
 
@@ -294,8 +311,19 @@ async function submit() {
   </div>
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">For</span>
-    <DurationPicker as="segmented" label="How long" size="sm" bind:value={duration} options={current?.expiresAt ? [["keep", "Keep"], ...DURATIONS] : DURATIONS} />
+    <DurationPicker as="segmented" label="How long" size="sm" bind:value={() => duration, (v) => (picked = v)} options={current?.expiresAt ? [["keep", "Keep"], ...DURATIONS] : DURATIONS} />
   </div>
+  {#if extras.length}
+    <div class="flex flex-col gap-2" in:unfold>
+      <span class="text-sm font-medium">Also apply to</span>
+      {#each extras as [kind, n] (kind)}
+        <label class="flex w-fit cursor-pointer items-center gap-2 text-sm tabular-nums"><Checkbox label="{nf.format(n)} {NOUNS[kind][n === 1 ? 0 : 1]}" bind:checked={linked[kind]} />{nf.format(n)} {NOUNS[kind][n === 1 ? 0 : 1]}</label>
+      {/each}
+      {#if linked.ip}
+        <div transition:unfold><DurationPicker as="segmented" label="How long for the {NOUNS.ip[1]}" size="sm" bind:value={() => ipTime, (v) => (ipPicked = v)} options={DURATIONS} /></div>
+      {/if}
+    </div>
+  {/if}
   <Field label="Note" for="blockNote" optional>
     <Input id="blockNote" maxlength={200} placeholder="Why, for whoever looks next" bind:value={note} />
   </Field>

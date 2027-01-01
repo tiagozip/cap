@@ -10,6 +10,7 @@ import { join } from "node:path";
 import maxmind from "maxmind";
 import { db } from "#db";
 import { parseIntel, setIntel } from "./ipintel.js";
+import { checkIpList, IP_LIST_URLS, refreshIpLists } from "./iplists.js";
 import { rateLimitBucket } from "./ratelimit.js";
 
 const DATA_DIR = process.env.DATA_DIR || join(import.meta.dir, "..", "data");
@@ -21,6 +22,8 @@ const INTEL_FILES = [
   [join(DATA_DIR, "tor-exits.txt"), "tor"],
 ];
 const INTEL_INTERVAL = 10 * 60 * 1000;
+const LISTS_DIR = join(DATA_DIR, "ip-lists");
+const LISTS_INTERVAL = 60 * 60 * 1000;
 
 let countryReader = null;
 let asnReader = null;
@@ -31,6 +34,7 @@ let reloadTimer = null;
 const readerStamps = new Map();
 let intelStamp = "";
 let intelTimer = null;
+let listsTimer = null;
 const RELOAD_INTERVAL = 2 * 60 * 60 * 1000;
 
 const ipinfoCache = new Map();
@@ -66,7 +70,22 @@ export async function loadIntel() {
   }
 }
 
+export { checkIpList, IP_LIST_URLS };
+
+export const freshenIpLists = () =>
+  refreshIpLists(LISTS_DIR).catch((e) =>
+    console.warn("[ipdb] Failed to load the IP lists:", e.message),
+  );
+
+function startIpLists() {
+  if (listsTimer || process.env.NODE_ENV === "test") return;
+  listsTimer = setInterval(freshenIpLists, LISTS_INTERVAL);
+  listsTimer.unref?.();
+  freshenIpLists();
+}
+
 export async function loadIPDB() {
+  startIpLists();
   await loadIntel();
   intelTimer ??= setInterval(loadIntel, INTEL_INTERVAL);
   intelTimer.unref?.();

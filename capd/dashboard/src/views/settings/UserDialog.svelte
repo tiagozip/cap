@@ -12,7 +12,6 @@ import { api } from "../../lib/api.js";
 import { me } from "../../lib/me.svelte.js";
 import { app } from "../../lib/state.svelte.js";
 import { toast } from "../../lib/ui.svelte.js";
-import Swap from "../../polish/settings-c/Swap.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 
 let {
@@ -21,6 +20,7 @@ let {
   project = null,
   people = [],
   emailReady = false,
+  blocked = false,
   onsaved,
 } = $props();
 
@@ -152,8 +152,7 @@ const title = $derived(
 );
 </script>
 
-<Dialog bind:open size={invited || project ? "sm" : "md"} {title} description={link ? `Only ${email.trim()} should get it. It works once, for 7 days.` : project && user ? user.email : undefined}>
-  <Swap key={invited}>
+<Dialog bind:open step={invited ? 1 : 0} size={invited || project ? "sm" : "md"} {title} description={link ? `Only ${email.trim()} should get it. It works once, for 7 days.` : project && user ? user.email : undefined}>
     {#if invited}
       {#if problem}<p class="pb-3 text-sm text-pretty text-destructive" role="alert">{problem}</p>{/if}
       {#if link}<CopyText value={link} label="Copy invite link" />{/if}
@@ -172,10 +171,10 @@ const title = $derived(
         {:else}
         <AccessEditor bind:admin bind:access instance={me.admin} everything={me.admin || !!me.access?.all?.manage} projects={mine} />
         {/if}
+        {#if blocked && !member}<p class="text-sm text-pretty text-warning-ink">Every way to sign in is turned off, so this invite won't work until you turn one on.</p>{/if}
         <Unfold open={!!error}><p class="text-sm text-pretty text-destructive" role="alert">{error}</p></Unfold>
       </form>
     {/if}
-  </Swap>
   {#snippet footer()}
     {#if invited}
       <Button variant="primary" onclick={() => (open = false)}>Done</Button>

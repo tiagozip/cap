@@ -7,6 +7,7 @@ import {
   Checkbox,
   Dialog,
   Empty,
+  Failed,
   Icon,
   Input,
   PageHeader,
@@ -664,7 +665,7 @@ onMount(() => {
   const keys = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     ranged = false;
-    if (e.repeat && "bcsu".includes(e.key.toLowerCase())) return;
+    if (e.repeat && "bcsuf".includes(e.key.toLowerCase())) return;
     if (performance.now() - chordAt < 1200) {
       chordAt = Number.NEGATIVE_INFINITY;
       return;
@@ -702,6 +703,7 @@ onMount(() => {
       arrowright: () => group && setOpen(group.fp, true),
       arrowleft: () => group && !folded && toggleGroup(group),
       n: startNote,
+      f: () => pane?.querySelector("[data-flag]")?.click(),
       o: () => {
         if (target) go(profilePath(target.kind, target.id));
       },
@@ -893,21 +895,18 @@ const railRow = (on) =>
   <div class="relative flex min-w-0 flex-col {listing ? 'min-[56rem]:flex-1' : 'flex-1'}">
     {#if stage === "failed"}
       <div class="grid flex-1 place-items-center px-4">
-        <Empty art="offline" title="Couldn't load the review queue">
-          {failed}
-          {#snippet action()}<Button size="sm" onclick={() => fetchQueue(true)}>Try again</Button>{/snippet}
-        </Empty>
+        <Failed what="the review queue" error={failed} onretry={() => fetchQueue(true)} />
       </div>
     {:else if stage === "loading"}
       <div class="flex-1" aria-busy="true"></div>
     {:else if stage === "cleared"}
       <div class="grid flex-1 place-items-center px-4">
         <Empty art="inbox" title="Queue cleared">
-          You reviewed {people(reviewed)}. New ones land here when a takeover or abuse score reaches {risky}.
+          You reviewed {people(reviewed)}.
           {#snippet action()}
             <div class="flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="ghost" disabled={busy} onclick={undo}>Undo last decision{@render key("U")}</Button>
-              <Button size="sm" href={pageHref(`/keys/${sk}/users`)}>Show all users</Button>
+              <Button variant="ghost" disabled={busy} onclick={undo}>Undo last decision{@render key("U")}</Button>
+              <Button href={pageHref(`/keys/${sk}/users`)}>Show all users</Button>
             </div>
           {/snippet}
         </Empty>
@@ -915,10 +914,10 @@ const railRow = (on) =>
     {:else if stage === "empty"}
       <div class="grid flex-1 place-items-center px-4">
         <Empty art="inbox" title="Nothing to review">
-          Users land here when a takeover or abuse score reaches {risky}.
+          Users land here when a risk score reaches {risky}.
           {#snippet action()}
             <div class="flex flex-wrap justify-center gap-2">
-              <Button size="sm" href={pageHref(`/keys/${sk}/users`)}>Show all users</Button>
+              <Button href={pageHref(`/keys/${sk}/users`)}>Show all users</Button>
             </div>
           {/snippet}
         </Empty>
@@ -926,7 +925,7 @@ const railRow = (on) =>
     {:else}
       <div bind:this={scroller} role="presentation" onclick={follow} class="min-h-0 flex-1 scroll-pt-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden {listing ? 'max-[56rem]:hidden' : ''}">
         {#key `${targetKey}/${undone}`}
-          <ProfileBody kind={target.kind} id={target.id} {range} seed={target.seed} {reasons} decide={trail.length ? null : { press, busy, count: headed?.rows.length ?? 0, note, startNote, agent: headed ? null : current?.agent }} keys bar={!chosen.length} settle={hurried && !trail.length ? 120 : 0} onerased={trail.length ? goBack : () => drop([current])} back={trail.length ? backButton : undefined} lead={trail.length ? undefined : extras} />
+          <ProfileBody kind={target.kind} id={target.id} {range} seed={target.seed} {reasons} decide={trail.length ? null : { press, busy, count: headed?.rows.length ?? 0, users: headed?.rows.map((r) => r.account) ?? [], note, startNote, agent: headed ? null : current?.agent }} keys bar={!chosen.length} settle={hurried && !trail.length ? 120 : 0} onerased={trail.length ? goBack : () => drop([current])} back={trail.length ? backButton : undefined} lead={trail.length ? undefined : extras} />
         {/key}
       </div>
       <ScrollThumb of={scroller} />

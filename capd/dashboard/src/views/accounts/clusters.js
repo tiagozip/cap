@@ -1,7 +1,5 @@
 import { nf } from "../../lib/locale.js";
-import { joinWords, userName } from "./profile.js";
-
-const count = (n, one, many) => (n === 1 ? one : `${nf.format(n)} ${many}`);
+import { userName } from "./profile.js";
 
 export const clusterName = (c) => {
   const first = c.sample?.find((s) => s.label) ?? c.sample?.[0];
@@ -14,13 +12,3 @@ export const clusterTargets = (c) => [
   ...c.nodes.devices.map((d) => ({ kind: "device", value: d.fp })),
   ...c.nodes.ips.map((i) => ({ kind: "ip", value: i.ip })),
 ];
-
-export const targetSummary = (c) => {
-  const parts = [
-    count(c.nodes.users.length, "1 user", "users"),
-    c.nodes.devices.length &&
-      count(c.nodes.devices.length, "1 device", "devices"),
-    c.nodes.ips.length && count(c.nodes.ips.length, "1 IP", "IPs"),
-  ].filter(Boolean);
-  return `This covers ${joinWords(parts)}.`;
-};

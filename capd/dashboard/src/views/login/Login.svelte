@@ -8,7 +8,7 @@ import LoginAbout from "./LoginAbout.svelte";
 import LoginBackdrop from "./LoginBackdrop.svelte";
 import Outline from "./Outline.svelte";
 
-let { Methods } = $props();
+let { Methods, Blocked } = $props();
 
 let admin = $state(
   location.search === "?admin-key" &&
@@ -23,7 +23,8 @@ let field = $state(null);
 const page = window.CAP_PAGE?.loginBackground;
 const ink = page?.mode === "color" ? inkForColor(page.color) : null;
 
-let proxyOnly = $state(false);
+let View = $state.raw(Blocked);
+let given = $state.raw({});
 let custom = $state(["color", "image", "flag"].includes(page?.mode));
 let photo = $state(false);
 let leaving = $state(false);
@@ -39,7 +40,7 @@ const switchMethod = () => {
 };
 
 const storageBlocked =
-  "Your browser blocked storage for this site, so you can't stay signed in. Allow site data, then try again.";
+  "Your browser blocked storage for this site. Allow site data, then try again.";
 
 const mood = $derived(busy || leaving ? "busy" : error ? "wrong" : null);
 const sewn = $derived(mood ? 1 : Math.min(1, key.length / 24));
@@ -48,7 +49,17 @@ const capsCheck = (e) => {
   caps = e.getModifierState?.("CapsLock") ?? false;
 };
 
+const show = async (props) => {
+  given = props;
+  View = (await import("./Step.svelte")).default;
+  busy = false;
+};
+
 const keep = (data) => {
+  if (data.step) {
+    show(data);
+    return true;
+  }
   try {
     localStorage.setItem(
       "cap_auth",
@@ -80,8 +91,8 @@ onMount(async () => {
   try {
     const res = await fetch(url("auth/proxy"), { method: "POST" });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && data.session_token && (leaving || keep(data))) return;
-    proxyOnly = data?.mode === "require";
+    if (res.ok && data.success && (leaving || keep(data))) return;
+    if (data.mode === "require") show(data);
   } catch {}
 });
 
@@ -153,8 +164,7 @@ const submit = async (e) => {
       "You've tried too many times. Wait a few seconds, then try again.",
     );
 
-  if (!data?.success || !data.session_token)
-    return fail("Wrong key. Use your server's ADMIN_KEY.");
+  if (!data?.success) return fail("Wrong key. Use your server's ADMIN_KEY.");
 
   if (!keep(data)) fail(storageBlocked);
 };
@@ -170,11 +180,8 @@ const submit = async (e) => {
       <Outline {sewn} {mood} parade />
     {/if}
 
-    {#if proxyOnly}
-      <div class="flex flex-col gap-2 text-center">
-        <h1 class="text-xl font-semibold text-balance">Sign in through your proxy</h1>
-        <p class="text-sm leading-relaxed text-pretty text-muted-foreground">This server only lets people in through its sign-in proxy. Open the dashboard from your proxy's address.</p>
-      </div>
+    {#if View}
+      <View {...given} {keep} back={() => (View = null)} {leaving} {storageBlocked} />
     {:else if Methods}
       <Methods {admin} {switchMethod} {keep} {storageBlocked} fail={peopleFail} bind:error bind:busy bind:typed={key} {leaving} {adminForm} />
     {:else}

@@ -1,7 +1,9 @@
 <script>
-import { app, projectOf } from "../../lib/state.svelte.js";
+import { PageHeader } from "../../components/cap/index.js";
+import { app, pageHref, projectOf } from "../../lib/state.svelte.js";
+import OnePage from "../../polish/settings-c/OnePage.svelte";
 import AuditLog from "../history/AuditLog.svelte";
-import ProjectTabs from "../ProjectTabs.svelte";
+import { canOpen } from "../keyTabs.js";
 
 const KINDS = [
   ["", "All changes"],
@@ -26,19 +28,22 @@ const project = $derived(
 const keys = $derived(
   project.keys ?? [{ siteKey: app.key.siteKey, name: app.key.name }],
 );
+const siteKey = $derived(app.key.siteKey);
 </script>
 
-<AuditLog
-  title="Project settings"
-  path="/projects/{encodeURIComponent(project.id)}/audit"
-  kinds={KINDS}
-  {keys}
-  everywhere={[
-    ["", "All keys and project"],
-    ["project", "Project only"],
-  ]}
-  elsewhere="Project"
-  blank="Changes to this project's keys, rules, lists and blocks show up here."
->
-  {#snippet tabs()}<ProjectTabs />{/snippet}
-</AuditLog>
+<PageHeader title="Audit log" back={canOpen("project", siteKey) ? { href: pageHref(`/keys/${siteKey}/project`), label: "Project settings" } : null} />
+
+<OnePage>
+  <div>
+    <AuditLog
+      path="/projects/{encodeURIComponent(project.id)}/audit"
+      kinds={KINDS}
+      {keys}
+      everywhere={[
+        ["", "All keys and project"],
+        ["project", "Project only"],
+      ]}
+      elsewhere="Project"
+    />
+  </div>
+</OnePage>

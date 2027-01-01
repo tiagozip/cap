@@ -1,5 +1,11 @@
 <script>
-import { Button, Empty, Icon, PageHeader } from "../../components/cap/index.js";
+import {
+  Button,
+  Empty,
+  Failed,
+  Icon,
+  PageHeader,
+} from "../../components/cap/index.js";
 import {
   InputGroup,
   InputGroupAddon,
@@ -124,16 +130,12 @@ const created = (id) => {
 
 {#if error && !data}
   <div class="flex flex-1 items-center justify-center p-6">
-    <Empty art="offline" title="Couldn't load lists">
-      {error}
-      {#snippet action()}<Button view size="sm" onclick={load}>Try again</Button>{/snippet}
-    </Empty>
+    <Failed what="lists" error={error} onretry={load} />
   </div>
 {:else if data && !data.lists.length}
   <div class="flex flex-1 items-center justify-center p-6">
     <Empty art="lists" title="No lists yet">
-      Put people, IPs, countries or websites on a list, then match them in a rule.
-      {#snippet action()}<Button size="sm" onclick={() => (creating = kinds[0][0])}>Create a list</Button>{/snippet}
+      {#snippet action()}<Button onclick={() => (creating = kinds[0][0])}>Create a list</Button>{/snippet}
     </Empty>
   </div>
 {:else}

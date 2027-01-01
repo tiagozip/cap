@@ -137,6 +137,37 @@ function normalizeEntry(kind, raw) {
   return null;
 }
 
+export const sourceOf = (l) => ({
+  ...(l.source && { source: l.source, refreshed: l.refreshed }),
+  ...(l.url && { url: l.url, hours: l.hours ?? 24, refreshed: l.refreshed }),
+});
+
+const DEMO_RANGES = ["192.0.2.0/25", "198.51.100.128/25", "2001:db8:40::/44"];
+
+const fill = (list) => {
+  const now = Date.now();
+  const held = new Map(list.items.map((i) => [`${i.kind}:${i.value}`, i]));
+  const wanted = new Set(DEMO_RANGES.map((value) => `cidr:${value}`));
+  const kept = list.items.filter(
+    (i) => !i.downloaded || wanted.has(`${i.kind}:${i.value}`),
+  );
+  const fresh = DEMO_RANGES.filter((value) => !held.has(`cidr:${value}`));
+  const removed = list.items.length - kept.length;
+  list.items = [
+    ...kept,
+    ...fresh.map((value) => ({
+      kind: "cidr",
+      value,
+      note: "",
+      added: now,
+      expires: null,
+      downloaded: true,
+    })),
+  ];
+  list.refreshed = now;
+  return { added: fresh.length, removed, count: DEMO_RANGES.length };
+};
+
 const listSummary = (l) => ({
   id: l.id,
   project: l.source ? null : l.project,
@@ -144,7 +175,7 @@ const listSummary = (l) => ({
   description: l.description,
   created: l.created,
   ...(l.kind && { kind: l.kind }),
-  ...(l.source && { source: l.source, refreshed: l.refreshed }),
+  ...sourceOf(l),
   count: l.items.filter((i) => !i.expires || i.expires > Date.now()).length,
 });
 
@@ -155,6 +186,7 @@ const listDetail = (l) => ({
   description: l.description,
   created: l.created,
   ...(l.kind && { kind: l.kind }),
+  ...sourceOf(l),
   items: l.items
     .filter((i) => !i.expires || i.expires > Date.now())
     .toSorted((a, b) => (b.added ?? 0) - (a.added ?? 0))
@@ -164,6 +196,7 @@ const listDetail = (l) => ({
       expires: i.expires || null,
       note: i.note || "",
       added: i.added || null,
+      ...(i.downloaded && { downloaded: true }),
     })),
 });
 
@@ -847,15 +880,109 @@ const seedAudit = (key) => {
     );
 };
 
+const SOURCES = {
+  desk: {
+    ip: "203.0.113.24",
+    country: "PT",
+    city: "Lisbon",
+    asn: 3243,
+    org: "MEO",
+    browser: "Firefox",
+    os: "macOS",
+    ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:145.0) Gecko/20100101 Firefox/145.0",
+  },
+  mac: {
+    ip: "203.0.113.24",
+    country: "PT",
+    city: "Lisbon",
+    asn: 3243,
+    org: "MEO",
+    browser: "Chrome",
+    os: "macOS",
+    ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+  },
+  phone: {
+    ip: "198.51.100.77",
+    country: "GB",
+    city: "London",
+    asn: 2856,
+    org: "BT",
+    browser: "Safari",
+    os: "iOS",
+    ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+  },
+  linux: {
+    ip: "203.0.113.190",
+    country: "DE",
+    city: "Berlin",
+    asn: 3320,
+    org: "Deutsche Telekom",
+    browser: "Firefox",
+    os: "Linux",
+    ua: "Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0",
+  },
+  script: {
+    ip: "192.0.2.61",
+    country: "NL",
+    city: "Amsterdam",
+    asn: 60781,
+    org: "LeaseWeb",
+    browser: "Non-browser",
+    ua: "python-requests/2.32.3",
+  },
+};
+
 const auditEntry = (at, entry) => ({
   id: `${String(Math.round(at)).padStart(15, "0")}${newHex(4)}`,
   at: Math.round(at),
   actor: REV_ACTOR,
+  ...((entry.actor ?? REV_ACTOR).type === "dashboard" && {
+    from: SOURCES.desk,
+  }),
   ...entry,
 });
 
+const seedSignIns = () => {
+  const now = Date.now();
+  const robin = REV_ACTOR;
+  const mika = { type: "dashboard", id: "mika", name: "Mika Laine" };
+  const entry = (hours, actor, from, summary, reason, tries) =>
+    auditEntry(now - hours * 3_600_000, {
+      kind: reason ? "failed_signins" : "signins",
+      summary,
+      actor,
+      from: SOURCES[from],
+      ...(reason && { detail: { reason, ...(tries && { tries }) } }),
+    });
+  return [
+    entry(2, robin, "mac", "signed in with a password"),
+    entry(
+      2.02,
+      robin,
+      "mac",
+      "failed to sign in with a password",
+      "Wrong password",
+      1,
+    ),
+    ...[3, 2, 1].map((n) =>
+      entry(
+        9 - n / 100,
+        { type: "unknown", name: "admin@example.com" },
+        "script",
+        "failed to sign in with a password",
+        "No user has this email",
+        n,
+      ),
+    ),
+    entry(72, robin, "phone", "signed in with a passkey"),
+    entry(100, mika, "linux", "signed out"),
+    entry(144, mika, "linux", "signed in with a password"),
+  ];
+};
+
 const auditLog = () => {
   state.audit ??= [
+    ...seedSignIns(),
     ...state.keys.flatMap(seedAudit),
     ...state.apikeys.map((k) =>
       auditEntry(k.created, {
@@ -870,6 +997,8 @@ const auditLog = () => {
   return state.audit;
 };
 
+const auditDays = () => state.settings.server.auditDays ?? 90;
+
 const inKeyLog = (e, sk) =>
   e.siteKey
     ? e.siteKey === sk
@@ -878,9 +1007,10 @@ const inKeyLog = (e, sk) =>
 const readAudit = (entries, query) => {
   const kinds = query.get("kind")?.split(",");
   const actor = query.get("actor");
+  const [type, who] = (actor ?? "").split(":");
   const from = Math.max(
     Number(query.get("from")) || 0,
-    Date.now() - 90 * 86_400_000,
+    auditDays() ? Date.now() - auditDays() * 86_400_000 : 0,
   );
   const to = Number(query.get("to")) || Infinity;
   const cursor = query.get("cursor");
@@ -893,12 +1023,13 @@ const readAudit = (entries, query) => {
         e.at >= from &&
         e.at <= to &&
         (!kinds || kinds.includes(e.kind)) &&
-        (!actor || e.actor.type === actor.split(":")[0]) &&
+        (!actor || e.actor.type === type) &&
+        (!who || e.actor.id === who || e.actor.name === who) &&
         (!siteKey ||
           (e.siteKey ?? "project") === siteKey ||
           (siteKey !== "project" && inKeyLog(e, siteKey))) &&
         (!needle ||
-          `${e.summary} ${e.keyName ?? ""} ${e.actor.name} ${JSON.stringify(e.detail ?? {})}`
+          `${e.summary} ${e.keyName ?? ""} ${e.actor.name} ${JSON.stringify(e.detail ?? {})} ${JSON.stringify(e.from ?? {})}`
             .toLowerCase()
             .includes(needle)) &&
         (!cursor || e.id < cursor),
@@ -908,6 +1039,7 @@ const readAudit = (entries, query) => {
   return {
     entries: page,
     next: list.length > limit ? page.at(-1).id : null,
+    days: auditDays(),
   };
 };
 
@@ -2812,6 +2944,10 @@ route("POST", "/lists", ({ body }) => {
   };
   state.lists.push(list);
   if (body?.items?.length) addItems(list, body.items);
+  if (body?.url) {
+    Object.assign(list, { url: body.url, hours: body.hours ?? 24 });
+    fill(list);
+  }
   save();
   return { success: true, id: list.id };
 });
@@ -2836,8 +2972,26 @@ route(
       list.name = String(body.name).trim().slice(0, 80) || list.name;
     if (body?.description != null)
       list.description = String(body.description).slice(0, 300);
+    if (body?.hours) list.hours = body.hours;
+    if (body?.url === "") {
+      delete list.url;
+      for (const i of list.items) delete i.downloaded;
+    } else if (body?.url && body.url !== list.url) {
+      list.url = body.url;
+      fill(list);
+    }
     save();
     return { success: true };
+  }),
+);
+
+route(
+  "POST",
+  "/lists/:id/refresh",
+  withList(({ list }) => {
+    const done = fill(list);
+    save();
+    return { success: true, ...done };
   }),
 );
 
@@ -3158,6 +3312,7 @@ route("GET", "/settings/sessions", () =>
       browser: s.browser ?? null,
       os: s.os ?? null,
       country: s.country ?? null,
+      ip: s.ip ?? null,
     })),
 );
 
@@ -3248,14 +3403,56 @@ const signIn = () => {
     password: true,
     passkeys: true,
     magicLinks: false,
-    providers: [],
-    mail: null,
+    providers: [
+      {
+        id: "google",
+        type: "google",
+        name: "Google",
+        clientId: "cap-dashboard",
+        hasSecret: true,
+        domains: [],
+      },
+      {
+        id: "github",
+        type: "github",
+        name: "GitHub",
+        clientId: "cap-dashboard",
+        hasSecret: true,
+        domains: [],
+      },
+    ],
+    mail: {
+      service: "smtp",
+      from: "Cap <cap@example.com>",
+      config: { host: "smtp.example.com", port: "587", username: "cap" },
+      held: ["password"],
+    },
+    appCodes: true,
+    emailCodes: false,
+    recoveryCodes: 8,
     me: {
+      linked: ["google"],
+      alerts: true,
       id: "robin",
       name: "Robin Vale",
       email: "robin@example.com",
       hasPassword: true,
-      passkeys: [{ id: "pk1", name: "MacBook", created: Date.now() }],
+      passwordEnabled: true,
+      passkeysEnabled: true,
+      passkeys: [
+        {
+          id: "pk1",
+          name: "MacBook",
+          created: Date.now() - 41 * 86_400_000,
+          used: Date.now() - 2 * 86_400_000,
+        },
+        {
+          id: "pk2",
+          name: "iPhone",
+          created: Date.now() - 41 * 86_400_000,
+          used: Date.now() - 5 * 3_600_000,
+        },
+      ],
       passwordMin: 10,
     },
     people: [
@@ -3264,6 +3461,7 @@ const signIn = () => {
         invitedBy: null,
       }),
       person("mika", "Mika Laine", "mika@example.com", 60, {
+        twoFactor: true,
         access: { all: { role: "editor" }, projects: {} },
       }),
       person("ode", "Ode Marsh", "ode@example.com", 21, {
@@ -3294,15 +3492,118 @@ const joinLink = (id) => ({
   link: `${signIn().url}/join#${newToken(43)}`,
 });
 const publicSignIn = () => {
-  const { mail, me, people, ...rest } = signIn();
-  return { ...rest, emailReady: !!mail, admins: 1 };
+  const { mail, me, people, appCodes, emailCodes, recoveryCodes, ...rest } =
+    signIn();
+  return {
+    requireTwoFactor: false,
+    sessionDays: 30,
+    ...rest,
+    emailReady: !!mail,
+    admins: 1,
+  };
 };
 const demoOnly = () =>
   fail("The demo has no sign-in, so this can't be changed here.");
 
 route("GET", "/me", () => {
-  const { mode, me } = signIn();
-  return { mode, admin: true, manages: true, projectNames: {}, person: me };
+  const { mode, me, recoveryCodes, appCodes, emailCodes, mail, providers } =
+    signIn();
+  const linked = (me.linked ?? []).flatMap((id) =>
+    providers.filter((p) => p.id === id),
+  );
+  return {
+    mode,
+    admin: true,
+    manages: true,
+    projectNames: {},
+    person: {
+      ...me,
+      canChangeEmail: !!mail,
+      providers: linked,
+      otherProviders: providers.filter((p) => !p.off && !linked.includes(p)),
+    },
+    twoFactor: recoveryCodes
+      ? {
+          on: true,
+          app: !!appCodes,
+          email: !!emailCodes,
+          codesLeft: recoveryCodes,
+        }
+      : { on: false },
+  };
+});
+const isCode = (code) => /^\d{6}$/.test(String(code ?? "").replace(/\s/g, ""));
+const wrongCode = () => fail("That code didn't work. Enter the newest one.");
+const makeCodes = () => {
+  signIn().recoveryCodes = 10;
+  save();
+  return {
+    success: true,
+    codes: Array.from({ length: 10 }, () =>
+      newHex(12).slice(0, 12).match(/.{4}/g).join("-"),
+    ),
+  };
+};
+route("POST", "/me/two-factor/setup", () => {
+  const secret = Array.from(
+    { length: 32 },
+    () => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[Math.floor(Math.random() * 32)],
+  ).join("");
+  return {
+    success: true,
+    secret,
+    uri: `otpauth://totp/Cap:${encodeURIComponent(signIn().me.email)}?secret=${secret}&issuer=Cap`,
+  };
+});
+route("POST", "/me/two-factor", ({ body }) => {
+  if (!isCode(body.code)) return wrongCode();
+  signIn().appCodes = true;
+  return makeCodes();
+});
+route("POST", "/me/two-factor/code", () => ({
+  success: true,
+  email: signIn().me.email,
+}));
+route("POST", "/me/two-factor/email", ({ body }) => {
+  if (body?.code === undefined)
+    return { success: true, email: signIn().me.email };
+  if (!isCode(body.code)) return wrongCode();
+  const had = signIn().recoveryCodes;
+  signIn().emailCodes = true;
+  save();
+  return had ? { success: true } : makeCodes();
+});
+route("PUT", "/me/security", ({ body }) => {
+  const { alerts, codeAlways } = body;
+  Object.assign(signIn().me, {
+    ...(alerts !== undefined && { alerts }),
+    ...(codeAlways !== undefined && { codeAlways }),
+  });
+  save();
+  return { success: true };
+});
+route("POST", "/me/providers/:id/connect", demoOnly);
+route("DELETE", "/me/providers/:id", ({ params }) => {
+  const { me } = signIn();
+  me.linked = me.linked.filter((id) => id !== params.id);
+  save();
+  return { success: true };
+});
+route("POST", "/me/two-factor/codes", ({ body }) =>
+  isCode(body.code) ? makeCodes() : wrongCode(),
+);
+route("POST", "/me/two-factor/off", ({ body }) => {
+  if (!isCode(body.code)) return wrongCode();
+  const held = signIn();
+  held[body.email ? "emailCodes" : "appCodes"] = false;
+  if (!held.appCodes && !held.emailCodes) held.recoveryCodes = 0;
+  save();
+  return { success: true };
+});
+route("PATCH", "/me/passkeys/:id", ({ params, body }) => {
+  signIn().me.passkeys.find((p) => p.id === params.id).name = body.name;
+  save();
+  return { success: true };
 });
 route("PUT", "/me", ({ body }) => {
   const { me, people } = signIn();
@@ -3319,7 +3620,54 @@ route("DELETE", "/me/passkeys/:id", ({ params }) => {
   save();
   return { success: true };
 });
-route("GET", "/people", () => ({ people: signIn().people, emailReady: false }));
+const lastSeen = (person) =>
+  Math.max(
+    0,
+    ...state.sessions
+      .filter((s) => (s.personId ?? "robin") === person.id)
+      .map((s) => s.seen),
+  ) || (person.joined ? Date.now() - 12 * DAY_MS : null);
+const listedPerson = (person) => ({
+  ...person,
+  joined: person.joined ? person.created + 3_600_000 : null,
+  seen: lastSeen(person),
+  twoFactor:
+    person.id === signIn().me.id
+      ? !!signIn().recoveryCodes
+      : !!person.twoFactor,
+});
+route("GET", "/people", () => ({
+  people: signIn().people.map(listedPerson),
+  emailReady: !!signIn().mail,
+  signInOff: false,
+}));
+route("GET", "/people/:id", ({ params }) => {
+  const person = signIn().people.find((p) => p.id === params.id);
+  if (!person) return fail("Person not found");
+  const self = person.id === signIn().me.id;
+  const { twoFactor, ...listed } = listedPerson(person);
+  return {
+    ...listed,
+    twoFactor: twoFactor
+      ? { on: true, app: true, codesLeft: self ? signIn().recoveryCodes : 8 }
+      : { on: false },
+    hasPassword: person.joined,
+    passkeys: self ? signIn().me.passkeys : [],
+    providers: [],
+    apiKeys: self
+      ? state.apikeys
+          .filter((k) => !k.app)
+          .map((k) => ({
+            id: k.id,
+            name: k.name,
+            created: k.created,
+            used: k.lastUsed ?? null,
+            readonly: !!k.readonly,
+          }))
+      : [],
+    apps: [],
+  };
+});
 route("POST", "/people", ({ body }) => {
   const { people } = signIn();
   const email = body.email.trim().toLowerCase();
@@ -3377,6 +3725,13 @@ route(
   "POST",
   "/people/:id/sign-out",
   withPerson(() => null),
+);
+route(
+  "DELETE",
+  "/people/:id/two-factor",
+  withPerson((person) => {
+    person.twoFactor = false;
+  }),
 );
 route("DELETE", "/people/:id", withPerson(dropPerson));
 route("GET", "/settings/sign-in", publicSignIn);
@@ -3446,14 +3801,20 @@ route("PUT", "/settings/proxy-auth", ({ body }) => {
   const { proxyAuth } = state.settings;
   if (body?.mode !== "off" && !proxyAuth.hasSecret)
     return fail("Generate a proxy secret before turning proxy sign-in on.");
-  if (body?.mode !== "off" && signIn().mode === "people" && !body?.emailHeader)
+  const guards = body?.mode === "guard" || body?.mode === "require";
+  if (
+    body?.mode !== "off" &&
+    body?.mode !== "guard" &&
+    signIn().mode === "people" &&
+    !body?.emailHeader
+  )
     return fail(
       "Enter the header your proxy sends the person's email in, such as Remote-Email.",
     );
   const header = body?.header?.trim() || "X-Cap-Proxy-Secret";
-  if (body?.mode === "require")
+  if (guards)
     return fail(
-      `This request didn't carry a valid ${header} header, so proxy-only sign-in would lock you out. Open the dashboard through your proxy, then try again.`,
+      `This request didn't carry a valid ${header} header, so this would lock you out. Open the dashboard through your proxy, then try again.`,
     );
   proxyAuth.mode = body?.mode ?? "off";
   proxyAuth.header = header;
@@ -3476,6 +3837,7 @@ route("GET", "/settings/apikeys", () =>
       id: k.id,
       created: new Date(k.created).toISOString(),
       siteKeys: k.siteKeys,
+      projects: k.projects ?? null,
       readonly: k.readonly,
       lastUsed: k.lastUsed ? new Date(k.lastUsed).toISOString() : null,
       ...(k.app && {
@@ -3499,6 +3861,7 @@ route("POST", "/settings/apikeys", ({ body }) => {
     name,
     created: Date.now(),
     siteKeys: siteKeys.length ? siteKeys : null,
+    projects: body?.projects?.length ? [...new Set(body.projects)] : null,
     readonly: !!body?.readonly,
   });
   save();
@@ -3968,8 +4331,9 @@ route("PATCH", "/projects/:pid", ({ params, body }) => {
 
 const REV_ACTOR = {
   type: "dashboard",
-  name: "Dashboard",
-  via: "Admin key",
+  id: "robin",
+  name: "Robin Vale",
+  via: "Password",
   device: "Firefox on macOS",
 };
 

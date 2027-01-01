@@ -26,7 +26,7 @@ capd never sees passwords. It counts accounts by a keyed hash of the email or us
 
 You need a [running capd](../index.md) with Valkey or Redis, since the Workers build doesn't support account checks yet, and a form that already has the widget and checks its token.
 
-1. In **Project settings**, turn on **Account protection** under **Project**. The project starts in observe mode, where capd records what the built-in checks would have done and answers `allow`, so you can build without affecting anyone.
+1. Turn on **Account protection** under **Project settings**. The project starts in observe mode, where capd records what the built-in checks would have done and answers `allow`, so you can build without affecting anyone.
 2. If capd is behind a proxy, set the [client IP header](./options.md#client-ips-behind-a-proxy). Otherwise every visitor seems to come from the proxy's address.
 
 ### Coding agent setup {#let-a-coding-agent-do-it}

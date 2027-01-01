@@ -19,6 +19,8 @@ let {
   onallow,
   onunblock,
   unblockText = "Unblock",
+  onflag,
+  flagged = false,
   onadd,
   onexport,
   onclear,
@@ -28,6 +30,7 @@ let {
   region = "Selected rows",
 } = $props();
 
+const flagText = $derived(flagged ? "Remove flag" : "Flag");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const sm = new MediaQuery("min-width: 640px");
 const md = new MediaQuery("min-width: 768px");
@@ -90,10 +93,11 @@ $effect(() => {
   <Button needs="accounts" size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onblock} title="Block (B)" aria-keyshortcuts="b"><Icon name="ban" size={14} />Block</Button>
   {#if sm.current}
     <Button needs="accounts" size="sm" variant="ghost" disabled={busy} onclick={onchallenge}>Ask for a code</Button>
-    {#if onallow}<Button needs="accounts" size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onallow} title="Mark safe (S)" aria-keyshortcuts="s"><Icon name="check" size={14} />Mark safe</Button>{/if}
+    {#if onallow}<Button needs="accounts" size="sm" variant="ghost" class="ps-2" disabled={busy} onclick={onallow} title="Mark safe (S)" aria-keyshortcuts="s"><Icon name="shieldCheck" size={14} />Mark safe</Button>{/if}
   {/if}
   {#if md.current}
     {#if onunblock}<Button needs="accounts" size="sm" variant="ghost" disabled={busy} onclick={onunblock}>{unblockText}</Button>{/if}
+    {#if onflag}<Button needs="accounts" size="sm" variant="ghost" disabled={busy} onclick={onflag} title="{flagText} (F)" aria-keyshortcuts="f">{flagText}</Button>{/if}
     <Button needs="rules" size="sm" variant="ghost" disabled={busy} onclick={onadd}>Add to list</Button>
     <Button size="sm" variant="ghost" disabled={busy} onclick={onexport}>Export</Button>
   {/if}
@@ -108,6 +112,7 @@ $effect(() => {
       {/if}
       {#if !md.current}
         {#if onunblock}<MenuItem needs="accounts" icon="unlock" onselect={onunblock}>{unblockText}</MenuItem>{/if}
+        {#if onflag}<MenuItem needs="accounts" icon="flag" onselect={onflag}>{flagText}</MenuItem>{/if}
         <MenuItem needs="rules" icon="list" onselect={onadd}>Add to list</MenuItem>
         <MenuItem icon="download" onselect={onexport}>Export</MenuItem>
         {#if more}<MenuSeparator />{/if}

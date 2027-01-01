@@ -115,6 +115,7 @@
     "tailwindcss": "4.3.5",
     "topojson-client": "3.1.0",
     "tw-animate-css": "1.5.0",
+    "uqr": "0.1.3",
     "vite": "8.4.6"
   },
   "overrides": {

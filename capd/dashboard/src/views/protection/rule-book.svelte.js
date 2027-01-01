@@ -76,7 +76,9 @@ export function createRuleBook(sk, { kept, account = false }) {
       return {
         ...r,
         ...move,
-        ...(move.action === "harder" && { factor: r.factor ?? 2 }),
+        ...(move.action === "harder" && {
+          factor: move.factor ?? r.factor ?? 2,
+        }),
       };
     }),
   );
@@ -84,6 +86,25 @@ export function createRuleBook(sk, { kept, account = false }) {
     new Map(store.rules.map((r) => [r.id, r.action])),
   );
   const own = $derived(rules.filter((r) => isAccountRule(r) === account));
+  const beforeMoves = () =>
+    Object.fromEntries(
+      Object.keys(book.moves).flatMap((id) => {
+        const was = store.rules.find((r) => r.id === id);
+        if (!was) return [];
+        const { action, enabled, factor } = $state.snapshot(was);
+        return [
+          [
+            id,
+            {
+              action,
+              enabled,
+              name: subjectOf(was.name),
+              ...(factor && { factor }),
+            },
+          ],
+        ];
+      }),
+    );
   const moved = $derived(own.filter((r) => book.moves[r.id]));
   const shapes = $derived(grouped(own, shapeOf));
 
@@ -127,6 +148,8 @@ export function createRuleBook(sk, { kept, account = false }) {
     return { pieces, note: pieces.map((p) => p.text ?? p).join(" ") };
   };
 
+  const savedValue = (r) => (r?.enabled ? r.action : "none");
+
   const buildRow = (r) => {
     const edit = () => {
       book.editor = { rule: r };
@@ -149,6 +172,7 @@ export function createRuleBook(sk, { kept, account = false }) {
         savedAction.get(r.id) === "flag" ? `flag:rule:${r.id}` : `rule:${r.id}`,
       misfire: misfireOf(r),
       changed: !!book.moves[r.id],
+      was: savedValue(store.rules.find((x) => x.id === r.id)),
       open: edit,
       warm: () => warmImpact(sk, r),
       menu: [
@@ -216,6 +240,9 @@ export function createRuleBook(sk, { kept, account = false }) {
       filter: busy.length === 1 ? `rule:${busy[0].id}` : null,
       week: ruleWeek(list),
       changed: list.some((r) => book.moves[r.id]),
+      was: sharedAction(
+        list.map((r) => store.rules.find((x) => x.id === r.id) ?? r),
+      ),
       href: `/keys/${sk}/lists/${encodeURIComponent(id)}`,
       ...(list.length > 1 && { menu: null }),
     };
@@ -296,6 +323,7 @@ export function createRuleBook(sk, { kept, account = false }) {
     get own() {
       return own;
     },
+    beforeMoves,
     get moved() {
       return moved;
     },

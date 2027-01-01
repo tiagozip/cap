@@ -1,7 +1,6 @@
 <script>
 import { onMount, tick, untrack } from "svelte";
-import { Button, Empty } from "./components/cap/index.js";
-import LoadFailed from "./components/cap/LoadFailed.svelte";
+import { Failed } from "./components/cap/index.js";
 import NotchFilter from "./components/cap/NotchFilter.svelte";
 import ScrollThumb from "./components/cap/ScrollThumb.svelte";
 import Toasts from "./components/Toasts.svelte";
@@ -54,6 +53,7 @@ const orTell = (load, what, reset) =>
       });
     throw error;
   });
+const NeedsTwoFactor = () => import("./views/settings/NeedsTwoFactor.svelte");
 const Consent = () => import("./views/api/Consent.svelte");
 const Palette = () => import("./polish/global/Palette.svelte");
 const Shortcuts = () => import("./polish/global/Shortcuts.svelte");
@@ -64,6 +64,10 @@ watchReads((path, text) => {
   const siteKey = /^\/keys\/([^/]+)\//.exec(path)?.[1];
   const accounts = text.matchAll(/"account":"([0-9a-f]{16})"/g);
   if (siteKey) wantLabels(siteKey, new Set(Array.from(accounts, (m) => m[1])));
+});
+let locked = $state(false);
+addEventListener("cap:two-factor", () => {
+  locked = true;
 });
 warm(currentRoute());
 init();
@@ -231,7 +235,7 @@ const typeAhead = (e) => {
 };
 
 const onKeydown = (e) => {
-  if (!app.ready || app.route.view === "oauth") return;
+  if (!app.ready || locked || app.route.view === "oauth") return;
   if (e.key === "Meta" || e.key === "Control") paletteMounted = true;
   const key = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key === "k") {
@@ -320,9 +324,11 @@ const onFold = (open) => {
 
 <NotchFilter />
 
-{#if app.route.view === "oauth"}
+{#if locked}
+  {#await NeedsTwoFactor() then { default: View }}<View />{:catch}<Failed variant="panel" what="this page" class="min-h-dvh" />{/await}
+{:else if app.route.view === "oauth"}
   {#key app.route.id}
-    {#await Consent() then { default: View }}<View id={app.route.id} />{:catch}<LoadFailed what="this page" class="min-h-dvh" />{/await}
+    {#await Consent() then { default: View }}<View id={app.route.id} />{:catch}<Failed variant="panel" what="this page" class="min-h-dvh" />{/await}
   {/key}
 {:else}
 <SidebarProvider bind:open={sidebarOpen} onOpenChange={onFold} class="h-dvh min-h-0 text-foreground" style="--sidebar-width: {widthStyle()};">
@@ -345,12 +351,7 @@ const onFold = (open) => {
       </header>
       {#if failed[screen]}
         <div class="grid flex-1 place-items-center p-6">
-          <Empty art="offline" title="Couldn't load this page">
-            Check your connection, then reload.
-            {#snippet action()}
-              <Button onclick={() => location.reload()}>Reload page</Button>
-            {/snippet}
-          </Empty>
+          <Failed what="this page" error="Check your connection, then reload." />
         </div>
       {/if}
     {/if}

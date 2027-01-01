@@ -7,6 +7,7 @@ import {
   Button,
   Checkbox,
   Empty,
+  Failed,
   Icon,
   LoadError,
   Menu,
@@ -603,7 +604,7 @@ async function loadBoard(again = false) {
   const want = view;
   const entry = askBoard(want, again);
   const show = (res) => {
-    board = { view: want, outcome, rangeText, data: readBoard(want, res) };
+    board = { view: want, outcome, data: readBoard(want, res) };
   };
   if (entry.res) show(entry.res);
   const res = await entry.done;
@@ -750,13 +751,9 @@ const splitting = $derived(split !== "outcome" || style !== "bar");
 const narrowed = $derived(
   outcome !== "all" || filters.length > 0 || !!q || !!pruned,
 );
-const fresh = $derived.by(() => {
-  const s = setup[sk];
-  if (!s || s.hidden || s.startedDone || narrowed || custom || project)
-    return false;
-  const c = s.counts;
-  return !!c && c.challenges + c.solved + c.verified === 0;
-});
+const unfinished = $derived(
+  !project && setup[sk]?.startedDone === false && !setup[sk].hidden,
+);
 const summary = $derived(overview?.summary);
 const COUNTS = {
   all: (x) =>
@@ -2088,10 +2085,10 @@ const outcomeIntent = (id) => (node) => {
   {#if !d}
     <div class="h-38"></div>
   {:else if d.failed}
-    <LoadError class="py-0" message="Couldn't load the chart." onretry={() => loadBoard()} />
-  {:else if shownView === "top" && TOP_DIMS.some(([dim]) => d[dim]?.length)}
+    <LoadError class="py-0" what="the chart" onretry={() => loadBoard()} />
+  {:else if shownView === "top"}
     <TopView data={d} limit={5} onpick={pickTop} />
-  {:else if shownView === "hours" && d.hours?.length}
+  {:else if shownView === "hours" && d.hours}
     <HourGrid
       hours={d.hours}
       color={TABS[board.outcome]?.[1]}
@@ -2100,7 +2097,7 @@ const outcomeIntent = (id) => (node) => {
         pickSlice(from, to);
       }}
     />
-  {:else if shownView === "map" && d.country?.length}
+  {:else if shownView === "map" && d.country && (d.country.length || !counts?.all)}
     <div class="grid items-center gap-x-8 gap-y-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <WorldMap
         values={Object.fromEntries(d.country.map((r) => [r.value, r.n]))}
@@ -2115,7 +2112,7 @@ const outcomeIntent = (id) => (node) => {
       <TopView data={d} dims={MAP_DIMS} limit={10} onpick={pickTop} />
     </div>
   {:else}
-    <p class="grid h-38 place-items-center px-4 text-center text-sm text-muted-foreground">{shownView === "map" ? "None of these events has a country." : `Nothing in ${board.rangeText} matches.`}</p>
+    <p class="grid h-38 place-items-center px-4 text-center text-sm text-muted-foreground">None of these events has a country.</p>
   {/if}
 {/snippet}
 
@@ -2229,7 +2226,6 @@ const outcomeIntent = (id) => (node) => {
 <PageHeader title="Events">
   {#snippet nav()}<span class="flex self-stretch max-md:hidden"><PageTabs items={EVENT_VIEWS} label="Events" /></span>{/snippet}
   {#snippet actions()}
-  {#if !fresh}
   <div class="flex items-center gap-1" role="group" aria-label="Live updates and time range">
       <Toggle size="lg" class="rounded-[calc(var(--radius)-4px)]" bind:pressed={() => live, setLive} title={live ? "Stop following new events" : "Show new events as they come in"}>
         <span class="size-2 shrink-0 rounded-full {live ? 'bg-success' : 'bg-faint-foreground'}"></span>
@@ -2250,7 +2246,6 @@ const outcomeIntent = (id) => (node) => {
         oncustom={(c) => pickSlice(c.from, c.to)}
       />
     </div>
-  {/if}
   {/snippet}
 </PageHeader>
 <div class="flex items-center border-b border-border px-2 md:hidden">
@@ -2258,14 +2253,6 @@ const outcomeIntent = (id) => (node) => {
   {#if siblings.length}<span class="shrink-0 px-2">{@render scopeSwitch()}</span>{/if}
 </div>
 
-{#if fresh}
-  <div class="grid min-h-[60vh] place-items-center px-4 md:px-5">
-    <Empty title="No events yet">
-      Events show up here as soon as the widget on your site asks for a challenge.
-      {#snippet action()}<Button size="sm" onclick={() => navigate({ view: "key", siteKey: sk, tab: "activity" })}>Finish setup</Button>{/snippet}
-    </Empty>
-  </div>
-{:else}
 <div id="evSticky" class="sticky top-12 z-10 bg-background md:top-0 md:-mt-11 md:pt-11">
 {#if pending.length && !by}
   <div class="pointer-events-none absolute inset-x-0 top-full flex justify-center pt-3">
@@ -2382,7 +2369,7 @@ const outcomeIntent = (id) => (node) => {
 
 <div class="px-4 pt-5 pb-4 md:px-5 {failed ? 'hidden' : ''}">
   {#if !overview && !loading && !failed}
-    <LoadError class="py-0" message="Couldn't load the chart." onretry={refresh} />
+    <LoadError class="py-0" what="the chart" onretry={refresh} />
   {:else}
   <div class="pb-4 lg:hidden"><span class="flex items-center justify-between gap-2">{@render chartControls()}</span></div>
   <div class="min-h-38">
@@ -2420,9 +2407,9 @@ const outcomeIntent = (id) => (node) => {
 {#if by}
   {#if parts.Grouped && !opening}
     {#snippet nothing()}
-      <Empty title="No events match">
+      <Empty art="search" title="No events match">
         Nothing in {rangeText} matches. Remove a filter or pick a longer range.
-        {#snippet action()}{#if narrowed}<Button size="sm" onclick={resetAll}>Clear search and filters</Button>{/if}{/snippet}
+        {#snippet action()}{#if narrowed}<Button onclick={resetAll}>Clear search and filters</Button>{/if}{/snippet}
       </Empty>
     {/snippet}
     <parts.Grouped
@@ -2438,33 +2425,24 @@ const outcomeIntent = (id) => (node) => {
   {:else}
     <div class="min-h-[60vh] border-t border-border"></div>
   {/if}
-{:else if booted && !rows.length}
-      <div class="border-t border-border px-4 md:px-5">
+{:else if booted && !rows.length && (failed || totalsOnly || custom || narrowed)}
+      <div class="flex flex-1 flex-col border-t border-border px-4 md:px-5">
         {#if failed}
-          <Empty art="offline" title="Couldn't load events">
-            {failed}
-            {#snippet action()}<Button onclick={refresh}>Try again</Button>{/snippet}
-          </Empty>
+          <Failed what="events" error={failed} onretry={refresh} />
         {:else}
-        <Empty title={totalsOnly ? "Cap isn't keeping single events" : custom ? "Nothing in this slice" : narrowed ? "No events match" : "No events yet"}>
+        <Empty art={totalsOnly ? "events" : "search"} title={totalsOnly ? "Cap isn't keeping single events" : custom ? "Nothing in this slice" : "No events match"}>
           {#if totalsOnly}
             {overview?.storage === "off" ? "Cap was started with ANALYTICS=off, so it doesn't store events." : "Cap was started with ANALYTICS=redis, so it only counts totals for the overview."} Start it with ANALYTICS=duckdb or CLICKHOUSE_URL to see each event here.
-          {:else if custom}
-            Go back to the full range to see the rest.
-          {:else if narrowed}
+          {:else if !custom}
             Nothing in {rangeText} matches this search. Remove a filter or pick a longer range.
-          {:else}
-            Events show up here as soon as the widget on your site asks for a challenge.
           {/if}
           {#snippet action()}
             {#if totalsOnly}
-              <Button size="sm" onclick={() => navigate({ view: "settings", section: "analytics" })}>Open storage settings</Button>
+              <Button onclick={() => navigate({ view: "settings", section: "analytics" })}>Open storage settings</Button>
             {:else if custom}
-              <Button size="sm" onclick={dropSlice}>Back to {rangeInfo.long}</Button>
-            {:else if narrowed}
-              <Button size="sm" onclick={resetAll}>Clear search and filters</Button>
+              <Button onclick={dropSlice}>Back to {rangeInfo.long}</Button>
             {:else}
-              <Button size="sm" onclick={() => navigate({ view: "key", siteKey: sk, tab: "configuration" })}>Set up the widget</Button>
+              <Button onclick={resetAll}>Clear search and filters</Button>
             {/if}
           {/snippet}
         </Empty>
@@ -2478,6 +2456,7 @@ const outcomeIntent = (id) => (node) => {
               <span class="ev-pick flex items-center">
                 <Checkbox
                   checked={pageAll}
+                  disabled={!solves.length}
                   label={pageAll ? "Clear the selection" : "Select every event on this page"}
                   onchange={pickPage}
                 />
@@ -2544,6 +2523,16 @@ const outcomeIntent = (id) => (node) => {
         </TableBody>
       </Table>
 
+      {#if booted && !rows.length}
+        <div class="flex flex-1 flex-col px-4 md:px-5">
+          <Empty art="events" title={unfinished || range === "all" ? "No events yet" : `No events in ${rangeInfo.long}`}>
+            {#snippet action()}
+              <Button onclick={() => navigate({ view: "key", siteKey: sk, tab: unfinished ? "activity" : "configuration" })}>{unfinished ? "Finish setup" : "Set up the widget"}</Button>
+            {/snippet}
+          </Empty>
+        </div>
+      {/if}
+
       {#if people && chosen.size && parts.Selection}
         <parts.Selection
           siteKey={sk}
@@ -2576,7 +2565,7 @@ const outcomeIntent = (id) => (node) => {
         </div>
       {/if}
 
-      {#if booted}
+      {#if booted && rows.length}
       <div class="flex items-center gap-3 border-t border-border px-4 py-3 text-sm md:px-5">
         <span role="status" class="me-auto text-muted-foreground tabular-nums">
           {n(start + 1)} to {n(start + rows.length)} of {n(Math.max(total, start + rows.length))}
@@ -2598,7 +2587,6 @@ const outcomeIntent = (id) => (node) => {
         {/if}
       </div>
       {/if}
-{/if}
 {/if}
 
 {#if listing}

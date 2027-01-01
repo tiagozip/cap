@@ -34,19 +34,22 @@ const pick = (field, r, hide) =>
         ],
   );
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
-const sections = $derived(
-  dims.map(([field, title]) => ({
-    field,
-    title,
-    list: (data?.[field] ?? [])
+const all = $derived(
+  dims.map(([field, title]) => {
+    const list = (data?.[field] ?? [])
       .filter((r) => r.value !== "" && r.value != null)
-      .slice(0, limit),
-  }))
-    .filter((s) => s.list.length)
-    .map((s) => ({ ...s, blocks:
-        s.list.some((r) => r.blocked) && s.list.some((r) => r.blocked < r.n),
-    })),
+      .slice(0, limit);
+    return {
+      field,
+      title,
+      list,
+      blocks:
+        list.some((r) => r.blocked) && list.some((r) => r.blocked < r.n),
+    };
+  }),
 );
+const filled = $derived(all.filter((s) => s.list.length));
+const sections = $derived(filled.length ? filled : all.slice(0, 3));
 </script>
 
 <div class="@container"><div class="grid gap-x-6 gap-y-7 @2xl:grid-cols-2 @4xl:grid-cols-3">
@@ -85,6 +88,8 @@ const sections = $derived(
               </span>
             </button>
           </li>
+        {:else}
+          <li class="flex h-8 items-center justify-between px-2 text-sm text-muted-foreground">None yet<span class="tabular-nums" aria-hidden="true">0</span></li>
         {/each}
       </ul>
     </section>

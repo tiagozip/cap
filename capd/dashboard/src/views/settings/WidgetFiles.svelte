@@ -1,5 +1,6 @@
 <script>
 import { untrack } from "svelte";
+import { MediaQuery } from "svelte/reactivity";
 import {
   Button,
   CodeBlock,
@@ -7,6 +8,9 @@ import {
   Icon,
   Input,
   LoadError,
+  Menu,
+  MenuItem,
+  MenuSeparator,
   Row,
   Switch,
 } from "../../components/cap/index.js";
@@ -32,6 +36,7 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,32})?$/;
 
 import Ready from "../../polish/settings-c/Ready.svelte";
 
+const roomy = new MediaQuery("min-width: 40rem");
 let status = $state(structuredClone(samples.widgetFiles));
 let loadError = $state("");
 let form = $state({
@@ -97,6 +102,21 @@ const newer = $derived(
     ? latest
     : null,
 );
+const live = $derived(form.enabled && status.enabled);
+const files = $derived.by(() => {
+  if (status.updating) return ["warn", "Downloading"];
+  if (status.error) return ["bad", "Download failed"];
+  if (!status.cached) return ["off", "Nothing downloaded yet"];
+  if (
+    status.cached.widget !== status.widget ||
+    status.cached.wasm !== status.wasm
+  )
+    return [
+      "warn",
+      `Still on ${status.cached.widget} and ${status.cached.wasm}`,
+    ];
+  return ["ok", `Updated ${ago(status.cached.at)}`];
+});
 const usage = $derived(
   status
     ? `${widgetScript({ selfHosted: true, widget: status.widget, wasm: status.wasm })}
@@ -248,9 +268,29 @@ const check = async () => {
 };
 </script>
 
+{#snippet version(key, label, id)}
+  <Row inline {label} for={pinned ? id : undefined}>
+    {#if pinned}
+      <div class="ms-3 w-48"><Input {id} mono bind:value={form[key]} invalid={!!error && !VERSION.test(form[key].trim())} /></div>
+    {:else}
+      <div class="flex flex-wrap items-center justify-end gap-x-3 text-sm tabular-nums">
+        {#if status.waiting && status.waiting[key] !== status[key]}
+          <span class="text-muted-foreground" title={fullFmt.format(status.waiting.due)}>{status.waiting[key]} installs in {until(status.waiting.due)}</span>
+        {/if}
+        <span>{status.cached?.[key] ?? status[key]}</span>
+      </div>
+    {/if}
+    {#snippet below()}
+      {#if key === "wasm" && live && status.cached && !status.cached.hashwx}
+        <p class="text-sm text-pretty text-muted-foreground @2xl/row:text-end">This version has no HashWX file, so HashWX keys load it from jsDelivr.</p>
+      {/if}
+    {/snippet}
+  </Row>
+{/snippet}
+
 <Ready form loading={!ready && !loadError} error={loadError}>
   {#snippet errorMessage()}
-    <LoadError message={loadError} onretry={load} />
+    <LoadError what="widget file settings" message={loadError} onretry={load} />
   {/snippet}
   <div class="flex flex-col divide-y divide-border">
     <Row
@@ -260,8 +300,8 @@ const check = async () => {
       <Switch id="assets-enabled" bind:checked={form.enabled} />
     </Row>
 
-    <Unfold nested open={pinned}>
-      <Row label="Automatic updates">
+    <Unfold open={pinned}>
+      <Row inline={roomy.current} label="Automatic updates">
         <div class="flex w-full items-center justify-between gap-4 @2xl/row:w-auto">
           <span class="flex items-center gap-2 text-sm font-medium whitespace-nowrap text-destructive tabular-nums"><Icon name="alert" size={16} />Off{offFor(status.manualSince)}</span>
           <Button variant="primary" class="px-6" disabled={switching} onclick={() => setAuto(true)}>Turn on</Button>
@@ -269,94 +309,79 @@ const check = async () => {
       </Row>
     </Unfold>
 
-    <Unfold nested open={pinned}>
-      <Row label="Versions">
-        <div class="flex w-full flex-col gap-3 @2xl/row:max-w-sm">
-          <div class="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-2">
-            <label for="assets-widget" class="text-sm text-muted-foreground">Widget</label>
-            <Input id="assets-widget" mono bind:value={form.widget} invalid={!!error} />
-            <label for="assets-wasm" class="text-sm text-muted-foreground">WebAssembly</label>
-            <Input id="assets-wasm" mono bind:value={form.wasm} invalid={!!error} />
-          </div>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @2xl/row:justify-end">
-            <Button loading={checking} onclick={check}>
-              Check for newer versions
-            </Button>
-            {#if !builtIn}
-              <Button
-                variant="ghost"
-                onclick={() => {
+    <Unfold open={live}>
+      <Row inline label="Downloaded files">
+        <div class="flex items-center justify-end gap-2">
+          <Health tone={files[0]}>{files[1]}</Health>
+          <Menu width="w-52">
+            {#snippet trigger(props)}
+              <Button {...props} variant="ghost" size="sm" icon class="-me-1.5" loading={downloading} aria-label="More for widget files">
+                <Icon name="more" size={16} stroke={3} />
+              </Button>
+            {/snippet}
+            <MenuItem icon="refresh" onselect={download}>Download again</MenuItem>
+            {#if pinned && !builtIn}
+              <MenuItem
+                icon="undo"
+                onselect={() => {
                   form.widget = status.builtWith.widget;
                   form.wasm = status.builtWith.wasm;
                 }}
               >
-                Reset to default
-              </Button>
+                Reset to default versions
+              </MenuItem>
             {/if}
-          </div>
-          <Unfold open={!!newer}>
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm @2xl/row:justify-end">
-                <span class="text-muted-foreground tabular-nums">Newest on npm: widget {latest?.widget}, WebAssembly {latest?.wasm}</span>
-                <Button
-                  variant="link"
-                  class="px-0"
-                  onclick={() => {
-                    form.widget = latest.widget;
-                    form.wasm = latest.wasm;
-                  }}
-                >
-                  Use these
-                </Button>
-              </div>
+            {#if !pinned}
+              <MenuSeparator />
+              <MenuItem icon="package" onselect={askToStop}>Pick versions yourself</MenuItem>
+            {/if}
+          </Menu>
+        </div>
+        {#snippet below()}
+          <Unfold open={!!status.error}>
+            <p class="text-sm text-destructive @2xl/row:text-end" role="alert">{status.error}</p>
           </Unfold>
+        {/snippet}
+      </Row>
+    </Unfold>
+
+    <Unfold open={live || pinned} class="divide-y divide-border">
+      {@render version("widget", "Widget", "assets-widget")}
+      {@render version("wasm", "WebAssembly", "assets-wasm")}
+    </Unfold>
+
+    <Unfold open={pinned}>
+      <Row inline={roomy.current} label="Newest on npm">
+        <div class="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm @2xl/row:justify-end">
+          {#if newer}
+            <span class="text-muted-foreground tabular-nums">Widget {latest.widget}, WebAssembly {latest.wasm}</span>
+            <Button
+              size="sm"
+              onclick={() => {
+                form.widget = latest.widget;
+                form.wasm = latest.wasm;
+              }}
+            >
+              Use these
+            </Button>
+          {:else}
+            <Button size="sm" loading={checking} onclick={check}>Check for newer versions</Button>
+          {/if}
         </div>
       </Row>
     </Unfold>
 
-    <Unfold nested open={form.enabled && status.enabled} class="divide-y divide-border">
-      <Row
-        label="Downloaded files"
-      >
-        <div class="flex flex-col gap-2 @2xl/row:items-end">
-          {#if status.cached}
-            <Health tone={status.error ? "bad" : status.cached.widget === status.widget && status.cached.wasm === status.wasm ? "ok" : "warn"} class="tabular-nums">
-              Widget {status.cached.widget}, WebAssembly {status.cached.wasm}
-            </Health>
-            {#if status.waiting}
-              <p class="text-sm text-muted-foreground tabular-nums @2xl/row:text-end" title={fullFmt.format(status.waiting.due)}>{[status.waiting.widget !== status.widget && `Widget ${status.waiting.widget}`, status.waiting.wasm !== status.wasm && `WebAssembly ${status.waiting.wasm}`].filter(Boolean).join(", ")} installs in {until(status.waiting.due)}</p>
-            {/if}
-            {#if !status.cached.hashwx}
-              <p class="text-sm text-pretty text-muted-foreground @2xl/row:text-end">This WebAssembly version has no HashWX file, so HashWX keys load it from jsDelivr.</p>
-            {/if}
-          {:else}
-            <Health tone={status.error ? "bad" : status.updating ? "warn" : "off"}>{status.updating ? "Downloading" : "Nothing downloaded yet"}</Health>
-          {/if}
-          <Unfold open={!!status.error}>
-            <p class="text-sm text-destructive @2xl/row:text-end" role="alert">The last download failed: {status.error}</p>
-          </Unfold>
-          <Button size="sm" loading={downloading} onclick={download}>Download again</Button>
-        </div>
-      </Row>
-
+    <Unfold open={live}>
       <Disclosure id="assets-usage" label="Usage">
-            <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={usage} html={highlight(usage)} />
+        <CodeBlock class="min-w-0" filename="index.html" language="html" download={false} code={usage} html={highlight(usage)} />
       </Disclosure>
-
-      {#if !pinned}
-        <Disclosure id="assets-advanced" label="Advanced">
-          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <p class="text-sm">Pick versions yourself</p>
-            <Button size="sm" onclick={askToStop}>Turn off updates</Button>
-          </div>
-        </Disclosure>
-      {/if}
     </Unfold>
 
     <SaveBar section="widget" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
   </div>
 </Ready>
 
-<Dialog bind:open={stopping} title={sure ? "What you'd be giving up" : "Stop updating your captcha?"} dim>
+<Dialog bind:open={stopping} title={sure ? "What you'd be giving up" : "Stop updating your captcha?"} step={sure ? 1 : 0} dim>
   {#snippet action()}
     {#if !sure}
       <Button size="sm" onclick={() => (sure = true)}>Next</Button>

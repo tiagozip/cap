@@ -5,7 +5,6 @@ import {
   CopyText,
   Dialog,
   Field,
-  Group,
   Icon,
   Input,
   LoadError,
@@ -16,6 +15,7 @@ import {
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import { loadPanels, panelsOf } from "../panels/panels.svelte.js";
 
 let { siteKey } = $props();
@@ -122,26 +122,27 @@ async function remove(panel) {
 }
 </script>
 
-<Group id="cfgPanels" title="Panels" description={panels && !panels.length ? "Show data from your own server, such as a user's posts, on their page and in Review." : undefined}>
-  {#snippet action()}
-    <Button size="sm" onclick={() => edit()}><Icon name="plus" size={14} />Add panel</Button>
-  {/snippet}
+{#snippet add()}
+  <Button size="sm" class="ps-2" onclick={() => edit()}><Icon name="plus" size={14} />Add panel</Button>
+{/snippet}
+
+<Block id="sec-panels" title="Panels" action={add}>
   {#if failed && !panels}
-    <LoadError class="py-4" message={failed} onretry={load} />
+    <LoadError what="the panels" class="py-4" message={failed} onretry={load} />
   {:else if !panels}
     <div aria-busy="true"></div>
   {:else if !panels.length}
-    <p class="py-4 text-sm text-muted-foreground">No panels yet, <a class="text-foreground underline underline-offset-2" href="https://trycap.dev/guide/capd/account-panels" target="_blank" rel="noopener">read how to build one</a></p>
+    <p class="py-4 text-sm text-pretty text-muted-foreground">Show data from your own server, such as a user's posts, on their page and in Review. <a class="text-foreground underline underline-offset-2" href="https://trycap.dev/guide/capd/account-panels" target="_blank" rel="noopener">How to build a panel</a></p>
   {:else}
     {#each panels as panel (panel.id)}
-      <div class="flex min-h-13 items-center gap-0.5 py-2">
-        <div class="me-3 flex min-w-0 flex-1 flex-col text-sm sm:flex-row">
+      <div class="flex min-h-13 items-center gap-2 py-2">
+        <div class="flex min-w-0 flex-1 flex-col text-sm sm:flex-row">
           <span class="truncate font-medium sm:w-[32%] sm:pe-4">{panel.name}</span>
           <span class="min-w-0 truncate text-muted-foreground" title={panel.url}>{panel.url.replace(/^https?:\/\//, "")}</span>
         </div>
         <Switch label="Show {panel.name}" checked={panel.enabled} onchange={(v) => toggle(panel, v)} />
         <Menu>
-          {#snippet trigger(props)}<Button size="sm" variant="ghost" icon class="-me-2" aria-label="More for {panel.name}" {...props}><Icon name="more" size={16} stroke={3} /></Button>{/snippet}
+          {#snippet trigger(props)}<Button {...props} size="sm" variant="ghost" icon class="-me-2" aria-label="More for {panel.name}"><Icon name="more" size={16} stroke={3} /></Button>{/snippet}
           <MenuItem icon="edit" onselect={() => edit(panel)}>Edit</MenuItem>
           <MenuItem icon="key" onselect={() => renew(panel)}>Replace secret</MenuItem>
           <MenuSeparator />
@@ -150,7 +151,7 @@ async function remove(panel) {
       </div>
     {/each}
   {/if}
-</Group>
+</Block>
 
 {#if form}
   <Dialog bind:open title={form.id ? "Edit panel" : "Add panel"}>
@@ -158,7 +159,7 @@ async function remove(panel) {
       <Field label="Name" for="panelName" error={form.field === "panelName" ? form.error : ""}>
         <Input id="panelName" invalid={form.field === "panelName"} aria-describedby={form.field === "panelName" ? "panelName-error" : undefined} oninput={() => (form.field = form.error = "")} maxlength="60" autocomplete="off" placeholder="Posts" bind:value={form.name} />
       </Field>
-      <Field label="URL" for="panelUrl" help="Cap sends the user's ID here and shows what comes back." error={form.field === "panelUrl" ? form.error : ""}>
+      <Field label="URL" for="panelUrl" help="Cap sends the user's ID here." error={form.field === "panelUrl" ? form.error : ""}>
         <Input id="panelUrl" invalid={form.field === "panelUrl"} aria-describedby={form.field === "panelUrl" ? "panelUrl-error" : undefined} oninput={() => (form.field = form.error = "")} type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/cap/posts" bind:value={form.url} />
       </Field>
       <fieldset class="flex flex-col gap-2.5">

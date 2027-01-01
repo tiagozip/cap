@@ -112,13 +112,29 @@ When you paste entries as text, write an account as `account:3fa2c1d4e5f60718`, 
 
 Each entry can carry a note saying why it's there and an expiry, and you can manage lists from a script with the [list routes](./account-api.md#lists).
 
+### Lists from a URL
+
+A list can download its entries from a web address, such as the IP ranges a search engine publishes for its crawlers, so you don't have to paste them again when they change. Set **Entries** to **Downloaded from a URL** when you create or edit a list, and pick how often capd downloads it, which is once a day unless you change it.
+
+capd reads a text file with one entry per line, or the JSON format search engines use for their crawlers:
+
+| Crawler | Address |
+| --- | --- |
+| Google | `https://developers.google.com/static/crawling/ipranges/common-crawlers.json` |
+| Bing | `https://www.bing.com/toolbox/bingbot.json` |
+| DuckDuckGo | `https://duckduckgo.com/duckduckbot.json` |
+
+Each download replaces only the entries that came from the address, so anything you add by hand stays, and so does a downloaded entry you change through the API. If a download fails or has no usable entries, capd keeps the old ones, shows the reason on the list and tries again an hour later. It skips ranges wider than `/8` for IPv4 and `/19` for IPv6, since one bad line could otherwise match most of the internet.
+
+The address must use HTTPS and can't be private or local, unless you turn on **Let webhooks and feeds reach private addresses** under **Instance settings > General**. When you switch a list back to **Added by hand**, its entries stay and become yours to edit.
+
 When a project's only key moves to another project, its lists move with it. When one of several keys moves, the project keeps its lists, and the key takes a copy of each one its own rules check. Deleting a project deletes its lists.
 
 capd 4.1.5 and earlier shared every list across the server. The first start after you update gives each list to the project that uses it, and makes a copy for each project when several do.
 
 ## Disposable email domains
 
-capd knows about 10,000 throwaway email providers from the [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) project and downloads them again every week, unless you turn that off or enter the address of your own list under **Instance settings > All site keys**. An address from one of them counts as **Temporary** in the [email checks](./account-signals.md#email-checks) and adds the `disposable_email_domain` signal, which a rule can check. You can add your own domains under **Treat as temporary** in the same place. To update the domains right away, call `POST /server/lists/disposable`.
+capd knows about 10,000 throwaway email providers from the [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) project and downloads them again every week. You can change how often, use your own list or turn the downloads off under **Instance settings > Data**. An address from one of them counts as **Temporary** in the [email checks](./account-signals.md#email-checks) and adds the `disposable_email_domain` signal, which a rule can check. You can add your own domains under **Treat as temporary** in the same place. To update the domains right away, call `POST /server/lists/disposable`.
 
 The downloaded domains can't keep up with temp-mail services that rotate them, so capd also counts a domain as temporary when its mail server belongs to a known temp-mail service or already handles 3 or more listed domains, though shared mail hosts such as Google, Microsoft, Cloudflare and Mailgun never count.
 

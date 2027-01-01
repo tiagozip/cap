@@ -8,7 +8,7 @@ description: "Find risky users, linked accounts and login attacks in capd's Acco
 Account protection is experimental and currently in beta.
 :::
 
-Projects with [account protection](./accounts.md) have an **Accounts** menu in the sidebar. Its pages share one time range, the past 7 days by default. A user, device or IP counts as risky when its latest takeover or abuse score reaches the project's risky score, 70 by default.
+Projects with [account protection](./accounts.md) have an **Accounts** menu in the sidebar. Its pages share one time range, the past 7 days by default. A user, device or IP counts as risky when its latest takeover, abuse or bot score reaches the project's risky score, 70 by default.
 
 | Page | What it shows |
 | --- | --- |
@@ -19,6 +19,8 @@ Projects with [account protection](./accounts.md) have an **Accounts** menu in t
 
 Clicking a user opens a profile with their scores and the events behind them, synced traits, devices, IPs, locations, trust and lists, and any [panels](./account-panels.md) from your own server. Device and IP profiles list the users seen on them.
 
+The flag button bookmarks a user, device or IP so you can find it later. It puts them on a list called **Flagged**, which you can open under **Lists** or filter by on the **Data** page. Visitors aren't treated any differently unless you use the list in a [rule](./account-rules.md).
+
 ## Review queue
 
 **Review** goes through the risky users that nobody has decided on yet, one at a time.
@@ -28,6 +30,7 @@ Clicking a user opens a profile with their scores and the events behind them, sy
 | B | Block |
 | C | Ask for a code |
 | S | Mark safe, until you undo it or for a time you pick |
+| F | Flag the user, or remove the flag |
 | U | Undo the last decision |
 
 Users in the queue who share a device are grouped together. **Block** on a group blocks all of its users but not the device, and one undo brings them back. It leaves out accounts that look taken over, so their real owners aren't locked out, but you can include them.

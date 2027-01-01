@@ -376,9 +376,9 @@ if (!redisAvailable) {
       expect((await ips.text()).split("\n")[0].includes(",label,")).toBe(false);
     });
 
-    test("risk sort ranks a bot-only score by the number it shows", async () => {
+    test("risk sort ranks by the highest of the three scores", async () => {
       const BOT = "c".repeat(16);
-      const LOW = "d".repeat(16);
+      const MIXED = "d".repeat(16);
       ev({
         account: BOT,
         action: "login:attempt",
@@ -387,7 +387,7 @@ if (!redisAvailable) {
         ts: now - HOUR,
       });
       ev({
-        account: LOW,
+        account: MIXED,
         action: "login:attempt",
         outcome: "pass",
         risk_ato: 3,
@@ -399,7 +399,11 @@ if (!redisAvailable) {
         `/keys/${siteKey}/entities/user?range=24h&sort=risk`,
       );
       const order = r.json.rows.map((x) => x.v);
-      expect(order.indexOf(BOT)).toBeLessThan(order.indexOf(LOW));
+      expect(order.indexOf(MIXED)).toBeLessThan(order.indexOf(BOT));
+      const risky = await call(
+        `/keys/${siteKey}/entities/user?range=24h&preset=risky`,
+      );
+      expect(risky.json.rows.map((x) => x.v)).toContain(MIXED);
       expect(order.indexOf(BOT)).toBeGreaterThan(order.indexOf(TWO));
     });
   });

@@ -1,7 +1,7 @@
 <script>
 import { tick, untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
-import { Button, Empty } from "../../components/cap/index.js";
+import { Failed } from "../../components/cap/index.js";
 import {
   Pagination,
   PaginationContent,
@@ -131,10 +131,7 @@ const people = $derived(accountsOn(siteKey));
 <div bind:this={table} class="ev-groups @container min-h-[60vh] scroll-mt-40 border-t border-border md:scroll-mt-28">
   {#if error && !data}
     <div class="px-5">
-      <Empty art="offline" title="Couldn't load these groups">
-        {error}
-        {#snippet action()}<Button size="sm" onclick={load}>Try again</Button>{/snippet}
-      </Empty>
+      <Failed what="these groups" error={error} onretry={load} />
     </div>
   {:else if data && !rows.length}
     <div class="px-5">{@render empty()}</div>

@@ -237,13 +237,13 @@ $effect(() => {
 
 {#snippet saveRow()}
   <div class="flex shrink-0 items-center gap-2 border-t border-border py-3 ps-5 pe-4 text-sm">
-    <span class="me-auto min-w-0 text-pretty [overflow-wrap:anywhere] {draft.error ? 'text-destructive' : ''}" role="status">{draft.error || "Unsaved changes"}</span>
-    <Button variant="ghost" size="sm" disabled={draft.saving} onclick={draft.discard}>Discard</Button>
-    <Button variant="primary" size="sm" loading={draft.saving} onclick={draft.save}>{draft.error ? "Try again" : "Save changes"}</Button>
+    <span class="me-auto min-w-0 text-pretty [overflow-wrap:anywhere] {draft.error ? 'text-destructive' : ''}" role="status">{draft.note ? draft.note : draft.error || "Unsaved changes"}</span>
+    <Button variant="ghost" size="sm" disabled={draft.saving || (draft.note && !draft.undo)} onclick={draft.undo ?? draft.discard}>{draft.note ? "Undo" : "Discard"}</Button>
+    <Button variant="primary" size="sm" disabled={!!draft.note} loading={draft.saving} onclick={draft.save}>Save changes</Button>
   </div>
 {/snippet}
 
-<Drawer bind:open={() => !!row, (v) => !v && hide()} docked title={row?.title ?? ""} titleClass="whitespace-normal! text-pretty [overflow-wrap:anywhere]" lead={row?.agent || row?.bot ? lead : undefined} footer={draft?.dirty ? saveRow : undefined}>
+<Drawer bind:open={() => !!row, (v) => !v && hide()} docked title={row?.title ?? ""} titleClass="whitespace-normal! text-pretty [overflow-wrap:anywhere]" lead={row?.agent || row?.bot ? lead : undefined} footer={draft?.dirty || draft?.note ? saveRow : undefined}>
   {#if row}
     {#key row.id}
       <div class="-my-5 flex min-w-0 flex-col text-sm *:-mx-5 *:flex *:min-w-0 *:flex-col *:gap-3 *:border-t *:border-border *:px-5 *:py-4 *:first:border-t-0" data-rule-details>

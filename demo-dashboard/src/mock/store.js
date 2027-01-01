@@ -11,7 +11,7 @@ import {
   RULE_IDS,
 } from "./model.js";
 
-const VERSION = 15;
+const VERSION = 19;
 export const CLAUDE_GRANT = "9c41e7b20fd3a86512be7047";
 const PROJECTS = {
   c4f1a9e27b: "Acme app",
@@ -192,6 +192,31 @@ function seed() {
       ],
     },
     {
+      id: "l_crawlers",
+      project: "c4f1a9e27b",
+      name: "Search engines",
+      description: "",
+      created: day - 46 * DAY,
+      kind: "ip",
+      url: "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+      hours: 24,
+      refreshed: now - 5 * HOUR,
+      items: [
+        ...[
+          "66.249.64.0/27",
+          "66.249.64.32/27",
+          "66.249.66.0/27",
+          "66.249.79.0/27",
+          "2001:4860:4801:10::/64",
+          "2001:4860:4801:12::/64",
+        ].map((value, i) => ({
+          ...item("cidr", value, "", 46 * 24 - i * 90),
+          downloaded: true,
+        })),
+        item("cidr", "157.55.39.0/24", "Bingbot", 12 * 24),
+      ],
+    },
+    {
       id: "l_scripts",
       project: "c4f1a9e27b",
       name: "Scripted clients",
@@ -350,6 +375,7 @@ function seed() {
         browser: "Chrome",
         os: "macOS",
         country: "PT",
+        ip: "203.0.113.24",
       },
       {
         token: newHex(7),
@@ -361,6 +387,7 @@ function seed() {
         os: "iOS",
         method: "Passkey",
         country: "GB",
+        ip: "198.51.100.77",
       },
       {
         token: newHex(7),
@@ -372,6 +399,7 @@ function seed() {
         os: "Linux",
         personId: "mika",
         country: "DE",
+        ip: "203.0.113.190",
       },
     ],
     shares: {
@@ -421,6 +449,7 @@ function seed() {
         duckdbThreads: 2,
         disposableUpdates: true,
         disposableUrl: "",
+        ipListUpdates: true,
         eventMap: true,
         eventMapUrl: "",
       },

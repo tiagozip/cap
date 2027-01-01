@@ -9,6 +9,13 @@ const DEFAULTS = {
   duckdbThreads: 2,
   disposableUpdates: true,
   disposableUrl: "",
+  disposableHours: 168,
+  ipListUpdates: true,
+  ipListHours: 24,
+  vpnListUrl: "",
+  datacenterListUrl: "",
+  torListUrl: "",
+  auditDays: 90,
   eventMap: true,
   eventMapUrl: "",
 };

@@ -1,10 +1,11 @@
 <script>
 import { untrack } from "svelte";
-import { CopyText, Row } from "../../components/cap/index.js";
 import { writeClipboard } from "../../components/ui/copy-check/clipboard.js";
 import { url } from "../../lib/api.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
 import ApiKeys from "../settings/ApiKeys.svelte";
+
+let { docs = true } = $props();
 
 const apiUrl = url("server").replace(/\/$/, "");
 
@@ -29,9 +30,4 @@ $effect(() =>
 );
 </script>
 
-<Row label="Base URL">
-  <CopyText value={apiUrl} label="Copy API base URL" fit />
-</Row>
-<div class="flex flex-col pt-2.5">
-  <ApiKeys />
-</div>
+<ApiKeys {apiUrl} {docs} />

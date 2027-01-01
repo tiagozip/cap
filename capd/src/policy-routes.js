@@ -76,14 +76,19 @@ import {
   addItems,
   createList,
   deleteList,
+  download,
   ENTRY_KINDS,
   entityListCounts,
+  fillList,
   getList,
+  isKeyList,
   LIST_KINDS,
   listLists,
   projectLists,
   refreshDisposableList,
+  refreshList,
   removeItems,
+  setListUrl,
   updateList,
 } from "./policy/lists.js";
 import { currentRevision } from "./policy/revisions.js";
@@ -294,6 +299,33 @@ const itemSchema = t.Object({
   ttl: t.Optional(t.Number({ minimum: 0, maximum: 315_360_000 })),
   note: t.Optional(t.String({ maxLength: 200 })),
 });
+
+const listUrl = {
+  url: t.Optional(
+    t.String({
+      pattern: "^(https?://[^\\s@]+)?$",
+      maxLength: 2048,
+      description:
+        "Where to download entries from, as text with one entry per line or as JSON with a prefixes array, like the files search engines publish for their crawlers. Cap downloads it again every few hours and replaces only the entries that came from it. Empty stops the downloads and keeps the entries",
+    }),
+  ),
+  hours: t.Optional(
+    t.Integer({
+      minimum: 1,
+      maximum: 8760,
+      description: "Hours between downloads of url. 24 unless you set it",
+    }),
+  ),
+};
+
+const noDownload = (set, message) => {
+  set.status = 400;
+  return {
+    success: false,
+    field: "url",
+    error: `Couldn't download the list: ${message}.`,
+  };
+};
 
 const keyScope = async ({ siteKey }) =>
   (await keyExists(siteKey)) ? siteKey : null;
@@ -826,6 +858,12 @@ export const policyRoutes = new Elysia({
           error: "Forbidden. This needs access to every key in this project.",
         };
       }
+      let entries;
+      try {
+        entries = body.url && (await download(body.url, body.kind));
+      } catch (e) {
+        return noDownload(set, e.message);
+      }
       const id = await createList({
         project,
         name: body.name.trim(),
@@ -839,7 +877,17 @@ export const policyRoutes = new Elysia({
           error: "This project already has a list with this name",
         };
       }
-      return { ...(await addItems(id, body.items ?? [], addedBy(actor))), id };
+      const added = await addItems(id, body.items ?? [], addedBy(actor));
+      if (entries) {
+        try {
+          await fillList(id, entries);
+        } catch (e) {
+          await deleteList(id);
+          return noDownload(set, e.message);
+        }
+        await setListUrl(id, body);
+      }
+      return { ...added, id, ...(entries && { downloaded: entries.length }) };
     },
     {
       body: t.Object({
@@ -855,6 +903,7 @@ export const policyRoutes = new Elysia({
           ),
         ),
         items: t.Optional(t.Array(itemSchema, { maxItems: 10_000 })),
+        ...listUrl,
         project: t.Optional(
           t.String({
             maxLength: 64,
@@ -880,6 +929,26 @@ export const policyRoutes = new Elysia({
   .put(
     "/lists/:id",
     async ({ params, body, set }) => {
+      const [url, kind, source] = await db.hmget(`list:${params.id}`, [
+        "url",
+        "kind",
+        "source",
+      ]);
+      if (body.url && (source || isKeyList(params.id))) {
+        set.status = 400;
+        return {
+          success: false,
+          field: "url",
+          error: "Cap manages this list, so it can't download entries.",
+        };
+      }
+      const moved = body.url !== undefined && body.url !== (url ?? "");
+      let entries;
+      try {
+        entries = moved && body.url && (await download(body.url, kind));
+      } catch (e) {
+        return noDownload(set, e.message);
+      }
       const res = await updateList(params.id, body);
       if (res === "duplicate") {
         set.status = 409;
@@ -888,14 +957,40 @@ export const policyRoutes = new Elysia({
           error: "This project already has a list with this name",
         };
       }
-      return res ? { success: true } : notFound(set, "List");
+      if (!res) return notFound(set, "List");
+      try {
+        if (entries) await fillList(params.id, entries);
+      } catch (e) {
+        return noDownload(set, e.message);
+      }
+      if (moved || body.hours) await setListUrl(params.id, body);
+      return { success: true };
     },
     {
       body: t.Object({
         name: t.Optional(t.String({ minLength: 1, maxLength: 80 })),
         description: t.Optional(t.String({ maxLength: 300 })),
+        ...listUrl,
       }),
       detail: { tags: ["Lists"] },
+    },
+  )
+  .post(
+    "/lists/:id/refresh",
+    async ({ params, set }) => {
+      const res = await refreshList(params.id);
+      if (!res.success) set.status = 502;
+      return res.success
+        ? res
+        : { ...res, error: `Couldn't download the list: ${res.error}.` };
+    },
+    {
+      detail: {
+        tags: ["Lists"],
+        summary: "Download a list again",
+        description:
+          "Downloads the list's url now instead of waiting for the next time. If it fails, the entries stay as they were.",
+      },
     },
   )
   .delete(

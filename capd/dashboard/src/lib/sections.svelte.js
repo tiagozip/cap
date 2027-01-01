@@ -1,4 +1,4 @@
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import { app, pageHref, pageQuery, swap } from "./state.svelte.js";
 import { showSection } from "./utils.js";
 
@@ -20,13 +20,20 @@ export function trackSections({
   let jumping = 0;
   let settled = false;
 
-  const show = (id) => {
+  const shown = () =>
+    ids().filter(
+      (id) => document.getElementById(`${prefix}${id}`)?.offsetHeight,
+    );
+
+  const show = async (id) => {
+    const smooth = settled && !!targetOf(id)?.offsetHeight;
     current = id;
     swap(pathOf(id));
+    await tick();
     const el = targetOf(id);
-    if (!el) return;
-    jumping = settled ? Number.POSITIVE_INFINITY : Date.now();
-    showSection(el, top && id === ids()[0], settled);
+    if (!el || current !== id) return;
+    jumping = smooth ? Number.POSITIVE_INFINITY : Date.now();
+    showSection(el, top && id === shown()[0], smooth);
   };
 
   $effect.pre(() => {
@@ -98,11 +105,13 @@ export function trackSections({
         main.getBoundingClientRect().top +
         top +
         (left < reach ? (1 - left / reach) * (view - top) : 0);
-      const passed = ids().filter((id) => {
-        const el = document.getElementById(`${prefix}${id}`);
-        return el?.offsetHeight && el.getBoundingClientRect().top <= line;
-      });
-      current = passed.at(-1) ?? ids()[0];
+      const near = shown();
+      const passed = near.filter(
+        (id) =>
+          document.getElementById(`${prefix}${id}`).getBoundingClientRect()
+            .top <= line,
+      );
+      current = passed.at(-1) ?? near[0] ?? current;
     };
     const scroll = () => {
       if (jumping > Date.now()) return;

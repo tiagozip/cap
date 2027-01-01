@@ -19,11 +19,12 @@ Environment variables cover what capd needs before it can start, such as the adm
 | To change this | Go to |
 | --- | --- |
 | Admin key, Valkey, port, where analytics are stored | [Environment variables](#environment-variables) |
-| Challenges per visitor, allowed websites, blocked clients | **Instance settings > All site keys** |
-| How capd reads a visitor's IP address, country and network | **Instance settings > Visitor data**, with [client IPs behind a proxy](#client-ips-behind-a-proxy) and [IP databases](#ip-databases) |
-| Event retention, stored IP addresses, DuckDB memory and threads | **Instance settings > Visitor data**, with [event retention](./index.md#retention) |
-| Webhooks and feeds to private addresses | **Instance settings > Webhooks and email** |
-| Hostnames for signed AI agents, the temporary email list | **Instance settings > All site keys** |
+| Challenges per visitor, allowed websites, blocked clients | **Instance settings > Captcha** |
+| How capd reads a visitor's IP address, country and network | **Instance settings > Data**, with [client IPs behind a proxy](#client-ips-behind-a-proxy) and [IP databases](#ip-databases) |
+| Event retention, stored IP addresses, DuckDB memory and threads | **Instance settings > Data > Event storage**, with [event retention](./index.md#retention) |
+| Webhooks and feeds to private addresses | **Instance settings > General** |
+| Hostnames for signed AI agents | **Instance settings > Captcha** |
+| VPN and datacenter ranges, the temporary email list | **Instance settings > Data** |
 | Serving the widget from your own server | [Widget files](#asset-server) |
 | Dashboard sign-in through Authentik, Authelia or oauth2-proxy | [Proxy sign-in](#proxy-sign-in) |
 | API keys and AI agents | [REST API](#api) and [MCP server](#mcp-server) |
@@ -86,18 +87,18 @@ These still work the first time capd starts with them. It copies the value into 
 
 | Variable | Now under Instance settings |
 | --- | --- |
-| `CORS_ORIGIN` | **All site keys > Only allow my websites** |
-| `RATELIMIT_IP_HEADER` | **Visitor data > Your proxy or CDN** |
-| `WEBHOOK_ALLOW_PRIVATE` | **Webhooks and email > Let webhooks and feeds reach private addresses** |
-| `WEB_BOT_AUTH_HOSTS` | **All site keys > Hostnames for signed AI agents** |
-| `ENABLE_ASSETS_SERVER`, `WIDGET_VERSION`, `WASM_VERSION` | **Widget files** |
-| `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | **Visitor data > DuckDB memory and threads** |
+| `CORS_ORIGIN` | **Captcha > Only allow my websites** |
+| `RATELIMIT_IP_HEADER` | **Data > Your proxy or CDN** |
+| `WEBHOOK_ALLOW_PRIVATE` | **Webhooks > Let webhooks and feeds reach private addresses** |
+| `WEB_BOT_AUTH_HOSTS` | **Captcha > Extra hostnames for signed AI agents** |
+| `ENABLE_ASSETS_SERVER`, `WIDGET_VERSION`, `WASM_VERSION` | **Captcha > Widget files** |
+| `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | **Data > Event storage > DuckDB memory** and **DuckDB threads** |
 
 `SERVER_PORT` is the old name of `PORT` and still works.
 
 ## Settings file {#settings-file}
 
-A settings file sets up a server's instance settings without the dashboard, for example under configuration management. It doesn't hold site keys, API keys, rules, lists or secrets. Export one from **Instance settings > Updates and backup > Settings file** on a server you've set up, or write it by hand with only the fields you want to fix:
+A settings file sets up a server's instance settings without the dashboard, for example under configuration management. It doesn't hold site keys, API keys, rules, lists or secrets. Export one from **Instance settings > General > Export settings** on a server you've set up, or write it by hand with only the fields you want to fix:
 
 ```json
 {
@@ -145,8 +146,13 @@ capd logs `Applied /etc/cap/settings.json` when it starts. Fields you leave out 
 | `server.webBotAuthHosts` | `[]` | Up to 50 hostnames for signed AI agents |
 | `server.duckdbMemoryLimit` | `256MB` | A size such as `512MB` or `1GB` |
 | `server.duckdbThreads` | `2` | 1 to 64 |
-| `server.disposableUpdates` | `true` | `false` stops the weekly download of [temporary email domains](./account-rules.md#disposable-email-domains) |
+| `server.disposableUpdates` | `true` | `false` stops the downloads of [temporary email domains](./account-rules.md#disposable-email-domains) |
+| `server.disposableHours` | `168` | Hours between those downloads, 1 to 8760 |
 | `server.disposableUrl` | Empty | Address of your own list, a text file with one domain per line |
+| `server.ipListUpdates` | `true` | `false` stops the downloads of [VPN, datacenter and Tor lists](./account-signals.md#ip-types) |
+| `server.ipListHours` | `24` | Hours between those downloads, 1 to 8760 |
+| `server.vpnListUrl`, `server.datacenterListUrl`, `server.torListUrl` | Empty | Addresses of your own lists, text files with one IP address or range per line |
+| `server.auditDays` | `90` | Days to keep the [audit log](./users.md#sign-in-history), up to 3650. `0` keeps it forever |
 | `server.eventMap` | `true` | `false` hides the [map on events](#event-map) and stops its requests |
 | `server.eventMapUrl` | Empty | Address of the MapLibre style for that map. Empty uses OpenFreeMap |
 | `proxyAuth.mode` | `off` | `off`, `allow` or `require` for [proxy sign-in](#proxy-sign-in), which stays off until the server has a proxy secret |
@@ -158,7 +164,7 @@ capd logs `Applied /etc/cap/settings.json` when it starts. Fields you leave out 
 
 ## Client IPs behind a proxy {#client-ips-behind-a-proxy}
 
-capd rate-limits challenges per client IP, 30 requests per 5 seconds by default, and ignores forwarding headers until you pick one. Behind a proxy, choose **Cloudflare**, **Vercel** or **Nginx** under **Instance settings > Visitor data > Your proxy or CDN**, or click **Edit header names** to enter your own.
+capd rate-limits challenges per client IP, 30 requests per 5 seconds by default, and ignores forwarding headers until you pick one. Behind a proxy, choose **Cloudflare**, **Vercel** or **Nginx** under **Instance settings > Data > Your proxy or CDN**, or click **Edit header names** to enter your own.
 
 | Preset | IP header | Country header | Network header |
 | --- | --- | --- | --- |
@@ -183,11 +189,11 @@ Once a header is set, don't expose port 3000 directly, or anyone can send any IP
 
 An event with a known location shows a small map, which your browser loads from [OpenFreeMap](https://openfreemap.org). OpenFreeMap sees your IP address and which area you're looking at, but not the visitor's IP address or anything else about the event.
 
-Under **Instance settings > Appearance**, **Map style** changes how the map looks or who it comes from. Pick **None** to stop these requests, or **Custom** to use your own map server by entering the address of its MapLibre style. The style's tiles, fonts and icons have to come from the same address, and the server has to allow requests from your dashboard with CORS.
+Under **Instance settings > General**, **Map style** changes how the map looks or who it comes from. Pick **None** to stop these requests, or **Custom** to use your own map server by entering the address of its MapLibre style. The style's tiles, fonts and icons have to come from the same address, and the server has to allow requests from your dashboard with CORS.
 
 ## Proxy sign-in {#proxy-sign-in}
 
-capd can sign in whoever Authentik, Authelia, oauth2-proxy or another sign-in proxy lets through. Under **Instance settings > Users and sign-in**, switch on **Sign-in proxy**. Click **Generate secret** and copy it, since capd shows it only once, then have your proxy send it as `X-Cap-Proxy-Secret`, or in another **Secret header** you set there, and save.
+capd can sign in whoever Authentik, Authelia, oauth2-proxy or another sign-in proxy lets through. Under **Instance settings > Users**, switch on **Sign-in proxy**. Click **Generate secret** and copy it, since capd shows it only once, then have your proxy send it as `X-Cap-Proxy-Secret`, or in another **Secret header** you set there, and save.
 
 If people have [their own users](./users.md), also set **Email header** to the header your proxy puts the person's email in, such as `Remote-Email` or `X-Auth-Request-Email`. capd signs them in as the user with that email. Make sure your proxy always overwrites or removes that header, because otherwise a visitor could send someone else's email.
 
@@ -218,17 +224,21 @@ Keep these paths outside your sign-in proxy, because visitors' browsers, your ba
 | Scripts with an API key | `/server/*` |
 | Agents on the MCP server | `/mcp`, `/oauth/register`, `/oauth/token`, `/.well-known/*` |
 
-capd checks the credentials on `/server/*` and `/mcp` itself. To let people in only through the proxy, switch **Admin key** off, or switch on **Only allow the proxy** if you have users. API keys keep working either way. If a broken proxy locks you out, delete the setting from Valkey, with your `REDIS_PREFIX` in front of the key if you set one:
+capd checks the credentials on `/server/*` and `/mcp` itself. To let people in only through the proxy, open the dashboard through it and switch the other sign-in methods off. API keys keep working.
+
+Switch on **Still ask people to sign in** if you want the proxy in front of the login page instead of signing people in. capd then blocks the login page and every dashboard session unless the request has your proxy's secret, and people who get through still sign in with another method, such as a password or the admin key.
+
+If a broken proxy locks you out, delete both settings from Valkey, with your `REDIS_PREFIX` in front of each key if you set one. The login page then takes the admin key again, but you have to add Google, GitHub and OpenID Connect again:
 
 ```bash
-docker compose exec valkey valkey-cli DEL settings:proxy-auth
+docker compose exec valkey valkey-cli DEL settings:proxy-auth settings:sign-in
 ```
 
 After 10 wrong admin keys from one IP in 10 minutes, that IP can try once a second. After 100 from all IPs in 10 minutes, IPs that haven't signed in during the last 30 days can try once every 10 seconds, and `/auth` always allows 200 requests per 20 seconds per IP.
 
 ## Widget files {#asset-server}
 
-The widget loads its script and WebAssembly from jsDelivr unless you turn on **Instance settings > Widget files > Serve widget files from this server**, which serves them under `/assets/` and points each key's snippet at them.
+The widget loads its script and WebAssembly from jsDelivr unless you turn on **Instance settings > Captcha > Widget files > Serve widget files from this server**, which serves them under `/assets/` and points each key's snippet at them.
 
 capd then updates them by itself once the newest widget and WebAssembly releases on npm are at least a day old. A release that comes out during that day starts the wait again, so a version that gets fixed quickly never reaches your site. Servers that already serve the files get this too when you upgrade capd. Versions that can break things, such as going from 0.1 to 0.2 or from 1.x to 2.0, are never installed by themselves. To install one, or to stay on one version, open **Advanced** there, turn off updates and pick the version. The sidebar shows a warning while automatic updates are off.
 
@@ -236,7 +246,7 @@ capd checks `registry.npmjs.org` once an hour and downloads the files from `cdn.
 
 ## IP databases
 
-The DB-IP and MaxMind options under **Instance settings > Visitor data** download into `/usr/src/app/data`, and the container runs as UID 1000, so a bind-mounted folder has to be writable by that user:
+The DB-IP and MaxMind options under **Instance settings > Data** download into `/usr/src/app/data`, and the container runs as UID 1000, so a bind-mounted folder has to be writable by that user:
 
 ```bash
 mkdir -p ./cap-data && sudo chown 1000:1000 ./cap-data
@@ -248,7 +258,7 @@ Use `GET /health` for readiness, since it returns `503` when Valkey doesn't answ
 
 ## REST API {#api}
 
-The management API lives under `/server`. Create a key under **Instance settings > API and MCP**, send it as `Authorization: Bot <api-key>`, and find the reference at `/swagger` or as Markdown at `/server/docs`. A key can be read-only, limited to some projects or limited to some site keys, and a key limited to site keys can't reach the project's accounts, review, clusters or blocks. **Instance settings > API and MCP** shows when each key was last used, so you can find the ones nothing uses anymore.
+The management API lives under `/server`. Create a key under **Instance settings > API & MCP**, send it as `Authorization: Bot <api-key>`, and find the reference at `/swagger` or as Markdown at `/server/docs`. A key can be read-only, limited to some projects or limited to some site keys, and a key limited to site keys can't reach the project's accounts, review, clusters or blocks. **Instance settings > API & MCP** shows when each key was last used, so you can find the ones nothing uses anymore.
 
 ### MCP server
 
@@ -264,7 +274,7 @@ capd runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` for site ke
 | Find and run operations | `search_operations`, `run_operation` |
 | Feedback to Cap | `send_feedback` |
 
-Agents sign in with OAuth, choosing full or read-only access and which projects on a capd page the first time they connect. **Instance settings > API and MCP** has setup steps for Claude Code, Codex, Cursor and VS Code:
+Agents sign in with OAuth, choosing full or read-only access and which projects on a capd page the first time they connect. **Connect an agent** under **Instance settings > API & MCP** has setup steps for Claude Code, Codex, Cursor and VS Code:
 
 ::: code-group
 
@@ -278,7 +288,7 @@ codex mcp add capd --url https://cap.example.com/mcp
 
 :::
 
-An agent without OAuth can send an API key as `Authorization: Bearer <api-key>`. To limit an agent to one project, connect it to the URL under **Connect an agent** in that project's settings. **API and MCP > Connected apps** lists approved agents, whose access expires after 90 days without use.
+An agent without OAuth can send an API key as `Authorization: Bearer <api-key>`. To limit an agent to one project, connect it to the **MCP URL** in that project's settings. **MCP > Connected apps** lists approved agents, whose access expires after 90 days without use.
 
 `send_feedback` lets agents report bugs and ideas to Cap's maintainers. It sends what the agent wrote, the capd version, the MCP client's name and the anonymous install ID to `updates.trycap.dev` right away, separately from update checks.
 
@@ -310,7 +320,7 @@ Treat `MCP_ADMIN_IDS` as instance administrator access. A writer can invite an a
 
 Set the public dashboard URL before inviting anyone or configuring email. Send invitation links privately. Use `set_project_role` for one project, since the `access` field in `update_dashboard_user` replaces every grant.
 
-Use the dashboard to edit your own profile, password, passkeys and linked providers, approve an OAuth connection, reset an existing user's sign-in, change proxy authentication, disable the admin key, pair a review worker or press a custom panel button. While the admin key is off, edit sign-in settings in the dashboard. Download event, entity and account files through the dashboard or HTTP API. The live event stream uses a WebSocket.
+Use the dashboard to edit your own profile, password, passkeys and linked providers, set up two-factor codes, approve an OAuth connection, reset an existing user's sign-in, change proxy authentication, disable the admin key, pair a review worker or press a custom panel button. While the admin key is off, edit sign-in settings in the dashboard. Download event, entity and account files through the dashboard or HTTP API. The live event stream uses a WebSocket.
 
 #### ClickHouse SQL {#clickhouse-sql}
 
@@ -328,6 +338,6 @@ Resources hold each key's event schema, signal catalog and rules, plus the rule 
 
 ## Update checks
 
-capd checks `updates.trycap.dev` once a day for new versions and security advisories and sends anonymous usage counts and scrubbed crash reports with it. You can see the exact report, check less often, pause for 30 days or turn it off under **Instance settings > Updates and backup**, or turn it off with `CAP_UPDATE_CHECK=0`. The sidebar shows a warning while checks are turned off from the dashboard. `CAP_ERROR_REPORTS=0` turns off only the crash reports.
+capd checks `updates.trycap.dev` once a day for new versions and security advisories and sends anonymous usage counts and scrubbed crash reports with it. You can see the exact report, check less often, pause for 30 days or turn it off under **Instance settings > General**, or turn it off with `CAP_UPDATE_CHECK=0`. The sidebar shows a warning while checks are turned off from the dashboard. `CAP_ERROR_REPORTS=0` turns off only the crash reports.
 
 To route these requests through an address of your own, set `CAP_UPDATE_CHECK_URL` for the check, `CAP_ERROR_REPORTS_URL` for crash reports and `CAP_FEEDBACK_URL` for [`send_feedback`](#mcp-server).

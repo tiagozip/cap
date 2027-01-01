@@ -3,8 +3,11 @@ import { untrack } from "svelte";
 import {
   Button,
   Empty,
+  Failed,
+  LoadError,
   PageHeader,
   RangePicker,
+  ZeroRows,
 } from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { CopyButton, SlidingTabs } from "../../components/ui/index.js";
@@ -424,10 +427,7 @@ const listHref = ({ value, reported }) => {
 {/snippet}
 
 {#snippet loadFailed(what)}
-  <div class="flex items-center justify-between gap-3 text-sm text-muted-foreground" role="status">
-    <p class="min-w-0 flex-1 text-pretty">Couldn't load {what}. {overviewError.replace(/\.+$/, "")}.</p>
-    <Button size="sm" variant="secondary" onclick={() => retries++}>Try again</Button>
-  </div>
+  <LoadError {what} message={overviewError} onretry={() => { retries++; }} class="py-1" />
 {/snippet}
 
 {#snippet integrationAside()}
@@ -438,9 +438,6 @@ const listHref = ({ value, reported }) => {
 
 {#snippet integrationPanel()}
   <InsightCard title="Account integration" aside={integrationAside}>
-    {#if !integration.ready}
-      <p class="max-w-2xl text-sm text-pretty text-muted-foreground">Paste this prompt into a coding agent to set up account checks for this key.</p>
-    {/if}
       <EntityList size={integration.checks.length}>
         {#each integration.checks as c (c.id)}
           {@const [label, icon, color] = STATUS[c.status] ?? STATUS.waiting}
@@ -478,15 +475,14 @@ const listHref = ({ value, reported }) => {
     </Empty>
   {:else if !integrationSettled}
     <div class="h-dvh" aria-busy="true"></div>
-  {:else if fresh}
-    <AccountsScene prompt={integration?.prompt} />
   {:else}
+    {#if fresh}<AccountsScene prompt={integration?.prompt} />{/if}
     {#if observing}
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-popover py-2 ps-4 pe-2 text-[13px]" role="status">
         <p class="min-w-0 flex-1 basis-72 leading-5 text-pretty"><span class="font-medium">Cap is only recording its account checks.</span> <span class="text-muted-foreground tabular-nums">{wouldHave || "\u00a0"}</span></p>
         <Button size="sm" href={pageHref(`/keys/${siteKey}/account-settings`)}>Account protection</Button>
       </div>
-    {:else if integration && !integration.ready}
+    {:else if !fresh && integration && !integration.ready}
       <p class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-pretty text-muted-foreground">
         <span class="min-w-0 flex-1">{pending.length} integration {pending.length === 1 ? "check isn't" : "checks aren't"} passing, so some numbers may be missing.</span>
         <Button size="sm" onclick={() => document.getElementById("integration")?.scrollIntoView({ block: "start" })}>Review checks</Button>
@@ -505,21 +501,11 @@ const listHref = ({ value, reported }) => {
         </div>
         <div class="flex min-w-0 flex-col gap-2">
           {#if insightError && !chart}
-            <div class="flex h-50 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground" role="status">
-              <p class="text-pretty">Couldn't load {noun}. {insightError.replace(/\.+$/, "")}.</p>
-              <Button size="sm" variant="secondary" onclick={retry}>Try again</Button>
-            </div>
+            <Failed variant="panel" what={noun} error={insightError} onretry={retry} />
           {:else if !chart}
             <div class="h-50" aria-busy="true"></div>
           {:else}
-                {#if !chart.series.some((s) => s.attempts)}
-                  <div class="flex h-50 flex-col items-center justify-center gap-1 text-center text-sm text-muted-foreground">
-                    <p>No {noun} in {long}.</p>
-                    {#if event === "signup"}<p class="max-w-sm text-pretty">Signups show up once your server reports signups with the account.</p>{/if}
-                  </div>
-                {:else}
-                  <BarChart bins={chart.series} {parts} bucket={chart.bucket} height={176} clip label="{event === 'login' ? 'Logins' : 'Signups'} over time" onpick={(from, to) => drill([...attempt, `window:${from}-${to}`, `range:${insightRange}`])} {footer} />
-                {/if}
+            <BarChart bins={chart.series} {parts} bucket={chart.bucket} height={176} clip label="{event === 'login' ? 'Logins' : 'Signups'} over time" onpick={(from, to) => drill([...attempt, `window:${from}-${to}`, `range:${insightRange}`])} {footer} />
           {/if}
         </div>
       </div>
@@ -533,10 +519,9 @@ const listHref = ({ value, reported }) => {
             <div class="@container">{@render userHead()}{@render blank(5.7)}</div>
           {:else}
             <div class="@container flex min-w-0 flex-col">
-              {#if riskUsers.length}
-                {@render userHead()}
-              {/if}
-              <EntityList size={riskUsers.length} empty="No user reached a score of {risk.threshold} in {riskLong}." class="[&>li]:min-h-11">
+              {@render userHead()}
+              {#if !riskUsers.length}<ZeroRows class="min-h-32" label="No user reached a score of {risk.threshold} in {riskLong}." cells={[]} />{/if}
+              <EntityList size={riskUsers.length} class="[&>li]:min-h-11">
                 {#each shownUsers as u (u.account)}
                   <EntityRow href={pageHref(`/keys/${siteKey}/users/${u.account}`)} primary={userName(u.label, u.account, u.name)} title="{userName(u.label, u.account, u.name)}, {u.account}">
                     {#snippet lead()}<Avatar text={u.label} account={u.account} src={u.avatar} />{/snippet}
@@ -560,11 +545,12 @@ const listHref = ({ value, reported }) => {
             <SlidingTabs label="Top lists" tabs={lists.map((l) => ({ id: l.id, label: l.label }))} flat bind:value={topTab} pillClass="rounded-lg bg-background" activeTabClass="text-foreground" tabClass="rounded-lg px-2.5 py-1.5 text-sm font-medium" class="-ms-3 self-center" />
           {/snippet}
           {#if Object.keys(insightErrors).length && !topList.rows}
-            <div role="status" class="flex items-center justify-between gap-3 text-sm text-muted-foreground"><span class="min-w-0 flex-1 text-pretty">Couldn't load {topList.label.toLowerCase()}. {String(Object.values(insightErrors)[0]).replace(/\.+$/, "")}.</span><Button size="sm" variant="secondary" onclick={() => insightRetries++}>Try again</Button></div>
+            <LoadError what={topList.label.toLowerCase()} message={Object.values(insightErrors)[0]} onretry={() => { insightRetries++; }} class="py-1" />
           {:else if topList.rows}
             <div class="-mt-1 flex min-w-0 flex-col">
-              {#if topList.rows.length}<div class="flex min-h-7 items-center justify-between border-b border-border text-xs text-muted-foreground"><span>{topList.column}</span><span>{topList.countLabel}</span></div>{/if}
-              <EntityList size={topList.rows.length} more={topList.rows.length - foldAt(topList.rows.length, listLimit)} onmore={() => (listLimit += 6)} empty={topList.empty}>
+              <div class="flex min-h-7 items-center justify-between border-b border-border text-xs text-muted-foreground"><span>{topList.column}</span><span>{topList.countLabel}</span></div>
+              {#if !topList.rows.length}<ZeroRows class="min-h-32" label={topList.empty} />{/if}
+              <EntityList size={topList.rows.length} more={topList.rows.length - foldAt(topList.rows.length, listLimit)} onmore={() => (listLimit += 6)}>
                 {#each topList.rows.slice(0, foldAt(topList.rows.length, listLimit)) as r (r.value)}
                   <EntityRow primary={topList.name(r)} hover={topList.id === "rules" ? ["rule", r.value] : null} title={topList.name(r)} meta={topList.risk && r.blocked ? `${compact(r.blocked)} ${topList.riskLabel.toLowerCase()}` : null} count={r.n} href={listHref(r)} />
                 {/each}
@@ -577,7 +563,7 @@ const listHref = ({ value, reported }) => {
       </aside>
     </div>
 
-    {#if integration && (!integration.ready || pending.length)}
+    {#if integration && (fresh ? integration.checks.length : !integration.ready || pending.length)}
       <div id="integration" class="scroll-mt-16">{@render integrationPanel()}</div>
     {/if}
   {/if}

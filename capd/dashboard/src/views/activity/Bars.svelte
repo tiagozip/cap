@@ -11,7 +11,6 @@ let {
   hover = $bindable(null),
   overlay,
   marks,
-  empty,
   class: cls = "",
   ...rest
 } = $props();
@@ -50,9 +49,7 @@ const max = $derived(
 );
 const scale = $derived({
   max,
-  ticks: blank
-    ? [0]
-    : [...new Set([0, nice(max / 4), max])].filter((t) => t <= max),
+  ticks: [...new Set([0, nice(max / 4), max])].filter((t) => t <= max),
 });
 
 const fitted = $derived.by(() => {
@@ -111,11 +108,8 @@ const shareOf = (n, all) => {
   class="mt-2.5"
   {...rest}
 >
-  {#if blank && empty}
-    <p class="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{empty}</p>
-  {/if}
   {@render marks?.()}
   {@render overlay?.()}
 </Plot>
 
-<SeriesLegend class="mt-2 ps-11 {blank ? 'invisible' : ''}" items={PARTS} bind:hidden bind:focus />
+<SeriesLegend class="mt-2 ps-11" items={PARTS} bind:hidden bind:focus />

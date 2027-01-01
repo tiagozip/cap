@@ -1,6 +1,6 @@
 <script>
 import { onMount, untrack } from "svelte";
-import { Button, Empty, toast } from "../components/cap/index.js";
+import { Failed, toast } from "../components/cap/index.js";
 import Locked from "../components/cap/Locked.svelte";
 import { dismissToast } from "../components/ui/toast.svelte.js";
 import { recheck, watchReuse } from "../lib/ahead.js";
@@ -125,12 +125,7 @@ $effect(() => {
 
 {#snippet notLoaded(retry)}
   <div class="flex flex-1 items-center justify-center p-6">
-    <Empty art="offline" title="Couldn't load this page">
-      Check your connection, then try again.
-      {#snippet action()}
-        <Button onclick={retry}>Try again</Button>
-      {/snippet}
-    </Empty>
+    <Failed what="this page" error="Check your connection, then try again." onretry={retry} />
   </div>
 {/snippet}
 

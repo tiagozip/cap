@@ -30,7 +30,7 @@ A coding agent can choose and build panels for you with the prompt on the [**Acc
 
 ## Add a panel
 
-1. Open **Project settings**, then **Panels**, and choose **Add panel**.
+1. Go to **Project settings > Panels** and choose **Add panel**.
 2. Enter a name and the https URL capd should ask. The URL can't point to a private address, unless you turn on private addresses for [webhooks](./webhooks.md#private-addresses).
 3. Copy the signing secret. capd shows it once.
 

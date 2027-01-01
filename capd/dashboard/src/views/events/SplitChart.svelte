@@ -66,7 +66,7 @@ const label = (k) =>
 
 <div class="min-h-38">
   {#if failed}
-    <LoadError class="py-0" message="Couldn't load the chart." onretry={load} />
+    <LoadError class="py-0" what="the chart" onretry={load} />
   {:else if data?.series}
     <ExploreChart
       height={128}

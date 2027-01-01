@@ -5,10 +5,10 @@ import {
   Checkbox,
   Dialog,
   Drawer,
+  Empty,
   Icon,
   LoadError,
   Segmented,
-  Tag,
 } from "../../components/cap/index.js";
 import { agentIconId } from "../../lib/agents.js";
 import { api } from "../../lib/api.js";
@@ -16,12 +16,16 @@ import { ago } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
 import { app, navigate } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
-import { unfold } from "../../polish/settings-c/motion.js";
 import Ready from "../../polish/settings-c/Ready.svelte";
 import Swap from "../../polish/settings-c/Swap.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
-import Unfold from "../../polish/settings-c/Unfold.svelte";
+import AccessRow from "./AccessRow.svelte";
+import { keyName } from "./reach.js";
 import { toolName } from "./tools.js";
+
+let { connected = $bindable(0), onconnect } = $props();
+
+const SAMPLE = [{ id: "sample", clientName: "Claude Code", access: "all" }];
 
 let grants = $state.raw(recall("/oauth/grants") ?? null);
 let error = $state("");
@@ -38,6 +42,7 @@ const load = async () => {
 
 load();
 $effect(() => {
+  connected = grants?.length ?? 0;
   if (grants) remember("/oauth/grants", grants);
 });
 
@@ -179,19 +184,6 @@ const shown = $derived(
       (hour === null || (c.t >= hour && c.t < hour + HOUR)),
   ),
 );
-const keyName = (sk) => app.keys.find((k) => k.siteKey === sk)?.name ?? sk;
-const projectName = (pid) =>
-  app.projects.find((p) => p.id === pid)?.name ?? pid;
-const reach = ({ projects, siteKeys }) => {
-  if (projects)
-    return projects.length === 1
-      ? projectName(projects[0])
-      : `${projects.length} projects`;
-  if (!siteKeys) return "All projects";
-  return siteKeys.length === 1
-    ? keyName(siteKeys[0])
-    : `${siteKeys.length} site keys`;
-};
 const time = new Intl.DateTimeFormat(locale, {
   dateStyle: "medium",
   timeStyle: "medium",
@@ -227,41 +219,34 @@ const failure = (status) =>
   })[status] ?? (status >= 500 ? "Server error" : `HTTP ${status}`);
 </script>
 
-<Ready data={grants} {error}>
-{#snippet errorMessage()}
-  <LoadError message={error} onretry={load} />
-{/snippet}
-{#if grants}
-<Swap key={!grants.length}>
-{#if !grants.length}
-  <p class="pb-3 text-sm text-pretty text-muted-foreground">No agents connected yet</p>
-{:else}
-  <ul class="@container flex flex-col">
-    {#each grants as g (g.id)}
-      <li class="grid border-b border-border last:border-b-0" transition:unfold>
-        <div class="min-h-0 min-w-0">
-        <div class="app-row relative isolate flex min-h-13 items-center gap-3 py-2.5">
-        <AgentIcon id={agentIconId(g.clientName)} size={18} />
-        <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-1 text-sm @2xl:flex-row @2xl:items-center">
-          <span class="flex min-w-0 items-center gap-2 @2xl:flex-1">
-            <button type="button" class="app-open truncate text-start text-sm font-medium outline-none" aria-label="Show what {g.clientName} did" onpointerenter={() => warm(g)} onfocus={() => warm(g)} onclick={() => showLog(g)}>{g.clientName}</button>
-          </span>
-          <span class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground tabular-nums @2xl:flex-nowrap @2xl:gap-x-6">
-            <span class="shrink-0 @2xl:w-20"><Tag>{g.access === "read" ? "Read-only" : "Full access"}</Tag></span>
-            <span class="truncate @2xl:w-28" title={(g.projects?.map(projectName) ?? g.siteKeys?.map(keyName))?.join(", ")}>{reach(g)}</span>
-            <span class="shrink-0 @2xl:w-24 @2xl:text-end">{g.lastUsed ? `Used ${ago(g.lastUsed)}` : "Never used"}</span>
-          </span>
-        </div>
-        <Icon name="right" size={14} class="-me-1 app-chevron shrink-0 text-faint-foreground" />
-        </div>
-        </div>
-      </li>
-    {/each}
-  </ul>
-{/if}
-</Swap>
-{/if}
+<Swap key={grants?.length === 0}>
+<Ready data={grants} sample={SAMPLE} {error} empty={grants?.length === 0}>
+  {#snippet errorMessage()}
+    <LoadError what="connected apps" message={error} onretry={load} />
+  {/snippet}
+  {#snippet emptyMessage()}
+    <Empty variant="panel" art="link" title="No agents connected yet">
+      Let Claude Code, Codex or Cursor read your events and change settings.
+      {#snippet action()}
+        <Button variant="primary" class="ps-3" onclick={onconnect}><Icon name="plus" size={15} />Connect an agent</Button>
+      {/snippet}
+    </Empty>
+  {/snippet}
+  {#snippet children(list)}
+    <ul class="@container flex flex-col divide-y divide-border" aria-label="Connected apps">
+      {#each list as g (g.id)}
+        <AccessRow item={g} readonly={g.access === "read"} used={g.lastUsed ?? null}>
+          {#snippet icon()}<AgentIcon id={agentIconId(g.clientName)} size={18} />{/snippet}
+          {#snippet name()}
+            <button type="button" class="app-open truncate text-start outline-none" aria-label="Show what {g.clientName} did" title={g.clientName} onpointerenter={() => warm(g)} onfocus={() => warm(g)} onclick={() => showLog(g)}>{g.clientName}</button>
+          {/snippet}
+          {#snippet end()}<Icon name="right" size={14} class="shrink-0 text-faint-foreground" />{/snippet}
+        </AccessRow>
+      {/each}
+    </ul>
+  {/snippet}
 </Ready>
+</Swap>
 
 <Drawer
   bind:open
@@ -394,14 +379,6 @@ const failure = (status) =>
     border-radius: 10px;
   }
 
-  .app-row::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 1px -0.625rem;
-    border-radius: 10px;
-  }
-
   .app-open:focus-visible::after {
     box-shadow: inset 0 0 0 2px var(--color-ring);
   }
@@ -416,8 +393,8 @@ const failure = (status) =>
   }
 
   @media (hover: hover) {
-    .app-row:has(.app-open:hover)::before {
-      background: color-mix(in oklab, var(--color-muted) 50%, transparent);
+    .app-open:hover::after {
+      background: color-mix(in oklab, var(--color-foreground) 4%, transparent);
     }
 
     .hour-bar:not(:disabled):hover {

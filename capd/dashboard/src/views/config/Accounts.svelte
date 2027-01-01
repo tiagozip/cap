@@ -207,6 +207,11 @@ const CHECK_GROUPS = [
         hint: "For visitors without a device fingerprint",
         parts: ["networkBrowserAccounts", "accounts in a day"],
       },
+      {
+        id: "ipDayAccounts",
+        label: "Flag an IP used by",
+        parts: ["ipDayAccounts", "accounts in a day"],
+      },
     ],
   },
   {
@@ -226,7 +231,7 @@ const CHECK_GROUPS = [
       {
         id: "riskyScore",
         label: "Call an account risky at",
-        parts: ["riskyScore", "takeover or abuse score"],
+        parts: ["riskyScore", "takeover, abuse or bot score"],
       },
     ],
   },

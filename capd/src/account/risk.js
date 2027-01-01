@@ -96,6 +96,10 @@ export const SIGNAL_CHECKS = {
     s.device_attempts_1h >= (c.deviceAttempts ?? 20),
   busy_network_browser: (s, c) =>
     (s.network_browser_accounts_24h ?? 0) >= (c.networkBrowserAccounts ?? 10),
+  busy_ip: (s, c) => (s.ip_accounts_24h ?? 0) >= (c.ipDayAccounts ?? 25),
+  blocked_user_ip: (s, c) =>
+    (s.ip_blocked_accounts_7d ?? 0) > 0 &&
+    (s.ip_accounts_24h ?? 0) < (c.ipDayAccounts ?? 25),
   disposable_email_domain: (s) => s.email_disposable,
   fraudulent_email_domain: (s) => s.email_fraudulent,
   generated_email: (s) => s.email_generated,
@@ -149,6 +153,19 @@ export const REASON_SIGNALS = {
 const COVERS = {
   unfamiliar_login: ["new_isp", "new_country", "new_os", "new_device_type"],
   dormant_new_network: ["new_isp"],
+  high_activity_ip: ["busy_ip"],
+  busy_ip: ["busy_network_browser"],
+};
+
+const IP_TYPE_SIGNALS = ["tor_ip", "datacenter_ip", "proxy_ip", "vpn_access"];
+
+export const weakerIpTypes = (names, weightOf) => {
+  const held = IP_TYPE_SIGNALS.filter((n) => names.includes(n));
+  const top = held.reduce(
+    (a, b) => (a && weightOf(a) >= weightOf(b) ? a : b),
+    null,
+  );
+  return new Set(held.filter((n) => n !== top));
 };
 
 export const covered = (names, weighted) => {
@@ -202,6 +219,8 @@ export const SCORE_WEIGHTS = {
   login_ip_mismatch: [25, 15],
   high_activity_device: [15, 30],
   busy_network_browser: [5, 10],
+  busy_ip: [5, 15],
+  blocked_user_ip: [10, 30],
   disposable_email_domain: [0, 50],
   fraudulent_email_domain: [15, 50],
   generated_email: [5, 25],
@@ -286,11 +305,15 @@ export function riskScores(
   const weightOf = (name) =>
     overrides[name] ?? SCORE_WEIGHTS[name] ?? weights[name] ?? [0, 0];
   const skip = covered(names, (n) => weightOf(n).some((w) => w > 0));
-  for (const name of new Set(names)) {
+  const unique = [...new Set(names)];
+  const [lessAto, lessAbuse] = [0, 1].map((i) =>
+    weakerIpTypes(unique, (n) => weightOf(n)[i]),
+  );
+  for (const name of unique) {
     if (skip.has(name)) continue;
     const [a, b] = weightOf(name);
-    ato *= 1 - a / 100;
-    abuse *= 1 - b / 100;
+    if (!lessAto.has(name)) ato *= 1 - a / 100;
+    if (!lessAbuse.has(name)) abuse *= 1 - b / 100;
   }
   const raw = Math.round((1 - ato) * 100);
   return {
@@ -335,6 +358,8 @@ export function botScore(
     agent && (agent.verified ? "verified_agent" : "agent"),
   ];
   let keep = measured ? 1 - Math.min(Math.max(base, 0), 1) : 1;
-  for (const name of evidence) keep *= 1 - botWeightOf(name, overrides, config);
+  const weightOf = (name) => botWeightOf(name, overrides, config);
+  const less = weakerIpTypes(evidence, weightOf);
+  for (const name of evidence) if (!less.has(name)) keep *= 1 - weightOf(name);
   return Math.round((1 - keep) * 1000) / 1000;
 }

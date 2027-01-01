@@ -62,7 +62,7 @@ export async function discover(provider) {
 const callbackOf = (origin, provider) =>
   `${origin}/auth/provider/${provider.id}/callback`;
 
-export async function startProvider(provider, origin) {
+export async function startProvider(provider, origin, link) {
   const state = randomBytes(32).toString("base64url");
   const nonce = randomBytes(16).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
@@ -84,7 +84,7 @@ export async function startProvider(provider, origin) {
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   await db.send("SET", [
     `sign-in-state:${tokenId(state)}`,
-    JSON.stringify({ provider: provider.id, nonce, verifier, origin }),
+    JSON.stringify({ provider: provider.id, nonce, verifier, origin, link }),
     "EX",
     String(STATE_TTL),
   ]);
@@ -205,8 +205,27 @@ export async function unlinkProvider(id) {
     await unlinkPersonProvider(person, id);
 }
 
+const loginOf = (provider, who) =>
+  `person-login:${provider.id}:${tokenId(JSON.stringify([provider.issuer ?? provider.type, who.subject]))}`;
+
+const hasLogin = async (personId, provider) =>
+  (await db.smembers(`person-logins:${personId}`)).some((key) =>
+    key.startsWith(`person-login:${provider.id}:`),
+  );
+
+export async function connectProvider(provider, who, person) {
+  const login = loginOf(provider, who);
+  const owner = await getPerson(await db.get(login));
+  if (owner && owner.id !== person.id) return "taken";
+  if (owner) return null;
+  if (await hasLogin(person.id, provider)) return "another";
+  await db.set(login, person.id);
+  await db.sadd(`person-logins:${person.id}`, login);
+  return null;
+}
+
 export async function personFor(provider, who) {
-  const login = `person-login:${provider.id}:${tokenId(JSON.stringify([provider.issuer ?? provider.type, who.subject]))}`;
+  const login = loginOf(provider, who);
   const linked = await getPerson(await db.get(login));
   if (linked) return linked;
   const email = cleanEmail(who.email);
@@ -222,9 +241,7 @@ export async function personFor(provider, who) {
       access,
     })) ??
     (await personByEmail(email));
-  const logins = await db.smembers(`person-logins:${person.id}`);
-  if (logins.some((key) => key.startsWith(`person-login:${provider.id}:`)))
-    return null;
+  if (await hasLogin(person.id, provider)) return null;
   await db.set(login, person.id);
   await db.sadd(`person-logins:${person.id}`, login);
   return person;

@@ -107,9 +107,9 @@ const submit = async (e) => {
   bind:open={() => open, setOpen}
   title={created ? "API key created" : "Create API key"}
   guard={!!created}
+  step={created ? 1 : 0}
   description={created ? "Copy it now. Cap won't show this key again." : undefined}
 >
-  <Swap key={!!created}>
   {#if created}
     <div class="flex flex-col gap-2">
       <div class="flex min-w-0 items-center gap-2">
@@ -190,7 +190,6 @@ const submit = async (e) => {
       </Unfold>
     </form>
   {/if}
-  </Swap>
   {#snippet footer()}
     {#if created}
       {#if warned && !copied}

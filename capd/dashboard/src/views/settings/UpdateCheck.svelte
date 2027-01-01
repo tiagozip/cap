@@ -356,6 +356,7 @@ const turnOff = () => {
   <Dialog
     bind:open={never}
     title={sure ? "Stop checking for security fixes?" : "Turn off security checks?"}
+    step={sure ? 1 : 0}
     dim
     onclose={() => !stopped && keepChecking()}
   >

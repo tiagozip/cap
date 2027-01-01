@@ -4,9 +4,8 @@ import { getMetrics } from "./account/metrics.js";
 import { isEmptyProject, projectExists } from "./account/projects.js";
 import { keysOf, scopeOf, storeOf } from "./account/scope.js";
 import {
-  INSTANCE_LOG,
+  readInstanceLog,
   readKeyLog,
-  readLog,
   readProjectLog,
   resolveActor,
 } from "./audit.js";
@@ -29,6 +28,7 @@ import {
   validateRules,
 } from "./policy/rules.js";
 import valkeyRateLimit from "./ratelimit.js";
+import { getServerSettings } from "./server-settings.js";
 
 const fail = (set, status, error) => {
   set.status = status;
@@ -47,7 +47,12 @@ const logQuery = t.Object({
 });
 
 const logDescription =
-  "Newest first, 50 per page. Each entry has id, at, kind, summary (what happened, without the actor), actor { type: dashboard, api, mcp, sync, feed or cap, name, id }, count, route, params, and detail with before and after values for settings and the changed rules with the revision number for rules. kind takes a comma list of keys, projects, config, rules, lists, blocks, webhooks, feeds, metrics, signals, shares, views, accounts, apikeys, access and settings. actor takes a type, or type:id, or type:name such as dashboard:alice. q searches the summary, the key name, who made the change and the detail. Pass next back as cursor for the next page. Entries are kept for 90 days, up to 10,000 per log.";
+  "Newest first, 50 per page. Each entry has id, at, kind, summary (what happened, without the actor), actor { type: dashboard, api, mcp, sync, feed, cap or unknown, name, id }, count, route, params, and detail with before and after values for settings and the changed rules with the revision number for rules. kind takes a comma list of keys, projects, config, rules, lists, blocks, webhooks, feeds, metrics, signals, shares, views, accounts, apikeys, access and settings. actor takes a type, or type:id, or type:name such as dashboard:alice. q searches the summary, the key name, who made the change and the detail. Pass next back as cursor for the next page. days is how many days entries are kept, 0 for forever, up to 100,000 per log and 10,000 failed sign-ins.";
+
+const kept = async (reading) => ({
+  ...(await reading),
+  days: getServerSettings().auditDays,
+});
 
 const keyExists = (sk) => db.exists(`key:${sk}`);
 
@@ -78,20 +83,25 @@ export const auditRoutes = new Elysia({
   .use(valkeyRateLimit({ max: 60, duration: 60_000 }))
   .onBeforeHandle(authBeforeHandle)
   .onBeforeHandle(scopeGuard)
-  .get("/audit", async ({ query }) => readLog(INSTANCE_LOG, query), {
+  .get("/audit", async ({ query }) => kept(readInstanceLog(query)), {
     query: logQuery,
     detail: {
       tags: ["Settings"],
       summary: "Read the change log for this server",
-      description: `Every change to keys, rules, lists, blocks, webhooks, feeds, metrics, custom signals, share links, API keys and server settings, with who made it. ${logDescription}`,
+      description: `Every change to keys, rules, lists, blocks, webhooks, feeds, metrics, custom signals, share links, API keys and server settings, with who made it, plus every dashboard sign-in, sign-out and failed attempt. The kinds signins and failed_signins are only in this log. from has the IP address, country, city, network, browser, system and user agent the request came from. ${logDescription}`,
     },
   })
   .get(
     "/keys/:siteKey/audit",
-    async ({ params, query, set }) => {
+    async ({ params, query, set, scope }) => {
       if (!(await keyExists(params.siteKey)))
         return fail(set, 404, "Key not found");
-      return readKeyLog(params.siteKey, await scopeOf(params.siteKey), query);
+      return kept(
+        readKeyLog(params.siteKey, await scopeOf(params.siteKey), {
+          ...query,
+          sources: !scope,
+        }),
+      );
     },
     {
       query: logQuery,
@@ -104,13 +114,18 @@ export const auditRoutes = new Elysia({
   )
   .get(
     "/projects/:pid/audit",
-    async ({ params, query, set }) => {
+    async ({ params, query, set, scope }) => {
       if (
         !(await projectExists(params.pid)) &&
         !(await isEmptyProject(params.pid))
       )
         return fail(set, 404, "Project not found");
-      return readProjectLog(params.pid, await keysOf(params.pid), query);
+      return kept(
+        readProjectLog(params.pid, await keysOf(params.pid), {
+          ...query,
+          sources: !scope,
+        }),
+      );
     },
     {
       params: t.Object({ pid: t.String({ maxLength: 64 }) }),

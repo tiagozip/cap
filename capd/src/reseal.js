@@ -6,6 +6,11 @@ import {
   saveSignInSettings,
   signInSettings,
 } from "./people/sign-in-settings.js";
+import {
+  ADMIN_KEY_ID,
+  TWO_FACTOR_SCOPE,
+  twoFactorKey,
+} from "./people/two-factor.js";
 import { opensWithCurrentKey, resealSecret, sealSecret } from "./secret-box.js";
 
 const resealItems = async (key, scope) => {
@@ -109,6 +114,13 @@ export async function resealStored() {
     changed += await resealItems(`feeds:${scope}`, scope);
     changed += await resealHash(`conn:${scope}`, scope, "secret");
     changed += await resealHash(`panels:${scope}`, scope, "sealed");
+  }
+  for (const id of [ADMIN_KEY_ID, ...(await db.smembers("people"))]) {
+    const held = JSON.parse((await db.get(twoFactorKey(id))) || "null");
+    const sealed = resealSecret(TWO_FACTOR_SCOPE, held?.sealed);
+    if (!sealed) continue;
+    await db.set(twoFactorKey(id), JSON.stringify({ ...held, sealed }));
+    changed++;
   }
   const signIn = await signInSettings();
   const providers = signIn.providers.map((p) => {

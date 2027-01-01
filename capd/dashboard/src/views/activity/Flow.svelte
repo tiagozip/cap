@@ -127,9 +127,6 @@ const focus = (step, key) => {
 };
 </script>
 
-{#if !steps[0].n}
-  <p class="m-auto py-10 text-sm text-muted-foreground">No challenges in this period</p>
-{:else}
   <ol class="flex flex-col gap-3">
     {#each steps as s, i (s.label)}
       <li class="flex flex-col gap-1.5">
@@ -194,7 +191,6 @@ const focus = (step, key) => {
       </button>
     </p>
   {/if}
-{/if}
 
 <style>
   @media (prefers-reduced-motion: no-preference) {

@@ -2,6 +2,9 @@ export const ipdbUnsupported =
   "An IP database isn't needed on Cloudflare Workers. Country and network come from Cloudflare.";
 
 export const loadIPDB = async () => {};
+export const freshenIpLists = async () => {};
+export const IP_LIST_URLS = [];
+export const checkIpList = async () => {};
 export const downloadDB = async () => {
   throw new Error(ipdbUnsupported);
 };

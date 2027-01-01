@@ -2,8 +2,8 @@
 import {
   Button,
   Empty,
+  Failed,
   Icon,
-  LoadError,
   PageHeader,
   Table,
   toast,
@@ -80,15 +80,14 @@ const stop = () => send("stop", "Couldn't stop the agent");
 </PageHeader>
 
 {#if failed && !info}
-  <div class="p-4 md:p-5"><LoadError message={failed} onretry={load} /></div>
+  <Failed what="the review agent" error={failed} onretry={load} />
 {:else if !info}
   <div class="flex-1" aria-busy="true"></div>
 {:else if !info.runs.length}
   <div class="grid flex-1 place-items-center px-4">
     <Empty art="inbox" title="No runs yet">
-      The agent asks a language model about users waiting in review.
       {#snippet action()}
-        {#if ready}<Button needs="accounts" size="sm" loading={busy} onclick={start}>Run now</Button>{:else}<Button size="sm" onpointerenter={loadSettings} onclick={() => (settings = true)}>Set up</Button>{/if}
+        {#if ready}<Button needs="accounts" loading={busy} onclick={start}>Run now</Button>{:else}<Button onpointerenter={loadSettings} onclick={() => (settings = true)}>Set up</Button>{/if}
       {/snippet}
     </Empty>
   </div>

@@ -1,6 +1,12 @@
 <script>
 import { untrack } from "svelte";
-import { Button, Checkbox, Empty, Select } from "../../components/cap/index.js";
+import {
+  Button,
+  Checkbox,
+  Empty,
+  LoadError,
+  Select,
+} from "../../components/cap/index.js";
 import { wantLabels } from "../../lib/account-labels.svelte.js";
 import { api, qs } from "../../lib/api.js";
 import { compact } from "../../lib/format.js";
@@ -188,19 +194,15 @@ const more = async () => {
   />
   </div>
 {:else if failed}
-  <div class="flex flex-wrap items-center gap-3 border-t border-border py-4 text-[13px] text-muted-foreground" role="alert">
-    <p>Couldn't load these events. {failed.replace(/\.+$/, "")}.</p>
-    <Button size="sm" onclick={reload}>Try again</Button>
-  </div>
+  <LoadError what="these events" message={failed} onretry={reload} class="border-t border-border" />
 {:else if filtered || active}
   <div class="border-t border-border">
     <Empty art="search" variant="filtered">
-      No events match these filters.
       {#snippet action()}<Button size="sm" onclick={clear}>Clear filters</Button>{/snippet}
     </Empty>
   </div>
 {:else}
-  <div class={facets ? "border-t border-border" : ""}><Empty art="events" variant="filtered" title={range === "all" ? "No events yet" : "No events in this range"}>{range === "all" ? "" : "Pick a longer range to see older ones."}</Empty></div>
+  <div class={facets ? "border-t border-border" : ""}><Empty art="events" variant="panel" title={range === "all" ? "No events yet" : "No events in this range"} /></div>
 {/if}
 
 {#if Drawer}

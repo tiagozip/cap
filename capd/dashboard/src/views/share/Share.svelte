@@ -2,7 +2,7 @@
 import { onMount, untrack } from "svelte";
 import Button from "../../components/cap/Button.svelte";
 import Empty from "../../components/cap/Empty.svelte";
-import LoadFailed from "../../components/cap/LoadFailed.svelte";
+import Failed from "../../components/cap/Failed.svelte";
 import NotchFilter from "../../components/cap/NotchFilter.svelte";
 import RangePicker from "../../components/cap/RangePicker.svelte";
 import Icon from "../../components/Icon.svelte";
@@ -387,7 +387,7 @@ onMount(() => {
             return r ? `${percent(r.n, geo.totalCountry)} of attempts` : "No attempts";
           }}
         />
-      {:catch}<LoadFailed what="the map" class="aspect-[2.4]" />{/await}
+      {:catch}<Failed variant="panel" what="the map" class="aspect-[2.4]" />{/await}
     </div>
   {/if}
 {/snippet}
@@ -459,14 +459,7 @@ onMount(() => {
     {#if error}
       <div class="flex flex-1 items-center justify-center py-16" role="alert">
         {#if retryable}
-          <Empty art="offline" title="Couldn't load these stats">
-            {error}
-            {#snippet action()}
-              <Button aria-busy={loading} onclick={() => !loading && load()}>
-                Try again
-              </Button>
-            {/snippet}
-          </Empty>
+          <Failed what="these stats" error={error} onretry={load} />
         {:else}
           <Empty art="link" title="This link doesn't work">{error} Ask the person who shared it for a new link.</Empty>
         {/if}

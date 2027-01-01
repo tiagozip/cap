@@ -61,7 +61,7 @@ const upcoming = new SvelteMap();
 const spot = (sk, { kind, value }) => `${sk}|${kind}:${value}`;
 
 const expect = (sk, { action, targets, expires, note }) => {
-  const next = {
+  const nextOf = ({ expires: own = expires }) => ({
     block:
       action === "unblock"
         ? null
@@ -69,13 +69,14 @@ const expect = (sk, { action, targets, expires, note }) => {
             action,
             note,
             by: "dashboard",
-            expiresAt: expires ? Date.now() + expires * 1000 : null,
+            expiresAt: own ? Date.now() + own * 1000 : null,
           },
-  };
-  const spots = (targets ?? []).map((t) => spot(sk, t));
-  for (const at of spots) upcoming.set(at, next);
+  });
+  const spots = (targets ?? []).map((t) => [spot(sk, t), nextOf(t)]);
+  for (const [at, next] of spots) upcoming.set(at, next);
   return () => {
-    for (const at of spots) if (upcoming.get(at) === next) upcoming.delete(at);
+    for (const [at, next] of spots)
+      if (upcoming.get(at) === next) upcoming.delete(at);
   };
 };
 

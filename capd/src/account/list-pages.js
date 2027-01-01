@@ -11,6 +11,7 @@ import {
   keyFraudListId,
   liveMetas,
   projectLists,
+  sourceOf,
 } from "../policy/lists.js";
 import { ruleConditions } from "../policy/rule-order.js";
 import { getRules, isListField } from "../policy/rules.js";
@@ -95,7 +96,7 @@ export async function keyListIndex(sk) {
         project: l.project,
         latest: newest(metas),
         ...(l.kind && { kind: l.kind }),
-        ...(l.source && { source: l.source, refreshed: l.refreshed }),
+        ...sourceOf(l),
         ...(l.id === keyBlocklistId(sk) && { blocklist: true }),
         ...(l.id === keyChallengeListId(sk) && { challengelist: true }),
         ...(l.id === keyAllowListId(sk) && { allowlist: true }),
@@ -232,7 +233,7 @@ export async function keyListEntries(
     created: list.created,
     project: list.project,
     ...(list.kind && { kind: list.kind }),
-    ...(list.source && { source: list.source, refreshed: list.refreshed }),
+    ...sourceOf(list),
     ...(list.id === keyBlocklistId(sk) && { blocklist: true }),
     ...(list.id === keyChallengeListId(sk) && { challengelist: true }),
     ...(list.id === keyAllowListId(sk) && { allowlist: true }),
@@ -254,6 +255,7 @@ export async function keyListEntries(
         note: i.note,
         added: i.added,
         expires: i.expires,
+        ...(i.downloaded && { downloaded: true }),
         by: byOf(i.by, byNames),
         ...(i.kind === "account" &&
           names[i.value] && { label: names[i.value] }),

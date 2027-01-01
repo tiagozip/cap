@@ -8,6 +8,7 @@ import { loadAssetSettings, updateAssets } from "../assets.js";
 import { getClientIp } from "../events/context.js";
 import { pruneEvents } from "../events/index.js";
 import { runDueFeeds } from "../policy/feeds.js";
+import { refreshDueLists } from "../policy/lists.js";
 import { rateLimitBucket } from "../ratelimit.js";
 import { sendPendingErrors, sendUpdateCheck } from "../update-check.js";
 import { sweep } from "./db.js";
@@ -103,6 +104,7 @@ export default {
             loadAssetSettings().then(() => updateAssets()),
             sendUpdateCheck().then(() => sendPendingErrors()),
             runDueFeeds(),
+            refreshDueLists(),
             sweepClusters(),
             runDueReviewAgents(),
           ]),

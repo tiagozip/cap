@@ -555,7 +555,7 @@ const textKeys = (e) => {
         />
       </label>
     {:else if field === "list" && !def?.values?.length}
-      <p class="text-sm text-pretty text-muted-foreground">There are no lists yet. Add users, devices or IPs to a list from their profile, or create one on the Lists page.</p>
+      <p class="text-sm text-pretty text-muted-foreground">There are no lists yet.</p>
     {:else if op !== "exists" && op !== "missing"}
       <div id="{id}-list" class="-ms-1 -me-2.5 flex max-h-64 min-h-32 scroll-slim flex-col overflow-y-auto px-1" role="listbox" aria-label="Values" aria-multiselectable={multi} aria-busy={loading}>
         {#each entries as o, i (o.own ? "own" : `v:${o.value}`)}

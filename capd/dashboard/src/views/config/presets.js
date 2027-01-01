@@ -4,19 +4,19 @@ export const PRESETS = [
   {
     id: "relaxed",
     name: "Relaxed",
-    text: "Flags bots and blocks nothing",
+    text: "Flags bots without blocking them",
     config: LEVELS.relaxed,
   },
   {
     id: "balanced",
     name: "Balanced",
-    text: "Blocks obvious bots, such as Puppeteer and Selenium, and flags the rest, with a puzzle twice as long",
+    text: "Blocks obvious bots and flags the rest",
     config: LEVELS.balanced,
   },
   {
     id: "strict",
     name: "Strict",
-    text: "Blocks every bot Cap detects, scripted clicks and robotic movement, with a puzzle three times as long as Balanced",
+    text: "Blocks disguised bots too, with longer puzzles",
     config: LEVELS.strict,
   },
 ];

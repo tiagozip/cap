@@ -170,8 +170,15 @@ const routeOf = (path) => {
     return { view: "home", tab: "lists" };
   if (view === "api" || (view === "settings" && a === "apikeys"))
     return { view: "settings", section: "api" };
-  if (view === "settings") return { view: "settings", section: a || null };
-  if (view === "projects" && a) return { view: "project", id: a };
+  if (view === "settings")
+    return {
+      view: "settings",
+      section: a || null,
+      ...(b && { id: decodeSegment(b) }),
+      query: at < 0 ? "" : raw.slice(at + 1),
+    };
+  if (view === "projects" && a)
+    return { view: "project", id: a, section: b || null };
   if (view === "oauth" && a) return { view: "oauth", id: a };
   return { view: "home" };
 };
@@ -205,9 +212,9 @@ export function navigate(route) {
     route.view === "key"
       ? `/keys/${route.siteKey}/${route.tab || "activity"}${route.id ? `/${encodeURIComponent(route.id)}` : ""}${route.query ? `?${route.query}` : ""}`
       : route.view === "settings"
-        ? `/settings${route.section ? `/${route.section}` : ""}`
+        ? `/settings${route.section ? `/${route.section}` : ""}${route.id ? `/${encodeURIComponent(route.id)}` : ""}`
         : route.view === "project"
-          ? `/projects/${route.id}`
+          ? `/projects/${route.id}${route.section ? `/${route.section}` : ""}`
           : "/",
   );
 }

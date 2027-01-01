@@ -147,4 +147,67 @@ describe.skipIf(!redisAvailable)("proxy sign-in", () => {
     ).toBe(200);
     expect((await admin("GET", "/keys")).status).toBe(200);
   });
+
+  test("the guard blocks the login page and still asks people to sign in", async () => {
+    const proxied = { "X-Cap-Proxy-Secret": secret };
+    const save = (body, headers) =>
+      admin("PUT", "/settings/proxy-auth", body, headers);
+    const login = (headers) =>
+      post("/auth/login", { admin_key: ADMIN_KEY }, headers);
+    const options = async (headers) =>
+      (await fetch(`${base}/auth/options`, { headers })).json();
+    expect((await save({ mode: "guard" })).status).toBe(409);
+    expect((await save({ mode: "guard" }, proxied)).status).toBe(200);
+
+    expect((await login()).status).toBe(403);
+    expect((await login({ "X-Cap-Proxy-Secret": "nope" })).status).toBe(403);
+    expect((await admin("GET", "/keys")).status).toBe(401);
+    expect((await options()).proxyOnly).toBe(true);
+    for (const path of ["password", "email", "passkey/options", "code"])
+      expect(
+        (
+          await post(`/auth/${path}`, {
+            email: "a@example.com",
+            password: "x",
+            token: "x",
+            code: "x",
+          })
+        ).status,
+      ).toBe(403);
+
+    const auto = await post("/auth/proxy", {}, proxied);
+    expect((await auto.json()).session_token).toBeUndefined();
+    expect((await options(proxied)).proxyOnly).toBe(false);
+    expect((await login(proxied)).status).toBe(200);
+    expect((await admin("GET", "/keys", null, proxied)).status).toBe(200);
+    expect(
+      (await admin("POST", "/settings/proxy-auth/secret", null, proxied))
+        .status,
+    ).toBe(409);
+    expect((await save({ mode: "off" }, proxied)).status).toBe(200);
+    expect((await login()).status).toBe(200);
+  });
+
+  test("the proxy can be the only way in, and can't be switched off after", async () => {
+    const proxied = { "X-Cap-Proxy-Secret": secret };
+    const save = (body) => admin("PUT", "/settings/proxy-auth", body);
+    expect((await save({ mode: "allow" })).status).toBe(200);
+    const keyOff = () => admin("PUT", "/settings/sign-in", { adminKey: "off" });
+    expect((await keyOff()).status).toBe(409);
+    session = bearer(await (await post("/auth/proxy", {}, proxied)).json());
+    expect((await keyOff()).status).toBe(200);
+    expect((await post("/auth/login", { admin_key: ADMIN_KEY })).status).toBe(
+      403,
+    );
+    expect((await save({ mode: "off" })).status).toBe(409);
+    expect(
+      (await admin("PUT", "/settings/proxy-auth", { mode: "guard" }, proxied))
+        .status,
+    ).toBe(409);
+    expect(
+      (await admin("PUT", "/settings/sign-in", { adminKey: "recovery" }))
+        .status,
+    ).toBe(200);
+    expect((await save({ mode: "off" })).status).toBe(200);
+  });
 });

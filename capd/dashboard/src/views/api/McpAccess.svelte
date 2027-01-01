@@ -5,23 +5,28 @@ import {
   Button,
   CodeBlock,
   CopyText,
+  Dialog,
+  Icon,
   Row,
-  Segmented,
 } from "../../components/cap/index.js";
 import { writeClipboard } from "../../components/ui/copy-check/clipboard.js";
+import { createReceipt } from "../../components/ui/copy-check/receipt.svelte.js";
 import { CopyCheck } from "../../components/ui/index.js";
 import { url } from "../../lib/api.js";
 import { provideCommands, toast } from "../../lib/ui.svelte.js";
-import Swap from "../../polish/settings-c/Swap.svelte";
-import Disclosure from "../settings/Disclosure.svelte";
+import Block from "../../polish/settings-c/Block.svelte";
 import ConnectedApps from "./ConnectedApps.svelte";
-import ToolList from "./ToolList.svelte";
+import ToolsDialog from "./ToolsDialog.svelte";
 import { loadTools } from "./tools.js";
+import VsCodeIcon from "./VsCodeIcon.svelte";
 
 const mcpUrl = url("mcp");
 
 let client = $state("claude");
-let promptCopied = $state(false);
+let browsing = $state(false);
+let connecting = $state(false);
+let connected = $state(0);
+const promptCopied = createReceipt();
 
 const CLIENTS = {
   claude: {
@@ -62,27 +67,24 @@ const CLIENT_NAMES = {
   cursor: "Cursor",
   vscode: "VS Code",
 };
-const setup = $derived(CLIENTS[client]);
-const OPENERS = [
-  {
-    id: "claude",
-    name: "Claude Code",
-    link: (q) => `claude-cli://open?q=${q}`,
-  },
-  {
-    id: "cursor",
-    name: "Cursor",
-    link: (q) => `cursor://anysphere.cursor-deeplink/prompt?text=${q}`,
-  },
-  { id: "codex", name: "Codex", link: (q) => `codex://new?prompt=${q}` },
-];
+const PICKS = [...Object.entries(CLIENT_NAMES), ["other", "Other"]];
+const OPENERS = {
+  claude: (q) => `claude-cli://open?q=${q}`,
+  cursor: (q) => `cursor://anysphere.cursor-deeplink/prompt?text=${q}`,
+  codex: (q) => `codex://new?prompt=${q}`,
+};
+const setup = $derived(
+  CLIENTS[client] ?? { filename: "Server URL", language: "text", code: mcpUrl },
+);
+const oneLine = $derived(setup.code.replace(/\s*\n\s*/g, " "));
+const opener = $derived(OPENERS[client]);
 const mcpPrompt = [
   "Add the Cap MCP server to your MCP client.",
   "",
   "- Name: capd",
   `- URL: ${mcpUrl}`,
   "- Transport: streamable HTTP",
-  "- Auth: OAuth. The client shows a sign-in link the first time it connects. Pass that link to me so I can approve it. If the client can't do OAuth, send `Authorization: Bearer <api key>` instead, and ask me for a key from Instance settings > API and MCP in the Cap dashboard.",
+  "- Auth: OAuth. The client shows a sign-in link the first time it connects. Pass that link to me so I can approve it. If the client can't do OAuth, send `Authorization: Bearer <api key>` instead, and ask me for a key from Instance settings > API in the Cap dashboard.",
   "",
   "Use the setup that matches the client you run in:",
   ...Object.entries(CLIENTS).map(
@@ -116,11 +118,31 @@ $effect(() =>
         icon: "copy",
         run: () => copyText(mcpPrompt, "MCP prompt copied"),
       },
+      ...(CLIENTS[client]
+        ? [
+            {
+              id: "copy-mcp-setup",
+              label: `Copy ${CLIENT_NAMES[client]} setup`,
+              icon: "code",
+              run: () => copyText(setup.code, "Setup copied"),
+            },
+          ]
+        : []),
       {
-        id: "copy-mcp-setup",
-        label: `Copy ${CLIENT_NAMES[client]} setup`,
-        icon: "code",
-        run: () => copyText(setup.code, "Setup copied"),
+        id: "connect-agent",
+        label: "Connect an agent",
+        icon: "plus",
+        run: () => {
+          connecting = true;
+        },
+      },
+      {
+        id: "view-mcp-tools",
+        label: "View MCP tools",
+        icon: "list",
+        run: () => {
+          browsing = true;
+        },
       },
     ]),
   ),
@@ -129,55 +151,93 @@ $effect(() =>
 const copyPrompt = async () => {
   try {
     await writeClipboard(mcpPrompt);
-    promptCopied = true;
-    setTimeout(() => {
-      promptCopied = false;
-    }, 1600);
+    promptCopied.mark();
   } catch {
     toast("Couldn't copy", "error");
   }
 };
 </script>
 
-<div class="flex flex-col pt-4">
-  <h3 class="text-sm font-medium">Connected apps</h3>
-  <ConnectedApps />
-</div>
-<Row label="Agent setup">
-  <div class="flex flex-wrap items-center gap-2">
-    <div class="flex items-center gap-1.5">
-      {#each OPENERS as o (o.id)}
-        <Button icon aria-label="Open in {o.name}" title="Open in {o.name}" onclick={() => (location.href = o.link(encodeURIComponent(mcpPrompt)))}>
-          <AgentIcon id={o.id} size={16} />
-        </Button>
-      {/each}
-    </div>
+{#snippet actions()}
+  <Button size="sm" variant="ghost" onpointerenter={loadTools} onfocus={loadTools} onclick={() => (browsing = true)}>View tools</Button>
+  {#if connected}
+    <Button size="sm" class="ps-2" onclick={() => (connecting = true)}><Icon name="plus" size={14} />Connect an agent</Button>
+  {/if}
+{/snippet}
+
+<Block title="MCP" action={actions}>
+  <ConnectedApps bind:connected onconnect={() => (connecting = true)} />
+  <Row label="Server URL">
+    <div class="w-full @2xl/row:max-w-sm"><CopyText value={mcpUrl} label="Copy MCP server URL" /></div>
+  </Row>
+</Block>
+
+<Dialog bind:open={connecting} title="Connect an agent" size="md">
+  <fieldset class="picks grid gap-2">
+    <legend class="sr-only">Agent to connect</legend>
+    {#each PICKS as [id, name] (id)}
+      <label class="pick relative flex min-w-0 cursor-pointer items-center gap-2 rounded-lg text-sm font-medium">
+        <input type="radio" name="mcp-client" value={id} bind:group={client} class="sr-only" />
+        {#if id === "vscode"}
+          <VsCodeIcon size={18} />
+        {:else if id === "other"}
+          <Icon name="code" size={18} class="shrink-0 text-muted-foreground" />
+        {:else}
+          <AgentIcon {id} size={18} />
+        {/if}
+        <span class="truncate">{name}</span>
+      </label>
+    {/each}
+  </fieldset>
+  <CodeBlock class="min-w-0" filename={setup.filename} language={setup.language} lineNumbers={false} code={oneLine} copyText={setup.code} />
+  {#snippet footer()}
+    {#if opener}
+      <Button onclick={() => (location.href = opener(encodeURIComponent(mcpPrompt)))}>Open in {CLIENT_NAMES[client]}</Button>
+    {/if}
     <Button variant="primary" class="ps-3.5" onclick={copyPrompt}>
-      <CopyCheck copied={promptCopied} size={14} />
+      <CopyCheck copied={promptCopied.copied} size={14} />
       <span class="grid text-center" aria-hidden="true">
-        <span class="col-start-1 row-start-1 transition-opacity duration-150 {promptCopied ? 'opacity-0' : ''}">Copy MCP prompt</span>
-        <span class="col-start-1 row-start-1 transition-opacity duration-150 {promptCopied ? '' : 'opacity-0'}">Copied</span>
+        <span class="col-start-1 row-start-1 transition-opacity duration-150 {promptCopied.copied ? 'opacity-0' : ''}">Copy prompt</span>
+        <span class="col-start-1 row-start-1 transition-opacity duration-150 {promptCopied.copied ? '' : 'opacity-0'}">Copied</span>
       </span>
-      <span class="sr-only" aria-live="polite">{promptCopied ? "Copied" : "Copy MCP prompt"}</span>
+      <span class="sr-only" aria-live="polite">{promptCopied.copied ? "Copied" : "Copy prompt"}</span>
     </Button>
-  </div>
-</Row>
-<Row label="Server URL">
-  <CopyText value={mcpUrl} label="Copy MCP server URL" fit />
-</Row>
-<Disclosure id="mcp-manual" label="Manual setup">
-  <div class="flex flex-col gap-3">
-    <div class="-m-1 overflow-x-auto p-1 [scrollbar-width:none] max-sm:pe-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] [&::-webkit-scrollbar]:hidden">
-      <Segmented
-        class="w-max"
-        label="MCP client"
-        bind:value={client}
-        options={Object.entries(CLIENT_NAMES)}
-      />
-    </div>
-    <Swap key={client}>
-      <CodeBlock class="min-w-0" filename={setup.filename} language={setup.language} download={false} lineNumbers={setup.language !== "bash"} code={setup.code} />
-    </Swap>
-  </div>
-</Disclosure>
-<Disclosure id="mcp-tools" label="Tools" onintent={loadTools}><ToolList /></Disclosure>
+  {/snippet}
+</Dialog>
+
+<ToolsDialog bind:open={browsing} />
+
+<style>
+  .picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pick {
+    height: 2.5rem;
+    padding-inline: 0.625rem;
+    border: 1px solid var(--color-border);
+    color: var(--color-muted-foreground);
+  }
+
+  .pick:has(:checked) {
+    border-color: var(--color-foreground);
+    color: var(--color-foreground);
+  }
+
+  .pick:has(:focus-visible) {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  @media (min-width: 40rem) {
+    .picks {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (hover: hover) {
+    .pick:hover {
+      color: var(--color-foreground);
+    }
+  }
+</style>

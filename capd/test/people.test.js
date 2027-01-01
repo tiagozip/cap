@@ -1167,6 +1167,12 @@ describe.skipIf(!redisAvailable)("dashboard people", () => {
   });
 
   test("turning off all user methods returns sign-in to admin key only", async () => {
+    const invited = await api(owner, "POST", "/people", {
+      email: "early@example.com",
+      access: { all: { role: "viewer" } },
+    });
+    const token = tokenOf(invited.json.link);
+    expect((await api(owner, "GET", "/people")).json.signInOff).toBe(false);
     expect(
       (
         await api(owner, "PUT", "/settings/sign-in", {
@@ -1182,9 +1188,16 @@ describe.skipIf(!redisAvailable)("dashboard people", () => {
       mode: "key",
       userMethods: false,
     });
+    const admin = await call(null, "POST", "/auth/login", {
+      admin_key: ADMIN_KEY,
+    });
+    expect(admin.status).toBe(200);
     expect(
-      (await call(null, "POST", "/auth/login", { admin_key: ADMIN_KEY }))
+      (await call(null, "POST", "/auth/link/read", { token })).json,
+    ).toMatchObject({ kind: "invite", closed: true });
+    expect(
+      (await call(null, "POST", "/auth/link", { token, password: PASSWORD }))
         .status,
-    ).toBe(200);
+    ).toBe(403);
   });
 });

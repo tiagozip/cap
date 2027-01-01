@@ -1,7 +1,12 @@
 <script>
 import { untrack } from "svelte";
 import { pawName } from "../../../../src/policy/pawname.js";
-import { Button, Empty, RangePicker } from "../../components/cap/index.js";
+import {
+  Button,
+  Empty,
+  Failed,
+  RangePicker,
+} from "../../components/cap/index.js";
 import Icon from "../../components/Icon.svelte";
 import { liftToasts } from "../../components/ui/toast.svelte.js";
 import { accountPeople, wantLabels } from "../../lib/account-labels.svelte.js";
@@ -316,10 +321,7 @@ const revoke = async (what, item, name) => {
         {#snippet action()}{#if kind === "cluster" && range !== "all"}<Button onclick={() => onrange("all")}>Show all time</Button>{:else}<Button href={pageHref(`/keys/${siteKey}/${tab}`)}>Show {all.replace("A", "a")}</Button>{/if}{/snippet}
       </Empty>
     {:else if failed && !data}
-      <Empty art="offline" title="Couldn't load {title}">
-        {failed}
-        {#snippet action()}<Button onclick={load}>Try again</Button>{/snippet}
-      </Empty>
+      <Failed what="this {kind === 'ip' ? 'IP' : kind}" error={failed} onretry={load} />
     {:else if data}
       {#if scored}
         <section class="py-4" aria-label="Scores">

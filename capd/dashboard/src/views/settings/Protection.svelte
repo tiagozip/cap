@@ -1,4 +1,5 @@
 <script>
+import { MediaQuery } from "svelte/reactivity";
 import { Checkbox, Input, Row, Switch } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
 import { app, refreshSettings } from "../../lib/state.svelte.js";
@@ -32,6 +33,7 @@ const initial = {
   blockUA: !!fl.blockNonBrowserUA,
   headers: HEADERS.filter((h) => fl.requiredHeaders?.includes(h)),
 };
+const roomy = new MediaQuery("min-width: 40rem");
 let saved = $state(initial);
 
 let max = $state(initial.max);
@@ -181,7 +183,7 @@ const save = async () => {
 </script>
 
 <div class="flex flex-col divide-y divide-border">
-  <Row label="Challenges per visitor">
+  <Row inline={roomy.current} label="Challenges per visitor">
     <div class="flex items-center gap-2 text-sm whitespace-nowrap">
       <label for="rl-max" class="sr-only">Challenges allowed</label>
       <div class="w-16 tabular-nums"><Input id="rl-max" type="number" inputmode="numeric" min="1" max="10000" invalid={invalid === "rl-max"} aria-describedby={invalid ? "rl-error" : undefined} oninput={() => (invalid = "")} bind:value={max} /></div>
@@ -194,12 +196,12 @@ const save = async () => {
 
   <Row label="Only allow my websites" for="cors-on">
     <Switch id="cors-on" bind:checked={corsOn} />
-    {#snippet below()}
-      <Unfold open={corsOn} class="w-full @2xl/row:ms-auto @2xl/row:max-w-sm">
-        <OriginList id="cors-origin" bind:values={originList} />
-      </Unfold>
-    {/snippet}
   </Row>
+  <Unfold nested open={corsOn}>
+    <Row label="Allowed websites" for="cors-origin-0">
+      <div class="w-full @2xl/row:max-w-80"><OriginList id="cors-origin" bind:values={originList} /></div>
+    </Row>
+  </Unfold>
 
   <Row label="Block curl, scripts and other non-browsers" for="block-ua">
     <Switch id="block-ua" bind:checked={blockUA} />
@@ -213,25 +215,29 @@ const save = async () => {
         if (on && !headers.length) headers = ["accept-encoding", "accept-language"];
       }}
     />
-    {#snippet below()}
-      <Unfold open={headersOn} class="flex flex-col @2xl/row:items-end">
-        <div class="grid w-full gap-x-6 gap-y-2.5 sm:grid-cols-2 @2xl/row:max-w-sm" role="group" aria-label="Required headers">
-          {#each HEADERS as h (h)}
-            <div class="flex items-center gap-2.5">
-              <Checkbox
-                id="hdr-{h}"
-                checked={headers.includes(h)}
-                onchange={(on) => {
-                  headers = on ? [...headers, h] : headers.filter((x) => x !== h);
-                }}
-              />
-              <label for="hdr-{h}" class="cursor-pointer break-words text-sm">{h}</label>
-            </div>
-          {/each}
-        </div>
-      </Unfold>
-    {/snippet}
   </Row>
+  <Unfold nested open={headersOn}>
+    <div class="headers grid gap-x-6 gap-y-2.5 py-2" role="group" aria-label="Required headers">
+      {#each HEADERS as h (h)}
+        <div class="flex items-center gap-2.5">
+          <Checkbox
+            id="hdr-{h}"
+            checked={headers.includes(h)}
+            onchange={(on) => {
+              headers = on ? [...headers, h] : headers.filter((x) => x !== h);
+            }}
+          />
+          <label for="hdr-{h}" class="cursor-pointer text-sm">{h}</label>
+        </div>
+      {/each}
+    </div>
+  </Unfold>
 
   <SaveBar section="security" dirty={anyDirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
 </div>
+
+<style>
+  .headers {
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  }
+</style>

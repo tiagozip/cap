@@ -126,11 +126,15 @@ const accountsIn = (ps, { siteKey, from, to }, ids) =>
 
 async function riskyAccounts(store, ctx, { threshold, exclude, size, offset }) {
   const d = store.dialect;
-  const peak = d.greatest(["coalesce(ato, 0)", "coalesce(abuse, 0)"]);
+  const peak = d.greatest([
+    "coalesce(ato, 0)",
+    "coalesce(abuse, 0)",
+    "coalesce(bot, 0)",
+  ]);
   const risky = (
     ps,
   ) => `FROM (SELECT account AS v, ${latestOf("risk_ato")} AS ato,
-      ${latestOf("risk_abuse")} AS abuse, max(ts) AS last
+      ${latestOf("risk_abuse")} AS abuse, ${latestOf("score", 100)} AS bot, max(ts) AS last
       FROM events ${accountsIn(ps, ctx)} GROUP BY account) AS grouped
     WHERE ${peak} >= ${ps.add(threshold, "Float64")}${
       exclude.length
@@ -470,6 +474,25 @@ export async function undoDecision(sk, short, by) {
   const res = await undoDecisions(sk, [short], by);
   const error = res.error ?? res.failed[0]?.error;
   return error ? { error } : { success: true, ...res.undone[0] };
+}
+
+export async function dropVerdicts(sk, accounts, action, by = "dashboard") {
+  const shorts = [...new Set(accounts)].filter((s) => SHORT.test(s ?? ""));
+  if (!shorts.length) return;
+  const found = await readVerdicts(sk, shorts);
+  const stale = shorts
+    .map((account, i) => [account, found[i]])
+    .filter(([, v]) => v && v.verdict !== VERDICT_OF[action]);
+  if (!stale.length) return;
+  await db.send("HDEL", [keyOf(sk), ...stale.map(([account]) => account)]);
+  await noteHistories(
+    sk,
+    stale.map(([account, v]) => [
+      account,
+      { verdict: null, undo: v.verdict, by, at: Date.now() },
+      v,
+    ]),
+  );
 }
 
 export async function forgetVerdict(sk, short) {

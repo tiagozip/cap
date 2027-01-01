@@ -6,7 +6,6 @@ import {
   Dialog,
   DurationPicker,
   Field,
-  Group,
   Icon,
   Input,
   LoadError,
@@ -25,6 +24,7 @@ import { ago, fullFmt, until } from "../../lib/format.js";
 import { app } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import { remembered } from "../../polish/config-general/remembered.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import { settle } from "../../polish/settings-c/motion.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 
@@ -100,11 +100,7 @@ async function revoke(share) {
 }
 </script>
 
-<Group
-  id="cfgShares"
-  title="Share links"
-  flush={!!shares?.length}
->
+<Block id="sec-share-links" title="Share links">
   {#snippet action()}
     <Button
       size="sm"
@@ -119,15 +115,15 @@ async function revoke(share) {
   {/snippet}
   <div bind:this={box}>
   {#if loadError}
-    <LoadError class={shares?.length ? "px-5 py-4" : "py-4"} message={loadError} onretry={load} />
+    <LoadError what="share links" class="py-4" message={loadError} onretry={load} />
   {/if}
   {#if !shares}
     {#if !loadError}<div aria-busy="true"></div>{/if}
   {:else if !shares.length}
-    <p class="py-4 text-sm text-muted-foreground">No share links yet</p>
+    <p class="py-4 text-sm text-muted-foreground">Anyone with a share link can see this key's totals and countries.</p>
   {:else}
-      <Table flush>
-        <TableHeader>
+      <Table class="cap-inline">
+        <TableHeader class="bg-transparent">
           <TableRow>
             <TableHead>Name</TableHead>
             <TableHead class="max-sm:hidden">Created</TableHead>
@@ -172,7 +168,7 @@ async function revoke(share) {
     </Table>
   {/if}
   </div>
-</Group>
+</Block>
 
 <Dialog bind:open={creating} title="Create share link">
   <form

@@ -17,7 +17,7 @@ const orgOf = (ip) => ip.org || (ip.asn ? `AS${ip.asn}` : null);
 const countryOf = (ip) => countryName(ip.country) || ip.country;
 </script>
 
-<EntityList size={ips.length} more={more || ips.length - shown.length} onmore={onmore ?? (() => (all = true))} empty="No IPs in this range. Pick a longer range to see older ones.">
+<EntityList size={ips.length} more={more || ips.length - shown.length} onmore={onmore ?? (() => (all = true))} empty="No IPs in this range.">
   {#each shown as ip (ip.ip)}
     {@const lists = ip.lists?.map((l) => l.name).join(", ")}
     <EntityRow href={pageHref(`/keys/${app.key.siteKey}/ips/${encodeURIComponent(ip.ip)}`)} primary={ip.ip} title="Open {ip.ip}" meta={`${ip.failed ? `${compact(ip.failed)} of ${compact(ip.n)} failed` : plural(ip.n, "event")}`}>

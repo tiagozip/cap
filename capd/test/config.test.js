@@ -216,7 +216,7 @@ describe("server env fallback", () => {
       disposableUrl: "http://127.0.0.1:1/list.txt",
       duckdbThreads: 4,
     });
-    expect(moved.error).toContain("Couldn't download the temporary email list");
+    expect(moved.error).toContain("Couldn't download the list");
     expect(await server.call("GET", "/server/settings/server")).toMatchObject({
       disposableUpdates: true,
       disposableUrl: "",
@@ -273,9 +273,12 @@ describe("server env fallback", () => {
 
     const log = await server.stop();
     for (const [pattern, place] of [
-      ["RATELIMIT_IP_HEADER is deprecated", "Instance settings > Visitor data"],
-      ["CORS_ORIGIN is deprecated", "Instance settings > All site keys"],
-      ["WIDGET_VERSION, WASM_VERSION", "Instance settings > Widget files"],
+      ["RATELIMIT_IP_HEADER is deprecated", "Instance settings > Data"],
+      ["CORS_ORIGIN is deprecated", "Instance settings > Captcha"],
+      [
+        "WIDGET_VERSION, WASM_VERSION",
+        "Instance settings > Captcha > Widget files",
+      ],
       ["WEBHOOK_ALLOW_PRIVATE is deprecated", "Instance settings"],
       ["DUCKDB_THREADS is deprecated", "Instance settings"],
     ]) {
@@ -297,7 +300,7 @@ describe("server env fallback", () => {
     expect(analytics.settings.retentionDays).toBe(14);
     const log = await server.stop();
     expect(log).toContain(
-      "RATELIMIT_IP_HEADER is deprecated and ignored, because Instance settings > Visitor data",
+      "RATELIMIT_IP_HEADER is deprecated and ignored, because Instance settings > Data",
     );
   });
 

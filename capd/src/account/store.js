@@ -1,4 +1,5 @@
 import { db, hgetall, incrWithTtl } from "#db";
+import { keyBlocklistId, matchList } from "../policy/lists.js";
 import { domainClass, domainReachable, fraudulentDomain } from "./email.js";
 import { paidNumber } from "./identity.js";
 import {
@@ -33,6 +34,40 @@ const CAPS = {
   codes: 64,
   device: 64,
 };
+
+const IP_ACCOUNT_DAYS = 7;
+const IP_ACCOUNT_MAX = 512;
+
+async function noteIpAccount(sk, ip, account, now) {
+  const key = `acia:${sk}:${ip}`;
+  const [, size] = await Promise.all([
+    db.send("HSET", [key, account, String(now)]),
+    lengthOf(key),
+    db.send("EXPIRE", [key, String(IP_ACCOUNT_DAYS * 86_400)]),
+  ]);
+  if (size <= IP_ACCOUNT_MAX) return;
+  const oldest = Object.entries(await hgetall(key))
+    .sort((a, b) => Number(a[1]) - Number(b[1]))
+    .slice(0, IP_ACCOUNT_MAX / 4)
+    .map(([a]) => a);
+  await db.send("HDEL", [key, ...oldest]);
+}
+
+async function ipHistory(sk, ip, self, now) {
+  if (!ip) return { ip_accounts_24h: 0, ip_blocked_accounts_7d: 0 };
+  const seen = Object.entries(await hgetall(`acia:${sk}:${ip}`)).filter(
+    ([, at]) => now - Number(at) < IP_ACCOUNT_DAYS * DAY,
+  );
+  const others = seen.filter(([account]) => account !== self);
+  const hits = await Promise.all(
+    others.map(([account]) => matchList(keyBlocklistId(sk), { account })),
+  );
+  return {
+    ip_accounts_24h:
+      others.filter(([, at]) => now - Number(at) < DAY).length + 1,
+    ip_blocked_accounts_7d: hits.filter(Boolean).length,
+  };
+}
 
 const SIGN_INS = ["login", "signup"];
 
@@ -322,6 +357,10 @@ export async function recordAttempt(
           CAPS.ip,
           signals.ip_accounts_1h,
         ),
+      );
+    if (netIp(ctx) && identity.account)
+      tasks.push(
+        noteIpAccount(sk, netIp(ctx), identity.account.slice(0, 16), now),
       );
     if (netIp(ctx) && event === "signup")
       tasks.push(
@@ -934,6 +973,7 @@ export async function accountSignals(
     mailboxes,
     reputation,
     browserAccounts,
+    history,
   ] = await Promise.all([
     reading,
     reading.then((r) =>
@@ -981,6 +1021,7 @@ export async function accountSignals(
           `acnb:${sk}:${ctx.nb}:${day - 1}`,
         )
       : new Set(),
+    ipHistory(sk, ip, identity.account?.slice(0, 16), now),
   ]);
   const known = Object.keys(record).filter((f) => f.startsWith("n:"));
   const factors = factorsOf(record, profile);
@@ -1087,6 +1128,7 @@ export async function accountSignals(
     phone_paid: paidNumber(identity.phoneType),
     phone_sms_1h: slide(phoneSms[0], phoneSms[1], now, HOUR),
     ip_accounts_1h: ipSize,
+    ...history,
     ip_signups_1h: slide(ipSignupsNow, ipSignupsBefore, now, HOUR),
     ip_failures_1h: Math.round(reputation.ip?.failures ?? 0),
     ip_unknown_accounts_1h: Math.round(reputation.ip?.unknown ?? 0),

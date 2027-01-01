@@ -27,6 +27,7 @@ import {
   splitScore,
   TRAVEL_KM,
   TRAVEL_KMH,
+  weakerIpTypes,
 } from "./risk.js";
 import { keysOf, projectSettings } from "./scope.js";
 import {
@@ -1274,6 +1275,14 @@ const SIGNAL_CATALOG = {
     "behavior",
     "A sensitive change came from a browser that never proved ownership",
   ],
+  busy_ip: [
+    "network",
+    "Twenty-five or more accounts logged in or signed up from this IP within 24 hours",
+  ],
+  blocked_user_ip: [
+    "network",
+    "A user on the block list tried to log in or sign up from this IP in the last 7 days",
+  ],
   disposable_email_domain: [
     "email",
     "The email uses a temporary mail provider, found on the disposable domains list, your blocked domains or a known temp-mail mail server",
@@ -2214,8 +2223,12 @@ const factorsOf = (flags, kind, tuned, { value, proof }) => {
           const { takeover, abuse } = effectiveWeights(n, tuned);
           return takeover > 0 || abuse > 0;
         });
+  const less = weakerIpTypes(
+    [...seen],
+    (n) => effectiveWeights(n, tuned)[FACTOR_KINDS[kind]] ?? 0,
+  );
   const counted = out
-    .filter((f) => !skip.has(f.name))
+    .filter((f) => !skip.has(f.name) && !less.has(f.name))
     .sort((a, b) => b.weight - a.weight);
   const points = splitScore(
     counted.map((f) => f.weight),

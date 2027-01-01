@@ -46,6 +46,7 @@ const max = $derived(Math.max(1, ...grid.map((c) => c.n)));
 
 const rows = $derived.by(() => {
   const all = DAYS.map((_, d) => d);
+  if (!hours.length) return all;
   const at = hours.map((r) => r.b);
   if (Math.max(...at) - Math.min(...at) >= 5 * 24 * HOUR) return all;
   return all.filter((d) => dayOf(d).some((c) => c.weeks));

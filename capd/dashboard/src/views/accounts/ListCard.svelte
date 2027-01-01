@@ -61,6 +61,7 @@ const openRule = (r) => {
       <a href={pageHref(`/keys/${app.key.siteKey}/lists/${encodeURIComponent(list.id)}`)} class="truncate font-medium outline-none before:absolute before:inset-0 before:rounded-[calc(var(--radius)+0.5rem)] focus-visible:before:ring-2 focus-visible:before:ring-ring" title={title || list.name}>{list.name}</a>
       <span class="flex h-5 min-w-0 items-center gap-2">
         <span class="shrink-0 text-muted-foreground tabular-nums">{count(list.count, mixed ? ["entry", "entries"] : holdsNoun(list.holds))}</span>
+        {#if list.problem}<span class="truncate text-destructive" title={list.problem}>Download failed</span>{/if}
         {#if others.length}
           {@const [r] = others}
           <button type="button" class="relative flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-md text-start text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:underline" {@attach entityHover("rule", r.id)} onclick={() => openRule(r)}><ActionBadge action={r.action}>{ACTION_LABELS[r.action]}</ActionBadge><span class="truncate">{r.name}</span></button>
@@ -74,7 +75,7 @@ const openRule = (r) => {
           <Button size="md" variant="ghost" icon class="rounded-lg" aria-label="Actions for {list.name}" {...props}><Icon name="more" size={16} /></Button>
         {/snippet}
         <MenuItem icon="plus" onselect={onadd}>Add entries</MenuItem>
-        <MenuItem icon="edit" onselect={onedit}>Edit name and description</MenuItem>
+        <MenuItem icon="edit" onselect={onedit}>Edit list</MenuItem>
         <MenuSeparator />
         <MenuItem icon="trash" danger onselect={ondelete}>Delete list</MenuItem>
       </Menu>

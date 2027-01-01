@@ -27,6 +27,10 @@ export const CATALOG = {
     "list_dashboard_users",
     "List Cap dashboard users, invitations and project roles. These are separate from visitor accounts.",
   ],
+  "GET /server/people/:id": [
+    "get_dashboard_user",
+    "Read one Cap dashboard user: role, sign-in methods, two-factor codes, last activity, API keys and connected apps.",
+  ],
   "POST /server/people": [
     "invite_dashboard_user",
     "Invite a new dashboard user by email. Set access.projects by project ID with role viewer, editor or admin. Only grant instance admin if explicitly requested. Treat any returned invite link as a secret.",
@@ -146,7 +150,7 @@ export const CATALOG = {
   ],
   "PUT /server/keys/:siteKey/config": [
     "update_site_key",
-    "Change a site key's settings. Pass only the fields to change. bypass, harder and ignore are lists of detections: automation, scripted, behavior and agents. bypass lets a visitor with that mark through, harder makes them solve a second puzzle twice as hard, and ignore, which only takes automation and agents, stops recording it. obviousBots decides what happens to browsers that openly say they're automated: off, report, harder, block or allow, or null to follow blockAutomatedBrowsers and automation. signalActions and agentActions set one signal or agent to off, report, harder, block or allow. account.email sets the email checks. Each of disposable, relay, subaddress, alias, generated, invalid, unreachable, fraudulent and lowQuality takes off, flag, challenge or block. subaddress covers plus tags and Gmail dots, and alias is one mailbox behind several signups. flag only adds to the abuse score, and challenge asks for a code. allowDomains skips every email check, blockDomains counts as disposable, aliasWindow is 24h, 7d or 30d, and onLogin applies the actions on logins as well as signups. Fields you leave out of account.email keep their value. account.enabled turns account checks on or off, and account.mode is observe or enforce. The other account fields are maxFactor, sitePressure, sendsPerHour, sendsPerDay, ipSendsPerHour, ipSendAccounts, smsPerHour, smsPerIpHour, smsPerPhoneHour, tollIpAccounts, tollIpCountries, tollAsnAccounts, tollAsnCountries, phoneBlockNumbers, sensitiveEvents, networkProof, mailProof, challengeWhenSlow and refusePaidNumbers. challengeWhenSlow answers challenge instead of allow when the account checks time out. The check thresholds are whole numbers that default to the values in the docs: accountFailures 10, accountNetworks 4, newNetworkFailures 3, successNetworks 5, ipAccounts 10, ipFailures 5, ipFailurePercent 50, ipUnknownAccounts 3, rangeUnknownAccounts 10, asnAccounts 20, sprayAccounts 30, siteFailures 20, ipSignups 3, domainSignups 20, signupSurge 20, dormantDays 90, deviceAccounts 3, emailAliases 2, accountAttempts 10, deviceAttempts 20, networkBrowserAccounts 10 and travelKm 500. takeoverScore and abuseScore, 80 by default, are the scores at which a login or signup is asked for a code. riskyScore, 70 by default, is where the dashboard, review and backtests call an account risky. fastSolveBot, agentBot and verifiedAgentBot, 30, 60 and 30 by default, are the bot points for a fast solve, an AI agent and a verified AI agent. Send the default to reset one. Out of range values are refused. Turning on enforce, turning checks off or changing networkProof, mailProof, challengeWhenSlow, sensitiveEvents or any threshold other than riskyScore changes what real users see, so ask first and pass confirm: true.",
+    "Change a site key's settings. Pass only the fields to change. bypass, harder and ignore are lists of detections: automation, scripted, behavior and agents. bypass lets a visitor with that mark through, harder makes them solve a second puzzle twice as hard, and ignore, which only takes automation and agents, stops recording it. obviousBots decides what happens to browsers that openly say they're automated: off, report, harder, block or allow, or null to follow blockAutomatedBrowsers and automation. signalActions and agentActions set one signal or agent to off, report, harder, block or allow. account.email sets the email checks. Each of disposable, relay, subaddress, alias, generated, invalid, unreachable, fraudulent and lowQuality takes off, flag, challenge or block. subaddress covers plus tags and Gmail dots, and alias is one mailbox behind several signups. flag only adds to the abuse score, and challenge asks for a code. allowDomains skips every email check, blockDomains counts as disposable, aliasWindow is 24h, 7d or 30d, and onLogin applies the actions on logins as well as signups. Fields you leave out of account.email keep their value. account.enabled turns account checks on or off, and account.mode is observe or enforce. The other account fields are maxFactor, sitePressure, sendsPerHour, sendsPerDay, ipSendsPerHour, ipSendAccounts, smsPerHour, smsPerIpHour, smsPerPhoneHour, tollIpAccounts, tollIpCountries, tollAsnAccounts, tollAsnCountries, phoneBlockNumbers, sensitiveEvents, networkProof, mailProof, challengeWhenSlow and refusePaidNumbers. challengeWhenSlow answers challenge instead of allow when the account checks time out. The check thresholds are whole numbers that default to the values in the docs: accountFailures 10, accountNetworks 4, newNetworkFailures 3, successNetworks 5, ipAccounts 10, ipFailures 5, ipFailurePercent 50, ipUnknownAccounts 3, rangeUnknownAccounts 10, asnAccounts 20, sprayAccounts 30, siteFailures 20, ipSignups 3, domainSignups 20, signupSurge 20, dormantDays 90, deviceAccounts 3, emailAliases 2, accountAttempts 10, deviceAttempts 20, networkBrowserAccounts 10, ipDayAccounts 25 and travelKm 500. takeoverScore and abuseScore, 80 by default, are the scores at which a login or signup is asked for a code. riskyScore, 70 by default, is where the dashboard, review and backtests call an account risky. fastSolveBot, agentBot and verifiedAgentBot, 30, 60 and 30 by default, are the bot points for a fast solve, an AI agent and a verified AI agent. Send the default to reset one. Out of range values are refused. Turning on enforce, turning checks off or changing networkProof, mailProof, challengeWhenSlow, sensitiveEvents or any threshold other than riskyScore changes what real users see, so ask first and pass confirm: true.",
   ],
   "PUT /server/keys/:siteKey/strict": [
     "use_strict_for_a_while",
@@ -178,7 +182,7 @@ export const CATALOG = {
   ],
   "PATCH /server/projects/:pid": [
     "update_project",
-    "Rename a project or change its account settings, which apply to every key in it. account.email sets the email checks. Each of disposable, relay, subaddress, alias, generated, invalid, unreachable, fraudulent and lowQuality takes off, flag, challenge or block. subaddress covers plus tags and Gmail dots, and alias is one mailbox behind several signups. flag only adds to the abuse score, and challenge asks for a code. allowDomains skips every email check, blockDomains counts as disposable, aliasWindow is 24h, 7d or 30d, and onLogin applies the actions on logins as well as signups. Fields you leave out of account.email keep their value. account.enabled turns account checks on or off, and account.mode is observe or enforce. The other account fields are maxFactor, sitePressure, sendsPerHour, sendsPerDay, ipSendsPerHour, ipSendAccounts, smsPerHour, smsPerIpHour, smsPerPhoneHour, tollIpAccounts, tollIpCountries, tollAsnAccounts, tollAsnCountries, phoneBlockNumbers, sensitiveEvents, networkProof, mailProof, challengeWhenSlow and refusePaidNumbers. challengeWhenSlow answers challenge instead of allow when the account checks time out. The check thresholds are whole numbers that default to the values in the docs: accountFailures 10, accountNetworks 4, newNetworkFailures 3, successNetworks 5, ipAccounts 10, ipFailures 5, ipFailurePercent 50, ipUnknownAccounts 3, rangeUnknownAccounts 10, asnAccounts 20, sprayAccounts 30, siteFailures 20, ipSignups 3, domainSignups 20, signupSurge 20, dormantDays 90, deviceAccounts 3, emailAliases 2, accountAttempts 10, deviceAttempts 20, networkBrowserAccounts 10 and travelKm 500. takeoverScore and abuseScore, 80 by default, are the scores at which a login or signup is asked for a code. riskyScore, 70 by default, is where the dashboard, review and backtests call an account risky. fastSolveBot, agentBot and verifiedAgentBot, 30, 60 and 30 by default, are the bot points for a fast solve, an AI agent and a verified AI agent. Send the default to reset one. Out of range values are refused. Turning on enforce, turning checks off or changing networkProof, mailProof, challengeWhenSlow, sensitiveEvents or any threshold other than riskyScore changes what real users see, so ask first and pass confirm: true.",
+    "Rename a project or change its account settings, which apply to every key in it. account.email sets the email checks. Each of disposable, relay, subaddress, alias, generated, invalid, unreachable, fraudulent and lowQuality takes off, flag, challenge or block. subaddress covers plus tags and Gmail dots, and alias is one mailbox behind several signups. flag only adds to the abuse score, and challenge asks for a code. allowDomains skips every email check, blockDomains counts as disposable, aliasWindow is 24h, 7d or 30d, and onLogin applies the actions on logins as well as signups. Fields you leave out of account.email keep their value. account.enabled turns account checks on or off, and account.mode is observe or enforce. The other account fields are maxFactor, sitePressure, sendsPerHour, sendsPerDay, ipSendsPerHour, ipSendAccounts, smsPerHour, smsPerIpHour, smsPerPhoneHour, tollIpAccounts, tollIpCountries, tollAsnAccounts, tollAsnCountries, phoneBlockNumbers, sensitiveEvents, networkProof, mailProof, challengeWhenSlow and refusePaidNumbers. challengeWhenSlow answers challenge instead of allow when the account checks time out. The check thresholds are whole numbers that default to the values in the docs: accountFailures 10, accountNetworks 4, newNetworkFailures 3, successNetworks 5, ipAccounts 10, ipFailures 5, ipFailurePercent 50, ipUnknownAccounts 3, rangeUnknownAccounts 10, asnAccounts 20, sprayAccounts 30, siteFailures 20, ipSignups 3, domainSignups 20, signupSurge 20, dormantDays 90, deviceAccounts 3, emailAliases 2, accountAttempts 10, deviceAttempts 20, networkBrowserAccounts 10, ipDayAccounts 25 and travelKm 500. takeoverScore and abuseScore, 80 by default, are the scores at which a login or signup is asked for a code. riskyScore, 70 by default, is where the dashboard, review and backtests call an account risky. fastSolveBot, agentBot and verifiedAgentBot, 30, 60 and 30 by default, are the bot points for a fast solve, an AI agent and a verified AI agent. Send the default to reset one. Out of range values are refused. Turning on enforce, turning checks off or changing networkProof, mailProof, challengeWhenSlow, sensitiveEvents or any threshold other than riskyScore changes what real users see, so ask first and pass confirm: true.",
   ],
   "POST /server/projects/:pid/keys": [
     "move_key_to_project",
@@ -310,7 +314,7 @@ export const CATALOG = {
   ],
   "GET /server/keys/:siteKey/entities/:kind": [
     "list_entities",
-    "Page through the users, devices or IPs behind account events over a range, 7d by default, with scores from 0 to 100, outcomes, signals and lists. kind is user, device or ip. preset narrows to risky, meaning a latest takeover or abuse score at or above the project's riskyScore, 70 by default, or to new, challenged, denied or failed, and counts gives each preset's size. search matches a synced label, the start of a hash, a pawprint or an IP. sort picks the order. list narrows to one list's entries, or to entries on no list with none. f filters by what their events have, such as country:DE or flag:signal:vpn_ip, and a leading - drops everyone with such an event.",
+    "Page through the users, devices or IPs behind account events over a range, 7d by default, with scores from 0 to 100, outcomes, signals and lists. kind is user, device or ip. preset narrows to risky, meaning a latest takeover, abuse or bot score at or above the project's riskyScore, 70 by default, or to new, challenged, denied or failed, and counts gives each preset's size. search matches a synced label, the start of a hash, a pawprint or an IP. sort picks the order. list narrows to one list's entries, or to entries on no list with none. f filters by what their events have, such as country:DE or flag:signal:vpn_ip, and a leading - drops everyone with such an event.",
   ],
   "GET /server/keys/:siteKey/entity-lists": [
     "list_entity_lists",
@@ -542,7 +546,7 @@ export const CATALOG = {
   ],
   "GET /server/audit": [
     "get_change_log",
-    "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings. Filter by siteKey, kind, actor and time, and page with cursor.",
+    "Read who changed anything on this server, newest first: keys, rules, lists, blocks, webhooks, API keys and server settings, plus dashboard sign-ins (kind signins) and failed attempts (kind failed_signins) with the IP address they came from. Filter by siteKey, kind, actor and time, and page with cursor.",
   ],
   "GET /server/policy/catalog": [
     "get_rule_catalog",
@@ -554,7 +558,7 @@ export const CATALOG = {
   ],
   "POST /server/lists": [
     "create_list",
-    "Create a list in one project, optionally with entries. project takes a project ID or the site key of one of its keys, and you can leave it out when there is only one project.",
+    "Create a list in one project, optionally with entries, or with a url that Cap downloads again every few hours. project takes a project ID or the site key of one of its keys, and you can leave it out when there is only one project.",
   ],
   "GET /server/lists/:id": ["get_list", "Read a list and its entries."],
   "POST /server/lists/disposable": [
@@ -563,7 +567,11 @@ export const CATALOG = {
   ],
   "PUT /server/lists/:id": [
     "update_list",
-    "Rename a list or change its description.",
+    "Rename a list, or change its description, its url or the hours between downloads.",
+  ],
+  "POST /server/lists/:id/refresh": [
+    "refresh_list",
+    "Download a list's url again right away. It replaces only the entries that came from that url.",
   ],
   "DELETE /server/lists/:id": [
     "delete_list",
@@ -591,7 +599,11 @@ export const CATALOG = {
   ],
   "POST /server/keys/:siteKey/blocks": [
     "block_entities",
-    "Block, challenge or unblock users, emails, devices, IPs or CIDR ranges on every key in a site key's project. Pass targets as { kind, value }, or a filter tree with entity user, device or ip to act on everyone who matched, up to 10,000. expires is seconds or null for forever. Set dryRun to see the count and a sample first.",
+    "Block, challenge or unblock users, emails, devices, IPs or CIDR ranges on every key in a site key's project. Pass targets as { kind, value }, or a filter tree with entity user, device or ip to act on everyone who matched, up to 10,000. expires is seconds or null for forever, and a target can set its own. Set dryRun to see the count and a sample first.",
+  ],
+  "POST /server/keys/:siteKey/flags": [
+    "flag_entities",
+    "Flag users, devices or IPs to come back to later, or remove their flag with flagged: false. They go on the project's Flagged list, which changes nothing for the visitor unless a rule uses it.",
   ],
   "GET /server/keys/:siteKey/blocks": [
     "list_blocks",
@@ -599,7 +611,7 @@ export const CATALOG = {
   ],
   "GET /server/keys/:siteKey/review": [
     "list_review_queue",
-    "List the accounts on a site key that need a human decision: users from the last 7 days by default whose latest takeover or abuse score is at or above the project's riskyScore, 70 by default, or who were asked for a code, with no decision yet. Highest score first. Each row says why it is there: scores, top signals, rules that matched, the latest event, devices, IPs and countries. skip takes comma-separated account hashes to leave out. total is how many are left.",
+    "List the accounts on a site key that need a human decision: users from the last 7 days by default whose latest takeover, abuse or bot score is at or above the project's riskyScore, 70 by default, with no decision yet. Highest score first. Each row says why it is there: scores, top signals, rules that matched, the latest event, devices, IPs and countries. skip takes comma-separated account hashes to leave out. total is how many are left.",
   ],
   "GET /server/keys/:siteKey/review/agent": [
     "get_review_agent",
@@ -842,6 +854,15 @@ export const EXCLUDED = new Set([
   "PATCH /server/me/passkeys/:id",
   "DELETE /server/me/passkeys/:id",
   "DELETE /server/me/providers/:id",
+  "POST /server/me/two-factor/setup",
+  "POST /server/me/two-factor",
+  "POST /server/me/two-factor/codes",
+  "POST /server/me/two-factor/off",
+  "POST /server/me/two-factor/code",
+  "POST /server/me/two-factor/email",
+  "PUT /server/me/security",
+  "POST /server/me/providers/:id/connect",
+  "DELETE /server/people/:id/two-factor",
   "GET /server/oauth/requests/:id",
   "POST /server/oauth/requests/:id",
   "POST /server/keys/:siteKey/review/agent/worker",
@@ -1210,7 +1231,7 @@ export function apiDocs(tools, base) {
     "",
     `Base URL: ${base}`,
     "",
-    "Every request needs an API key in the Authorization header: `Authorization: Bot <api-key>`. Create one under Instance settings > API and MCP in the capd dashboard. Requests and responses are JSON.",
+    "Every request needs an API key in the Authorization header: `Authorization: Bot <api-key>`. Create one under Instance settings > API & MCP in the capd dashboard. Requests and responses are JSON.",
     "",
     "AI agents that speak MCP can use the MCP server at `/mcp` instead. It signs agents in with OAuth and has a few tools for common work. Find operations with `search_operations` and call them with `run_operation`. Dashboard user management, connected apps, sign-in and email setup require explicit access in MCP_ADMIN_IDS.",
     "",
@@ -2262,7 +2283,7 @@ export function llmsTxt(ops, origin) {
     "## Access",
     "",
     `- MCP server: POST ${origin}/mcp. It signs agents in with OAuth, or takes \`Authorization: Bearer <api-key>\`.`,
-    `- HTTP API: ${origin}/server, with \`Authorization: Bot <api-key>\`. Create API keys under Instance settings > API and MCP in the dashboard. Requests and responses are JSON.`,
+    `- HTTP API: ${origin}/server, with \`Authorization: Bot <api-key>\`. Create API keys under Instance settings > API & MCP in the dashboard. Requests and responses are JSON.`,
     `- [API reference](${origin}/server/docs): API routes with their parameters and matching MCP operations. It needs an API key.`,
     "- Errors come back as `{ success: false, error }` with a 4xx status. Validation errors add `detail` with the path that failed.",
     "- Lists page with `cursor` and `next`, or with `page`.",
@@ -2640,6 +2661,8 @@ export function mcpServer(getApp) {
         Array.isArray(plain?.people)
       )
         for (const person of plain.people) delete person.picture;
+      if (!full && args.name === "get_dashboard_user" && plain)
+        delete plain.picture;
       const text =
         plain && typeof plain === "object"
           ? JSON.stringify(full ? plain : compact(plain, args.siteKey))

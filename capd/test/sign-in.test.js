@@ -171,7 +171,12 @@ if (!redisAvailable) {
       const unknown = await ask("POST", "/auth/email", {
         email: "bob@example.com",
       });
-      expect(unknown).toEqual(known);
+      const shape = ({ status, json }) => ({
+        status,
+        json: { ...json, token: json.token.length },
+      });
+      expect(shape(unknown)).toEqual(shape(known));
+      expect(unknown.json.step).toBe("email");
       await waitFor(() => inbox.length);
       await Bun.sleep(100);
       expect(inbox).toHaveLength(1);
@@ -189,6 +194,65 @@ if (!redisAvailable) {
       const me = await ask("GET", "/server/me", undefined, bearer(first.json));
       expect(me.json.person.email).toBe("ana@example.com");
       expect((await ask("POST", "/auth/link", { token })).status).toBe(401);
+    });
+
+    describe("codes", () => {
+      const asks = async (email = "code@example.com") => {
+        inbox.length = 0;
+        const { json } = await ask("POST", "/auth/email", { email });
+        await waitFor(() => inbox.length);
+        return {
+          token: json.token,
+          code: /code is (\d{6})/.exec(inbox[0])[1],
+          link: linkIn(inbox[0])[2],
+        };
+      };
+      const enter = (token, code) =>
+        ask("POST", "/auth/email/code", { token, code });
+      const other = (code) => (code === "111111" ? "222222" : "111111");
+
+      beforeAll(() =>
+        createPerson({ email: "code@example.com", joined: true }),
+      );
+
+      test("sign in once, and cancel the link", async () => {
+        const { token, code, link } = await asks();
+        expect((await enter(token, other(code))).status).toBe(401);
+        const first = await enter(
+          token,
+          `${code.slice(0, 3)} ${code.slice(3)}`,
+        );
+        expect(first.status).toBe(200);
+        const me = await ask(
+          "GET",
+          "/server/me",
+          undefined,
+          bearer(first.json),
+        );
+        expect(me.json.person.email).toBe("code@example.com");
+        expect((await enter(token, code)).status).toBe(401);
+        expect((await ask("POST", "/auth/link", { token: link })).status).toBe(
+          401,
+        );
+      });
+
+      test("stop working when the link is used", async () => {
+        const { token, code, link } = await asks();
+        expect((await ask("POST", "/auth/link", { token: link })).status).toBe(
+          200,
+        );
+        expect((await enter(token, code)).status).toBe(401);
+      });
+
+      test("need the browser that asked, and stop after 5 tries", async () => {
+        const { token, code } = await asks();
+        const stranger = (
+          await ask("POST", "/auth/email", { email: "bob@example.com" })
+        ).json.token;
+        expect((await enter(stranger, code)).status).toBe(401);
+        for (let i = 0; i < 5; i++) await enter(token, other(code));
+        expect((await enter(token, code)).status).toBe(429);
+      });
     });
 
     test("only links to the saved address, whatever the Host header says", async () => {
@@ -515,6 +579,61 @@ if (!redisAvailable) {
       ).toBe(200);
       for (const [k, v] of cookies) jar.set(k, v);
       expect((await ask("GET", callback)).status).toBe(400);
+    });
+
+    test("connecting needs the same user, and never matches by email", async () => {
+      const { connectProvider, personFor } = await import(
+        "../src/people/providers.js"
+      );
+      const { createPerson, personByEmail } = await import(
+        "../src/people/store.js"
+      );
+      const gitHub = { id: "link-1", type: "github" };
+      const ana = await personByEmail("ana@example.com");
+      const bo = await createPerson({ email: "bo-link@example.com" });
+      const who = { subject: "77", email: "ana@example.com" };
+      expect(await connectProvider(gitHub, who, bo)).toBeNull();
+      expect((await personFor(gitHub, who)).id).toBe(bo.id);
+      expect(await connectProvider(gitHub, who, bo)).toBeNull();
+      expect(await connectProvider(gitHub, who, ana)).toBe("taken");
+      expect(await connectProvider(gitHub, { ...who, subject: "78" }, bo)).toBe(
+        "another",
+      );
+    });
+
+    test("the connect flow ends with the session that began it", async () => {
+      const { startProvider } = await import("../src/people/providers.js");
+      const { signInSettings } = await import(
+        "../src/people/sign-in-settings.js"
+      );
+      const { createPerson } = await import("../src/people/store.js");
+      const { db } = await import("../src/db.js");
+      const [provider] = (await signInSettings()).providers;
+      const cy = await createPerson({ email: "cy-link@example.com" });
+      const session = "connect-session";
+      const go = async (sub) => {
+        const { url, state } = await startProvider(
+          provider,
+          "http://127.0.0.1",
+          { person: cy.id, gen: cy.gen, session },
+        );
+        for (const [k, v] of new URL(url).searchParams) asked[k] = v;
+        claims = { sub };
+        jar.clear();
+        jar.set("cap_signin", state);
+        return ask(
+          "GET",
+          `/auth/provider/oidc-1/callback?code=abc&state=${state}`,
+        );
+      };
+      expect((await go("cy-sub")).status).toBe(400);
+      await db.set(`session:${session}`, "{}");
+      expect((await go("s1")).status).toBe(409);
+      const done = await go("cy-sub");
+      expect(done.status).toBe(302);
+      expect(done.location).toBe("http://127.0.0.1/settings/profile");
+      expect((await signInWith({ sub: "cy-sub" })).status).toBe(200);
+      await db.del(`session:${session}`);
     });
 
     test("a provider that is switched off signs nobody in", async () => {

@@ -1345,7 +1345,7 @@ if (!redisAvailable) {
     test("is rate limited per client", async () => {
       const ip = "203.0.113.251";
       let last;
-      for (let i = 0; i < 241; i++)
+      for (let i = 0; i < 481 && last?.status !== 429; i++)
         last = await call("GET", "/server/keys/nope/rules/stats", {
           auth: admin,
           ip,

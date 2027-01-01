@@ -15,6 +15,7 @@ let {
   loading,
   complete,
   progress,
+  completed = "Signed in",
   needs,
   view = false,
   onclick,
@@ -53,7 +54,7 @@ const classes = $derived(
     {#if progress}
       <span class="inline-flex items-center gap-1.5" class:opacity-0={loading || complete} aria-hidden={loading || complete || undefined}>{@render children?.()}</span>
       {#if loading || complete}
-        <span class="absolute inset-0 flex items-center justify-center" role="status"><Progress {complete} /><span class="sr-only">{complete ? "Signed in" : progress}</span></span>
+        <span class="absolute inset-0 flex items-center justify-center" role="status"><Progress {complete} /><span class="sr-only">{complete ? completed : progress}</span></span>
       {/if}
     {:else}
       {@render children?.()}

@@ -85,9 +85,9 @@ const save = () => {
 };
 </script>
 
-<Row label="Map style" for="event-map">
+<Row label="Map style" for="event-map" inline>
   {#if loadError}
-    <LoadError message={loadError} onretry={load} />
+    <LoadError what="the map style" message={loadError} onretry={load} />
   {:else}
     <MapStyleMenu id="event-map" disabled={!ready} bind:shown bind:url bind:own onpick={save} />
   {/if}

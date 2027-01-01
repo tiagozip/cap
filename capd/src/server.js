@@ -2,10 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { Elysia, t } from "elysia";
 import { db } from "#db";
 import {
+  checkIpList,
   deleteDB,
   downloadDB,
+  freshenIpLists,
   getDownloadProgress,
   getStatus as getIPDBStatus,
+  IP_LIST_URLS,
   ipdbUnsupported,
 } from "#ipdb";
 import { runtime, runtimeVersion } from "#platform";
@@ -37,7 +40,7 @@ import {
   refreshAssets,
   saveAssetSettings,
 } from "./assets.js";
-import { record, resolveActor } from "./audit.js";
+import { keepLogsFor, record, recordSignIn, resolveActor } from "./audit.js";
 import { authBeforeHandle } from "./auth.js";
 import { invalidateKeyCache, resolveProtocol } from "./cap.js";
 import {
@@ -45,6 +48,7 @@ import {
   legacyKeyStats,
   solvesByKey,
 } from "./events/analytics.js";
+import { sourceOf } from "./events/context.js";
 import { getStore } from "./events/index.js";
 import { siteActivity } from "./events/site-activity.js";
 import { isFlag } from "./flags.js";
@@ -81,6 +85,7 @@ import {
   proxyAuthSettings,
   rotateProxySecret,
   saveProxyAuth,
+  signsPeopleIn,
   validProxyHeader,
 } from "./proxy-auth.js";
 import { openSecret, sealSecret } from "./secret-box.js";
@@ -844,7 +849,7 @@ export const server = new Elysia({
   )
   .get(
     "/keys/:siteKey/secret",
-    async ({ params, scope, set, actor, route }) => {
+    async ({ params, scope, set, actor, route, request, server: srv }) => {
       set.headers["cache-control"] = "no-store";
       if (!reachesKeys(scope) || scope?.readonly) {
         set.status = 403;
@@ -876,6 +881,7 @@ export const server = new Elysia({
         kind: "keys",
         summary: "revealed the secret key",
         actor: await resolveActor(actor),
+        from: await sourceOf(request, srv),
         route,
       }).catch(() => {});
       return { secretKey };
@@ -1140,6 +1146,7 @@ export const server = new Elysia({
         browser: session.browser || null,
         os: session.os || null,
         country: session.country || null,
+        ...(session.ip && { ip: session.ip }),
         ...(session.person && {
           personId: session.person,
           person: people.get(session.person) ?? null,
@@ -1358,6 +1365,20 @@ export const server = new Elysia({
         return { success: false, error: "Enter a valid map style address." };
       }
       const before = getServerSettings();
+      const newIpLists = IP_LIST_URLS.filter(
+        (field) => body[field] && body[field] !== before[field],
+      );
+      for (const field of newIpLists)
+        try {
+          await checkIpList(field, body[field]);
+        } catch (e) {
+          set.status = 400;
+          return {
+            success: false,
+            error: `Couldn't download the list: ${e.message}.`,
+            field,
+          };
+        }
       const settings = await saveServerSettings({
         ...body,
         ...(body.webBotAuthHosts && {
@@ -1377,7 +1398,8 @@ export const server = new Elysia({
           set.status = 400;
           return {
             success: false,
-            error: `Couldn't download the temporary email list: ${res.error}`,
+            error: `Couldn't download the list: ${res.error}.`,
+            field: "disposableUrl",
           };
         }
       } else if (
@@ -1385,6 +1407,13 @@ export const server = new Elysia({
         (moved || !before.disposableUpdates)
       )
         refreshDisposableList().catch(() => {});
+      if (
+        ["ipListUpdates", "ipListHours", ...IP_LIST_URLS].some(
+          (field) => settings[field] !== before[field],
+        )
+      )
+        freshenIpLists();
+      if (settings.auditDays !== before.auditDays) await keepLogsFor();
       return { success: true, settings };
     },
     { body: settingsSchemas.server, detail: { tags: ["Settings"] } },
@@ -1439,7 +1468,7 @@ export const server = new Elysia({
       }
 
       if (
-        body.mode !== "off" &&
+        signsPeopleIn(body.mode) &&
         !emailHeader &&
         hasUserMethods(await signInSettings())
       ) {
@@ -1457,15 +1486,28 @@ export const server = new Elysia({
           error: "Generate a proxy secret before turning proxy sign-in on.",
         };
       }
-      if (
-        body.mode === "require" &&
-        !headerMatches(request, header, secretHash)
-      ) {
+      const needed = body.mode === "require" || body.mode === "guard";
+      if (needed && !headerMatches(request, header, secretHash)) {
         set.status = 409;
         return {
           success: false,
-          error: `This request didn't carry a valid ${header} header, so proxy-only sign-in would lock you out. Open the dashboard through your proxy, then try again.`,
+          error: `This request didn't carry a valid ${header} header, so this would lock you out. Open the dashboard through your proxy, then try again.`,
         };
+      }
+      if (!signsPeopleIn(body.mode)) {
+        const session = await readJson(`session:${actor.session}`);
+        const settings = await signInSettings();
+        if (
+          settings.adminKey === "off" &&
+          (!hasUserMethods(settings) || session?.method === "Sign-in proxy")
+        ) {
+          set.status = 409;
+          return {
+            success: false,
+            error:
+              "This would lock you out, because your proxy signed you in. Turn the admin key on, or sign in another way first.",
+          };
+        }
       }
       await saveProxyAuth({ mode: body.mode, header, emailHeader });
       return { success: true };
@@ -1489,12 +1531,12 @@ export const server = new Elysia({
           error: "Only admin sessions can change proxy sign-in.",
         };
       }
-      if ((await proxyAuthSettings()).mode === "require") {
+      if (["guard", "require"].includes((await proxyAuthSettings()).mode)) {
         set.status = 409;
         return {
           success: false,
           error:
-            "A new secret would lock everyone out while proxy-only sign-in is on. Switch to allowing the admin key too, generate the secret, update your proxy, then switch back.",
+            "A new secret would lock everyone out, because every request has to come through your proxy. Turn that off, replace the secret, update your proxy, then turn it back on.",
         };
       }
       return { success: true, secret: await rotateProxySecret() };
@@ -1870,7 +1912,16 @@ export const server = new Elysia({
   )
   .post(
     "/logout",
-    async ({ body, set, cookie, actor, person, scope }) => {
+    async ({
+      body,
+      set,
+      cookie,
+      actor,
+      person,
+      scope,
+      request,
+      server: srv,
+    }) => {
       const delegated = agentAllowed(
         actor,
         scope,
@@ -1914,16 +1965,31 @@ export const server = new Elysia({
 
         session = match;
       }
-      const { person: whose } = (await readJson(`session:${session}`)) ?? {};
+      const ended = (await readJson(`session:${session}`)) ?? {};
+      const { person: whose } = ended;
       if (body?.session && ownOnly && whose !== actor.person) {
         set.status = 404;
         return { success: false, error: "Session not found" };
       }
+      const [by, owner, from] = await Promise.all([
+        resolveActor(actor),
+        whose && whose !== actor.person ? getPerson(whose) : null,
+        sourceOf(request, srv),
+      ]);
+      const where = [ended.browser, ended.os].filter(Boolean).join(" on ");
       if (session === hash) cookie.cap_session.remove();
       await db.del(`session:${session}`);
       await db.srem("sessions", session);
       if (whose) await db.srem(`person-sessions:${whose}`, session);
       await db.del(`session-seen:${session}`);
+      await recordSignIn({
+        summary:
+          session === hash
+            ? "signed out"
+            : `signed out ${owner ? owner.name || owner.email : whose ? "their own session" : "an admin key session"}${where ? ` on ${where}` : ""}`,
+        actor: actor.person || !by.via ? by : { ...by, name: by.via },
+        from,
+      });
 
       return { success: true };
     },

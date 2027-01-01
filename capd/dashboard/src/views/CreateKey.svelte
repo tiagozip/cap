@@ -4,7 +4,6 @@ let draft = {};
 
 <script>
 import { tick } from "svelte";
-import { cubicOut } from "svelte/easing";
 import {
   Button,
   Dialog,
@@ -19,6 +18,7 @@ import { api } from "../lib/api.js";
 import { app, loadKeys, navigate, projectOf } from "../lib/state.svelte.js";
 import { secret } from "./config/secret.svelte.js";
 import KeyFields from "./KeyFields.svelte";
+import Cap from "./login/Cap.svelte";
 
 let fields = $state(null);
 const kept = draft;
@@ -26,7 +26,6 @@ let error = $state("");
 let submitting = $state(false);
 let created = $state(null);
 let mainButton = $state(null);
-let steps = $state(null);
 let open = $state(true);
 const newProject = app.createProject;
 const project = newProject
@@ -40,18 +39,11 @@ app.createKeyProject = null;
 app.createProject = false;
 let projectName = $state(draft.projectName ?? "");
 let projectInvalid = $state(false);
+let made = $state(null);
+let naming = $state(newProject);
+let keyDraft = $state.raw(kept);
 
 const LAND = 320;
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const step = (node, { from, duration }) => {
-  const x = calm.matches ? 0 : from;
-  return {
-    duration,
-    easing: cubicOut,
-    css: (t, u) =>
-      `opacity:${t};transform:translateX(${u * x}px)${from < 0 ? ";position:absolute;inset:0 0 auto" : ""}`,
-  };
-};
 const receipts = {
   site: createReceipt(),
   secret: createReceipt(),
@@ -73,12 +65,17 @@ const copyEnv = () =>
     "secret",
   );
 
-const close = () => {
-  draft = created
-    ? {}
-    : { ...draft, ...fields?.snapshot(), projectName };
+const close = async () => {
+  draft = created ? {} : { ...keyDraft, ...fields?.snapshot(), projectName };
   app.createKeyOpen = false;
-  if (created) navigate({ view: "key", siteKey: created.siteKey });
+  if (created) {
+    navigate({ view: "key", siteKey: created.siteKey });
+    return;
+  }
+  if (!made) return;
+  draft = {};
+  await loadKeys();
+  navigate({ view: "project", id: made.id });
 };
 
 const cancel = () => {
@@ -92,28 +89,38 @@ const setUp = () => {
 };
 
 const arrive = async (result) => {
-  const height = steps?.offsetHeight;
-  const width = mainButton?.offsetWidth;
   created = result;
   await tick();
-  mainButton?.focus();
-  if (calm.matches || !height) return;
-  const easing = getComputedStyle(steps).getPropertyValue("--ease-out");
-  steps.style.overflowY = "clip";
-  const settling = steps.animate(
-    [{ height: `${height}px` }, { height: `${steps.offsetHeight}px` }],
-    { duration: 180, easing },
-  );
-  settling.onfinish = () => steps?.style.removeProperty("overflow-y");
-  const grown = mainButton.offsetWidth - width;
-  if (grown > 0)
-    mainButton.animate(
-      [
-        { clipPath: `inset(0 0 0 ${grown}px round 8px)` },
-        { clipPath: "inset(0 0 0 0 round 8px)" },
-      ],
-      { duration: 180, easing },
-    );
+  mainButton?.focus({ preventScroll: true });
+};
+
+const back = () => {
+  error = "";
+  keyDraft = fields.snapshot();
+  naming = true;
+};
+
+const next = () => {
+  error = "";
+  if (!projectName.trim()) {
+    error = "Give the project a name.";
+    projectInvalid = true;
+    document.getElementById("newProjectName")?.focus();
+    return;
+  }
+  naming = false;
+};
+
+const makeProject = async () => {
+  const name = projectName.trim();
+  if (made?.name === name) return "";
+  const res = made
+    ? await api("PATCH", `/projects/${made.id}`, { name })
+    : await api("POST", "/projects", { name });
+  if (!res || res.error || (!made && !res.project?.id))
+    return res?.error || "Couldn't create the project. Try again.";
+  made = { id: made?.id ?? res.project.id, name };
+  return "";
 };
 
 const settle = async ({ siteKey, secretKey }) => {
@@ -136,43 +143,30 @@ if (app.createdKey) {
 }
 
 async function submit() {
-  error = "";
-  projectInvalid = false;
-  const title = projectName.trim();
-  if (newProject && !title) {
-    error = "Give the project a name.";
-    projectInvalid = true;
-    document.getElementById("newProjectName")?.focus();
-    return;
-  }
-  if (newProject) {
-    submitting = true;
-    const made = await api("POST", "/projects", { name: title });
-    if (!made?.project?.id) {
-      submitting = false;
-      error = made?.error || "Couldn't create the project. Try again.";
-      return;
-    }
-    await loadKeys();
-    submitting = false;
-    draft = {};
-    app.createKeyOpen = false;
-    navigate({ view: "project", id: made.project.id });
+  if (submitting) return;
+  if (naming) {
+    next();
     return;
   }
   const key = fields.read();
   if (!key) return;
   submitting = true;
+  const problem = newProject ? await makeProject() : "";
+  if (problem) {
+    submitting = false;
+    fields.fail(problem);
+    return;
+  }
+  const into = made?.id ?? project;
   const res = await api("POST", "/keys", {
     ...key.body,
-    ...(project && { project }),
+    ...(into && { project: into }),
   });
+  submitting = false;
   if (!res?.siteKey || !res?.secretKey) {
-    submitting = false;
     fields.fail(res?.error || "Couldn't create the key. Try again.");
     return;
   }
-  submitting = false;
   draft = {};
   await arrive({
     ...res,
@@ -184,22 +178,32 @@ async function submit() {
   if (app.route.view === "project")
     navigate({ view: "key", siteKey: res.siteKey, tab: "activity" });
 }
+
+const step = $derived(created ? 2 : naming ? 0 : 1);
+const title = $derived(
+  created
+    ? "Your site key is ready!"
+    : naming
+      ? "Create a project"
+      : newProject
+        ? `Add a site key to ${projectName.trim()}`
+        : "Create a site key",
+);
 </script>
 
 {#snippet trace()}<Splash land={LAND} origin={created?.at} />{/snippet}
 
 <Dialog
   bind:open
-  title={created ? "Your site key is ready!" : newProject ? "Create project" : "Create site key"}
-  description={newProject && !created ? "Next, you create its first site key." : undefined}
+  {title}
+  {step}
   bare
   guard={!!created}
   overlay={created ? trace : undefined}
   onclose={close}
 >
-  <div bind:this={steps} class="relative grid">
   {#if created}
-  <div class="col-start-1 row-start-1 min-w-0" in:step={{ from: 24, duration: 180 }}>
+  <div class="min-w-0">
     <div class="flex flex-col items-center text-center">
       <SuccessMark class="-mx-7 w-[calc(100%+3.5rem)]!" height={176} delay={LAND} origin={created.at} />
       <h2 class="ck-in -mt-2 text-lg font-semibold text-balance" style:--d="120ms">Your site key is ready!</h2>
@@ -230,72 +234,55 @@ async function submit() {
   {:else}
     <form
       id="createKeyForm"
-      class="col-start-1 row-start-1 flex min-w-0 flex-col gap-4"
-      out:step={{ from: -24, duration: 140 }}
+      class="flex min-w-0 flex-col pb-1"
       novalidate
       onsubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
-      <div class="flex flex-col gap-1 pe-8" aria-hidden="true">
-        <p class="text-[1.0625rem] leading-6 font-semibold text-balance">{newProject ? "Create project" : "Create site key"}</p>
-        {#if newProject}<p class="text-sm text-pretty text-muted-foreground">Next, you create its first site key.</p>{/if}
-      </div>
-      {#if newProject}
-        <Field label="Project name" for="newProjectName" error={projectInvalid ? error : ""}>
-          <Input
-            id="newProjectName"
-            type="text"
-            maxlength="80"
-            autocomplete="off"
-            placeholder="My shop"
-            invalid={projectInvalid}
-            aria-describedby={projectInvalid ? "newProjectName-error" : undefined}
-            bind:value={projectName}
-            oninput={() => {
-              projectInvalid = false;
-              error = "";
-            }}
-          />
-        </Field>
-      {/if}
-
-      {#if newProject}
-        {#if error && !projectInvalid}
-          <p class="text-sm text-destructive" role="alert">{error}</p>
+      <div data-hold class="mb-3 self-center" style:--cap="3.5rem"><Cap /></div>
+      <h2 class="mb-5 line-clamp-2 px-6 text-center text-lg font-semibold text-balance wrap-anywhere" aria-hidden="true">{title}</h2>
+      <div class="flex flex-col gap-4">
+        {#if naming}
+          <Field label="Project name" for="newProjectName" error={projectInvalid ? error : ""}>
+            <Input
+              id="newProjectName"
+              type="text"
+              maxlength="80"
+              autocomplete="off"
+              placeholder="My shop"
+              invalid={projectInvalid}
+              aria-describedby={projectInvalid ? "newProjectName-error" : undefined}
+              bind:value={projectName}
+              oninput={() => {
+                projectInvalid = false;
+                error = "";
+              }}
+            />
+          </Field>
+        {:else}
+          <KeyFields bind:this={fields} id="newKey" draft={keyDraft} />
         {/if}
-      {:else}
-        <KeyFields bind:this={fields} id="newKey" draft={kept} />
-      {/if}
+      </div>
     </form>
   {/if}
-  </div>
   {#snippet footer()}
-    <div class="flex flex-wrap-reverse justify-end gap-2 max-sm:*:flex-[1_1_8rem] sm:col-span-2">
-      {#if created}
-        <Button class="ck-in sm:flex-1" style="--d: 240ms" onclick={copyEnv}>
-          <CopyCheck copied={receipts.env.copied} size={15} />
-          Copy as .env
-          <span class="sr-only" role="status">{receipts.env.copied ? "Copied" : ""}</span>
-        </Button>
-      {:else}
-        <Button variant="ghost" onclick={cancel}>Cancel</Button>
-      {/if}
-      <Button
-        variant="primary"
-        class={created ? "sm:flex-1" : ""}
-        bind:ref={mainButton}
-        type={created ? "button" : "submit"}
-        form={created ? undefined : "createKeyForm"}
-        loading={submitting}
-        onclick={created ? setUp : undefined}
-      >
-        {#key !!created}
-          <span class:ck-in={created}>{created ? "Set up the widget" : newProject ? "Create project" : "Create site key"}</span>
-        {/key}
+    {#if created}
+      <Button class="ck-in" style="--d: 240ms" onclick={copyEnv}>
+        <CopyCheck copied={receipts.env.copied} size={15} />
+        Copy as .env
+        <span class="sr-only" role="status">{receipts.env.copied ? "Copied" : ""}</span>
       </Button>
-    </div>
+      <Button variant="primary" bind:ref={mainButton} onclick={setUp}>Set up the widget</Button>
+    {:else}
+      {#if newProject && !naming}
+        <Button disabled={submitting} onclick={back}>Back</Button>
+      {:else}
+        <Button onclick={cancel}>Cancel</Button>
+      {/if}
+      <Button variant="primary" type="submit" form="createKeyForm" loading={submitting}>{naming ? "Continue" : "Create site key"}</Button>
+    {/if}
   {/snippet}
 </Dialog>
 

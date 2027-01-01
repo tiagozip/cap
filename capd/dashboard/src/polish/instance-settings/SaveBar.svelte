@@ -32,6 +32,13 @@ $effect(() => {
     },
     save: () => onsave(),
     discard: () => ondiscard(),
+    before: () => {
+      const kept = $state.snapshot(draft());
+      ondiscard();
+      const was = $state.snapshot(draft());
+      onrestore(kept);
+      return () => onrestore(was);
+    },
   });
   const warn = (e) => e.preventDefault();
   window.addEventListener("beforeunload", warn);

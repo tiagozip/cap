@@ -50,7 +50,7 @@ The Docker image stays the same, and so do your site keys and settings. Most of 
 
 5. Reset each site key's secret. Until you do, `/siteverify` returns 403 for that key. Open the key's **Key settings** page, reset the secret under **Danger zone**, and put the new secret in your backend. The key switcher marks each key that still needs this with **Secret outdated**.
 
-6. Replace your API keys. v3 API keys return 401. Create new ones under **Instance settings > API and MCP** and delete the old ones.
+6. Replace your API keys. v3 API keys return 401. Create new ones under **Instance settings > API & MCP** and delete the old ones.
 
 Analytics now go to a DuckDB file inside the container. You can [use ClickHouse instead](./index.md#analytics-storage). To keep hourly counters in Valkey as v3 did, set `ANALYTICS=redis`. To [store no analytics](./index.md#analytics-storage), set `ANALYTICS=off`.
 

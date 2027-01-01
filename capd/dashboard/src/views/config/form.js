@@ -35,6 +35,7 @@ export const ACCOUNT_LIMITS = {
   accountAttempts: [10, 2, 1000],
   deviceAttempts: [20, 2, 10_000],
   networkBrowserAccounts: [10, 2, 1000],
+  ipDayAccounts: [25, 2, 256],
   travelKm: [500, 100, 20_000],
   takeoverScore: [80, 30, 100],
   abuseScore: [80, 30, 100],
@@ -79,6 +80,7 @@ export const LIMIT_NOUNS = {
   deviceAttempts: "Attempts per device",
   accountAttempts: "Attempts per account",
   networkBrowserAccounts: "Accounts per network and browser",
+  ipDayAccounts: "Accounts per IP in a day",
   takeoverScore: "Takeover score",
   abuseScore: "Abuse score",
   riskyScore: "Risky score",
@@ -194,6 +196,9 @@ const protocolOf = (config) =>
     ? "sha256-pow"
     : "hashwx";
 
+export const runsInstrumentation = (c) =>
+  c.instrumentation !== false || ["report", "block"].includes(c.behavior);
+
 export const formFrom = (key) => {
   const c = key.config ?? {};
   return {
@@ -203,7 +208,7 @@ export const formFrom = (key) => {
     challengeCount: c.challengeCount ?? 80,
     hashwxDifficulty: c.hashwxDifficulty ?? 1_000_000,
     sha256Fallback: !!c.sha256Fallback,
-    instrumentation: c.instrumentation !== false,
+    instrumentation: runsInstrumentation(c),
     obfuscationLevel: c.obfuscationLevel ?? 5,
     blockAutomatedBrowsers: !!c.blockAutomatedBrowsers,
     detectAutomatedInteractions: !!c.detectAutomatedInteractions,
@@ -247,12 +252,10 @@ export const payloadOf = (f) => {
     sha256Fallback: f.protocol === "hashwx" && f.sha256Fallback,
     instrumentation: f.instrumentation,
     obfuscationLevel: Number(f.obfuscationLevel),
-    blockAutomatedBrowsers: f.instrumentation && f.blockAutomatedBrowsers,
-    detectAutomatedInteractions:
-      f.instrumentation && f.detectAutomatedInteractions,
-    blockAutomatedInteractions:
-      f.instrumentation && f.blockAutomatedInteractions,
-    behavior: f.behavior,
+    blockAutomatedBrowsers: f.blockAutomatedBrowsers,
+    detectAutomatedInteractions: f.detectAutomatedInteractions,
+    blockAutomatedInteractions: f.blockAutomatedInteractions,
+    behavior: f.instrumentation ? f.behavior : "off",
     blockAgents: f.blockAgents,
     allowVerifiedAgents: f.allowVerifiedAgents,
     ratelimitMax: custom ? numberOf(f.ratelimitMax) : null,

@@ -1,7 +1,8 @@
 <script>
+import { tick } from "svelte";
+import { MediaQuery } from "svelte/reactivity";
 import {
   Button,
-  Field,
   Icon,
   Input,
   LoadError,
@@ -26,6 +27,7 @@ const PROVIDERS = {
   ipinfo: "IPInfo",
 };
 
+const roomy = new MediaQuery("min-width: 40rem");
 let data = $state(recall("/settings/ipdb") ?? null);
 let loadError = $state("");
 let actionError = $state("");
@@ -43,6 +45,14 @@ let timer = null;
 const active = $derived(!!data?.mode);
 const mode = $derived(updateOpen ? data.mode : provider);
 const serverError = $derived(data?.error || data?.progress?.error || "");
+const missing = $derived(
+  [
+    data?.country?.exists &&
+      !data.loaded?.country &&
+      (data.country.city ? "Cities not loaded" : "Countries not loaded"),
+    data?.asn?.exists && !data.loaded?.asn && "Networks not loaded",
+  ].filter(Boolean),
+);
 const percent = $derived(
   progress?.total > 0
     ? Math.min(
@@ -126,6 +136,29 @@ const start = async () => {
   watch();
 };
 
+const openUpdate = async () => {
+  updateOpen = true;
+  await tick();
+  document
+    .getElementById(
+      data.mode === "ipinfo"
+        ? "ipinfo-token"
+        : accountId
+          ? "mm-key"
+          : "mm-account",
+    )
+    ?.focus({ preventScroll: true });
+};
+
+const closeUpdate = async () => {
+  updateOpen = false;
+  actionError = "";
+  invalid = "";
+  cities = !!data.cities;
+  await tick();
+  document.getElementById("ipdb-update")?.focus({ preventScroll: true });
+};
+
 const remove = async () => {
   const ok = await confirm({
     title: "Delete the location database?",
@@ -144,26 +177,23 @@ const remove = async () => {
 
 {#snippet credentials(m)}
   {#if m === "maxmind"}
-    <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
-      <Field label="MaxMind account ID" for="mm-account">
-        <Input id="mm-account" inputmode="numeric" autocomplete="off" invalid={invalid === "mm-account"} aria-describedby={invalid === "mm-account" ? "ipdb-error" : undefined} bind:value={accountId} />
-      </Field>
-      <Field label="License key" for="mm-key">
-        <Input id="mm-key" type="password" autocomplete="off" invalid={invalid === "mm-key"} aria-describedby={invalid === "mm-key" ? "ipdb-error" : undefined} bind:value={licenseKey} />
-      </Field>
-    </div>
+    <Row label="MaxMind account ID" for="mm-account">
+      <Input id="mm-account" class="@2xl/row:max-w-80" inputmode="numeric" autocomplete="off" invalid={invalid === "mm-account"} aria-describedby={invalid === "mm-account" ? "ipdb-error" : undefined} bind:value={accountId} />
+    </Row>
+    <Row label="License key" for="mm-key">
+      <Input id="mm-key" class="@2xl/row:max-w-80" type="password" autocomplete="off" invalid={invalid === "mm-key"} aria-describedby={invalid === "mm-key" ? "ipdb-error" : undefined} bind:value={licenseKey} />
+    </Row>
   {:else if m === "ipinfo"}
-    <div class="flex w-full flex-col gap-4 @2xl/row:max-w-sm">
-      <Field label="IPInfo token" for="ipinfo-token">
-        <Input id="ipinfo-token" type="password" autocomplete="off" invalid={invalid === "ipinfo-token"} aria-describedby={invalid === "ipinfo-token" ? "ipdb-error" : undefined} bind:value={token} />
-      </Field>
-    </div>
+    <Row label="IPInfo token" for="ipinfo-token">
+      <Input id="ipinfo-token" class="@2xl/row:max-w-80" type="password" autocomplete="off" invalid={invalid === "ipinfo-token"} aria-describedby={invalid === "ipinfo-token" ? "ipdb-error" : undefined} bind:value={token} />
+    </Row>
   {/if}
 {/snippet}
 
-{#snippet cityRow(m)}
-  {#if m !== "ipinfo"}
-    <Row inline label="Look up cities" for="ipdb-cities" help="Uses 127 MB of disk and memory.">
+{#snippet cityRow()}
+  <Row inline label="Look up cities" for="ipdb-cities">
+    <div class="flex items-center gap-3">
+      <span class="text-sm text-muted-foreground">127 MB of disk and memory</span>
       <Switch
         id="ipdb-cities"
         bind:checked={cities}
@@ -171,19 +201,22 @@ const remove = async () => {
         onchange={() => {
           if (!active) return;
           if (data.mode === "dbip") start();
-          else updateOpen = true;
+          else openUpdate();
         }}
       />
-      {#snippet below()}{@render status()}{/snippet}
-    </Row>
-  {/if}
+    </div>
+  </Row>
 {/snippet}
 
-{#snippet status()}
+{#snippet problem()}
   <Unfold open={!!(actionError || serverError || loadError)}>
-    <p id="ipdb-error" class="text-sm text-destructive @2xl/row:text-end" role="alert">{actionError || serverError || loadError}</p>
-  </Unfold><Unfold open={!!progress}>
-    <div class="flex w-full flex-col gap-1.5 @2xl/row:ms-auto @2xl/row:max-w-sm">
+    <p id="ipdb-error" class="text-sm text-destructive" role="alert">{actionError || serverError || loadError}</p>
+  </Unfold>
+{/snippet}
+
+{#snippet downloading()}
+  <Unfold open={!!progress}>
+    <div class="flex w-full flex-col gap-1.5">
       <div class="flex items-center justify-between gap-3 text-sm">
         <span class="truncate">{progress.file ? `Downloading ${progress.file}` : "Starting download"}</span>
         <span class="text-muted-foreground tabular-nums">{#if percent === null}{bytes(progress.downloaded)}{:else}{percent}%{/if}</span>
@@ -203,78 +236,72 @@ const remove = async () => {
 
 <Ready loading={!data && !loadError} error={loadError}>
   {#snippet errorMessage()}
-    <LoadError message={loadError} onretry={load} />
+    <LoadError what="the location database status" message={loadError} onretry={load} />
   {/snippet}
   <Swap key={active} class="divide-y divide-border">
   {#if data && active}
-    <Row
-      label="Location database"
-      inline
-      help={[
-        PROVIDERS[data.mode] ?? data.mode,
-        data.lastUpdated && `updated ${ago(Date.parse(data.lastUpdated))}`,
-        data.country?.exists && !data.loaded?.country && `${data.country.city ? "cities" : "countries"} not loaded`,
-        data.asn?.exists && !data.loaded?.asn && "networks not loaded",
-      ]
-        .filter(Boolean)
-        .join(", ")}
-    >
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          loading={!!progress || starting}
-          onclick={() => {
-            if (data.mode === "dbip" || updateOpen) start();
-            else updateOpen = true;
-          }}
-        >
-          {updateOpen ? "Download update" : "Update"}
-        </Button>
-        {#if updateOpen}
-          <Button variant="ghost" size="sm" onclick={() => {
-            updateOpen = false;
-            actionError = "";
-            invalid = "";
-            cities = !!data.cities;
-          }}>Cancel</Button>
-        {:else}
-          <Menu width="w-44">
-            {#snippet trigger(props)}
-              <Button {...props} variant="ghost" size="sm" icon class="-me-1.5" disabled={!!progress || starting} aria-label="More for the location database">
-                <Icon name="more" size={16} stroke={3} />
-              </Button>
-            {/snippet}
-            <MenuItem icon="trash" danger onselect={remove}>Delete database</MenuItem>
-          </Menu>
+    <Row inline={roomy.current} label="Location database">
+      <div class="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 @2xl/row:justify-end">
+        <span class="text-sm text-muted-foreground">{PROVIDERS[data.mode] ?? data.mode}{data.lastUpdated ? `, updated ${ago(Date.parse(data.lastUpdated))}` : ""}</span>
+        {#if !updateOpen}
+          <div class="flex items-center gap-2">
+            <Button
+              id="ipdb-update"
+              size="sm"
+              loading={!!progress || starting}
+              onclick={() => (data.mode === "dbip" ? start() : openUpdate())}
+            >
+              Update
+            </Button>
+            <Menu width="w-44">
+              {#snippet trigger(props)}
+                <Button {...props} variant="ghost" size="sm" icon class="-me-1.5" disabled={!!progress || starting} aria-label="More for the location database">
+                  <Icon name="more" size={16} stroke={3} />
+                </Button>
+              {/snippet}
+              <MenuItem icon="trash" danger onselect={remove}>Delete database</MenuItem>
+            </Menu>
+          </div>
         {/if}
       </div>
       {#snippet below()}
-        <Unfold open={updateOpen} class="flex w-full flex-col gap-3 @2xl/row:items-end">
-          {@render credentials(data.mode)}
-        </Unfold>{#if data.mode === "ipinfo"}{@render status()}{/if}
+        <Unfold open={missing.length > 0 && !progress}>
+          <p class="text-sm text-warning-ink @2xl/row:text-end">{missing.join(", ")}</p>
+        </Unfold><Unfold open={!updateOpen && !!(actionError || serverError)}>
+          <p class="text-sm text-destructive @2xl/row:text-end" role="alert">{actionError || serverError}</p>
+        </Unfold>{#if progress}<div class="w-full @2xl/row:max-w-80">{@render downloading()}</div>{/if}
       {/snippet}
     </Row>
-    {@render cityRow(data.mode)}
+    {#if data.mode !== "ipinfo"}{@render cityRow()}{/if}
+    <Unfold open={updateOpen} class="divide-y divide-border">
+      {@render credentials(data.mode)}
+      <div class="flex flex-wrap items-center justify-end gap-2 py-2">
+        <div class="min-w-0 flex-1">{@render problem()}</div>
+        <Button variant="ghost" onclick={closeUpdate}>Cancel</Button>
+        <Button variant="primary" loading={starting} onclick={start}>Download update</Button>
+      </div>
+    </Unfold>
   {:else}
-    <Row label="Location database" for="ipdb-provider">
+    <Row inline label="Location database" for="ipdb-provider">
       <Select
         id="ipdb-provider"
+        class="ms-3 shrink-0"
         bind:value={provider}
+        onchange={() => {
+          actionError = "";
+          invalid = "";
+        }}
         options={Object.entries(PROVIDERS)}
       />
-      {#snippet below()}
-        <Unfold open={provider !== "dbip"}>
-          <Swap key={provider} class="flex flex-col @2xl/row:items-end">{@render credentials(provider)}</Swap>
-        </Unfold>
-        <div>
-          <Button variant="primary" loading={!!progress || starting} onclick={start}>
-            {provider === "ipinfo" ? "Connect IPInfo" : `Download ${PROVIDERS[provider]}`}
-          </Button>
-        </div>
-        {#if provider === "ipinfo"}{@render status()}{/if}
-      {/snippet}
     </Row>
-    {@render cityRow(provider)}
+    <Unfold nested open={provider !== "dbip"}>{@render credentials(provider)}</Unfold>
+    <Unfold open={provider !== "ipinfo"}>{@render cityRow()}</Unfold>
+    <div class="flex flex-wrap items-center justify-end gap-x-6 gap-y-3 py-2">
+      <div class="min-w-0 flex-1">{@render problem()}{@render downloading()}</div>
+      <Button variant="primary" loading={!!progress || starting} onclick={start}>
+        {provider === "ipinfo" ? "Connect IPInfo" : `Download ${PROVIDERS[provider]}`}
+      </Button>
+    </div>
   {/if}
   </Swap>
 </Ready>

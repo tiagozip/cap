@@ -4,7 +4,7 @@ import Icon from "../../components/Icon.svelte";
 import { nf } from "../../lib/locale.js";
 import { joinWords, userName } from "./profile.js";
 
-let { cluster, detail = null, ghost = false, onneed, onopen } = $props();
+let { cluster, detail = null, onneed, onopen } = $props();
 
 const WIDTH = 384;
 const HEIGHT = 112;
@@ -136,7 +136,7 @@ const caption = $derived.by(() => {
 });
 
 const track = (e) => {
-  if (ghost || e.pointerType === "touch") return;
+  if (e.pointerType === "touch") return;
   onneed?.();
   const box = e.currentTarget.getBoundingClientRect();
   const x = e.clientX - box.left;
@@ -155,7 +155,7 @@ const track = (e) => {
 </script>
 
 <div
-  class="glyph relative z-1 shrink-0 {ghost ? 'pointer-events-none' : 'cursor-pointer'}"
+  class="glyph relative z-1 shrink-0 cursor-pointer"
   data-tracing={(user && held.length) || point?.hub ? "" : undefined}
   style:width="{WIDTH}px"
   style:height="{HEIGHT}px"
@@ -177,7 +177,7 @@ const track = (e) => {
   {#each hubs as h (h.key)}
     {@const lit = point?.hub === h.key || heldKinds.has(h.key)}
     <span class="hub absolute start-0 flex w-[146px] -translate-y-1/2 items-center justify-end gap-2 text-xs whitespace-nowrap tabular-nums {lit ? 'text-foreground' : 'text-muted-foreground'}" style:top="{h.y}px">
-      {#if !ghost}<span class="@max-[480px]:hidden">{h.text}</span>{/if}<span class="grid size-7 shrink-0 place-items-center rounded-md text-foreground {lit ? 'bg-foreground/14' : 'bg-muted'}"><Icon name={h.icon} size={14} /></span>
+      <span class="@max-[480px]:hidden">{h.text}</span><span class="grid size-7 shrink-0 place-items-center rounded-md text-foreground {lit ? 'bg-foreground/14' : 'bg-muted'}"><Icon name={h.icon} size={14} /></span>
     </span>
   {/each}
   {#if caption}

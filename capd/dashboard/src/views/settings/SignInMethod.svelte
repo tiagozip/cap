@@ -4,9 +4,11 @@ import {
   CopyText,
   Dialog,
   Field,
+  Icon,
   Input,
   LoadError,
   Row,
+  Select,
   Switch,
 } from "../../components/cap/index.js";
 import { api } from "../../lib/api.js";
@@ -15,12 +17,21 @@ import { toast } from "../../lib/ui.svelte.js";
 import { onOff } from "../../polish/instance-settings/dirty.svelte.js";
 import SaveBar from "../../polish/instance-settings/SaveBar.svelte";
 import { signIn } from "../../polish/instance-settings/sign-in.svelte.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import Ready from "../../polish/settings-c/Ready.svelte";
 import Swap from "../../polish/settings-c/Swap.svelte";
 import { recall, remember } from "../../polish/settings-c/seen.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import Providers from "./Providers.svelte";
+import TwoFactor from "./TwoFactor.svelte";
 import Way from "./Way.svelte";
+
+const PROXY = {
+  off: "Off",
+  allow: "On",
+  guard: "Before the login page",
+  require: "Only the proxy",
+};
 
 let loaded = $state(null);
 let loadError = $state("");
@@ -35,11 +46,17 @@ let rotating = $state(false);
 let confirming = $state(false);
 let keyHelp = $state(false);
 let confirmTimer;
-let providers = $state();
+let wantsEmail = $state(false);
+
+$effect(() => {
+  if (!signIn.emailReady || !wantsEmail) return;
+  wantsEmail = false;
+  form.magicLinks = true;
+});
 
 const load = async () => {
   const res = await api("GET", "/settings/proxy-auth");
-  if (!res || res.error || !["off", "allow", "require"].includes(res.mode)) {
+  if (!res || res.error || !Object.hasOwn(PROXY, res.mode)) {
     loadError = res?.error || "Couldn't load proxy sign-in settings";
     return;
   }
@@ -52,7 +69,28 @@ const load = async () => {
   showUsers(remember("/settings/sign-in", next));
   show(remember("/settings/proxy-auth", res));
 };
-const FIELDS = ["password", "passkeys", "magicLinks", "adminKey"];
+const FIELDS = [
+  "password",
+  "passkeys",
+  "magicLinks",
+  "adminKey",
+  "requireTwoFactor",
+  "sessionDays",
+];
+const STAYS = [
+  [1, "1 day"],
+  [7, "7 days"],
+  [30, "30 days"],
+  [90, "90 days"],
+  [365, "1 year"],
+];
+const stayText = (days) =>
+  STAYS.find(([n]) => n === days)?.[1] ?? `${days} days`;
+const stays = $derived(
+  STAYS.some(([n]) => n === users?.sessionDays)
+    ? STAYS
+    : [[users?.sessionDays, stayText(users?.sessionDays)], ...STAYS],
+);
 const pick = (from) => ({
   ...Object.fromEntries(FIELDS.map((k) => [k, from[k]])),
   on: Object.fromEntries(from.providers.map((p) => [p.id, !p.off])),
@@ -100,17 +138,24 @@ if (recall("/settings/sign-in") && recall("/settings/proxy-auth")) {
 }
 load();
 
-const PROXY = { off: "Off", allow: "On", require: "Only the proxy" };
 const LABELS = {
   password: "Password",
   passkeys: "Passkey",
-  magicLinks: "Email link",
+  magicLinks: "Email link or code",
   adminKey: "Admin key",
+  requireTwoFactor: "Require two-factor codes",
+  sessionDays: "Stay signed in for",
 };
 const shownValue = (key, value) =>
-  onOff(key === "adminKey" ? value !== "off" : value);
+  key === "sessionDays"
+    ? stayText(value)
+    : onOff(key === "adminKey" ? value !== "off" : value);
 const lastKey = $derived(
   form?.adminKey !== "off" && (!me.person || !hasUserMethods),
+);
+
+const proxyWorks = $derived(
+  mode === "allow" && loaded?.mode === "allow" && loaded.requestPasses,
 );
 
 const providersSaved = (r) => {
@@ -244,9 +289,11 @@ const rotate = async () => {
   <Row label="Secret header" for="proxy-header">
     <Input id="proxy-header" mono class="@2xl/row:max-w-80" placeholder="X-Cap-Proxy-Secret" bind:value={header} />
   </Row>
-  <Row label="Email header" for="proxy-email-header">
-    <Input id="proxy-email-header" mono class="@2xl/row:max-w-80" placeholder="Remote-Email" bind:value={emailHeader} />
-  </Row>
+  <Unfold open={mode !== "guard"}>
+    <Row label="Email header" for="proxy-email-header">
+      <Input id="proxy-email-header" mono class="@2xl/row:max-w-80" placeholder="Remote-Email" bind:value={emailHeader} />
+    </Row>
+  </Unfold>
   <Row label="Secret">
     <div class="flex flex-wrap items-center @2xl/row:flex-row-reverse gap-x-3 gap-y-2">
       <Button
@@ -291,76 +338,73 @@ const rotate = async () => {
   </Row>
 {/snippet}
 
-<Ready form loading={!loaded && !loadError} error={loaded ? "" : loadError}>
+<Ready form class="flex flex-col gap-6" loading={!loaded && !loadError} error={loaded ? "" : loadError}>
 {#snippet errorMessage()}
-  <LoadError message={loadError} onretry={load} />
+  <Block><LoadError what="sign-in settings" message={loadError} onretry={load} /></Block>
 {/snippet}
 {#if form}
-  <div class="flex flex-col gap-5 pt-4 pb-1 sm:pt-5 sm:pb-2">
-    <div class="flex flex-col">
-      <h4 class="pb-1 text-xs font-medium text-muted-foreground">Credentials</h4>
-      <div class="divide-y divide-border">
-        <Way icon="lock" label="Password" for="sign-in-password">
-          <Switch id="sign-in-password" bind:checked={form.password} />
-        </Way>
-        <Way icon="fingerprint" label="Passkey" for="sign-in-passkeys">
-          <Switch id="sign-in-passkeys" bind:checked={form.passkeys} />
-        </Way>
-        {#if signIn.emailReady || form.magicLinks}
-          <Way icon="mail" label="Email link" for="sign-in-magicLinks">
-            {#snippet detail()}
-              {#if !signIn.emailReady}
-                <a href="#settings-email" class="text-destructive underline-offset-4 [@media(hover:hover)]:hover:underline" onclick={(e) => { e.preventDefault(); document.getElementById("settings-email")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Set up email first</a>
-              {/if}
-            {/snippet}
-            <Switch id="sign-in-magicLinks" disabled={!signIn.emailReady && !form.magicLinks} bind:checked={form.magicLinks} />
-          </Way>
-        {/if}
-      </div>
-    </div>
+  <Block title="Ways to sign in">
+    <Way icon="lock" label="Password" for="sign-in-password">
+      <Switch id="sign-in-password" bind:checked={form.password} />
+    </Way>
+    <Way icon="fingerprint" label="Passkey" for="sign-in-passkeys">
+      <Switch id="sign-in-passkeys" bind:checked={form.passkeys} />
+    </Way>
+    <Way icon="mail" label="Email link or code" for="sign-in-magicLinks">
+      {#if !signIn.emailReady && form.magicLinks}
+        <Button size="sm" variant="ghost" class="text-destructive" onclick={() => signIn.setUpEmail?.()}>Set up email again</Button>
+      {:else if !signIn.emailReady && wantsEmail}
+        <Button size="sm" aria-label="Set up email" disabled={!signIn.setUpEmail} onclick={() => signIn.setUpEmail?.()}>Set up</Button>
+      {/if}
+      <Switch
+        id="sign-in-magicLinks"
+        bind:checked={() => form.magicLinks || wantsEmail, (on) => {
+          form.magicLinks = on && signIn.emailReady;
+          wantsEmail = on && !signIn.emailReady;
+        }}
+      />
+    </Way>
+    <Providers settings={users} on={form.on} onsaved={providersSaved} />
+    <Way icon="server" label="Sign-in proxy" for="proxy-mode">
+      <Switch id="proxy-mode" bind:checked={() => mode !== "off", (on) => (mode = on ? "allow" : "off")} />
+      {#snippet below()}
+        <Unfold open={mode !== "off"}>
+          <div class="mb-3 ms-7 flex flex-col">
+            {@render proxy()}
+            <Row label="Still ask people to sign in" for="proxy-guard" help="The proxy only guards the login page, and requests that skip it are blocked.">
+              <Switch id="proxy-guard" bind:checked={() => mode === "guard", (on) => (mode = on ? "guard" : "allow")} />
+            </Row>
+          </div>
+        </Unfold>
+      {/snippet}
+    </Way>
+    <Way icon="key" label="Admin key" for="sign-in-adminKey">
+      <Button size="sm" variant="ghost" onclick={() => (keyHelp = true)}>Rotate</Button>
+      <Switch
+        id="sign-in-adminKey"
+        disabled={lastKey && mode !== "require" && !proxyWorks}
+        bind:checked={() => form.adminKey !== "off" && mode !== "require", (on) => {
+          if (mode === "require" && on) mode = "allow";
+          form.adminKey = on ? "recovery" : "off";
+        }}
+      />
+      {#snippet below()}
+        <Unfold open={mode === "require"}>
+          <p class="ms-7 pb-4 text-sm text-pretty text-muted-foreground">Every dashboard request has to come through your proxy. API keys keep working.</p>
+        </Unfold>
+        {#if !me.person}<TwoFactor />{/if}
+      {/snippet}
+    </Way>
+  </Block>
 
-    <div class="flex flex-col">
-      <h4 class="pb-1 text-xs font-medium text-muted-foreground">Providers</h4>
-      <div class="divide-y divide-border">
-        <Providers bind:this={providers} settings={users} on={form.on} onsaved={providersSaved} />
-      </div>
-    </div>
-
-    <div class="flex flex-col">
-      <h4 class="pb-1 text-xs font-medium text-muted-foreground">Server access</h4>
-      <div class="divide-y divide-border">
-        <Way icon="key" label="Admin key" for="sign-in-adminKey">
-          <Button size="sm" variant="ghost" onclick={() => (keyHelp = true)}>Rotate</Button>
-          <Switch
-            id="sign-in-adminKey"
-            disabled={lastKey && mode !== "require"}
-            bind:checked={() => form.adminKey !== "off" && mode !== "require", (on) => {
-              if (mode === "require" && on) mode = "allow";
-              form.adminKey = on ? "recovery" : "off";
-            }}
-          />
-          {#snippet below()}
-            <Unfold open={mode === "require"}>
-              <p class="ms-7 pb-4 text-sm text-pretty text-muted-foreground">Every dashboard request has to come through your proxy. API keys keep working.</p>
-            </Unfold>
-          {/snippet}
-        </Way>
-        <Way icon="server" label="Sign-in proxy" for="proxy-mode">
-          <Switch id="proxy-mode" bind:checked={() => mode !== "off", (on) => (mode = on ? "allow" : "off")} />
-          {#snippet below()}
-            <Unfold open={mode !== "off"}>
-              <div class="mb-3 ms-7 flex flex-col">
-                {@render proxy()}
-                <Row label="Only allow the proxy" for="proxy-only">
-                  <Switch id="proxy-only" bind:checked={() => mode === "require", (on) => (mode = on ? "require" : "allow")} />
-                </Row>
-              </div>
-            </Unfold>
-          {/snippet}
-        </Way>
-      </div>
-    </div>
-  </div>
+  <Block title="Security">
+    <Way icon="passcode" label="Require two-factor codes" for="sign-in-requireTwoFactor">
+      <Switch id="sign-in-requireTwoFactor" bind:checked={form.requireTwoFactor} />
+    </Way>
+    <Way icon="clock" label="Stay signed in for" for="sign-in-sessionDays">
+      <Select id="sign-in-sessionDays" size="sm" options={stays} bind:value={form.sessionDays} />
+    </Way>
+  </Block>
 {/if}
   <SaveBar section="method" {dirty} {changes} {error} onsave={save} ondiscard={discard} {draft} onrestore={restore} />
 </Ready>

@@ -343,7 +343,7 @@ export function formatMessage(payload, { keyName, dashboard, ruleNames } = {}) {
       alias: `capd-${payload.trigger}-${payload.at ?? Date.now()}`,
       paths: [
         payload.trigger === "login" || failed
-          ? ["Review sessions", "/settings/active-sessions"]
+          ? ["Review sign-ins", "/settings/audit"]
           : payload.trigger === "list_items"
             ? [
                 "View list",

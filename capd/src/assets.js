@@ -77,8 +77,8 @@ export async function loadAssetSettings() {
     deprecated(
       "ENABLE_ASSETS_SERVER",
       raw
-        ? `${list} ${seed.names.length > 1 ? "are" : "is"} deprecated and ignored, because Instance settings > Widget files is already saved. Remove ${seed.names.length > 1 ? "them" : "it"}.`
-        : `${list} ${seed.names.length > 1 ? "are" : "is"} deprecated. Cap copied ${seed.names.length > 1 ? "them" : "it"} into Instance settings > Widget files, so change it there and remove ${seed.names.length > 1 ? "them" : "it"}.`,
+        ? `${list} ${seed.names.length > 1 ? "are" : "is"} deprecated and ignored, because Instance settings > Captcha > Widget files is already saved. Remove ${seed.names.length > 1 ? "them" : "it"}.`
+        : `${list} ${seed.names.length > 1 ? "are" : "is"} deprecated. Cap copied ${seed.names.length > 1 ? "them" : "it"} into Instance settings > Captcha > Widget files, so change it there and remove ${seed.names.length > 1 ? "them" : "it"}.`,
     );
   }
   if (!raw && seed) await db.set("settings:assets", JSON.stringify(seed.value));
@@ -358,12 +358,12 @@ export const assetsServer = new Elysia({
       await loadAssetSettings().catch(() => {});
     if (!type || !settings.enabled) {
       set.status = 404;
-      return "Not found. Turn on Instance settings > Widget files in the dashboard to serve the widget from this server.";
+      return "Not found. Turn on Instance settings > Captcha > Widget files in the dashboard to serve the widget from this server.";
     }
     const content = await db.getBuffer(`asset:${params.file}`);
     if (!content) {
       set.status = 503;
-      return "This file isn't downloaded yet. Instance settings > Widget files in the dashboard shows the download status.";
+      return "This file isn't downloaded yet. Instance settings > Captcha > Widget files in the dashboard shows the download status.";
     }
     set.headers["Content-Type"] = type;
     set.headers["Cache-Control"] = "public, max-age=3600";

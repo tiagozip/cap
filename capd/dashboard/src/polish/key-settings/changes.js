@@ -56,13 +56,13 @@ const FIELDS = {
   sha256Fallback: ["SHA-256 fallback", "cfgSha256Fallback", onOff],
   difficulty: ["Difficulty", "cfgDifficulty", plain],
   challengeCount: ["Puzzles per solve", "cfgChallengeCount", plain],
-  hashwxDifficulty: ["HashWX difficulty", "cfgPuzzle", plain],
+  hashwxDifficulty: ["HashWX difficulty", "sec-puzzle", plain],
   obfuscationLevel: [
-    "Browser check obfuscation",
+    "Instrumentation obfuscation",
     "cfgObfuscation",
     (v) => OBFUSCATION[obfuscationOf(v)],
   ],
-  instrumentation: ["Browser checks", "cfgPuzzle", onOff],
+  instrumentation: ["Instrumentation", "cfgInstrumentation", onOff],
   obviousBots: [
     "Obvious bots",
     null,

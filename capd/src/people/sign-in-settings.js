@@ -13,6 +13,8 @@ const defaults = () => ({
   passkeys: false,
   magicLinks: false,
   providers: [],
+  requireTwoFactor: false,
+  sessionDays: 30,
 });
 
 export const hasUserMethods = (s) =>

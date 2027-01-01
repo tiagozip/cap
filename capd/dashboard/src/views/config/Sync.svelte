@@ -5,7 +5,6 @@ import {
   Dialog,
   DurationPicker,
   Field,
-  Group,
   Icon,
   Input,
   LoadError,
@@ -31,6 +30,7 @@ import { locale } from "../../lib/locale.js";
 import { app } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
 import { remembered } from "../../polish/config-general/remembered.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import { settle, unfold } from "../../polish/settings-c/motion.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 
@@ -318,40 +318,20 @@ function detail(r) {
 }
 </script>
 
-<Group id="cfgSync" title="Feeds and syncing">
-  {#snippet action()}
-    <Button size="sm" href={DOCS} target="_blank" rel="noopener">
-      <Icon name="external" size={14} />
-      Docs
-    </Button>
-  {/snippet}
-  <Row label="Push endpoint" hint="Your server sends bans here as they happen">
-    <div class="w-full @2xl/row:max-w-sm"><CopyText value={syncUrl} label="Copy push endpoint" /></div>
-  </Row>
-  <Row label="Mirror to your site" help={mirrors.length ? `Sent to ${mirrors.map((h) => h.name || h.label).join(", ")}` : ""}>
-    {#if hooks && !mirrors.length}
-      <Button size="sm" class="self-start @2xl/row:self-auto" onclick={mirror}>
-        <Icon name="plus" size={14} />
-        Add mirror webhook
-      </Button>
-    {/if}
-  </Row>
-  <Row label="Feeds">
-    <Button size="sm" class="self-start @2xl/row:self-auto" onclick={startAdd}>
-      <Icon name="plus" size={14} />
-      Add feed
-    </Button>
-  </Row>
+{#snippet add()}
+  <Button size="sm" class="ps-2" onclick={startAdd}><Icon name="plus" size={14} />Add feed</Button>
+{/snippet}
+
+<Block id="sec-sync" title="Feeds" action={add}>
   <div bind:this={box}>
   {#if feeds === null && !loadError}
     <div aria-busy="true"></div>
   {:else if feeds === null}
-    <LoadError class="py-4" message={loadError} onretry={load} />
+    <LoadError what="the feeds" class="py-4" message={loadError} onretry={load} />
   {:else if feeds.length}
-    <div class="-mx-5">
       <div class="@container/feed">
-      <Table flush>
-        <TableHeader>
+      <Table class="cap-inline">
+        <TableHeader class="bg-transparent @max-md/feed:sr-only">
           <TableRow>
             <TableHead>Feed</TableHead>
             <TableHead class="@max-2xl/feed:hidden">Does</TableHead>
@@ -407,10 +387,33 @@ function detail(r) {
         </TableBody>
       </Table>
       </div>
-    </div>
+  {:else}
+    <p class="py-4 text-sm text-pretty text-muted-foreground">Fetch a list of IPs, users, devices or emails from a URL on a schedule, then block them, ask them for a code or mark them safe.</p>
   {/if}
   </div>
-</Group>
+</Block>
+
+<Block id="sec-syncing" title="Syncing">
+  {#snippet action()}
+    <Button size="sm" href={DOCS} target="_blank" rel="noopener">
+      <Icon name="external" size={14} />
+      Docs
+    </Button>
+  {/snippet}
+  <Row label="Push endpoint" hint="Your server sends bans here as they happen">
+    <div class="w-full @2xl/row:max-w-sm"><CopyText value={syncUrl} label="Copy push endpoint" /></div>
+  </Row>
+  <Row label="Mirror to your site">
+    {#if mirrors.length}
+      <p class="text-sm text-pretty text-muted-foreground">Sent to {mirrors.map((h) => h.name || h.label).join(", ")}</p>
+    {:else if hooks}
+      <Button size="sm" class="self-start @2xl/row:self-auto" onclick={mirror}>
+        <Icon name="plus" size={14} />
+        Add mirror webhook
+      </Button>
+    {/if}
+  </Row>
+</Block>
 
 {#if editing}
   <Dialog title={editing.id ? "Edit feed" : "Add feed"} size="md" bind:open={formOpen}>

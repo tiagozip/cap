@@ -17,7 +17,7 @@ const warnForwarding = (request, socketIp) => {
   if (!FORWARDING_HEADERS.some((h) => request.headers.has(h))) return;
   warnedForwarding = true;
   console.warn(
-    `[cap] A request from ${socketIp} carried a forwarding header, so Cap is probably behind a proxy. Until you pick your proxy under Instance settings > Visitor data > Your proxy or CDN, every visitor is rate limited as the proxy's IP.`,
+    `[cap] A request from ${socketIp} carried a forwarding header, so Cap is probably behind a proxy. Until you pick your proxy under Instance settings > Data > Your proxy or CDN, every visitor is rate limited as the proxy's IP.`,
   );
 };
 
@@ -172,6 +172,27 @@ export async function requestContext(request, srv) {
     headers: request.headers,
     ...parseUA(ua),
   };
+}
+
+export async function sourceOf(request, srv) {
+  if (!request) return {};
+  try {
+    const { ip, country, city, asn, asn_org, browser, os, ua } =
+      await requestContext(request, srv);
+    const from = {
+      ip,
+      country,
+      city,
+      asn,
+      org: asn_org,
+      browser,
+      os,
+      ua: ua.slice(0, 300),
+    };
+    return Object.fromEntries(Object.entries(from).filter(([, v]) => v));
+  } catch {
+    return {};
+  }
 }
 
 export const networkBrowser = (ip, ua, lang) =>

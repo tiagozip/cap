@@ -42,7 +42,7 @@ const literalIn = (col, values) =>
 const ENTITY_SORTS = {
   last: "last DESC",
   first: "first DESC",
-  risk: "shown DESC, last DESC",
+  risk: "peak DESC, last DESC",
   ato: "now_risk_ato DESC NULLS LAST, last DESC",
   abuse: "now_risk_abuse DESC NULLS LAST, last DESC",
   bot: "now_score DESC NULLS LAST, last DESC",
@@ -139,7 +139,11 @@ export function profileQueries(store) {
   const lastOf = (c, scale = 1, cond = "") =>
     `(max(CASE WHEN ${c} IS NOT NULL${cond ? ` AND ${cond}` : ""} THEN ts * 1000 + round(${c} * ${scale}) END) % 1000)`;
   const current = (cond) =>
-    d.greatest(RISKS.map((c) => `coalesce(${lastOf(c, 1, cond)}, 0)`));
+    d.greatest(
+      [...RISKS.map((c) => [c, 1]), ["score", 100]].map(
+        ([c, scale]) => `coalesce(${lastOf(c, scale, cond)}, 0)`,
+      ),
+    );
 
   const run = async (build) => {
     const ps = new Params(d);
@@ -778,7 +782,6 @@ export function profileQueries(store) {
         ...Object.fromEntries(RISKS.map((c) => [`now_${c}`, lastOf(c)])),
         now_score: lastOf("score", 100),
         peak,
-        shown: `CASE WHEN ${peak} > 0 THEN ${peak} ELSE coalesce(${lastOf("score", 100)}, 0) END`,
         users: "count(DISTINCT CASE WHEN account != '' THEN account END)",
         devices: "count(DISTINCT CASE WHEN fp != '' THEN fp END)",
         ips: "count(DISTINCT ip)",
@@ -845,8 +848,7 @@ export function profileQueries(store) {
           RISKS.map((c) => [`now_${c}`, (cur) => lastOf(c, 1, cur)]),
         ),
         now_score: (cur) => lastOf("score", 100, cur),
-        shown: (cur) =>
-          `CASE WHEN ${current(cur)} > 0 THEN ${current(cur)} ELSE coalesce(${lastOf("score", 100, cur)}, 0) END`,
+        peak: current,
         ...(exprs[by] === "1" && { [by]: () => "1" }),
       };
       const together = async () => {
@@ -856,7 +858,7 @@ export function profileQueries(store) {
             ? conds[shownPreset]
             : conds.all;
           return `SELECT * FROM (SELECT grouped.*, ${tallied(conds, " OVER ()")}
-              FROM ${grouped(ps, Object.fromEntries(sorted.map((a) => [a, sortable[a]])))}) AS ranked
+              FROM ${grouped(ps, Object.fromEntries(sorted.filter((a) => a !== "peak").map((a) => [a, sortable[a]])))}) AS ranked
             WHERE ${wanted} ORDER BY ${order}, v ASC
             LIMIT ${ps.add(limit, "UInt32")} OFFSET ${ps.add(offset, "UInt32")}`;
         });

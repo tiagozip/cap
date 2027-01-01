@@ -2,10 +2,12 @@ import { Elysia } from "elysia";
 import { db } from "#db";
 import { defer, uuidv7 } from "#platform";
 import { projectAccount, projectOfStore, scopeOf } from "./account/scope.js";
+import { getClientIp, sentFrom, sourceOf } from "./events/context.js";
 import { listProject } from "./policy/lists.js";
 import { pawName } from "./policy/pawname.js";
 import { CAP_ACTOR, diffCount } from "./policy/revisions.js";
 import { notifyConfigChange } from "./policy/webhooks.js";
+import { getServerSettings } from "./server-settings.js";
 import { settingWords } from "./setting-words.js";
 
 const BLOCK_NOUNS = {
@@ -15,16 +17,24 @@ const BLOCK_NOUNS = {
   device: "device",
 };
 
-const KEEP = 10_000;
-const KEEP_MS = 90 * 86_400_000;
+const KEEP = 100_000;
+const KEEP_FAILED = 10_000;
+const DAY = 86_400;
+const FOREVER = 36_500 * DAY;
 const SCAN = 250;
 const SCAN_MAX = 1000;
 const PAGE = 50;
 const SAMPLE = 5;
 const HEAD = /^\{"id":"([^"]+)","at":(\d+)/;
 export const INSTANCE_LOG = "audit:instance";
+const SIGN_IN_LOG = "audit:sign-ins";
+const FAILED_LOG = "audit:failed-sign-ins";
 export const keyLog = (sk) => `audit:key:${sk}`;
 export const projectLog = (pid) => `audit:project:${pid}`;
+
+const keepFor = () => getServerSettings().auditDays * DAY || FOREVER;
+const oldest = () => Date.now() - keepFor() * 1000;
+const keepMost = (list) => (list === FAILED_LOG ? KEEP_FAILED : KEEP);
 
 const SECRET = /secret|token|password|passphrase|authorization|cookie|apikey/i;
 const quoted = (v) => `"${String(v).slice(0, 80)}"`;
@@ -346,6 +356,24 @@ const CHANGES = {
       `unblocked the ${BLOCK_NOUNS[c.body?.type] ?? "IP"} ${c.body?.ip || c.body?.value || ""}`.trim(),
   ],
   "POST /keys/:siteKey/blocks": ["blocks", blocksChange],
+  "POST /keys/:siteKey/flags": [
+    "lists",
+    (c) => {
+      const changed = c.res?.changed ?? [];
+      if (!changed.length) return null;
+      const kinds = [...new Set(changed.map((t) => t.kind))];
+      const [one, many] = {
+        user: ["user", "users"],
+        device: ["device", "devices"],
+        ip: ["IP", "IPs"],
+      }[kinds.length === 1 ? kinds[0] : ""] ?? ["entry", "entries"];
+      return {
+        summary: `${c.body.flagged ? "flagged" : "removed the flag from"} ${changed.length.toLocaleString("en")} ${changed.length === 1 ? one : many}`,
+        count: changed.length,
+        detail: { sample: changed.slice(0, SAMPLE) },
+      };
+    },
+  ],
   "POST /keys/:siteKey/bots/:id/blocks": [
     "blocks",
     (c) => {
@@ -484,6 +512,10 @@ const CHANGES = {
     "lists",
     (c) => `deleted the list ${quoted(c.listName || c.params.id)}`,
   ],
+  "POST /lists/:id/refresh": [
+    "lists",
+    (c) => `downloaded the list ${quoted(c.listName || c.params.id)} again`,
+  ],
   "POST /lists/:id/items": ["lists", listItems("added")],
   "PATCH /lists/:id/items": ["lists", listItems("changed")],
   "DELETE /lists/:id/items": ["lists", listItems("removed")],
@@ -495,7 +527,6 @@ const CHANGES = {
     "apikeys",
     (c) => `deleted the API key ${quoted(c.apiKeyName || c.params.id)}`,
   ],
-  "POST /logout": ["access", () => "ended a dashboard session"],
   "POST /people": [
     "access",
     (c) =>
@@ -539,6 +570,35 @@ const CHANGES = {
     "access",
     () => "disconnected a sign-in provider",
   ],
+  "POST /me/two-factor": ["access", () => "turned on two-factor codes"],
+  "POST /me/two-factor/codes": ["access", () => "made new recovery codes"],
+  "POST /me/two-factor/off": [
+    "access",
+    (c) =>
+      c.body?.email
+        ? "turned off two-factor codes by email"
+        : "turned off two-factor codes",
+  ],
+  "POST /me/two-factor/email": [
+    "access",
+    (c) => c.body?.code && "turned on two-factor codes by email",
+  ],
+  "PUT /me/security": [
+    "access",
+    (c) => {
+      const { alerts, codeAlways } = c.body ?? {};
+      if (codeAlways !== undefined)
+        return `turned ${codeAlways ? "on" : "off"} two-factor codes after a passkey`;
+      return (
+        alerts !== undefined &&
+        `turned ${alerts ? "on" : "off"} emails about new sign-ins`
+      );
+    },
+  ],
+  "DELETE /people/:id/two-factor": [
+    "access",
+    (c) => `turned off two-factor codes for ${c.personName}`,
+  ],
   "PUT /settings/sign-in": ["access", () => "changed how people sign in"],
   "POST /settings/sign-in/sign-out-all": [
     "access",
@@ -547,7 +607,22 @@ const CHANGES = {
   "PUT /settings/email": ["settings", () => "changed how Cap sends email"],
   "DELETE /settings/email": ["settings", () => "turned off sending email"],
   "PUT /settings/headers": ["settings", () => "changed the location headers"],
-  "PUT /settings/server": ["settings", () => "changed the network settings"],
+  "PUT /settings/server": [
+    "settings",
+    (c) => {
+      const has = (pattern) =>
+        Object.keys(c.body ?? {}).some((k) => pattern.test(k));
+      if (c.body?.auditDays !== undefined)
+        return c.body.auditDays
+          ? `set the audit log to be kept for ${plural(c.body.auditDays, "day", "days")}`
+          : "set the audit log to be kept forever";
+      if (has(/^(ipList|vpnList|datacenterList|torList)/))
+        return "changed how the VPN, datacenter and Tor lists are downloaded";
+      if (has(/^disposable/))
+        return "changed how the temporary email list is downloaded";
+      return "changed the network settings";
+    },
+  ],
   "PUT /settings/proxy-auth": [
     "access",
     () => "changed the sign-in proxy settings",
@@ -596,6 +671,7 @@ const CHANGES = {
 };
 
 const SKIP = new Set([
+  "POST /logout",
   "POST /keys/:siteKey/panels/:id/users/:account/actions",
   "POST /keys/:siteKey/review/agent/run",
   "POST /keys/:siteKey/review/agent/stop",
@@ -613,6 +689,9 @@ const SKIP = new Set([
   "POST /settings/assets/refresh",
   "PUT /me",
   "POST /me/passkeys/options",
+  "POST /me/two-factor/setup",
+  "POST /me/two-factor/code",
+  "POST /me/providers/:id/connect",
   "POST /settings/email/test",
 ]);
 
@@ -700,13 +779,10 @@ export async function resolveActor(actor) {
   };
 }
 
-async function push(list, entry) {
-  await db.send("LPUSH", [list, JSON.stringify(entry)]);
-  await db.send("EXPIRE", [list, String(KEEP_MS / 1000)]);
-  if (Math.random() > 0.02) return;
-  const cutoff = Date.now() - KEEP_MS;
-  let kept = 1;
-  let end = KEEP;
+async function trim(list) {
+  const cutoff = oldest();
+  let kept = 0;
+  let end = keepMost(list);
   while (kept < end) {
     const mid = (kept + end) >> 1;
     const [raw] =
@@ -714,7 +790,31 @@ async function push(list, entry) {
     if (raw && (parse(raw)?.at ?? 0) >= cutoff) kept = mid + 1;
     else end = mid;
   }
-  await db.send("LTRIM", [list, "0", String(kept - 1)]);
+  if (kept) await db.send("LTRIM", [list, "0", String(kept - 1)]);
+  else await db.del(list);
+}
+
+async function push(list, entry) {
+  await db.send("LPUSH", [list, JSON.stringify(entry)]);
+  await db.send("EXPIRE", [list, String(keepFor())]);
+  if (Math.random() < 0.02) await trim(list);
+}
+
+export async function keepLogsFor() {
+  const keys = await db.smembers("keys");
+  const scopes = await Promise.all(keys.map((sk) => scopeOf(sk)));
+  const empty = await db.smembers("projects:empty");
+  for (const list of new Set([
+    INSTANCE_LOG,
+    SIGN_IN_LOG,
+    FAILED_LOG,
+    ...keys.map(keyLog),
+    ...[...scopes, ...empty].map(projectLog),
+  ])) {
+    if (!(await db.exists(list))) continue;
+    await trim(list);
+    await db.send("EXPIRE", [list, String(keepFor())]);
+  }
 }
 
 const allEntries = async (list) =>
@@ -736,7 +836,7 @@ export async function carryLogs(from, pid) {
   await db.del(to);
   for (let i = 0; i < kept.length; i += SCAN)
     await db.send("LPUSH", [to, ...kept.slice(i, i + SCAN)]);
-  await db.send("EXPIRE", [to, String(KEEP_MS / 1000)]);
+  await db.send("EXPIRE", [to, String(keepFor())]);
 }
 
 export async function record({
@@ -752,6 +852,7 @@ export async function record({
   instanceOnly,
   inProjectLog = !siteKey && !instanceOnly,
   project,
+  from,
 }) {
   if (!summary) return null;
   const keyName =
@@ -773,12 +874,54 @@ export async function record({
     ...(route && { route }),
     ...(params && Object.keys(params).length && { params: redact(params) }),
     ...(detail && { detail: redact(detail) }),
+    ...(from && Object.keys(from).length && { from }),
   };
   const logs = [INSTANCE_LOG];
   if (siteKey && !instanceOnly) logs.push(keyLog(siteKey));
   if (pid && inProjectLog) logs.push(projectLog(pid));
   await Promise.all(logs.map((log) => push(log, entry)));
-  defer(notifyConfigChange(entry).catch(() => {}));
+  const { from: _, ...told } = entry;
+  defer(notifyConfigChange(told).catch(() => {}));
+  return entry;
+}
+
+const METHOD_WORDS = {
+  Password: "a password",
+  Passkey: "a passkey",
+  "Email code": "an emailed code",
+  "Email link": "an emailed link",
+  "Sign-in proxy": "the sign-in proxy",
+  "Admin key": "the admin key",
+};
+export const withMethod = (method) =>
+  method ? ` with ${METHOD_WORDS[method] ?? method}` : "";
+
+export async function recordSignIn({
+  summary,
+  person,
+  name,
+  failed,
+  from,
+  detail,
+  actor,
+}) {
+  const known = person?.name || person?.email;
+  const entry = {
+    id: uuidv7(),
+    at: Date.now(),
+    kind: failed ? "failed_signins" : "signins",
+    summary,
+    actor: actor ?? {
+      type: known || !failed ? "dashboard" : "unknown",
+      ...(person?.id && { id: person.id }),
+      name: known || name || "",
+    },
+    ...(detail && { detail }),
+    ...(from && Object.keys(from).length && { from }),
+  };
+  await push(failed ? FAILED_LOG : SIGN_IN_LOG, entry).catch((e) =>
+    console.warn("[cap] audit:", e.message),
+  );
   return entry;
 }
 
@@ -793,19 +936,26 @@ export async function recordRuleChanges(saved) {
 }
 
 const searchText = (e) =>
-  [e.summary, e.keyName, e.actor?.name, JSON.stringify(e.detail ?? {})]
+  [
+    e.summary,
+    e.keyName,
+    e.actor?.name,
+    e.actor?.person,
+    JSON.stringify(e.detail ?? {}),
+    JSON.stringify(e.from ?? {}),
+  ]
     .join(" ")
     .toLowerCase();
 
 export async function readLog(
   list,
-  { kind, actor, siteKey, shared, q, from, to, cursor, limit = PAGE },
+  { kind, actor, siteKey, shared, q, from, to, cursor, limit = PAGE, sources },
 ) {
   const kinds = kind ? new Set(String(kind).split(",")) : null;
   const needle = String(q ?? "")
     .trim()
     .toLowerCase();
-  const cutoff = Math.max(Number(from) || 0, Date.now() - KEEP_MS);
+  const cutoff = Math.max(Number(from) || 0, oldest());
   const until = Number(to) || Infinity;
   const at = actor ? String(actor).indexOf(":") : -1;
   const actorType = at < 0 ? actor : String(actor).slice(0, at);
@@ -816,8 +966,9 @@ export async function readLog(
   const out = [];
   let more = false;
   let size = Number(limit) + 1;
-  scan: for (let i = 0; i < KEEP; ) {
-    const end = Math.min(i + size, KEEP);
+  const most = keepMost(list);
+  scan: for (let i = 0; i < most; ) {
+    const end = Math.min(i + size, most);
     const page =
       (await db.send("LRANGE", [list, String(i), String(end - 1)])) ?? [];
     for (const raw of page) {
@@ -829,6 +980,7 @@ export async function readLog(
       if (siteMark && !raw.includes(siteMark)) continue;
       const e = parse(raw);
       if (!e) continue;
+      if (!sources) delete e.from;
       if (kinds && !kinds.has(e.kind)) continue;
       if (siteKey && e.siteKey !== siteKey) continue;
       if (shared && e.siteKey) continue;
@@ -872,6 +1024,20 @@ async function mergeLogs(logs, query) {
     next: merged.length > limit ? entries.at(-1).id : null,
   };
 }
+
+const SIGN_IN_KINDS = { signins: SIGN_IN_LOG, failed_signins: FAILED_LOG };
+
+export const readInstanceLog = (query) => {
+  const all = { ...query, sources: true };
+  if (query.siteKey) return readLog(INSTANCE_LOG, all);
+  const kinds = query.kind && String(query.kind).split(",");
+  const logs = Object.entries(SIGN_IN_KINDS)
+    .filter(([kind]) => !kinds || kinds.includes(kind))
+    .map(([, log]) => [log]);
+  if (!kinds || kinds.some((kind) => !SIGN_IN_KINDS[kind]))
+    logs.push([INSTANCE_LOG]);
+  return mergeLogs(logs, all);
+};
 
 export const readKeyLog = (sk, pid, query) =>
   mergeLogs(
@@ -921,6 +1087,11 @@ export const auditHook = new Elysia({ name: "audit" })
   .onBeforeHandle({ as: "global" }, async (ctx) => {
     const key = routeKey(ctx);
     const path = key.slice(key.indexOf(" ") + 1);
+    if (
+      !/^(GET|HEAD) /.test(key) &&
+      String(ctx.route ?? "").startsWith("/server/")
+    )
+      sentFrom(ctx.request, getClientIp(ctx.request, ctx.server));
     const sk = ctx.params?.siteKey;
     if (key === "PUT /keys/:siteKey/config" && sk) {
       ctx.auditBefore = await keyState(sk).catch(() => {});
@@ -959,8 +1130,7 @@ export const auditHook = new Elysia({ name: "audit" })
     if (status >= 400 || res?.success === false) return;
     const path = String(route ?? "").replace(/^\/server(?=\/)/, "");
     const key = `${request.method} ${path}`;
-    if (SKIP.has(key) || (key === "POST /logout" && actor.type === "dashboard"))
-      return;
+    if (SKIP.has(key)) return;
     const spec = CHANGES[key];
     if (!spec && !String(route).startsWith("/server/")) return;
     try {
@@ -995,7 +1165,12 @@ export const auditHook = new Elysia({ name: "audit" })
         rules: ctx.auditRules,
       });
       const items = [out].flat().filter(Boolean);
-      const by = items.length ? await resolveActor(actor) : null;
+      const [by, from] = items.length
+        ? await Promise.all([
+            resolveActor(actor),
+            sourceOf(request, ctx.server),
+          ])
+        : [];
       for (const item of items) {
         const change = typeof item === "string" ? { summary: item } : item;
         await record({
@@ -1006,6 +1181,7 @@ export const auditHook = new Elysia({ name: "audit" })
           project,
           route: key,
           params: ctx.params,
+          from,
           ...change,
         });
       }

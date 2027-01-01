@@ -138,6 +138,8 @@ export const SIGNAL_LABELS = {
   login_ip_mismatch: "Login from a different network than the puzzle",
   high_activity_device: "Many attempts from one device",
   busy_network_browser: "Many accounts from one network and browser",
+  busy_ip: "Many accounts from one IP in a day",
+  blocked_user_ip: "IP used by a blocked user",
   disposable_email_domain: "Disposable email domain",
   fraudulent_email_domain: "Fraudulent email domain",
   generated_email: "Generated-looking email",

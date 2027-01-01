@@ -1,7 +1,7 @@
 import { api } from "../../lib/api.js";
 import { app } from "../../lib/state.svelte.js";
 
-export const activity = $state({ sites: {} });
+export const activity = $state({ sites: {}, Drop: null });
 
 let busy = false;
 
@@ -16,6 +16,7 @@ export const refreshActivity = async () => {
       const site = sites[listed.siteKey];
       if (site) listed.solvesLast24h = site.solves;
     }
+    activity.Drop ??= (await import("./SolveDrop.svelte")).default;
   } finally {
     busy = false;
   }

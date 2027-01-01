@@ -281,12 +281,12 @@ const statusLine = (def, row) => {
 
 <SlimCard id="cfgConnectors" title="Connectors" icon="link" aside={added.length ? addButton : undefined}>
   {#if failed}
-    <LoadError message={failed} onretry={load} />
+    <LoadError what="the connectors" message={failed} onretry={load} />
   {:else if !data}
     <div aria-busy="true"></div>
   {:else}
   {#if !added.length}
-    <Empty title="No connectors yet" action={addButton}>
+    <Empty variant="panel" art="link" title="No connectors yet" action={addButton}>
       Send account events to Fingerprint, IP and email reputation services or your own API.
     </Empty>
   {:else}

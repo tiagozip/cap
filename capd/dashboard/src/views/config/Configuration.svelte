@@ -4,12 +4,10 @@ import {
   Button,
   Dialog,
   Field,
-  Group,
   Icon,
   Input,
   PageHeader,
   Row,
-  Section,
   SectionNav,
   Select,
 } from "../../components/cap/index.js";
@@ -17,8 +15,14 @@ import { api } from "../../lib/api.js";
 import { loadCatalog } from "../../lib/catalog.svelte.js";
 import { can, managesProject } from "../../lib/me.svelte.js";
 import { trackSections } from "../../lib/sections.svelte.js";
-import { app, keyPath, loadKeys, projectOf } from "../../lib/state.svelte.js";
-import { toast, undoable } from "../../lib/ui.svelte.js";
+import {
+  app,
+  keyPath,
+  loadKeys,
+  pageHref,
+  projectOf,
+} from "../../lib/state.svelte.js";
+import { toast } from "../../lib/ui.svelte.js";
 import {
   installKnown,
   learnInstall,
@@ -27,12 +31,12 @@ import { remembered } from "../../polish/config-general/remembered.js";
 import { describe } from "../../polish/key-settings/changes.js";
 import { drafts } from "../../polish/key-settings/drafts.js";
 import SaveBar from "../../polish/key-settings/SaveBar.svelte";
-import Sections from "../../polish/settings-c/Sections.svelte";
+import Block from "../../polish/settings-c/Block.svelte";
+import OnePage from "../../polish/settings-c/OnePage.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { loadWidget } from "../integration/embed.svelte.js";
 import Integration from "../integration/Integration.svelte";
-import { accountsOn } from "../keyTabs.js";
-import ProjectTabs from "../ProjectTabs.svelte";
+import { accountsOn, canOpen } from "../keyTabs.js";
 import Webhooks from "../rules/Webhooks.svelte";
 import Users from "../settings/Users.svelte";
 import Advanced from "./Advanced.svelte";
@@ -88,6 +92,7 @@ let hooksError = $state("");
 let demoOpen = $state(false);
 let WidgetDemo = $state();
 let bar = $state();
+let undo = $state(null);
 
 const SERVER_DEFAULTS = {
   ratelimitMax: app.settings.ratelimit?.max ?? 30,
@@ -333,12 +338,18 @@ async function rename() {
 async function persist() {
   const body = $state.snapshot(changes);
   const sent = $state.snapshot(form);
+  const before = formFrom(app.key);
+  const beforeName = project?.name;
   failure = "";
   saving = true;
   const problem = page === "project" && projectDirty ? await rename() : "";
   if (problem || !Object.keys(body).length) {
     await tick();
     failure = problem;
+    if (!problem)
+      undo = () => {
+        projectName = beforeName;
+      };
     saving = false;
     return;
   }
@@ -354,32 +365,30 @@ async function persist() {
   if (name !== undefined) app.key.name = name;
   if (name !== undefined) loadKeys();
   form = keepEdits(formFrom(app.key), sent, $state.snapshot(form));
+  undo = () => {
+    form = before;
+  };
 }
 const projectPage = page === "project";
 const sections = $derived(
   projectPage
     ? [
-        {
-          id: "project",
-          label: "Project",
-          dot: projectDirty,
-        },
+        { id: "project", label: "Project", dot: projectDirty },
         ...(managesProject(project.id)
-          ? [{ id: "users", label: "Project access" }]
+          ? [{ id: "users", label: "Who has access" }]
           : []),
         ...(seesHooks ? [{ id: "webhooks", label: "Webhooks" }] : []),
-        ...(accountsOn(app.key.siteKey)
-          ? [{ id: "panels", label: "Panels" }]
-          : []),
-        { id: "sync", label: "Feeds and syncing" },
+        ...(accountsOn(siteKey) ? [{ id: "panels", label: "Panels" }] : []),
+        { id: "sync", label: "Feeds" },
+        { id: "syncing", label: "Syncing" },
         { id: "danger", label: "Danger zone" },
       ]
     : [
-        { id: "general", label: "General", dot: "name" in changes },
+        { id: "general", label: "Key", dot: "name" in changes },
         { id: "install", label: "Install" },
         {
           id: "access",
-          label: "Access",
+          label: "Request limits",
           dot: ACCESS_FIELDS.some((k) => k in changes),
         },
         {
@@ -391,133 +400,85 @@ const sections = $derived(
         { id: "danger", label: "Danger zone" },
       ],
 );
-
 const spy = trackSections({
-  ids: () => sections.map((s) => s.id),
-  path: () => `/keys/${siteKey}/${app.route.tab}`,
+  ids: () =>
+    sections.flatMap((s) => (s.id === "project" ? ["project", "agent"] : s.id)),
+  path: () => `/keys/${siteKey}/${page}`,
   body: "configBody",
 });
 const { show } = spy;
+const submit = (e) => {
+  e.preventDefault();
+  save();
+};
 </script>
 
-<PageHeader title={projectPage ? "Project settings" : "Key settings"} />
-{#if projectPage}<ProjectTabs />{/if}
+{#snippet audit()}
+  <Button size="sm" variant="ghost" href={pageHref(`/keys/${siteKey}/audit`)}><Icon name="clock" size={14} />Audit log</Button>
+{/snippet}
 
-<div id="configBody" class="flex items-start gap-10 px-4 pt-5 pb-20 max-lg:flex-col max-lg:gap-5 md:px-5">
-<SectionNav
-  label="Settings sections"
-  class="lg:w-44 max-md:sticky max-md:top-12 max-md:z-20 max-md:-mx-4 max-md:-my-2 max-md:w-auto! max-md:self-stretch! max-md:bg-background max-md:px-4 max-md:py-2"
-  items={sections}
-  bind:current={spy.current}
-  href={spy.href}
-  onselect={show}
-/>
-<Sections>
-  {#if !projectPage}
-  <form
-    class="flex flex-col gap-10"
-    novalidate
-    onsubmit={(e) => {
-      e.preventDefault();
-      save();
-    }}
-  >
-    <Section id="sec-general" title="General">
-    <Group id="cfgGeneral" title="General">
-      <Row label="Key name" for="cfgName">
-        <div class="flex w-full flex-col @2xl/row:max-w-sm">
-          <Input
-            id="cfgName"
-            type="text"
-            maxlength="600"
-            autocomplete="off"
-            invalid={!!errors.name}
-            aria-describedby={errors.name ? "cfgName-error" : undefined}
-            bind:value={form.name}
-          />
-          <Unfold open={!!errors.name}><p id="cfgName-error" class="pt-1.5 text-sm text-destructive">{errors.name}</p></Unfold>
-        </div>
-      </Row>
-      {#if others.length}
-        <Row label="Copy settings from another key">
-          <Button size="sm" class="self-start @2xl/row:self-auto" onclick={openCopy}>Choose a key</Button>
-        </Row>
-      {/if}
-      <Row label="Try this widget">
-        <Button view size="sm" class="self-start @2xl/row:self-auto" onpointerenter={warmDemo} onfocus={warmDemo} onclick={openDemo}>
-          <Icon name="eye" size={14} />
-          Open demo
-        </Button>
-      </Row>
-    </Group>
-    </Section>
-  </form>
+<PageHeader title={projectPage ? "Project settings" : "Key settings"} actions={projectPage && canOpen("audit", siteKey) ? audit : undefined} />
 
-  {#if installed}
-  <Section id="sec-install" title="Install">
-    <Integration {first} onreset={() => show("danger")} />
-  </Section>
+{#snippet nav()}
+  <SectionNav
+    label="Settings sections"
+    class="lg:w-44 max-md:sticky max-md:top-12 max-md:z-20 max-md:-mx-4 max-md:-my-2 max-md:w-auto! max-md:self-stretch! max-md:bg-background max-md:px-4 max-md:py-2"
+    items={sections}
+    bind:current={() => (spy.current === "agent" ? "project" : spy.current), (id) => (spy.current = id)}
+    href={spy.href}
+    onselect={show}
+  />
+{/snippet}
 
-  <form
-    class="flex flex-col gap-10"
-    novalidate
-    onsubmit={(e) => {
-      e.preventDefault();
-      save();
-    }}
-  >
-    <Section id="sec-access" title="Access">
-      <Limits bind:form bind:originBad {errors} />
-    </Section>
-
-    <Section id="sec-puzzle" title="Puzzle">
-      <Advanced bind:form {errors} {baseline} />
-    </Section>
-  </form>
-
-  <Section id="sec-share-links" title="Share links">
-    <ShareLinks />
-  </Section>
-
-  <Section id="sec-danger" title="Danger zone">
-    <DangerZone />
-  </Section>
-  {/if}
-  {:else}
-  <Section
-    id="sec-project"
-    title="Project"
-    onsubmit={(e) => {
-      e.preventDefault();
-      save();
-    }}
-  >
-    <Project {project} bind:name={projectName} error={errors.projectName} />
-  </Section>
-
-  {#if managesProject(project.id)}
-    <Section id="sec-users" title="Project access"><Users {project} id="cfgUsers" /></Section>
-  {/if}
-
-  {#if seesHooks}
-    <Section id="sec-webhooks" title="Webhooks">
-      <Webhooks siteKey={app.key.siteKey} bind:hooks error={hooksError} onchange={loadHooks} />
-    </Section>
-  {/if}
-  {#if accountsOn(app.key.siteKey)}
-  <Section id="sec-panels" title="Panels">
-    <Panels siteKey={app.key.siteKey} />
-  </Section>
-  {/if}
-  <Section id="sec-sync" title="Feeds and syncing">
+<OnePage {nav}>
+  {#if projectPage}
+    <form novalidate onsubmit={submit}>
+      <Project {project} bind:name={projectName} error={errors.projectName} />
+    </form>
+    {#if managesProject(project.id)}<Users {project} id="sec-users" />{/if}
+    {#if seesHooks}<Webhooks {siteKey} bind:hooks error={hooksError} onchange={loadHooks} />{/if}
+    {#if accountsOn(siteKey)}<Panels {siteKey} />{/if}
     <Sync {hooks} />
-  </Section>
-  <Section id="sec-danger" title="Danger zone">
     <DeleteProject />
-  </Section>
+  {:else}
+    <form novalidate onsubmit={submit}>
+      <Block id="sec-general" title="Key">
+        <Row label="Key name" for="cfgName">
+          <div class="flex w-full flex-col @2xl/row:max-w-sm">
+            <Input
+              id="cfgName"
+              type="text"
+              maxlength="600"
+              autocomplete="off"
+              invalid={!!errors.name}
+              aria-describedby={errors.name ? "cfgName-error" : undefined}
+              bind:value={form.name}
+            />
+            <Unfold open={!!errors.name}><p id="cfgName-error" class="pt-1.5 text-sm text-destructive">{errors.name}</p></Unfold>
+          </div>
+        </Row>
+        {#if others.length}
+          <Row label="Copy settings from another key">
+            <Button size="sm" class="self-start @2xl/row:self-auto" onclick={openCopy}>Choose a key</Button>
+          </Row>
+        {/if}
+        <Row label="Try this widget">
+          <Button view size="sm" class="self-start @2xl/row:self-auto" onpointerenter={warmDemo} onfocus={warmDemo} onclick={openDemo}>
+            <Icon name="eye" size={14} />
+            Open demo
+          </Button>
+        </Row>
+      </Block>
+    </form>
+    {#if installed}<Integration {first} onreset={() => show("danger")} />{/if}
+    <form class="flex flex-col gap-6" novalidate onsubmit={submit}>
+      <Limits bind:form bind:originBad {errors} />
+      <Advanced bind:form {errors} />
+    </form>
+    <ShareLinks />
+    {#if installed}<DangerZone />{/if}
   {/if}
-</Sections>
-</div>
+</OnePage>
 
 <Dialog bind:open={copying} title="Copy settings from another key" size="md">
   <div class="flex min-w-0 flex-col gap-5">
@@ -567,12 +528,6 @@ const { show } = spy;
 {/if}
 
 <svelte:window
-  onkeydown={(e) => {
-    if (e.key !== "s" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
-    if (!dirty || document.querySelector("[role=dialog]")) return;
-    e.preventDefault();
-    save();
-  }}
   onbeforeunload={(e) => {
     if (dirty || drafted || projectDirty) e.preventDefault();
   }}
@@ -580,7 +535,8 @@ const { show } = spy;
 
 <SaveBar
   bind:bar
-  {dirty}
+  bind:undo
+  dirty={items.length > 0}
   {items}
   invalid={Object.keys(errors).length > 0}
   error={failure}
@@ -593,13 +549,9 @@ const { show } = spy;
     else form = formFrom(app.key);
     errors = {};
     originBad = {};
-    undoable({
-      message: "Changes discarded",
-      commit: () => null,
-      undo: () => {
-        form = kept;
-        projectName = keptName;
-      },
-    });
+    return () => {
+      form = kept;
+      projectName = keptName;
+    };
   }}
 />

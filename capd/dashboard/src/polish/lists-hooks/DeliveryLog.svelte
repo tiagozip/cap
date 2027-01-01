@@ -99,8 +99,7 @@ const keyOf = (d) => `${d.at}:${d.attempt}:${d.event}`;
     </div>
   </div>
 {:else}
-  <Empty art="webhooks" class="py-4" title="Nothing sent yet">
-    Send a test to check that your server answers.
+  <Empty variant="panel" art="webhooks" title="Nothing sent yet">
     {#snippet action()}
       <Button size="sm" disabled={testing} onclick={ontest}>
         Send test

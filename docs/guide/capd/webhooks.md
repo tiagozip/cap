@@ -8,14 +8,14 @@ Webhooks let capd tell you when something happens, such as a blocked request, a 
 
 | Kind | Posts about | Where you add it |
 | --- | --- | --- |
-| Project webhooks | Traffic on a project's keys | The project's settings, under **Webhooks** |
-| Server webhooks | Sign-ins, changes and updates | **Instance settings > Webhooks and email** |
+| Project webhooks | Traffic on a project's keys | **Project settings > Webhooks** |
+| Server webhooks | Sign-ins, changes and updates | **Instance settings > General** |
 
 A project and the server can each have up to 10 webhooks.
 
 ## Webhook setup {#add-a-webhook}
 
-1. Open the project's settings and go to **Webhooks**, or open **Instance settings > Webhooks and email** for a server webhook.
+1. Open **Project settings > Webhooks**, or **Instance settings > General** for a server webhook.
 2. Click **Add webhook**.
 3. Under **Send to**, pick **Webhook** for signed JSON to your own **Endpoint URL**, or pick a service and fill in the fields it asks for, like a bot token and chat id for Telegram.
 4. Under **Send when**, add one or more [project](#project-webhook-conditions) or [server](#server-webhook-conditions) conditions. The webhook sends when an event matches any of them.
@@ -90,7 +90,7 @@ Account conditions need [account checks](./accounts.md) on the key. Their messag
 | New capd versions | A newer release is out |
 | Security advisories | A published advisory affects the capd you run |
 
-The last two conditions need update checks on. **Add webhook** in the **Updates** dialog under **Instance settings > Updates and backup** opens a server webhook with both ticked.
+The last two conditions need update checks on. **Add webhook** under **Instance settings > General** opens a server webhook with both ticked.
 
 ## Summaries
 
@@ -233,7 +233,7 @@ Click a webhook's last delivery, or **Show deliveries** in its menu, to see the 
 
 ## Private addresses
 
-By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, turn on **Let webhooks and feeds reach private addresses** under **Instance settings > Webhooks and email**.
+By default capd refuses to post to private, loopback and link-local addresses, and checks the resolved address on every delivery. Webhook URLs can use `http` or `https` and can't hold a username or password. To post to something on your LAN, like an n8n instance, turn on **Let webhooks and feeds reach private addresses** under **Instance settings > General**.
 
 Webhook secrets, service tokens and header values are encrypted with `ADMIN_KEY`. To keep them when you change it, follow the steps to [change the admin key](./index.md#change-the-admin-key).
 

@@ -5,6 +5,7 @@ import {
   riskScores,
   SCORE_WEIGHTS,
   SIGNAL_NAMES,
+  weakerIpTypes,
 } from "../../../capd/src/account/risk.js";
 import {
   EVENT_LABELS,
@@ -394,7 +395,8 @@ function generate() {
   const scoreOf = (names, proof, human) => {
     const { ato, abuse } = riskScores(names, { proof });
     let keep = 1 - human;
-    for (const n of names) keep *= 1 - (BOT_WEIGHTS[n] ?? 0);
+    const less = weakerIpTypes(names, (n) => BOT_WEIGHTS[n] ?? 0);
+    for (const n of names) if (!less.has(n)) keep *= 1 - (BOT_WEIGHTS[n] ?? 0);
     return { ato, abuse, bot: Math.round((1 - keep) * 100) };
   };
   const ruleFor = (e) => {

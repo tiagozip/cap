@@ -293,14 +293,6 @@ export async function insights(
       range: { from: r.from, to: r.to },
       hours: hourly(await queries.series(ctx, HOUR)),
     };
-  if (only === "solve")
-    return {
-      range: { from: r.from, to: r.to },
-      solve: {
-        size: 50,
-        rows: await queries.distribution(ctx, "solve_ms", 1 / 50, 60_000),
-      },
-    };
   const prevCtx = { ...ctx, from: r.from - r.span, to: r.from };
   const [scores, solve, rows, previousFlow, shared, countries, previous] =
     await Promise.all([

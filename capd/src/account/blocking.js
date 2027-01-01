@@ -129,6 +129,7 @@ export async function applyBlocks(
           entry,
           value: raw,
           label: label ?? null,
+          expires: target.expires === undefined ? expires : target.expires,
           note: String(target.note ?? baseNote)
             .trim()
             .slice(0, 200),
@@ -183,7 +184,7 @@ export async function applyBlocks(
     { allow: true },
   );
   const now = Date.now();
-  const expiresAt = expires ? now + expires * 1000 : null;
+  const expiryOf = (r) => (r.expires ? now + r.expires * 1000 : null);
   const held = (r) => owner && state[r.entry] && state[r.entry].by !== owner;
   for (const r of rows)
     if (held(r)) skipped.push({ value: r.value, reason: "held" });
@@ -197,6 +198,7 @@ export async function applyBlocks(
       )
     : rows.filter((r) => {
         const s = state[r.entry];
+        const expiresAt = expiryOf(r);
         return (
           !held(r) &&
           !(
@@ -259,7 +261,7 @@ export async function applyBlocks(
       LIST_OF[action](siteKey),
       fresh.map((r) => ({
         ...splitEntry(r.entry),
-        ttl: expires || 0,
+        ttl: r.expires || 0,
         note: r.note,
       })),
       source,
@@ -285,7 +287,7 @@ export async function applyBlocks(
       kind: ENTITY_KIND[kind] ?? kind,
       value,
       label: r.label ?? names[value] ?? null,
-      expiresAt: removing ? null : expiresAt,
+      expiresAt: removing ? null : expiryOf(r),
       note: removing ? state[r.entry].note : r.note,
       by: source,
     };

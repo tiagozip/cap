@@ -116,6 +116,43 @@ describe.skipIf(!redis)("audit log wording", () => {
     await db.del(log);
   });
 
+  test("a shorter time deletes old entries, and 0 keeps everything", async () => {
+    const { db } = await import("../src/db.js");
+    const { INSTANCE_LOG, keepLogsFor, readLog } = await import(
+      "../src/audit.js"
+    );
+    const { saveServerSettings } = await import("../src/server-settings.js");
+    const held = (await db.send("LRANGE", [INSTANCE_LOG, "0", "-1"])) ?? [];
+    const day = 86_400_000;
+    await db.del(INSTANCE_LOG);
+    for (const age of [400, 50, 5])
+      await db.send("LPUSH", [
+        INSTANCE_LOG,
+        JSON.stringify({
+          id: `0-${1000 - age}`,
+          at: Date.now() - age * day,
+          kind: "config",
+        }),
+      ]);
+    const keep = async (auditDays) => {
+      await saveServerSettings({ auditDays });
+      await keepLogsFor();
+      return (await readLog(INSTANCE_LOG, {})).entries.length;
+    };
+    try {
+      expect(await keep(0)).toBe(3);
+      expect(await keep(365)).toBe(2);
+      expect(await keep(30)).toBe(1);
+      const ttl = Number(await db.ttl(INSTANCE_LOG));
+      expect(ttl).toBeGreaterThan(29 * 86_400);
+      expect(ttl).toBeLessThanOrEqual(30 * 86_400);
+    } finally {
+      await saveServerSettings({ auditDays: 90 });
+      await db.del(INSTANCE_LOG);
+      if (held.length) await db.send("RPUSH", [INSTANCE_LOG, ...held]);
+    }
+  });
+
   test("numbers and setting names read well", async () => {
     const { settingWords } = await import("../src/setting-words.js");
     expect(settingWords("hashwxDifficulty")).toBe("HashWX difficulty");

@@ -92,7 +92,7 @@ export const read = () => {
   />
 </Field>
 
-<div class="flex flex-col gap-1.5">
+<div class="flex flex-col gap-2">
   <p class="text-sm font-medium">Protection level</p>
   <Segmented
     label="Protection level"
@@ -102,7 +102,7 @@ export const read = () => {
   />
   <div class="grid">
     {#each PRESETS as p (p.id)}
-      <p class="preset col-start-1 row-start-1 text-xs text-pretty text-muted-foreground" class:off={p.id !== level}>{p.text}</p>
+      <p class="preset col-start-1 row-start-1 text-[13px] text-pretty text-muted-foreground" class:off={p.id !== level}>{p.text}</p>
     {/each}
   </div>
 </div>

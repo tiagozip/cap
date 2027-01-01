@@ -5,7 +5,6 @@ import {
   CopyText,
   Dialog,
   Empty,
-  Group,
   Icon,
   Input,
   LoadError,
@@ -14,14 +13,17 @@ import {
   MenuSeparator,
   Tag,
 } from "../../components/cap/index.js";
+import { Tip } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
-import { fullFmt } from "../../lib/format.js";
+import { ago, fullFmt } from "../../lib/format.js";
 import { describeAccess, roleName } from "../../lib/grants.js";
 import { me } from "../../lib/me.svelte.js";
-import { app } from "../../lib/state.svelte.js";
+import { app, navigate, pageHref } from "../../lib/state.svelte.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import { unfold } from "../../polish/settings-c/motion.js";
 import { recall, remember } from "../../polish/settings-c/seen.js";
+import User from "./User.svelte";
 import UserDialog from "./UserDialog.svelte";
 
 let {
@@ -30,6 +32,8 @@ let {
   data = $bindable(null),
   viewSessions,
   onSessionsChanged,
+  open = null,
+  browsers = $bindable(null),
 } = $props();
 
 data ??= recall("/people") ?? null;
@@ -40,6 +44,7 @@ let editOpen = $state(false);
 let link = $state(null);
 let linkOpen = $state(false);
 let query = $state("");
+let version = $state(0);
 
 const load = async () => {
   const r = await api("GET", "/people");
@@ -49,6 +54,7 @@ const load = async () => {
   }
   error = "";
   data = remember("/people", r);
+  version++;
 };
 load();
 
@@ -113,6 +119,21 @@ const newLink = async (u) => {
   linkOpen = true;
 };
 
+const dropFactor = async (u) => {
+  const ok = await confirm({
+    title: `Turn off two-factor codes for ${nameOf(u)}?`,
+    message: "They can sign in without a code until they set it up again.",
+    confirmText: "Turn off codes",
+    danger: true,
+  });
+  if (ok)
+    act(
+      "DELETE",
+      `/people/${u.id}/two-factor`,
+      `Two-factor codes turned off for ${nameOf(u)}`,
+    );
+};
+
 const leave = async (u) => {
   const ok = await confirm({
     title: project
@@ -121,7 +142,7 @@ const leave = async (u) => {
     message: project
       ? "They lose access to this project right away."
       : "They're signed out right away, and their API keys and connected apps stop working.",
-    confirmText: "Remove",
+    confirmText: project ? "Remove from project" : "Remove user",
     danger: true,
   });
   if (!ok) return;
@@ -134,7 +155,19 @@ const leave = async (u) => {
         grant: null,
       },
     );
-  else act("DELETE", `/people/${u.id}`, `${nameOf(u)} removed`);
+  else {
+    const r = await act("DELETE", `/people/${u.id}`, `${nameOf(u)} removed`);
+    if (r?.success && open) navigate({ view: "settings", section: "users" });
+  }
+};
+const editable = (u) =>
+  u.id !== me.person?.id &&
+  !(project && (u.admin || u.access.all)) &&
+  (u.editable || !!project);
+const visit = (e, u) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  navigate({ view: "settings", section: "users", id: u.id });
 };
 const signOutAll = async () => {
   const ok = await confirm({
@@ -156,6 +189,7 @@ const signOutAll = async () => {
         {#snippet trigger(props)}
           <Button {...props} variant="ghost" size="sm" icon aria-label="More user actions"><Icon name="more" size={16} stroke={3} /></Button>
         {/snippet}
+        {#if viewSessions}<MenuItem icon="monitor" onselect={() => viewSessions("all")}>View all sessions</MenuItem><MenuSeparator />{/if}
         <MenuItem icon="logout" danger onselect={signOutAll}>Sign out all users</MenuItem>
       </Menu>
     {/if}
@@ -163,71 +197,111 @@ const signOutAll = async () => {
   </div>
 {/snippet}
 
-<Group {id} title={project ? "Project access" : "Users"} action={inviteAction}>
-  {#if error && !data}
-    <LoadError message={error} onretry={load} />
+{#snippet more(u)}
+  {@const canEdit = editable(u)}
+  {#if canEdit || (viewSessions && !open)}
+    <Menu width="w-56">
+      {#snippet trigger(props)}
+        <Button {...props} variant="ghost" size="sm" icon class="relative -me-1.5 shrink-0" aria-label="More for {nameOf(u)}"><Icon name="more" size={16} stroke={3} /></Button>
+      {/snippet}
+      {#if viewSessions && !open}
+        <MenuItem icon="monitor" onselect={() => viewSessions(u.id)}>View sessions</MenuItem>
+      {/if}
+      {#if canEdit && !open}
+        <MenuItem icon="edit" onselect={() => edit(u)}>{project ? "Change project role" : "Change access"}</MenuItem>
+      {/if}
+      {#if canEdit && u.editable}
+        {#if !open && !u.disabled && ((!project && me.admin) || !u.joined)}<MenuItem icon="link" onselect={() => newLink(u)}>{u.joined ? "Reset sign-in" : "New invite link"}</MenuItem>{/if}
+        {#if !project && !open && me.admin && u.twoFactor}<MenuItem icon="shield" onselect={() => dropFactor(u)}>Turn off two-factor codes</MenuItem>{/if}
+        {#if !project && u.joined && !u.disabled}<MenuItem icon="logout" onselect={() => act("POST", `/people/${u.id}/sign-out`, `${nameOf(u)} signed out everywhere`)}>Sign out everywhere</MenuItem>{/if}
+        {#if !project}<MenuItem icon={u.disabled ? "unlock" : "lock"} onselect={() => act("PUT", `/people/${u.id}`, u.disabled ? `${nameOf(u)} can sign in again` : `${nameOf(u)} can't sign in now`, { disabled: !u.disabled })}>{u.disabled ? "Turn account back on" : "Turn off account"}</MenuItem>{/if}
+        {#if !project || (!u.disabled && !u.joined)}<MenuSeparator />{/if}
+      {/if}
+      {#if canEdit}<MenuItem icon="trash" danger onselect={() => leave(u)}>{project ? "Remove from project" : "Remove user"}</MenuItem>{/if}
+    </Menu>
+  {:else if !open}<span class="size-8 shrink-0 -me-1.5 hidden @2xl:block"></span>{/if}
+{/snippet}
+
+<Block {id} title={open ? undefined : project ? "Who has access" : "All users"} action={open ? undefined : inviteAction}>
+  {#if open}
+    <User id={open} {version} bind:browsers people={data?.people ?? []} reload={onSessionsChanged} menu={more} onedit={edit} onreset={newLink} ondropfactor={dropFactor} />
+  {:else if error && !data}
+    <LoadError what="users" message={error} onretry={load} />
   {:else if data}
     {#if users.length >= 6}
       <div class="py-3">
         <Input type="search" placeholder="Search users" aria-label="Search users" bind:value={query} />
       </div>
     {/if}
-    <ul class="@container flex flex-col divide-y divide-border" aria-label="Users">
+    <div class="@container">
+    {#if shownUsers.length}
+        <div aria-hidden="true" class="heads border-b border-border hidden items-center h-9 gap-6 text-xs text-muted-foreground @2xl:flex">
+          <span class="flex-1">User</span>
+          <span class="w-44">{project ? "Role" : "Access"}</span>
+          {#if !project}<span class="w-28">Last active</span>{/if}
+        </div>
+    {/if}
+    <ul class="flex flex-col divide-y divide-border" aria-label={project ? "Who has access" : "Users"}>
       {#each shownUsers as u (u.id)}
         {@const self = u.id === me.person?.id}
-        {@const fixed = project && (u.admin || u.access.all)}
-        {@const canEdit = !self && !fixed && (u.editable || project)}
-        <li class="grid" transition:unfold><div class="min-h-0 min-w-0"><div class="flex min-h-14 items-center gap-3 py-3">
+        <li class="relative grid {project ? '' : 'visit'}" transition:unfold><div class="min-h-0 min-w-0"><div class="flex min-h-14 items-center gap-3 max-sm:items-start py-2.5 max-sm:py-3">
           <Avatar person={u} size={32} />
           <div class="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-0.5 text-sm @2xl:flex-row @2xl:items-center {u.disabled ? 'opacity-60' : ''}">
             <div class="flex min-w-0 flex-col @2xl:flex-1">
               <div class="flex min-w-0 items-center gap-2">
-                <span class="truncate font-medium text-foreground" title={u.name ? `${u.name}, ${u.email}` : u.email}>{nameOf(u)}</span>
+                {#if project}
+                  <span class="truncate font-medium text-foreground" title={u.name ? `${u.name}, ${u.email}` : u.email}>{nameOf(u)}</span>
+                {:else}
+                  <a href={pageHref(`/settings/users/${u.id}`)} class="truncate rounded-sm font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring" title={u.name ? `${u.name}, ${u.email}` : u.email} onclick={(e) => visit(e, u)}>{nameOf(u)}</a>
+                {/if}
                 {#if self}<Tag tone="brand">You</Tag>{:else if u.disabled}<Tag>Turned off</Tag>{:else if !u.joined}<Tag tone="warning">Invited</Tag>{/if}
+                {#if !project && u.twoFactor}<Tip label="Two-factor codes on">{#snippet children(props)}<span {...props} role="img" aria-label="Two-factor codes on" class="relative -m-1 flex shrink-0 rounded-sm p-1 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"><Icon name="shield" size={14} /></span>{/snippet}</Tip>{/if}
               </div>
               {#if u.name}
-                <span title={u.email} class="truncate text-xs text-muted-foreground @2xl:hidden">{u.email}</span>
+                <span title={u.email} class="truncate text-xs text-muted-foreground">{u.email}</span>
               {/if}
             </div>
-            <span title={u.email} class="hidden truncate text-muted-foreground @2xl:block @2xl:flex-1">{u.name ? u.email : ""}</span>
-            <span class="shrink-0 truncate text-xs text-muted-foreground @2xl:w-44 @2xl:text-sm" title="Added {fullFmt.format(new Date(u.created))}{u.invitedBy ? ` by ${u.invitedBy}` : ''}">{reach(u)}</span>
+            <span class="shrink-0 truncate text-xs text-muted-foreground @2xl:w-44 @2xl:text-sm" title="Added {fullFmt.format(new Date(u.created))}{u.invitedBy ? ` by ${u.invitedBy}` : ''}">{reach(u)}{#if !project && u.seen}<span class="@2xl:hidden">, active {ago(u.seen)}</span>{/if}</span>
+            {#if !project}<span class="hidden w-28 shrink-0 text-muted-foreground tabular-nums @2xl:block" title={u.seen ? fullFmt.format(u.seen) : undefined}>{u.seen ? ago(u.seen) : "Never"}</span>{/if}
           </div>
-          {#if canEdit || viewSessions}
-            <Menu width="w-52">
-              {#snippet trigger(props)}
-                <Button {...props} variant="ghost" size="sm" icon class="-me-1.5 shrink-0" aria-label="More for {nameOf(u)}"><Icon name="more" size={16} stroke={3} /></Button>
-              {/snippet}
-              {#if viewSessions}
-                <MenuItem icon="monitor" onselect={() => viewSessions(u.id)}>View sessions</MenuItem>
-              {/if}
-              {#if canEdit}
-                <MenuItem icon="edit" onselect={() => edit(u)}>{project ? "Change project role" : "Change access"}</MenuItem>
-              {/if}
-              {#if canEdit && u.editable}
-                {#if !u.disabled && ((!project && me.admin) || !u.joined)}<MenuItem icon="link" onselect={() => newLink(u)}>{u.joined ? "Reset sign-in" : "New invite link"}</MenuItem>{/if}
-                {#if !project && u.joined && !u.disabled}<MenuItem icon="logout" onselect={() => act("POST", `/people/${u.id}/sign-out`, `${nameOf(u)} signed out everywhere`)}>Sign out everywhere</MenuItem>{/if}
-                {#if !project}<MenuItem icon={u.disabled ? "unlock" : "lock"} onselect={() => act("PUT", `/people/${u.id}`, u.disabled ? `${nameOf(u)} can sign in again` : `${nameOf(u)} can't sign in now`, { disabled: !u.disabled })}>{u.disabled ? "Turn back on" : "Turn off"}</MenuItem>{/if}
-                {#if !project || (!u.disabled && !u.joined)}<MenuSeparator />{/if}
-              {/if}
-              {#if canEdit}<MenuItem icon="trash" danger onselect={() => leave(u)}>{project ? "Remove from project" : "Remove"}</MenuItem>{/if}
-            </Menu>
-          {:else}<span class="size-8 shrink-0 -me-1.5 hidden @2xl:block"></span>{/if}
+          {@render more(u)}
         </div></div></li>
       {/each}
     </ul>
+    </div>
     {#if !users.length}
-      <Empty art="users" title="No users yet" />
+      <Empty variant="panel" art="people" title="No users yet" />
     {:else if !shownUsers.length}
-      <p class="py-6 text-center text-sm text-muted-foreground">No users match "{query.trim()}".</p>
+      <Empty variant="filtered">No users match "{query.trim()}".</Empty>
     {/if}
   {:else}
     <div class="h-13"></div>
   {/if}
-</Group>
+</Block>
 
-<UserDialog bind:open={inviting} {project} people={data?.people ?? []} emailReady={data?.emailReady} onsaved={load} />
+<UserDialog bind:open={inviting} {project} people={data?.people ?? []} emailReady={data?.emailReady} blocked={data?.signInOff} onsaved={load} />
 <UserDialog bind:open={editOpen} user={editing} {project} onsaved={load} />
 <Dialog bind:open={linkOpen} title={link?.user.joined ? "Send this link" : "Send this invite link"} description={link ? `Only ${link.user.email} should get it. It works once, for ${link.user.joined ? "an hour" : "7 days"}.` : undefined}>
   {#if link}<CopyText value={link.url} label="Copy link" />{/if}
   {#snippet footer()}<Button variant="primary" onclick={() => (linkOpen = false)}>Done</Button>{/snippet}
 </Dialog>
+
+<style>
+  .heads {
+    padding-inline-end: 2.375rem;
+  }
+
+  .visit::before {
+    position: absolute;
+    inset: 1px -0.5rem;
+    border-radius: 0.5rem;
+    content: "";
+    pointer-events: none;
+  }
+
+  @media (hover: hover) {
+    .visit:hover::before {
+      background: var(--color-nav-hover);
+    }
+  }
+</style>

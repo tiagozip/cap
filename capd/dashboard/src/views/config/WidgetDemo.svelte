@@ -106,17 +106,9 @@ const PRESETS = [
 ]);
 
 const MODES = [
-  ["checkbox", "Checkbox", "Visitors click the widget to solve."],
-  [
-    "programmatic",
-    "Programmatic",
-    "The widget is on the page, and your code calls its solve() method.",
-  ],
-  [
-    "invisible",
-    "Invisible",
-    "Nothing shows on the page. Your code creates a Cap instance and calls solve().",
-  ],
+  ["checkbox", "Checkbox"],
+  ["programmatic", "Programmatic"],
+  ["invisible", "Invisible"],
 ];
 
 const stored = (() => {
@@ -179,8 +171,6 @@ const needsClick = $derived(
     app.key.config?.requireInteraction === true,
 );
 const status = $derived(events.mount === mount ? events : { phase: "ready" });
-const statusKey = $derived(script === "ready" ? status.phase : script);
-
 const allowed = $derived(
   app.key.config?.corsOrigins?.length
     ? app.key.config.corsOrigins
@@ -401,14 +391,10 @@ const solveFromCode = () => {
   bind:open
   size="xl"
   title="Try the widget"
-  description="Solves here count in this key's stats."
 >
   <div class="grid min-w-0 gap-6 {styled ? 'md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]' : ''} md:gap-8">
     <div class="contents md:sticky md:top-0 md:flex md:min-w-0 md:flex-col md:gap-4 md:self-start">
-      <section class="flex min-w-0 flex-col gap-2" aria-label="Mode">
-        <Segmented label="Mode" options={MODES.map(([value, label]) => [value, label])} bind:value={mode} />
-        <p class="text-sm text-pretty text-muted-foreground">{MODES.find(([value]) => value === mode)?.[2]}</p>
-      </section>
+      <Segmented label="Mode" options={MODES} bind:value={mode} />
 
       <section class="flex min-w-0 flex-col gap-3" aria-label="Preview">
         {#snippet backdropToggle()}
@@ -461,17 +447,18 @@ const solveFromCode = () => {
         {#if outside}
           <p class="flex gap-2 text-sm text-pretty text-muted-foreground">
             <Icon name="info" size={16} class="mt-0.5 shrink-0" />
-            <span>Only {allowed.join(", ")} can use this key. The demo still works because it runs on the same server.</span>
+            <span>Only {allowed.join(", ")} can use this key.</span>
           </p>
         {/if}
       </section>
 
       <section
-        class="flex min-w-0 flex-col gap-3 max-md:sticky max-md:-top-1 max-md:z-10 max-md:-mx-7 max-md:-mt-4 max-md:bg-popover max-md:px-7 max-md:pt-1 max-md:pb-2 {styled ? 'max-md:border-b max-md:border-border' : ''}"
+        class="flex min-w-0 flex-col max-md:sticky max-md:-top-1 max-md:z-10 max-md:-mx-7 max-md:-mt-4 max-md:bg-popover max-md:px-7 max-md:pt-1 max-md:pb-2 {styled ? 'max-md:border-b max-md:border-border' : ''}"
         aria-label="Live preview"
       >
+        <div class="relative">
         <div
-          class="grid {styled ? 'min-h-36 md:min-h-56' : 'min-h-40'} place-items-center overflow-x-auto rounded-xl p-3 sm:p-6 shadow-[inset_0_0_0_1px_var(--border)] {!styled
+          class="grid {styled ? 'min-h-44 md:min-h-56' : 'min-h-40'} place-items-center overflow-x-auto rounded-xl px-3 py-14 sm:px-6 shadow-[inset_0_0_0_1px_var(--border)] {!styled
             ? ''
             : backdrop === 'dark'
               ? 'cm-dark bg-[#0b0b0c]'
@@ -520,59 +507,51 @@ const solveFromCode = () => {
             {/key}
           {:else if script === "failed"}
             <p class="max-w-sm text-center text-sm text-pretty {!styled ? 'text-muted-foreground' : backdrop === 'dark' ? 'text-white/70' : 'text-black/60'}">
-              Couldn't load the widget script. Check your connection, or set ENABLE_ASSETS_SERVER=true to serve it from
-              this server.
+              Couldn't load the widget script. Check your connection, or turn on "Serve widget files from this server" in
+              instance settings.
             </p>
           {/if}
         </div>
 
-        <div class="flex min-h-9 items-center justify-between gap-3">
-          <p class="grid min-w-0 text-sm text-pretty" role="status">
-            {#key statusKey}
-            <span class="col-start-1 row-start-1">
-            {#if script !== "ready"}
-              <span class="text-muted-foreground">{script === "failed" ? "The widget isn't available." : ""}</span>
-            {:else if status.phase === "solving"}
-              <span class="text-muted-foreground tabular-nums">Solving, {status.progress}%</span>
-            {:else if status.phase === "solved"}
-              <span class="flex items-center gap-1.5">
-                <Icon name="check" size={16} class="shrink-0 text-success-ink" />
-                <span>
-                  Solved with token
-                  <code class="font-mono text-[0.8125rem] break-all">{status.token.slice(0, 16)}…</code>
+        <div class="absolute end-3 bottom-3 flex gap-2">
+          {#if styled}
+            <Button size="sm" disabled={script !== "ready"} onclick={() => run++}>
+              <Icon name="refresh" size={14} />
+              Reset widget
+            </Button>
+          {/if}
+          {#if mode !== "checkbox"}
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={script !== "ready" || status.phase === "solving"}
+              onclick={solveFromCode}
+            >
+              Call solve()
+            </Button>
+          {/if}
+        </div>
+        </div>
+
+        <div class="text-sm text-pretty" role="status">
+          <Unfold open={script === "ready" && (status.phase === "solved" || status.phase === "error")}>
+            <p class="pt-3">
+              {#if status.phase === "error"}
+                <span class="text-destructive">
+                  {status.message}{#if status.code && !status.message.includes(status.code)}{" "}<code class="font-mono text-xs text-muted-foreground">{status.code}</code>{/if}
                 </span>
-                <CopyButton text={status.token} label="Copy token" copiedLabel="Token copied" class="-my-1" />
-              </span>
-            {:else if status.phase === "error"}
-              <span class="text-destructive">
-                {status.message}{#if status.code && !status.message.includes(status.code)}{" "}<code class="font-mono text-xs text-muted-foreground">{status.code}</code>{/if}
-              </span>
-            {:else if mode === "checkbox"}
-              <span class="text-muted-foreground">Click the widget to solve.</span>
-            {:else}
-              <span class="text-muted-foreground">Call solve() to run a puzzle.</span>
-            {/if}
-            </span>
-            {/key}
-          </p>
-          <div class="flex shrink-0 gap-2">
-            {#if styled}
-              <Button size="sm" disabled={script !== "ready"} onclick={() => run++}>
-                <Icon name="refresh" size={14} />
-                Reset widget
-              </Button>
-            {/if}
-            {#if mode !== "checkbox"}
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={script !== "ready" || status.phase === "solving"}
-                onclick={solveFromCode}
-              >
-                Call solve()
-              </Button>
-            {/if}
-          </div>
+              {:else if status.token}
+                <span class="flex items-center gap-1.5">
+                  <Icon name="check" size={16} class="shrink-0 text-success-ink" />
+                  <span>
+                    Solved with token
+                    <code class="font-mono text-[0.8125rem] break-all">{status.token.slice(0, 16)}…</code>
+                  </span>
+                  <CopyButton text={status.token} label="Copy token" copiedLabel="Token copied" class="-my-1" />
+                </span>
+              {/if}
+            </p>
+          </Unfold>
         </div>
       </section>
 

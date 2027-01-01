@@ -1,16 +1,28 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Elysia } from "elysia";
 import { db, incrWithTtl } from "#db";
+import { defer } from "#platform";
 import { resolveAccess } from "./account/scope.js";
-import { record } from "./audit.js";
-import { getClientIp, requestContext } from "./events/context.js";
+import { recordSignIn, withMethod } from "./audit.js";
+import { getClientIp, sourceOf } from "./events/context.js";
 import { OLD_API_KEY_ERROR } from "./hash-migration.js";
 import { verifyAccessToken } from "./oauth-tokens.js";
 import { narrowScope, personScope } from "./people/access.js";
+import { mailNewBrowser } from "./people/alerts.js";
 import { hasUserMethods, signInSettings } from "./people/sign-in-settings.js";
-import { cleanEmail, getPerson, personByEmail } from "./people/store.js";
+import {
+  cleanEmail,
+  getPerson,
+  noteSeen,
+  personByEmail,
+} from "./people/store.js";
+import { ADMIN_KEY_ID, hasAppCodes, secondSteps } from "./people/two-factor.js";
 import { notifyInstance } from "./policy/webhooks.js";
-import { proxyAuthPasses, proxyAuthSettings } from "./proxy-auth.js";
+import {
+  missesProxy,
+  proxyAuthPasses,
+  proxyAuthSettings,
+} from "./proxy-auth.js";
 import valkeyRateLimit, { rateLimitBucket } from "./ratelimit.js";
 import {
   isCurrentHash,
@@ -71,11 +83,12 @@ export const throttled = async (scope, limit, slot = scope, holdMs = 1000) => {
 
 export async function recordLoginFailure(client, person) {
   const ttl = Math.ceil(LOGIN_WINDOW_MS / 1000) + 1;
-  await Promise.all([
+  const [tries] = await Promise.all([
     client && incrWithTtl(`auth:failures:ip:${client}:${windowId()}`, ttl),
     incrWithTtl(`auth:failures:all:${windowId()}`, ttl),
     person && incrWithTtl(`auth:failures:person:${person}:${windowId()}`, ttl),
   ]);
+  return tries || null;
 }
 
 export const clientOf = (request, srv) => {
@@ -131,10 +144,22 @@ export async function signInPassed(request, client, person) {
   ]);
 }
 
-export async function signInFailed(request, srv, person) {
+export async function signInFailed(
+  request,
+  srv,
+  { key, person, name, method, summary, reason },
+) {
   const { ip, client } = clientOf(request, srv);
-  await recordLoginFailure(client, person);
-  const from = await signedInFrom(request, srv);
+  const tries = await recordLoginFailure(client, key);
+  const from = await sourceOf(request, srv);
+  await recordSignIn({
+    summary: summary ?? `failed to sign in${withMethod(method)}`,
+    person,
+    name,
+    failed: true,
+    from,
+    detail: { reason, ...(tries && { tries }) },
+  });
   notifyInstance({
     trigger: "login_failed",
     summary: "A dashboard sign-in failed",
@@ -144,8 +169,9 @@ export async function signInFailed(request, srv, person) {
   }).catch(() => {});
 }
 
-export async function proxyOnly(set) {
-  if ((await proxyAuthSettings()).mode !== "require") return;
+export async function proxyOnly(set, request) {
+  const { mode } = await proxyAuthSettings();
+  if (mode !== "require" && !(await missesProxy(request))) return;
   set.status = 403;
   return {
     success: false,
@@ -181,14 +207,8 @@ export const auth = new Elysia({
     const admin_key = body?.admin_key;
     const { client } = clientOf(request, srv);
 
-    if ((await proxyAuthSettings()).mode === "require") {
-      set.status = 403;
-      return {
-        success: false,
-        error:
-          "Signing in with the admin key is turned off. Open the dashboard through your sign-in proxy.",
-      };
-    }
+    const refused = await proxyOnly(set, request);
+    if (refused) return refused;
 
     const settings = await signInSettings();
     if (settings.adminKey === "off") {
@@ -209,23 +229,16 @@ export const auth = new Elysia({
       !ADMIN_KEY ||
       !timingSafeEqual(hash(admin_key), hash(ADMIN_KEY))
     ) {
-      await signInFailed(request, srv);
+      await signInFailed(request, srv, {
+        method: "Admin key",
+        reason: "Wrong admin key",
+      });
       set.status = 401;
       return { success: false };
     }
 
     await signInPassed(request, client);
-    const session = await createSession(cookie, request, srv, {
-      method: "Admin key",
-    });
-    if (hasUserMethods(settings)) {
-      await record({
-        kind: "access",
-        summary: "signed in with the admin key",
-        actor: { type: "dashboard", name: "Admin key" },
-      });
-    }
-    return session;
+    return passFirstStep(cookie, request, srv, { method: "Admin key" });
   })
   .post("/proxy", async ({ set, cookie, request, server: srv }) => {
     const { mode, emailHeader } = await proxyAuthSettings();
@@ -239,12 +252,24 @@ export const auth = new Elysia({
       set.headers["retry-after"] = "1";
       return { success: false, mode };
     }
+    const turnedAway = async (who) =>
+      recordSignIn({
+        summary: "failed to sign in with the sign-in proxy",
+        failed: true,
+        from: await sourceOf(request, srv),
+        ...who,
+      });
     if (!(await proxyAuthPasses(request))) {
-      if (client && request.headers.has((await proxyAuthSettings()).header))
-        await recordLoginFailure(client);
+      if (request.headers.has((await proxyAuthSettings()).header)) {
+        const tries = client && (await recordLoginFailure(client));
+        await turnedAway({
+          detail: { reason: "Wrong proxy secret", ...(tries && { tries }) },
+        });
+      }
       set.status = 401;
       return { success: false, mode };
     }
+    if (mode === "guard") return { success: false, mode };
     const user = [...PROXY_USERS, ...PROXY_EMAILS]
       .map((h) => request.headers.get(h)?.trim())
       .find(Boolean);
@@ -255,12 +280,19 @@ export const auth = new Elysia({
           success: false,
           mode,
           error:
-            "Your sign-in proxy let you through, but Cap doesn't know which header has your email. An admin can set it under Instance settings > Users and sign-in.",
+            "Your sign-in proxy let you through, but Cap doesn't know which header has your email. An admin can set it under Instance settings > Users.",
         };
       }
       const email = cleanEmail(request.headers.get(emailHeader));
       const person = email && (await personByEmail(email));
       if (!person || person.disabled) {
+        await turnedAway({
+          person,
+          name: email || user,
+          detail: {
+            reason: person ? "This user is turned off" : "Nobody invited them",
+          },
+        });
         set.status = 403;
         return {
           success: false,
@@ -269,7 +301,7 @@ export const auth = new Elysia({
             "Your sign-in proxy let you through, but nobody has invited you to this dashboard.",
         };
       }
-      return createSession(cookie, request, srv, {
+      return passFirstStep(cookie, request, srv, {
         method: "Sign-in proxy",
         person,
       });
@@ -279,21 +311,6 @@ export const auth = new Elysia({
       user,
     });
   });
-
-async function signedInFrom(request, srv) {
-  if (!request) return {};
-  try {
-    const ctx = await requestContext(request, srv);
-    return {
-      ua: ctx.ua.slice(0, 300) || null,
-      browser: ctx.browser || null,
-      os: ctx.os || null,
-      country: ctx.country || null,
-    };
-  } catch {
-    return {};
-  }
-}
 
 const keepSession = (cookie, request, token, expires) =>
   cookie.cap_session.set({
@@ -307,19 +324,61 @@ const keepSession = (cookie, request, token, expires) =>
     expires: new Date(expires),
   });
 
+const STEP_TTL = 600;
+const stepKey = (token) => `sign-in-step:${tokenId(token)}`;
+
+export async function passFirstStep(cookie, request, srv, who) {
+  const { method, person } = who;
+  const id = person?.id ?? (method === "Admin key" ? ADMIN_KEY_ID : null);
+  const ways = id ? await secondSteps(id, method) : [];
+  if (!ways.length) return createSession(cookie, request, srv, who);
+  const token = randomBytes(32).toString("base64url");
+  await db.send("SET", [
+    stepKey(token),
+    JSON.stringify({ id, method, ways, gen: person?.gen }),
+    "EX",
+    String(STEP_TTL),
+  ]);
+  return { success: true, step: "code", token, ways };
+}
+
+export async function readStep(token) {
+  const step = JSON.parse((await db.get(stepKey(token))) ?? "null");
+  if (!step || step.id === ADMIN_KEY_ID) return step;
+  const person = await getPerson(step.id);
+  return person && !person.disabled && person.gen === step.gen
+    ? { ...step, person }
+    : null;
+}
+
+export const useStep = (token) => db.del(stepKey(token));
+
 export async function createSession(
   cookie,
   request,
   srv,
-  { method, user, person },
+  { method, user, person, checked, joined },
 ) {
   const session_token = randomBytes(30).toString("hex");
   const created = Date.now();
-  const expires = created + 30 * 24 * 60 * 60 * 1000;
+  const settings = await signInSettings();
+  const expires = created + settings.sessionDays * 86_400_000;
   const hashedToken = tokenId(session_token);
   const ttlSeconds = Math.ceil((expires - Date.now()) / 1000);
-  const from = await signedInFrom(request, srv);
-  const recovery = !person && hasUserMethods(await signInSettings());
+  const from = await sourceOf(request, srv);
+  const recovery = !person && hasUserMethods(settings);
+  const began = {
+    invite: "accepted their invite and signed in",
+    reset: "reset how they sign in and signed in",
+  }[joined];
+  if (person?.alerts) defer(mailNewBrowser(person, from));
+  await recordSignIn({
+    summary: `${began ?? "signed in"}${withMethod(method)}`,
+    person,
+    name: user || method,
+    from,
+    ...(checked && { detail: { twoFactor: true } }),
+  });
 
   await Promise.all([
     db.send("SET", [
@@ -337,6 +396,7 @@ export async function createSession(
     ]),
     db.sadd("sessions", hashedToken),
     person && db.sadd(`person-sessions:${person.id}`, hashedToken),
+    person && noteSeen(person.id, created),
     person &&
       !person.joined &&
       db.hset(`person:${person.id}`, "joined", String(created)),
@@ -520,10 +580,7 @@ export const authBeforeHandle = async (ctx) => {
     };
   }
 
-  if (
-    (await proxyAuthSettings()).mode === "require" &&
-    !(await proxyAuthPasses(ctx.request))
-  ) {
+  if (await missesProxy(ctx.request)) {
     set.status = 401;
     return {
       success: false,
@@ -532,11 +589,23 @@ export const authBeforeHandle = async (ctx) => {
     };
   }
 
-  const { adminKey } = await signInSettings();
+  const { adminKey, requireTwoFactor } = await signInSettings();
   if (session.person) {
     const person = await getPerson(session.person);
     if (!person || person.disabled)
       return signedOut(set, "Unauthorized. You no longer have access here.");
+    ctx.needsTwoFactor =
+      requireTwoFactor &&
+      session.method !== "Passkey" &&
+      !(await hasAppCodes(person.id));
+    if (ctx.needsTwoFactor && !/^\/server\/(me|logout)(\/|$)/.test(ctx.path)) {
+      set.status = 403;
+      return {
+        success: false,
+        error: "Set up two-factor codes to keep using this dashboard.",
+        code: "TWO_FACTOR_NEEDED",
+      };
+    }
     ctx.person = person;
     ctx.scope = await personScope(person);
   } else if (adminKey === "off" && session.method === "Admin key")
@@ -562,6 +631,7 @@ export const authBeforeHandle = async (ctx) => {
         "PX",
         String(Math.max(1000, session.expires - now)),
       ]);
+      if (ctx.person) await noteSeen(ctx.person.id, now);
     } catch {}
   }
 };

@@ -625,7 +625,7 @@ const shortcut = (ev) => {
     {#if at.error === "missing"}
       <p class="text-muted-foreground">This event is past its retention period and was deleted.</p>
     {:else if at.error}
-      <LoadError class="py-0" message="Couldn't load this event." onretry={retry} />
+      <LoadError class="py-0" what="this event" onretry={retry} />
     {:else if e}
       {#if tool}
         <div class="-mt-1 mb-4 flex items-center gap-2">
@@ -668,7 +668,7 @@ const shortcut = (ev) => {
               onlist={openList}
             />
           {/if}
-          {#if at.failed}<LoadError class="py-0" message="Couldn't load this visitor's history." onretry={retry} />{/if}
+          {#if at.failed}<LoadError class="py-0" what="this visitor's history" onretry={retry} />{/if}
           <Timeline event={e} {siteKey} {steps} focus={step ?? id} told={!!story?.rule} {named} ip={who.ip} average={ctx?.avgSolve} {onfilter} />
           <Activity event={who.id === e.id ? e : { ...e, ip: who.ip }} {siteKey} {steps} {ctx} related={at.partial || at.pending ? [] : res.related.ip} {onopen} {onfilter} />
           <Details event={e} {who} {siteKey} {lists} rules={matching} {onfilter} />

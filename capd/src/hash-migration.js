@@ -4,7 +4,7 @@ import { isCurrentHash } from "./secret-hash.js";
 export const OLD_SECRET_ERROR =
   "This key's secret was made by an older Cap release, and Cap no longer accepts it. Reset the secret on the Key settings page under Danger zone, then put the new one in your server's environment.";
 export const OLD_API_KEY_ERROR =
-  "This API key was made by an older Cap release, and Cap no longer accepts it. Create a new one under Instance settings > API and MCP and delete this one.";
+  "This API key was made by an older Cap release, and Cap no longer accepts it. Create a new one under Instance settings > API & MCP and delete this one.";
 
 const outdated = async (set, prefix, field) => {
   const ids = await db.smembers(set);
@@ -37,7 +37,7 @@ export async function migrateOldHashes() {
   const apiKeys = await outdated("apikeys", "apikey", "tokenHash");
   if (apiKeys.length)
     console.warn(
-      `[cap] ${apiKeys.length} API ${apiKeys.length === 1 ? "key is" : "keys are"} from an older release and Cap no longer accepts ${apiKeys.length === 1 ? "it" : "them"}: ${apiKeys.join(", ")}. Create new ones under Instance settings > API and MCP.`,
+      `[cap] ${apiKeys.length} API ${apiKeys.length === 1 ? "key is" : "keys are"} from an older release and Cap no longer accepts ${apiKeys.length === 1 ? "it" : "them"}: ${apiKeys.join(", ")}. Create new ones under Instance settings > API & MCP.`,
     );
 
   return { sessions: oldSessions.length, keys, apiKeys };

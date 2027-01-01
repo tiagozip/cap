@@ -1,5 +1,5 @@
 export const setupPrompt = ({ siteKey, origin, endpoint, secret }) => ({
-  lead: "Read https://trycap.dev/prompt.md and follow it to add Cap to this project without asking me anything.",
+  lead: "Read https://trycap.dev/prompt.md and follow it to add Cap to this project.",
   task: "This Cap server and key already exist, so skip those steps and use the details below. Pick the forms to protect, keep the secret out of git and client code, then show me a passing siteverify response.",
   details: [
     ["Cap server", origin],

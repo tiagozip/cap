@@ -803,6 +803,33 @@ if (!redisAvailable) {
       expect(out.account.metrics.account_attempts_1h).toBe(0);
     });
 
+    test("an IP remembers the blocked users who tried it", async () => {
+      const headers = visitor("198.51.100.77");
+      const bad = await verify(await token(headers), {
+        event: "signup",
+        identifier: "ipbad@example.com",
+      });
+      expect(bad.account.signals.blocked_user_ip).toBeUndefined();
+      const { applyBlocks } = await import("../src/account/blocking.js");
+      const res = await applyBlocks(SK, {
+        action: "block",
+        targets: [{ kind: "email", value: "ipbad@example.com" }],
+      });
+      expect(res.applied).toBe(1);
+      const next = await verify(await token(headers), {
+        event: "signup",
+        identifier: "ipnext@example.com",
+      });
+      expect(next.account.metrics.ip_accounts_24h).toBe(2);
+      expect(next.account.metrics.ip_blocked_accounts_7d).toBe(1);
+      expect(next.account.signals.blocked_user_ip).toEqual({});
+      const away = await verify(await token(visitor("198.51.100.78")), {
+        event: "signup",
+        identifier: "ipaway@example.com",
+      });
+      expect(away.account.signals.blocked_user_ip).toBeUndefined();
+    });
+
     test("without a pawprint, one network and browser only adds a weak signal", async () => {
       const headers = visitor("198.51.100.16", "Mozilla/5.0 Chrome/131.0");
       let v;

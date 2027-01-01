@@ -1,6 +1,6 @@
 <script>
 import { tick, untrack } from "svelte";
-import { Button, Icon, Input } from "../../components/cap/index.js";
+import { Button, Icon, Input, ZeroRows } from "../../components/cap/index.js";
 import { Card, SlidingTabs } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
 import { app } from "../../lib/state.svelte.js";
@@ -189,8 +189,11 @@ const sortBy = (id) => {
     {#if tab.body}
       {@render tab.body()}
     {:else}
-      {#if rows?.length === 0}
+      {#if rows?.length === 0 && tab.off}
         <p class="m-auto max-w-56 text-center text-sm text-balance text-muted-foreground">{tab.empty}</p>
+      {:else if rows?.length === 0}
+        {@render header()}
+        <ZeroRows label={tab.empty} />
       {:else}
           {@render header()}
           <div

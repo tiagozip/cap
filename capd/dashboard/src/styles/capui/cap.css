@@ -30,6 +30,11 @@
   padding-inline-end: 1.25rem;
 }
 
+.cap-inline [data-slot="table-head"] {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
 .cap-inline [data-slot="table-head"]:first-child,
 .cap-inline [data-slot="table-cell"]:first-child {
   padding-inline-start: 0;

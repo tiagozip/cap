@@ -1,5 +1,5 @@
 <script>
-import { Icon, Tag } from "../../components/cap/index.js";
+import { Icon, Tag, ZeroRows } from "../../components/cap/index.js";
 import { Card } from "../../components/ui/index.js";
 import { compact } from "../../lib/format.js";
 import { pageHref } from "../../lib/state.svelte.js";
@@ -35,14 +35,13 @@ const flagged = (b) => {
     <a {href} class="trail touch flex h-8 items-center gap-1 rounded-[calc(var(--radius)-4px)] px-2.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover">View all<Icon name="right" size={13} /></a>
   </div>
   <div class="flex min-w-0 flex-1 flex-col rounded-lg bg-background px-4 py-2" style:min-height="{Math.max(6, rows * 2.3125 + 2.6875)}rem">
-  {#if top?.length === 0}
-    <p class="m-auto text-sm text-muted-foreground">No signal clusters in this period</p>
-  {:else if top}
+  {#if top}
     <div class="flex min-h-7 items-center gap-2.5 border-b border-border text-xs text-muted-foreground" aria-hidden="true">
       <span class="flex-1">Cluster</span>
       <span class="w-14 text-end">Attempts</span>
       <span class="w-14 text-end">Let in</span>
     </div>
+    {#if !top.length}<ZeroRows label="No signal clusters in this period" cells={["w-14", "w-14"]} />{/if}
     <ul class="flex flex-col divide-y divide-border/60">
       {#each top as b, i (i)}
         <li>

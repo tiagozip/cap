@@ -163,7 +163,7 @@ async function disconnect() {
 
 <Drawer bind:open title="Review agent" {onclose} {footer}>
   {#if failed && !form}
-    <LoadError message={failed} onretry={load} />
+    <LoadError what="the review agent" message={failed} onretry={load} />
   {:else if !form}
     <div aria-busy="true"></div>
   {:else}

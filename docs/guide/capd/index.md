@@ -50,7 +50,7 @@ proxy_set_header Connection "upgrade";
 
 A project groups the site keys of one site or app, such as a login form and a newsletter form. Each key has its own secret, request rules, stats and settings, while users, account rules, lists and blocks are shared, so an IP you block on one key is blocked on all of them.
 
-New keys use the [HashWX](../hashwx.md) protocol with [instrumentation](../instrumentation.md) turned on. You can find a key's secret again under **Key settings > Add Cap to your site**.
+New keys use the [HashWX](../hashwx.md) protocol with [instrumentation](../instrumentation.md) turned on. You can find a key's secret again under **Key settings > Install**.
 
 With a site key `abc123` and capd on `cap.example.com`, these are the URLs you use:
 
@@ -158,7 +158,7 @@ capd records an event for every challenge, solve, failure and block, and builds 
 <Tabs labels="DuckDB, ClickHouse compose file, Your own ClickHouse, Totals only">
 <template #duckdb>
 
-The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads, which you can change under **Instance settings > Visitor data**.
+The default compose file uses DuckDB, which writes to a file on the `cap-data` volume. It uses at most 256 MB of memory and 2 threads, which you can change under **Instance settings > Data > Event storage**.
 
 </template>
 <template #clickhouse-compose-file>
@@ -182,7 +182,7 @@ CLICKHOUSE_URL=http://cap:password@clickhouse.internal:8123/cap
 
 Write the password without URL encoding. The user defaults to `default` and the database to `cap`, and capd creates the tables on first start. The user needs every privilege on that database and `SELECT` on `system.parts`.
 
-If ClickHouse can't be reached at startup, capd writes events to DuckDB and shows the error under **Instance settings > Visitor data**. It keeps trying to connect, at most a minute apart, and moves those events to ClickHouse once it answers.
+If ClickHouse can't be reached at startup, capd writes events to DuckDB and shows the error under **Instance settings > Data > Event storage**. It keeps trying to connect, at most a minute apart, and moves those events to ClickHouse once it answers.
 
 </template>
 <template #totals-only>
@@ -200,7 +200,7 @@ capd then counts challenges, solves, failures, blocks and rate limits per key pe
 
 ### Event retention {#retention}
 
-capd keeps events forever unless you set a limit under **Instance settings > Visitor data**. After 60 days by default, capd shortens stored IP addresses to their /24 for IPv4 or /48 for IPv6, so old events keep the country and network without pointing at one visitor. You can change that delay or turn it off on the same page. With **Visitor IP addresses** set to **Shortened** or **Don't keep**, capd never stores full addresses.
+capd keeps events forever unless you set a limit under **Instance settings > Data > Event storage**. After 60 days by default, capd shortens stored IP addresses to their /24 for IPv4 or /48 for IPv6, so old events keep the country and network without pointing at one visitor. You can change that delay or turn it off on the same page. With **Visitor IP addresses** set to **Shortened** or **Don't keep**, capd never stores full addresses.
 
 ## Find a blocked visitor {#find-a-blocked-visitor}
 
@@ -290,6 +290,6 @@ capd encrypts the secrets it stores with a key derived from `ADMIN_KEY`, includi
 
 If you changed the key more than once without setting `ADMIN_KEY_PREVIOUS`, list every old key, separated by commas.
 
-A new key signs out every dashboard session. API keys and connected apps keep working, so delete any you don't trust under **Instance settings > API and MCP**.
+A new key signs out every dashboard session. API keys and connected apps keep working, so delete any you don't trust under **Instance settings > API & MCP**.
 
 Without `ADMIN_KEY_PREVIOUS`, capd can't read the secrets it stored. `/siteverify` keeps working, but you can't reveal a site key's secret again until you reset it under **Key settings > Danger zone**, and capd turns off the webhooks and feeds whose secrets it can't read. Start capd once with the old key in `ADMIN_KEY_PREVIOUS`, or add those webhooks and feeds again.

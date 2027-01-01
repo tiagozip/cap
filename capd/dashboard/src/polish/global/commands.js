@@ -7,8 +7,8 @@ import {
 } from "../../lib/catalog.svelte.js";
 import { ago, compact, when } from "../../lib/format.js";
 import { countryNames } from "../../lib/geo.js";
-import { can, me } from "../../lib/me.svelte.js";
-import { app, navigate, openEvents, swap } from "../../lib/state.svelte.js";
+import { can, managesProject, me } from "../../lib/me.svelte.js";
+import { app, navigate, openEvents } from "../../lib/state.svelte.js";
 import {
   copy,
   eventPeek,
@@ -129,15 +129,15 @@ const TAB_WORDS = {
 };
 
 const SECTIONS = [
-  ["security", "Who can request challenges", "shield", "rules difficulty"],
+  ["security", "Defaults", "shield", "challenges rules difficulty"],
   ["ipdata", "Visitor location", "mapPin", "geoip, country, asn"],
   ["analytics", "Event storage", "database", "data, clickhouse, disk"],
   ["widget", "Widget files", "package", "assets, cdn, self host"],
   [
     "method",
-    "Ways to sign in",
+    "Sign-in",
     "login",
-    "users, sso, oidc, oauth, google, github, proxy, passkey, admin key",
+    "users, sso, oidc, oauth, google, github, proxy, passkey, admin key, magic link, email code, 2fa",
   ],
   ["users", "Users", "user", "people, team, team members, invite, roles"],
   ["email", "Email", "mail", "smtp, resend, postmark, send email"],
@@ -151,6 +151,7 @@ const SECTIONS = [
   ["mcp", "MCP", "code", "claude code, cursor, codex, connect an agent"],
   ["addresses", "Private addresses", "server", "localhost, webhooks, feeds"],
   ["agents", "Signed AI agents", "zap", "web bot auth, hostnames"],
+  ["iplists", "VPN and datacenter IPs", "server", "tor, proxy, hosting, list"],
   ["emails", "Temporary emails", "mail", "disposable, throwaway, list"],
   [
     "sessions",
@@ -160,24 +161,36 @@ const SECTIONS = [
   ],
   [
     "active-sessions",
-    "Active sessions",
+    "All sessions",
     "monitor",
-    "all users browsers sign out",
+    "active, all users browsers sign out",
   ],
   [
     "appearance",
     "Appearance",
     "sun",
-    "theme, login background, pride flag, chart colors, map style",
+    "login background, pride flag, chart colors, map style",
   ],
   ["transfer", "Backup", "archive", "export settings, import, restore, json"],
-  ["about", "Versions", "info", "version, update, upgrade, updates"],
+  ["about", "Updates", "info", "version, update, upgrade, updates"],
   ["audit", "Audit log", "clock", "history, changes, who, logs"],
 ];
 
 const OWN_SETTINGS = new Set(["sessions", "api", "mcp"]);
 
 const SETTINGS = [
+  [
+    "method",
+    "Require two-factor codes",
+    "passcode",
+    "2fa, mfa, force everyone, enforce",
+  ],
+  [
+    "method",
+    "Stay signed in for",
+    "clock",
+    "session length, timeout, expire, sign out",
+  ],
   [
     "security",
     "Challenges per visitor",
@@ -215,12 +228,8 @@ const SETTINGS = [
     "database",
     "log challenges, logging",
   ],
-  [
-    "analytics",
-    "DuckDB memory and threads",
-    "database",
-    "ram, cpu, memory limit",
-  ],
+  ["analytics", "DuckDB memory", "database", "ram, memory limit"],
+  ["analytics", "DuckDB threads", "database", "cpu"],
 ];
 
 const KEY_SECTIONS = [
@@ -253,14 +262,14 @@ const KEY_SECTIONS = [
   [
     "configuration",
     "access",
-    "Access",
-    "origins, domains, allowed websites, rate limit, cors, hostnames, curl",
+    "Request limits",
+    "access, origins, domains, allowed websites, rate limit, cors, hostnames, curl",
   ],
   [
     "configuration",
     "puzzle",
     "Puzzle",
-    "difficulty, hashwx, sha256, rsw, proof of work, too slow, solve time",
+    "difficulty, hashwx, sha256, rsw, proof of work, too slow",
   ],
   [
     "configuration",
@@ -300,8 +309,16 @@ const KEY_SECTIONS = [
     "Connectors",
     "integrations, clerk, stripe",
   ],
+  [
+    "project",
+    "users",
+    "Who has access",
+    "users, people, team, members, invite, roles, permissions",
+  ],
   ["project", "webhooks", "Webhooks", "alerts, slack, discord, notifications"],
-  ["project", "sync", "Feeds and syncing", "feeds, mirror, push, import list"],
+  ["project", "sync", "Feeds", "import list, ban feed, spamhaus"],
+  ["project", "syncing", "Syncing", "mirror, push endpoint, sync api"],
+  ["project", "agent", "MCP URL", "connect an agent, claude, codex, cursor"],
 ];
 
 const SECTION_HINTS = {
@@ -484,7 +501,8 @@ export function buildCommands() {
     for (const [t, id, label, keywords] of KEY_SECTIONS) {
       if (
         !canOpen(t, key.siteKey) ||
-        (isAccountTab(t) && !accountsOn(key.siteKey))
+        (isAccountTab(t) && !accountsOn(key.siteKey)) ||
+        (id === "users" && !managesProject(projectOf(key.siteKey)?.id))
       )
         continue;
       list.push({
@@ -506,7 +524,7 @@ export function buildCommands() {
 
   for (const [id, title, icon, words] of SECTIONS) {
     if (!me.admin && !OWN_SETTINGS.has(id)) continue;
-    if (id === "sessions" && !me.person) continue;
+    if (id === "active-sessions" && !me.person) continue;
     list.push({
       id: `settings:${id}`,
       group: "Instance settings",
@@ -515,18 +533,8 @@ export function buildCommands() {
       keywords: words,
       shortcut: id === "api" ? ["G", "A"] : undefined,
       deep: true,
-      current:
-        app.route.view === "settings" &&
-        (app.route.section ?? "security") === id,
-      run: () => {
-        const el =
-          app.route.view === "settings" &&
-          document.getElementById(`settings-${id}`);
-        if (!el) return navigate({ view: "settings", section: id });
-        swap(`/settings/${id}`);
-        app.route = { view: "settings", section: id };
-        el.scrollIntoView({ block: "start" });
-      },
+      current: app.route.view === "settings" && app.route.section === id,
+      ...toPage({ view: "settings", section: id }),
     });
   }
 

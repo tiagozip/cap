@@ -5,6 +5,7 @@ import {
   Button,
   Checkbox,
   Empty,
+  Failed,
   Icon,
   Input,
   Menu,
@@ -261,7 +262,16 @@ async function clearExpiry(row) {
 
 const refresh = async () => {
   busy = true;
-  if (await refreshDisposable()) changed();
+  if (data.url) {
+    const res = await api("POST", `/lists/${encodeURIComponent(id)}/refresh`);
+    if (res?.success)
+      toast(
+        res.added || res.removed
+          ? `Added ${nf.format(res.added)} and removed ${nf.format(res.removed)}`
+          : `${data.name} is already up to date`,
+      );
+    changed();
+  } else if (await refreshDisposable()) changed();
   busy = false;
 };
 
@@ -306,8 +316,9 @@ const rows = $derived.by(() => {
   return kept.toSorted((a, b) => (hitOf(b)?.n ?? 0) - (hitOf(a)?.n ?? 0));
 });
 const picked = $derived(rows.filter((r) => selected.has(keyOf(r))));
+const own = $derived(rows.filter((r) => !r.downloaded));
 const allPicked = $derived(
-  rows.length > 0 && rows.every((r) => selected.has(keyOf(r))),
+  own.length > 0 && own.every((r) => selected.has(keyOf(r))),
 );
 const mixed = $derived(entity && kinds.length > 1);
 const simple = $derived(entity && !mixed);
@@ -444,6 +455,7 @@ const shown = $derived.by(() => {
 const addedBy = (row) =>
   [
     fullFmt.format(row.added),
+    row.downloaded && "downloaded",
     row.by &&
       `by ${row.by.name === "Dashboard" ? "the dashboard" : row.by.name}`,
   ]
@@ -481,13 +493,15 @@ const clearFilters = () => {
     {#if data}
       {#if data.source}
         <Button size="md" title={data.refreshed ? `Updated ${ago(data.refreshed)}` : undefined} disabled={busy} onclick={refresh}>Refresh domains</Button>
-      {:else}<Button size="md" variant="primary" class="ps-3 max-sm:px-2.5 @max-2xl/header:px-2.5" aria-label="Add entries" onpointerenter={fetchEarly} onclick={add}><Icon name="plus" size={14} /><span class="max-sm:sr-only @max-2xl/header:sr-only">Add entries</span></Button>{/if}
+      {:else}
+        <Button size="md" variant="primary" class="ps-3 max-sm:px-2.5 @max-2xl/header:px-2.5" aria-label="Add entries" onpointerenter={fetchEarly} onclick={add}><Icon name="plus" size={14} /><span class="max-sm:sr-only @max-2xl/header:sr-only">Add entries</span></Button>{/if}
       <Menu>
         {#snippet trigger(props)}
           <Button size="md" icon aria-label="More list actions" {...props}><Icon name="more" size={16} /></Button>
         {/snippet}
-        {#if !data.source}<MenuItem icon="edit" onselect={() => (editingList = true)}>Edit name and description</MenuItem>{/if}
+        {#if !data.source}<MenuItem icon="edit" onselect={() => (editingList = true)}>Edit list</MenuItem>{/if}
         {#if simple}<MenuItem icon="paste" onselect={openBulk}>Paste many entries</MenuItem>{/if}
+        {#if data.url}<MenuItem icon="refresh" onselect={refresh}>Download now</MenuItem>{/if}
         <MenuItem icon="rules" onselect={addRule}>Create a rule</MenuItem>
         <MenuItem icon="search" href={pageHref(`/keys/${sk}/${entity ? `${data.holds === 'user' ? 'users' : data.holds === 'device' ? 'devices' : 'ips'}?list=${encodeURIComponent(id)}` : 'events'}`)}>{entity ? `Show in ${holdsLabel(data.holds)}` : "Open events"}</MenuItem>
         <MenuSeparator />
@@ -525,21 +539,23 @@ const clearFilters = () => {
   <div class="flex flex-1 items-center justify-center p-6">
     <Empty art="lists" title="This list doesn't exist">
       Someone may have deleted it, or it belongs to another project.
-      {#snippet action()}<Button size="sm" href={pageHref(`/keys/${sk}/lists`)}>Show all lists</Button>{/snippet}
+      {#snippet action()}<Button href={pageHref(`/keys/${sk}/lists`)}>Show all lists</Button>{/snippet}
     </Empty>
   </div>
 {:else if error && !data}
   <div class="flex flex-1 items-center justify-center p-6">
-    <Empty art="offline" title="Couldn't load this list">
-      {error}
-      {#snippet action()}<Button view size="sm" onclick={load}>Try again</Button>{/snippet}
-    </Empty>
+    <Failed what="this list" error={error} onretry={load} />
   </div>
 {:else if data}
   <div class="flex min-h-12 flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-4 py-2 text-[13px] md:px-5">
     {#if data.description && !data.blocklist}<p class="basis-full pt-1 text-pretty text-muted-foreground">{data.description}</p>{/if}
     {#if data.source}<Tag>Every project</Tag>{/if}
     <ListChoice list={data} {store} />
+    {#if data.problem}
+      <span class="flex min-w-0 items-center gap-1.5 text-destructive"><Icon name="alert" size={14} class="shrink-0" /><span class="truncate" title={data.problem}>Download failed: {data.problem}</span></span>
+    {:else if data.url}
+      <span class="truncate text-muted-foreground" title={data.url}>Updated {ago(data.refreshed)} from {new URL(data.url).host}</span>
+    {/if}
     {#if others.length}
       <ul class="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2" aria-label="Other rules that use this list">
         {#each others as r (r.id)}
@@ -575,8 +591,7 @@ const clearFilters = () => {
         </Empty>
       {:else}
         <Empty art="lists" title="{data.name} is empty">
-          {simple ? `Add ${noun[1]} here, or select them in ${holdsLabel(data.holds)} and use Add to list.` : "Add entries to start matching them in rules."}
-          {#snippet action()}<Button size="sm" onclick={add}>Add entries</Button>{/snippet}
+          {#snippet action()}<Button onclick={add}>Add entries</Button>{/snippet}
         </Empty>
       {/if}
     </div>
@@ -585,7 +600,7 @@ const clearFilters = () => {
     <Table flush class="[&_table]:table-fixed [&_td]:h-11! [&_td]:py-1! [&_td:first-child]:border-e-0 [&_td:first-child]:ps-4! [&_td:first-child]:pe-0! [&_th:first-child]:border-e-0 [&_th:first-child]:ps-4! [&_th:first-child]:pe-0! md:[&_td:first-child]:ps-5! md:[&_th:first-child]:ps-5!" aria-busy={loading}>
       <TableHeader>
         <TableRow>
-          {#if !data.source}<TableHead class="w-9 md:w-10"><Checkbox label="Select every entry on this page" checked={allPicked} onchange={(on) => { for (const r of rows) { if (on) selected.add(keyOf(r)); else selected.delete(keyOf(r)); } }} /></TableHead>{/if}
+          {#if !data.source}<TableHead class="w-9 md:w-10"><Checkbox label="Select every entry on this page" disabled={!own.length} checked={allPicked} onchange={(on) => { for (const r of own) { if (on) selected.add(keyOf(r)); else selected.delete(keyOf(r)); } }} /></TableHead>{/if}
           <TableHead>Entry</TableHead>
           {#if shown.type}<TableHead class="w-28">Type</TableHead>{/if}
           {#if shown.reason}<TableHead class="w-[22%]">Reason</TableHead>{/if}
@@ -607,7 +622,7 @@ const clearFilters = () => {
           {@const detail = detailOf(row)}
           {@const h = countable ? hitOf(row) : null}
           <TableRow data-state={selected.has(keyOf(row)) ? "selected" : undefined}>
-            {#if !data.source}<TableCell><Checkbox label="Select {name}" checked={selected.has(keyOf(row))} onchange={(on) => { if (on) selected.add(keyOf(row)); else selected.delete(keyOf(row)); }} /></TableCell>{/if}
+            {#if !data.source}<TableCell>{#if !row.downloaded}<Checkbox label="Select {name}" checked={selected.has(keyOf(row))} onchange={(on) => { if (on) selected.add(keyOf(row)); else selected.delete(keyOf(row)); }} />{/if}</TableCell>{/if}
             <TableCell>
               <span class="flex min-w-0 items-center gap-2.5" title={link || row.kind === "asn" ? undefined : row.value}>
                 {#if row.entity === "user"}<Avatar text={row.label} account={row.value} />{/if}
@@ -635,7 +650,7 @@ const clearFilters = () => {
             {#if shown.events}<TableCell class="text-end {row.profile ? '' : 'text-faint-foreground'}" title={row.profile ? `Last seen ${ago(row.profile.last)}` : undefined}>{compact(row.profile?.events ?? 0)}</TableCell>{/if}
             {#if shown.risk}<TableCell><TopRisk scores={row.profile?.scores ?? {}} /></TableCell>{/if}
             {#if !data.source}<TableCell class="px-0! text-center">
-              <ListRowMenu {name} {link} onedit={() => (editing = row)} onkeep={row.expires && (() => clearExpiry(row))} onremove={() => remove(row)} />
+              {#if !row.downloaded}<ListRowMenu {name} {link} onedit={() => (editing = row)} onkeep={row.expires && (() => clearExpiry(row))} onremove={() => remove(row)} />{/if}
             </TableCell>{/if}
           </TableRow>
         {/each}

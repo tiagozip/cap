@@ -28,6 +28,7 @@ import {
   SCORE_WEIGHTS,
   SIGNAL_NAMES,
   splitScore,
+  weakerIpTypes,
 } from "../../../capd/src/account/risk.js";
 import {
   EXPLORE_FIELDS,
@@ -61,6 +62,7 @@ import {
 } from "./accounts.js";
 import { listEvents, parseFilters, resolveRange } from "./analytics.js";
 import { eventStore } from "./event-store.js";
+import { sourceOf } from "./handlers.js";
 import { DAY, HOUR, h2 } from "./model.js";
 import { panelRoutes } from "./panels.js";
 import { isAccountRule } from "./policy.js";
@@ -422,7 +424,7 @@ export function accountRoutes({
     e
       ? { ato: e.risk_ato, abuse: e.risk_abuse, bot: e.bot }
       : { ato: null, abuse: null, bot: null };
-  const peakOf = (s) => Math.max(s.ato ?? 0, s.abuse ?? 0);
+  const peakOf = (s) => Math.max(s.ato ?? 0, s.abuse ?? 0, s.bot ?? 0);
   const outcomes = (list) => ({
     pass: count(list, (e) => e.outcome === "pass"),
     challenge: count(list, (e) => e.outcome === "challenge"),
@@ -566,7 +568,7 @@ export function accountRoutes({
   };
   const SORT_BY = {
     last: (row) => row.last,
-    risk: (row) => peakOf(row.scores) || (row.scores.bot ?? 0),
+    risk: (row) => peakOf(row.scores),
     ato: (row) => row.scores.ato ?? -1,
     abuse: (row) => row.scores.abuse ?? -1,
     bot: (row) => row.scores.bot ?? -1,
@@ -1171,8 +1173,9 @@ export function accountRoutes({
             const { takeover, abuse } = weightsOf(n).weights;
             return takeover > 0 || abuse > 0;
           });
+    const less = weakerIpTypes(e.names, (n) => weightsOf(n).weights[field]);
     const factors = e.names
-      .filter((n) => !skip.has(n))
+      .filter((n) => !skip.has(n) && !less.has(n))
       .map((n) => {
         const { flag, weights } = weightsOf(n);
         return { flag, weight: weights[field] };
@@ -3770,7 +3773,6 @@ export function accountRoutes({
         };
       if (!targets.length) return fail("Nothing matched");
       const now = Date.now();
-      const expiresAt = body.expires ? now + body.expires * 1000 : null;
       const note = String(body.note ?? "")
         .trim()
         .slice(0, 200);
@@ -3793,6 +3795,8 @@ export function accountRoutes({
         }
         if (seen.has(`${hit.kind}:${hit.value}`)) continue;
         seen.add(`${hit.kind}:${hit.value}`);
+        const lasts = t.expires === undefined ? body.expires : t.expires;
+        const expiresAt = lasts ? now + lasts * 1000 : null;
         const before = blockState(sk, hit.kind, hit.value, [
           "block",
           "challenge",
@@ -3805,6 +3809,12 @@ export function accountRoutes({
           (before.expiresAt && expiresAt
             ? Math.abs(before.expiresAt - expiresAt) < 60_000
             : before.expiresAt === expiresAt);
+        if (
+          hit.kind === "user" &&
+          store.reviews[hit.value] &&
+          store.reviews[hit.value].verdict !== VERDICT[action]
+        )
+          delete store.reviews[hit.value];
         if (action === "unblock" ? !before : same) continue;
         setBlock(
           sk,
@@ -3832,6 +3842,51 @@ export function accountRoutes({
           capped: matched.count > 10_000,
         }),
       };
+    }),
+  );
+
+  route(
+    "POST",
+    "/keys/:siteKey/flags",
+    withKey(({ params, body }) => {
+      const project = projectId(params.siteKey);
+      let list = state.lists.find(
+        (l) => l.project === project && l.id.startsWith("flg_"),
+      );
+      if (!list && body.flagged) {
+        list = {
+          id: `flg_${project}`,
+          name: "Flagged",
+          description: "",
+          kind: "mixed",
+          project,
+          created: Date.now(),
+          items: [],
+        };
+        state.lists.push(list);
+      }
+      if (!list) return { success: true, changed: [], list: null };
+      const at = (t) =>
+        list.items.findIndex(
+          (i) => i.kind === ENTRY_OF[t.kind] && i.value === t.value && live(i),
+        );
+      const changed = body.targets.filter((t) => at(t) >= 0 !== body.flagged);
+      for (const t of changed) {
+        if (!body.flagged) {
+          list.items.splice(at(t), 1);
+          continue;
+        }
+        list.items.push({
+          kind: ENTRY_OF[t.kind],
+          value: t.value,
+          added: Date.now(),
+          expires: null,
+          note: "",
+          by: "dashboard",
+        });
+      }
+      save();
+      return { success: true, changed, list: { id: list.id, name: list.name } };
     }),
   );
 
@@ -3873,9 +3928,8 @@ export function accountRoutes({
       description: l.description ?? "",
       created: l.created,
       ...(l.kind && { kind: l.kind }),
-      ...(l.source
-        ? { source: l.source, refreshed: l.refreshed }
-        : { project: l.project }),
+      ...(!l.source && { project: l.project }),
+      ...sourceOf(l),
       ...(l.id.startsWith("blk_") && { blocklist: true }),
       ...(l.id.startsWith("chl_") && { challengelist: true }),
       ...(l.id.startsWith("alw_") && { allowlist: true }),
@@ -3970,6 +4024,7 @@ export function accountRoutes({
             note: i.note ?? "",
             added: i.added,
             expires: i.expires ?? null,
+            ...(i.downloaded && { downloaded: true }),
             by: i.by ? (BY[i.by] ?? { type: "other", name: i.by }) : null,
             ...(i.kind === "account" &&
               label(i.value) && { label: label(i.value) }),

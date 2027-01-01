@@ -1,20 +1,33 @@
 <script>
-import { onDestroy, tick } from "svelte";
+import { tick } from "svelte";
 import Avatar from "../../components/Avatar.svelte";
-import { Button, Field, Icon, Input, Tag } from "../../components/cap/index.js";
+import {
+  Button,
+  Field,
+  Icon,
+  Input,
+  Menu,
+  MenuItem,
+  Tag,
+} from "../../components/cap/index.js";
 import ProviderIcon from "../../components/cap/ProviderIcon.svelte";
 import { PasswordInput } from "../../components/ui/index.js";
 import { api } from "../../lib/api.js";
-import { ago } from "../../lib/format.js";
-import { roleName } from "../../lib/grants.js";
-import { loadMe, me, personName } from "../../lib/me.svelte.js";
+import { ago, fullFmt } from "../../lib/format.js";
+import { loadMe, me } from "../../lib/me.svelte.js";
 import {
   createPasskey,
   passkeyError,
   passkeysWork,
 } from "../../lib/passkey.js";
 import { confirm, toast } from "../../lib/ui.svelte.js";
+import Block from "../../polish/settings-c/Block.svelte";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
+import AccountRow from "./AccountRow.svelte";
+import Grants from "./Grants.svelte";
+import PersonHeader from "./PersonHeader.svelte";
+import ProofDialog from "./ProofDialog.svelte";
+import TwoFactor from "./TwoFactor.svelte";
 
 let { onSessionsChanged } = $props();
 
@@ -35,9 +48,11 @@ let error = $state("");
 let busy = $state(false);
 let renamingId = $state("");
 let passkeyName = $state("");
-let copied = $state(false);
-let copyTimer = null;
-onDestroy(() => clearTimeout(copyTimer));
+let updateButton = $state(null);
+let prover = $state(null);
+let connecting = $state("");
+const editing = $derived(panel === "profile");
+const shownName = $derived((editing && name.trim()) || me.person?.name);
 
 const dirty = $derived(
   name.trim() !== (me.person?.name ?? "") ||
@@ -50,27 +65,21 @@ const passwordProgress = $derived(
 );
 const passwordReady = $derived(password.length >= passwordMin);
 
-const accessRows = $derived.by(() => {
-  if (me.admin || !me.access) return [];
-  const rows = [];
-  if (me.access.all?.role) {
-    rows.push({
-      id: "_all",
-      label: "All projects",
-      role: roleName(me.access.all.role),
-    });
-  }
-  for (const [pid, grant] of Object.entries(me.access.projects ?? {})) {
-    rows.push({
-      id: pid,
-      label: me.projectNames?.[pid] || pid,
-      role: roleName(grant.role),
-    });
-  }
-  return rows;
+const shownPerson = $derived({
+  ...me.person,
+  name: shownName,
+  picture: editing ? picture : me.person?.picture,
 });
+const limited = $derived(
+  !me.admin &&
+    !!me.access &&
+    (!!me.access.all?.role || Object.keys(me.access.projects ?? {}).length > 0),
+);
+const addedAt = (key) =>
+  typeof key.created === "number" ? key.created : Date.parse(key.created);
 
-const closePanel = () => {
+const closePanel = async () => {
+  const from = panel;
   panel = "";
   password = "";
   current = "";
@@ -78,6 +87,9 @@ const closePanel = () => {
   error = "";
   busy = false;
   dragging = false;
+  if (from !== "profile") return;
+  await tick();
+  updateButton?.focus({ preventScroll: true });
 };
 
 const openPanel = async (next) => {
@@ -99,20 +111,6 @@ const openPanel = async (next) => {
   document
     .getElementById(next === "profile" ? "account-name" : "account-password")
     ?.focus({ preventScroll: true });
-};
-
-const copyEmail = async () => {
-  if (!me.person?.email) return;
-  try {
-    await navigator.clipboard.writeText(me.person.email);
-    copied = true;
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copied = false;
-    }, 1600);
-  } catch {
-    toast("Couldn't copy email", "error");
-  }
 };
 
 const readImage = async (file) => {
@@ -291,6 +289,21 @@ const saveRename = async (e, key) => {
   toast("Passkey renamed");
 };
 
+const connectProvider = async (p) => {
+  connecting = p.id;
+  const r = await prover.prove((current) =>
+    api("POST", `/me/providers/${p.id}/connect`, {
+      ...(current && { current }),
+    }),
+  );
+  if (r?.url) {
+    location.assign(r.url);
+    return;
+  }
+  connecting = "";
+  if (r) toast(r.error || `Couldn't reach ${p.name}`, "error");
+};
+
 const disconnectProvider = async (p) => {
   const ok = await confirm({
     title: `Disconnect ${p.name}?`,
@@ -321,67 +334,48 @@ const removePasskey = async (key) => {
 </script>
 
 {#if me.person}
-<div class="@container/account flex flex-col divide-y divide-border text-sm">
-  <div class="py-4 sm:py-5">
-    {#if panel !== "profile"}
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-3">
-          <Avatar person={me.person} size={44} />
-          <div class="flex min-w-0 flex-col gap-0.5">
-            {#if me.person.name || me.admin}
-            <div class="flex flex-wrap items-center gap-2">
-              {#if me.person.name}<span class="truncate font-semibold text-foreground" title={personName()}>{personName()}</span>{/if}
-              {#if me.admin}<Tag tone="brand">Instance admin</Tag>{/if}
-            </div>
-            {/if}
-            <div class="flex items-center gap-1 {me.person.name ? 'text-muted-foreground' : 'font-semibold text-foreground'}">
-              <span class="truncate" title={me.person.email}>{me.person.email}</span>
-              <button
-                type="button"
-                aria-label="Copy email address"
-                onclick={copyEmail}
-                class="inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-nav-hover [@media(hover:hover)]:hover:text-foreground"
-              >
-                <span class="icon-swap" data-copied={copied ? "" : undefined}>
-                  <span class="swap-a"><Icon name="copy" size={13} /></span>
-                  <span class="swap-b text-success"><Icon name="check" size={13} /></span>
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-        <Button size="sm" disabled={busy} aria-label="Update profile" class="max-sm:size-9 max-sm:px-0" onclick={() => openPanel("profile")}>
-          <Icon name="edit" size={15} class="sm:hidden" />
-          <span class="max-sm:hidden">Update profile</span>
-        </Button>
-      </div>
-    {:else}
-      <form class="flex flex-col gap-4" onsubmit={saveProfile}>
-        <div
-          role="region"
-          aria-label="Profile picture"
-          ondragover={(e) => { e.preventDefault(); dragging = true; }}
-          ondragleave={() => (dragging = false)}
-          ondrop={onDrop}
-          class="flex flex-wrap items-center gap-3 rounded-lg motion-safe:transition-colors duration-150 {dragging ? 'bg-brand/10 p-2 -m-2 outline-1 outline-dashed outline-brand' : ''}"
-        >
-          <button type="button" class="grid cursor-pointer rounded-[30%] outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Upload profile photo" disabled={busy} onclick={() => picker.click()}>
-            <Avatar person={{ ...me.person, name: name.trim(), picture }} size={48} />
+<div class="@container/account flex flex-col gap-5 text-sm">
+  <div class="px-1">
+    <div
+      role="group"
+      aria-label="Profile"
+      ondragover={(e) => { if (!editing) return; e.preventDefault(); dragging = true; }}
+      ondragleave={() => (dragging = false)}
+      ondrop={(e) => editing && onDrop(e)}
+      class="profile rounded-lg"
+      class:dragging
+    >
+      <input hidden type="file" accept="image/png,image/jpeg,image/webp" bind:this={picker} onchange={pick} aria-label="Profile picture" />
+      <PersonHeader person={shownPerson} admin={me.admin} heading="p">
+        {#snippet photo()}
+          <button type="button" class="photo grid shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Choose profile photo" inert={!editing} disabled={busy} onclick={() => picker.click()}>
+            <Avatar person={shownPerson} size={56} />
           </button>
-          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-            <input hidden type="file" accept="image/png,image/jpeg,image/webp" bind:this={picker} onchange={pick} aria-label="Profile picture" />
-            <div class="flex flex-wrap items-center gap-2">
-              <Button size="sm" type="button" disabled={busy} onclick={() => picker.click()}>
-                {picture ? "Change photo" : "Upload photo"}
+        {/snippet}
+        <div class="swap grid shrink-0 items-center justify-items-end">
+          <div inert={editing} class:off={editing}>
+            <Button bind:ref={updateButton} size="sm" disabled={busy} aria-label="Update profile" onclick={() => openPanel("profile")}>
+              <Icon name="edit" size={15} class="sm:hidden" />
+              <span class="max-sm:hidden">Update profile</span>
+            </Button>
+          </div>
+          <div class="flex items-center gap-2" inert={!editing} class:off={!editing}>
+            {#if picture}
+              <Button size="sm" disabled={busy} aria-label="Remove photo" onclick={() => { picture = ""; error = ""; }}>
+                <Icon name="trash" size={15} class="sm:hidden" />
+                <span class="max-sm:hidden">Remove photo</span>
               </Button>
-              {#if picture}
-                <Button size="sm" type="button" variant="ghost" disabled={busy} onclick={() => { picture = ""; error = ""; }}>Remove</Button>
-              {/if}
-            </div>
-            <p class="text-xs text-muted-foreground">PNG, JPEG or WebP up to 5 MB.</p>
+            {/if}
+            <Button size="sm" disabled={busy} aria-label={picture ? "Change photo" : "Upload photo"} onclick={() => picker.click()}>
+              <Icon name="image" size={15} class="sm:hidden" />
+              <span class="max-sm:hidden">{picture ? "Change photo" : "Upload photo"}</span>
+            </Button>
           </div>
         </div>
-
+      </PersonHeader>
+    </div>
+    <Unfold open={editing}>
+      <form class="flex flex-col gap-4 pt-2 pb-5" onsubmit={saveProfile}>
         <div class="grid gap-4 @min-[30rem]/account:grid-cols-2">
           <Field label="Display name" for="account-name">
             <Input id="account-name" autocomplete="name" maxlength="80" placeholder="Your name" bind:value={name} disabled={busy} />
@@ -417,37 +411,23 @@ const removePasskey = async (key) => {
           <Button type="submit" size="sm" variant="primary" disabled={!dirty} loading={busy} progress="Saving">{verifying ? "Confirm and save" : changingEmail ? "Send code" : "Save changes"}</Button>
         </div>
       </form>
-    {/if}
+    </Unfold>
   </div>
 
-  {#if accessRows.length}
-    <ul aria-label="Project access" class="divide-y divide-border">
-      {#each accessRows as row (row.id)}
-        <li class="flex items-center gap-3 py-3">
-          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60 text-muted-foreground"><Icon name="folder" size={16} /></span>
-          <span class="flex-1 truncate font-medium text-foreground" title={row.label}>{row.label}</span>
-          <Tag>{row.role}</Tag>
-        </li>
-      {/each}
-    </ul>
+  {#if limited}
+    <Block title="Access"><Grants access={me.access} names={me.projectNames} /></Block>
   {/if}
 
+  <div class="{limited ? '-mt-3' : '-mt-5'} mb-1">
+  <Block>
   {#if me.person.passwordEnabled}
-    <div class="flex flex-col gap-4 py-3">
-      <div class="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
-          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60 text-muted-foreground"><Icon name="lock" size={16} /></span>
-          <span class="font-medium text-foreground">Password</span>
-        </div>
-        {#if panel !== "password"}
-          <Button size="sm" disabled={busy} onclick={() => openPanel("password")}>
-            {me.person.hasPassword ? "Change password" : "Set password"}
-          </Button>
-        {/if}
-      </div>
-
+    <AccountRow icon="lock" label="Password">
+      {#if panel !== "password"}
+        <Button variant="ghost" size="sm" class="-me-2.5" disabled={busy} aria-label={me.person.hasPassword ? "Change password" : "Set password"} onclick={() => openPanel("password")}>{me.person.hasPassword ? "Change" : "Set"}</Button>
+      {/if}
+      {#snippet below()}
       <Unfold open={panel === "password"}>
-        <form class="flex flex-col gap-4" novalidate onsubmit={savePassword}>
+        <form class="flex flex-col gap-4 pt-1 pb-5" novalidate onsubmit={savePassword}>
           <input type="email" autocomplete="username" value={me.person.email} readonly hidden />
           <div class="flex flex-col gap-2">
             <Field label="New password" for="account-password">
@@ -485,71 +465,43 @@ const removePasskey = async (key) => {
           </div>
         </form>
       </Unfold>
-    </div>
-  {/if}
-
-  {#if me.person.providers?.length}
-    <div class="flex flex-col gap-3 py-3">
-      <span class="font-medium text-foreground">Connected accounts</span>
-      <ul class="flex flex-col divide-y divide-border">
-        {#each me.person.providers as p (p.id)}
-          <li class="flex min-h-11 flex-wrap items-center gap-3 py-2">
-            <ProviderIcon type={p.type} />
-            <span class="min-w-0 flex-1 truncate font-medium text-foreground">{p.name}</span>
-            <Button variant="ghost" size="sm" class="-me-2 text-muted-foreground [@media(hover:hover)]:hover:text-destructive" disabled={busy} onclick={() => disconnectProvider(p)}>Disconnect</Button>
-          </li>
-        {/each}
-      </ul>
-    </div>
+      {/snippet}
+    </AccountRow>
   {/if}
 
   {#if me.person.passkeysEnabled}
-    <div class="flex flex-col gap-3 py-3">
-      <div class="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
-          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60 text-muted-foreground"><Icon name="fingerprint" size={16} /></span>
-          <span class="font-medium text-foreground">Passkeys</span>
-        </div>
-        {#if passkeysWork() && panel !== "passkey"}
-          <Button size="sm" disabled={busy} onclick={addPasskey}>
-            <Icon name="plus" size={14} />
-            Add passkey
-          </Button>
-        {/if}
-      </div>
-
+    <AccountRow icon="fingerprint" label="Passkeys" detail={!me.person.passkeys.length && !passkeysWork() ? "Open this dashboard over HTTPS in a browser that supports passkeys to add one." : undefined}>
+      {#if passkeysWork() && panel !== "passkey"}
+        <Button variant="ghost" size="sm" class="-me-2.5" disabled={busy} aria-label="Add passkey" onclick={addPasskey}>Add</Button>
+      {/if}
+      {#snippet below()}
       {#if me.person.passkeys.length}
-        <ul class="flex flex-col divide-y divide-border">
+        <ul class="mb-3 flex flex-col divide-y divide-border rounded-lg bg-muted/50 ps-3 pe-1.5" aria-label="Passkeys">
           {#each me.person.passkeys as key (key.id)}
-            <li class="flex min-h-11 flex-wrap items-center gap-3 py-2">
-              <Icon name="fingerprint" size={16} class="shrink-0 text-muted-foreground" />
+            <li class="flex min-h-11 items-center gap-2 py-1.5">
               {#if renamingId === key.id}
                 <form class="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2" onsubmit={(e) => saveRename(e, key)}>
                   <Input id="passkey-rename-input" aria-label="Passkey name" maxlength="60" class="h-8 min-w-32 flex-1" bind:value={passkeyName} disabled={busy} onkeydown={(e) => { if (e.key === "Escape") renamingId = ""; }} />
-                  <Button type="submit" size="sm" variant="primary" loading={busy} progress="Saving passkey">Save</Button>
                   <Button type="button" size="sm" variant="ghost" disabled={busy} onclick={() => (renamingId = "")}>Cancel</Button>
+                  <Button type="submit" size="sm" variant="primary" loading={busy} progress="Saving passkey">Save</Button>
                 </form>
               {:else}
-                <div class="flex min-w-0 flex-1 flex-col">
-                  <span class="truncate font-medium text-foreground" title={key.name}>{key.name}</span>
-                  {#if Number.isFinite(typeof key.created === "number" ? key.created : Date.parse(key.created))}
-                    <span class="text-xs text-muted-foreground">Added {ago(typeof key.created === "number" ? key.created : Date.parse(key.created))}</span>
-                  {/if}
-                </div>
-                <div class="-me-2 flex items-center gap-0.5">
-                  <Button variant="ghost" size="sm" class="text-muted-foreground [@media(hover:hover)]:hover:text-foreground" disabled={busy} onclick={() => startRename(key)}>Rename</Button>
-                  <Button variant="ghost" size="sm" class="text-muted-foreground [@media(hover:hover)]:hover:text-destructive" disabled={busy} onclick={() => removePasskey(key)}>Remove</Button>
-                </div>
+                <span class="min-w-0 flex-1 truncate text-foreground" title={key.name}>{key.name}</span>
+                {#if key.used}<span class="shrink-0 text-xs text-muted-foreground tabular-nums" title={fullFmt.format(key.used)}>Used {ago(key.used)}</span>
+                {:else if Number.isFinite(addedAt(key))}<span class="shrink-0 text-xs text-muted-foreground tabular-nums" title={fullFmt.format(addedAt(key))}>Added {ago(addedAt(key))}</span>{/if}
+                <Menu width="w-44">
+                  {#snippet trigger(props)}<Button {...props} variant="ghost" size="sm" icon class="shrink-0" disabled={busy} aria-label="More for {key.name}"><Icon name="more" size={16} stroke={3} /></Button>{/snippet}
+                  <MenuItem icon="edit" onselect={() => startRename(key)}>Rename</MenuItem>
+                  <MenuItem icon="trash" danger onselect={() => removePasskey(key)}>Remove passkey</MenuItem>
+                </Menu>
               {/if}
             </li>
           {/each}
         </ul>
-      {:else if !passkeysWork()}
-        <p class="text-xs text-muted-foreground">Open this dashboard over HTTPS in a browser that supports passkeys to add one.</p>
       {/if}
 
       <Unfold open={panel === "passkey"}>
-        <form class="flex flex-col gap-4" novalidate onsubmit={addPasskey}>
+        <form class="flex flex-col gap-4 pt-1 pb-5" novalidate onsubmit={addPasskey}>
           {#if proof}
             <Field label="Current password" for="account-passkey-current">
               <PasswordInput id="account-passkey-current" autocomplete="current-password" bind:value={current} oninput={() => (error = "")} />
@@ -566,43 +518,66 @@ const removePasskey = async (key) => {
           </div>
         </form>
       </Unfold>
-    </div>
+      {/snippet}
+    </AccountRow>
   {/if}
+
+  {#each me.person.providers ?? [] as p (p.id)}
+    <AccountRow label={p.name}>
+      {#snippet mark()}<ProviderIcon type={p.type} />{/snippet}
+      {#snippet tag()}<Tag tone="success">Connected</Tag>{/snippet}
+      <Button variant="ghost" size="sm" class="-me-2.5" disabled={busy} aria-label="Disconnect {p.name}" onclick={() => disconnectProvider(p)}>Disconnect</Button>
+    </AccountRow>
+  {/each}
+  {#each me.person.otherProviders ?? [] as p (p.id)}
+    <AccountRow label={p.name}>
+      {#snippet mark()}<span class="grid opacity-50 grayscale"><ProviderIcon type={p.type} /></span>{/snippet}
+      <Button variant="ghost" size="sm" class="-me-2.5" disabled={busy || !!connecting} loading={connecting === p.id} progress="Opening {p.name}" aria-label="Connect {p.name}" onclick={() => connectProvider(p)}>Connect</Button>
+    </AccountRow>
+  {/each}
+  </Block>
+  </div>
+
+  <Block title="Two-factor codes"><TwoFactor /></Block>
+  <ProofDialog bind:this={prover} />
 </div>
 {/if}
 
 <style>
-  .icon-swap {
-    position: relative;
-    display: grid;
-    width: 0.875rem;
-    height: 0.875rem;
-    place-items: center;
+  .profile {
+    margin-inline: -0.5rem;
+    padding: 0.5rem;
   }
 
-  .icon-swap > span {
+  .profile.dragging {
+    background: color-mix(in oklab, var(--brand) 10%, transparent);
+    outline: 1px dashed var(--brand);
+    outline-offset: -1px;
+  }
+
+  @media (width < 40rem) {
+    .swap :global([data-button]) {
+      width: 2.25rem;
+      height: 2.25rem;
+      padding-inline: 0;
+    }
+  }
+
+  .swap > div {
     grid-area: 1 / 1;
-    display: grid;
-    place-items: center;
-    transition: opacity 150ms ease-out, scale 150ms ease-out, filter 150ms ease-out;
   }
 
-  .icon-swap .swap-b,
-  .icon-swap[data-copied] .swap-a {
+  .swap > .off {
     opacity: 0;
-    scale: 0.25;
-    filter: blur(4px);
   }
 
-  .icon-swap[data-copied] .swap-b {
-    opacity: 1;
-    scale: 1;
-    filter: blur(0);
-  }
+  @media (prefers-reduced-motion: no-preference) {
+    .swap > div {
+      transition: opacity 180ms var(--ease-out), filter 180ms var(--ease-out);
+    }
 
-  @media (prefers-reduced-motion: reduce) {
-    .icon-swap > span {
-      transition: none;
+    .swap > .off {
+      filter: blur(4px);
     }
   }
 </style>

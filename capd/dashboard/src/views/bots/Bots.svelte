@@ -4,21 +4,13 @@ const kept = new Map();
 
 <script>
 import { tick, untrack } from "svelte";
-import {
-  Button,
-  Drawer,
-  Empty,
-  Icon,
-  PageHeader,
-  RangePicker,
-  Tag,
-  toast,
-} from "../../components/cap/index.js";
+import { Button, Drawer, Empty, Failed, Icon, PageHeader, RangePicker, Tag, toast } from "../../components/cap/index.js";
 import { Card } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
 import { compact } from "../../lib/format.js";
 import { app, navigate, pageQuery, setQuery } from "../../lib/state.svelte.js";
 import { noteVisit } from "../../lib/visits.js";
+import { setup } from "../../polish/first-run/setup.svelte.js";
 import { EVENT_VIEWS } from "../keyTabs.js";
 import PageTabs from "../PageTabs.svelte";
 import BlockBot from "./BlockBot.svelte";
@@ -307,24 +299,17 @@ const keys = (e) => {
 </PageHeader>
 <div class="overflow-x-auto border-b border-border px-2 md:hidden"><PageTabs items={EVENT_VIEWS} label="Events" compact /></div>
 
-<div class="flex flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
+<div class="flex flex-1 flex-col gap-4 px-4 pt-5 pb-12 md:px-5">
   {#if error && !data}
-    <Empty art="offline" title="Couldn't load the signal clusters">
-      {error}
-      {#snippet action()}<Button size="sm" aria-busy={loading} onclick={load}>Try again</Button>{/snippet}
-    </Empty>
+    <Failed what="the signal clusters" error={error} onretry={load} />
   {:else if data?.storage === "redis" || data?.storage === "off"}
     <Empty art="signals" title="Signal clusters need stored events">
       {data.storage === "off" ? "Analytics are off, so Cap isn't recording events." : "Cap is only counting totals, so it can't group attempts by signal."}
-      {#snippet action()}<Button size="sm" onclick={() => navigate({ view: "settings", section: "analytics" })}>Open storage settings</Button>{/snippet}
-    </Empty>
-  {:else if data && !bots.length}
-    <Empty art="signals" title="No signal clusters {long}">
-      {#snippet action()}{#if custom || range !== "90d"}<Button size="sm" aria-busy={loading} onpointerenter={() => peekRange("90d")} onfocus={() => peekRange("90d")} onclick={() => setRange("90d")}>Show past 90 days</Button>{/if}{/snippet}
+      {#snippet action()}<Button onclick={() => navigate({ view: "settings", section: "analytics" })}>Open storage settings</Button>{/snippet}
     </Empty>
   {:else}
     <Card variant="layered" class="@container min-w-0" style={data && bots.every(isStopped) ? "--action: 0px" : undefined} aria-busy={loading} role="region" aria-label="Signal clusters">
-      {#each data ? groups : [{ title: "Signal clusters", bots: [] }] as group, i (group.title)}
+      {#each groups.length ? groups : [{ title: "Signal clusters", bots: [] }] as group, i (group.title)}
         <div class="cols px-4 py-2 text-xs font-medium text-muted-foreground">
           <h2 class="text-sm {group.bots.some(getsThrough) ? 'text-destructive' : 'text-foreground'}">{group.title}</h2>
           {#if !i}
@@ -336,6 +321,18 @@ const keys = (e) => {
           {/if}
         </div>
         <ul class="flex flex-col divide-y divide-border overflow-hidden rounded-lg bg-background {data ? '' : 'h-84'}" aria-label={group.title}>
+          {#if data && !bots.length}
+            <li class="cols h-14 px-4 text-sm text-muted-foreground">
+              <span>No signal clusters {long}</span>
+              <span class="tells"></span>
+              <span class="strip"></span>
+              <span class="wide text-end tabular-nums">0</span>
+              <span class="text-end tabular-nums">0</span>
+            </li>
+            {#if setup[siteKey]?.startedDone !== false && (custom || range !== "90d")}
+              <li class="grid h-40 place-items-center"><Button aria-busy={loading} onpointerenter={() => peekRange("90d")} onfocus={() => peekRange("90d")} onclick={() => setRange("90d")}>Show past 90 days</Button></li>
+            {/if}
+          {/if}
           {#each group.bots as b (b.id)}
             {@const status = STATUS[b.status]}
             {@const through = getsThrough(b)}

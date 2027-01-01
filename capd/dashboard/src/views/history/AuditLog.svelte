@@ -3,11 +3,11 @@ import { tick, untrack } from "svelte";
 import {
   Button,
   Empty,
+  Failed,
   Icon,
   Input,
   LoadError,
   More,
-  PageHeader,
   RangePicker,
   Select,
   Table,
@@ -20,9 +20,12 @@ import {
   TableRow,
 } from "../../components/ui/index.js";
 import { api, qs } from "../../lib/api.js";
+import { durationText, unitsFrom } from "../../lib/duration.js";
 import { dateFmt, fullFmt, minuteFmt } from "../../lib/format.js";
 import { locale } from "../../lib/locale.js";
+import { me } from "../../lib/me.svelte.js";
 import { app, pageHref } from "../../lib/state.svelte.js";
+import { askDuration, confirm, toast } from "../../lib/ui.svelte.js";
 import { recall, remember } from "../../polish/settings-c/seen.js";
 import Unfold from "../../polish/settings-c/Unfold.svelte";
 import { entityHover } from "../accounts/entity/hover.svelte.js";
@@ -34,27 +37,34 @@ import {
   entryName,
   fieldName,
   hasDetail,
+  isSignIn,
   valueText,
 } from "./history.js";
 
 let {
   title,
-  tabs,
   path,
   kinds,
   sources = [],
   keys = [],
   everywhere,
   elsewhere = "",
-  blank,
 } = $props();
 
-const RANGES = [
-  { id: "24h", label: "Past day", ms: 86_400_000 },
-  { id: "7d", label: "Past 7 days", ms: 7 * 86_400_000 },
-  { id: "30d", label: "Past 30 days", ms: 30 * 86_400_000 },
-  { id: "90d", label: "Past 90 days" },
+const DAY = 86_400_000;
+const SHORTER = [
+  { id: "24h", label: "Past day", ms: DAY },
+  { id: "7d", label: "Past 7 days", ms: 7 * DAY },
+  { id: "30d", label: "Past 30 days", ms: 30 * DAY },
+  { id: "90d", label: "Past 90 days", ms: 90 * DAY },
 ];
+const KEPT = [30, 90, 180, 365, 730, 0];
+const daysText = (days) =>
+  days % 365
+    ? durationText(days * 86_400)
+    : days === 365
+      ? "1 year"
+      : `${days / 365} years`;
 const SOURCES = [
   ["api", "Any API key"],
   ["mcp", "MCP apps"],
@@ -67,11 +77,12 @@ const asked = new URLSearchParams(app.route.query ?? "");
 const askedFrom = Number(asked.get("from"));
 const askedTo = Number(asked.get("to"));
 const focused = asked.get("entry");
+const askedActor = asked.get("actor") ?? "";
 
 let kind = $state("");
-let actor = $state("");
+let actor = $state(askedActor);
 let key = $state("");
-let range = $state("90d");
+let range = $state("all");
 let query = $state("");
 let q = $state("");
 let custom = $state.raw(
@@ -81,18 +92,74 @@ const cacheKey = () =>
   `${path}${qs({ kind, actor, siteKey: key, q, range, from: custom?.from, to: custom?.to })}`;
 const first = untrack(() => recall(cacheKey()));
 let entries = $state.raw(first?.entries ?? null);
+const placeOf = (e) =>
+  e.siteKey ? e.keyName || e.siteKey : (isSignIn(e) && e.from?.ip) || elsewhere;
 const anyDetail = $derived(!!entries?.some(hasDetail));
-const showWhere = $derived(
-  new Set((entries ?? []).map((e) => e.siteKey ?? "")).size > 1,
-);
+const showWhere = $derived(new Set((entries ?? []).map(placeOf)).size > 1);
 let next = $state(first?.next ?? null);
+let days = $state(first?.days ?? recall("/audit/days") ?? 90);
+let keep = $state(untrack(() => String(days)));
 let error = $state("");
 let more = $state(false);
 let open = $state.raw(new Set());
-let seen = $state.raw(new Map());
+let seen = $state.raw(
+  new Map(
+    askedActor.startsWith("dashboard:")
+      ? [[askedActor, { type: "dashboard", name: askedActor.slice(10) }]]
+      : [],
+  ),
+);
+
+const ranges = $derived([
+  ...SHORTER.filter((r) => !days || r.ms < days * DAY),
+  { id: "all", label: days ? `Past ${daysText(days)}` : "All time" },
+]);
+const keeps = $derived([
+  ...[...new Set([...KEPT, days])]
+    .sort((a, b) => (a || Infinity) - (b || Infinity))
+    .map((d) => [String(d), d ? `Keep for ${daysText(d)}` : "Keep forever"]),
+  ["custom", "Custom..."],
+]);
+
+const pickKeep = async () => {
+  let wanted = Number(keep);
+  if (keep === "custom") {
+    const seconds = await askDuration({
+      title: "Keep the audit log for",
+      verb: "Save",
+      units: unitsFrom(86_400),
+      value: (days || 90) * 86_400,
+    });
+    wanted = seconds ? seconds / 86_400 : days;
+  }
+  const shorter = wanted && (!days || wanted < days);
+  if (
+    wanted === days ||
+    (shorter &&
+      !(await confirm({
+        title: `Keep the audit log for ${daysText(wanted)}?`,
+        message: `Entries older than ${daysText(wanted)} are deleted now.`,
+        confirmText: "Delete older entries",
+        danger: true,
+      })))
+  ) {
+    keep = String(days);
+    return;
+  }
+  const res = await api("PUT", "/settings/server", { auditDays: wanted });
+  if (!res?.success) {
+    toast(res?.error || "Couldn't save the setting", "error");
+    keep = String(days);
+    return;
+  }
+  days = remember("/audit/days", wanted);
+  keep = String(wanted);
+  range = "all";
+  load();
+};
 
 const filtered = $derived(
-  !!(kind || actor || key || q || custom || range !== "90d"),
+  !!(kind || actor || key || q || custom || range !== "all"),
 );
 
 const actorKey = (a) =>
@@ -114,13 +181,12 @@ const where = $derived([
   ...keys.map((k) => [k.siteKey, k.name || k.siteKey]),
 ]);
 
-const placeOf = (e) => (e.siteKey ? e.keyName || e.siteKey : elsewhere);
 const accountOf = (e) =>
   e.siteKey && e.route?.includes("/review/") ? e.params?.account : null;
 
 const span = () => {
   if (custom) return { from: custom.from, to: custom.to };
-  const { ms } = RANGES.find((r) => r.id === range);
+  const ms = ranges.find((r) => r.id === range)?.ms;
   return ms ? { from: Date.now() - ms } : {};
 };
 
@@ -153,9 +219,13 @@ async function load(cursor) {
     return;
   }
   error = "";
+  if (res.days !== undefined && res.days !== days) {
+    days = remember("/audit/days", res.days);
+    keep = String(days);
+  }
   entries = cursor ? [...(entries ?? []), ...res.entries] : res.entries;
   next = res.next;
-  if (!cursor) remember(at, { entries: res.entries, next: res.next });
+  if (!cursor) remember(at, { entries: res.entries, next: res.next, days });
   const hit = !cursor && focused && entries.find((e) => e.id === focused);
   if (hit) {
     if (hasDetail(hit)) open = new Set([hit.id]);
@@ -240,6 +310,7 @@ const sentence = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
 const brief = (e) => {
   const d = e.detail ?? {};
+  if (isSignIn(e)) return d.reason ?? "";
   if (d.changes?.length) {
     const [c] = d.changes;
     const rest = d.changes.length - 1;
@@ -290,7 +361,7 @@ const clear = () => {
   kind = "";
   actor = "";
   key = "";
-  range = "90d";
+  range = "all";
   custom = null;
 };
 </script>
@@ -299,11 +370,10 @@ const clear = () => {
   {#each pieces({ ...e, summary: sentence(e.summary) }) as [text, ...hover], i (i)}{#if hover.length}<span {@attach entityHover(...hover)}>{text}</span>{:else}{text}{/if}{/each}
 {/snippet}
 
-<PageHeader {title}>
-  {#snippet actions()}
+{#snippet when()}
     <RangePicker
       value={range}
-      ranges={RANGES}
+      {ranges}
       {custom}
       onchange={(id) => {
         custom = null;
@@ -311,12 +381,20 @@ const clear = () => {
       }}
       oncustom={(c) => (custom = { from: c.from, to: c.to })}
     />
-  {/snippet}
-</PageHeader>
+{/snippet}
 
-<div class="sticky top-12 z-10 border-b border-border bg-background md:top-0 md:-mt-11 md:pt-11">
-  {@render tabs()}
-  <div class="grid min-h-12 grid-cols-2 items-center gap-2 px-4 py-2 sm:flex sm:flex-wrap md:px-5" role="group" aria-label="Filter changes">
+{#if title}
+  <div class="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
+    <h2 class="text-xl font-semibold tracking-tight whitespace-nowrap">{title}</h2>
+    <div class="flex items-center gap-2">
+      {@render when()}
+      {#if me.admin}<Select size="sm" aria-label="How long to keep the audit log" options={keeps} bind:value={keep} onchange={pickKeep} />{/if}
+    </div>
+  </div>
+{/if}
+
+<div>
+  <div class="grid min-h-12 grid-cols-2 items-center gap-2 py-2 sm:flex px-1" role="group" aria-label="Filter changes">
     <label class="sr-only" for="audit-kind">Kind of change</label>
     <Select id="audit-kind" size="sm" class="w-full sm:w-40" options={kinds} bind:value={kind} />
     <label class="sr-only" for="audit-actor">Made by</label>
@@ -326,40 +404,32 @@ const clear = () => {
       <Select id="audit-key" size="sm" class="w-full sm:w-44" options={where} bind:value={key} />
     {/if}
     <label class="block sm:ms-auto sm:w-56 {keys.length > 1 ? '' : 'max-sm:col-span-2'}">
-      <span class="sr-only">Search changes</span>
-      <Input type="search" size="sm" icon="search" placeholder="Search changes" autocomplete="off" data-page-search value={query} oninput={(e) => search(e.currentTarget.value)} />
+      <span class="sr-only">Search the log</span>
+      <Input type="search" size="sm" icon="search" placeholder="Search log" autocomplete="off" data-page-search value={query} oninput={(e) => search(e.currentTarget.value)} />
     </label>
+    {#if !title}{@render when()}{/if}
   </div>
 </div>
 
 {#if entries && error && !entries.length}
   <div class="flex flex-1 items-center justify-center p-6">
-    <Empty art="offline" title="Couldn't load the audit log">
-      {error}
-      {#snippet action()}<Button size="sm" onclick={() => load()}>Try again</Button>{/snippet}
-    </Empty>
+    <Failed what="the audit log" error={error} onretry={() => load()} />
   </div>
 {:else if entries && !entries.length}
   <div class="flex flex-1 items-center justify-center p-6">
-    <Empty art={filtered ? "search" : "history"} variant={filtered ? "filtered" : "full"} title={filtered ? "No results" : "No changes yet"}>
-      {filtered ? "Nothing matches these filters in this range." : blank}
+    <Empty art={filtered ? "search" : "history"} variant={filtered ? "filtered" : "page"} title={filtered ? "No results" : "No changes yet"}>
       {#snippet action()}{#if filtered}<Button size="sm" onclick={clear}>Clear filters</Button>{/if}{/snippet}
     </Empty>
   </div>
 {:else}
-  <div aria-busy={!entries}>
+  <div aria-busy={!entries} class="log inset">
   <More more={!!next} roll={false} busy={more} label="Show older changes" onmore={older} onpointerenter={readOlder} onfocus={readOlder}>
-  <Table
-    flush
-    class="[&_td]:align-top [&_td:first-child]:ps-4! [&_td:last-child]:pe-4! md:[&_td:first-child]:ps-5! md:[&_td:last-child]:pe-5! [&_th:first-child]:ps-4! md:[&_th:first-child]:ps-5!"
-  >
-    <TableHeader class="max-lg:hidden">
+  <Table flush>
+    <TableHeader class="sr-only">
       <TableRow>
-        <TableHead class="w-40 min-w-40">Time</TableHead>
-        <TableHead class="w-36 min-w-36 xl:w-72 xl:min-w-72">Who</TableHead>
-        <TableHead class="w-full">What changed</TableHead>
-        {#if showWhere}<TableHead class="w-px">Where</TableHead>{/if}
-        {#if anyDetail}<TableHead class="w-px"><span class="sr-only">Details</span></TableHead>{/if}
+        <TableHead>Time</TableHead>
+        <TableHead>What happened</TableHead>
+        {#if anyDetail}<TableHead>Details</TableHead>{/if}
       </TableRow>
     </TableHeader>
     <TableBody>
@@ -378,28 +448,20 @@ const clear = () => {
           <TableCell class="h-auto! py-2.5! whitespace-nowrap text-muted-foreground tabular-nums">
             <time datetime={new Date(e.at).toISOString()} title={fullFmt.format(new Date(e.at))}>{dateFmt.format(e.at)}, {minuteFmt.format(e.at)}</time>
           </TableCell>
-          <TableCell class="max-w-72 h-auto! py-2.5! whitespace-nowrap max-lg:hidden">
-            <span class="flex items-center gap-2">
-              <ActorIcon actor={e.actor} />
-              <span class="truncate" title={[actorName(e.actor), actorDetail(e.actor)].filter(Boolean).join(", ")}>{actorName(e.actor)}{#if e.actor?.device}<span class="text-muted-foreground max-xl:hidden">{` / ${e.actor.device}`}</span>{/if}</span>
-            </span>
-          </TableCell>
           <TableCell class="w-full max-w-0 h-auto! py-2.5! whitespace-normal">
             <span class="me-2 text-pretty [overflow-wrap:anywhere]">{@render said(e)}</span>
             {#if note && !expanded}<span class="me-2 text-muted-foreground tabular-nums [overflow-wrap:anywhere]">{note}</span>{/if}
             {#if account}<a href={pageHref(`/keys/${e.siteKey}/users/${account}`)} class="rounded-sm text-muted-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:text-foreground" {@attach entityHover("user", account, { siteKey: e.siteKey })}>Open user</a>{/if}
-            <span class="block truncate text-xs text-muted-foreground lg:hidden">{[actorName(e.actor), showWhere && place, e.actor?.device].filter(Boolean).join(", ")}</span>
+            <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <ActorIcon actor={e.actor} />
+              <span class="truncate" title={actorDetail(e.actor)}>{[actorName(e.actor), showWhere && place, e.actor?.device].filter(Boolean).join(", ")}</span>
+            </span>
             {#if expandable}
               <Unfold open={expanded} id="audit-detail-{e.id}" class="cursor-auto pt-2 pb-1">
-                <Detail detail={e.detail} />
+                <Detail detail={e.detail ?? {}} from={e.from} actor={e.actor} />
               </Unfold>
             {/if}
           </TableCell>
-          {#if showWhere}
-            <TableCell class="max-w-44 h-auto! py-2.5! whitespace-nowrap max-lg:hidden">
-              <span class="block truncate {e.siteKey ? '' : 'text-muted-foreground'}" title={e.siteKey}>{place}</span>
-            </TableCell>
-          {/if}
           {#if anyDetail}
             <TableCell class="h-auto! py-2.5!">
               {#if expandable}
@@ -408,7 +470,7 @@ const clear = () => {
                   class="relative -my-[3px] -me-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none after:absolute after:-inset-2 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
                   aria-expanded={expanded}
                   aria-controls="audit-detail-{e.id}"
-                  aria-label="{expanded ? 'Hide' : 'Show'} what changed"
+                  aria-label="{expanded ? 'Hide' : 'Show'} details"
                   onclick={(ev) => {
                     ev.stopPropagation();
                     toggle(e.id);
@@ -424,6 +486,39 @@ const clear = () => {
     </TableBody>
   </Table>
   </More>
-  {#if error}<LoadError class="px-4 md:px-5" message={error} onretry={() => load(next)} />{/if}
+  {#if error}<LoadError what="older changes" class="px-4 md:px-5" message={error} onretry={() => load(next)} />{/if}
   </div>
 {/if}
+
+<style>
+  .log {
+    --edge: 1rem;
+    --end: 1rem;
+  }
+  @media (min-width: 48rem) {
+    .log {
+      --edge: 1.25rem;
+      --end: 1.25rem;
+    }
+  }
+  .inset {
+    --edge: 0.25rem;
+    --end: 0.5rem;
+  }
+  .log :global(td) {
+    vertical-align: top;
+  }
+  .log :global(:is(td, th):first-child) {
+    padding-inline-start: var(--edge);
+  }
+  .log :global(td:last-child) {
+    padding-inline-end: var(--end);
+  }
+  .inset :global(thead) {
+    background: transparent;
+  }
+  .inset :global(th) {
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+  }
+</style>

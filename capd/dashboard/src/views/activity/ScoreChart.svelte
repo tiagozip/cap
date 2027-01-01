@@ -135,7 +135,6 @@ const apply = async () => {
   onpointerup={up}
   onpointercancel={up}
   {overlay}
-  empty="No scored solves in this period"
 />
 
 {#if t !== current}

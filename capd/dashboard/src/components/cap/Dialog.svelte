@@ -1,4 +1,6 @@
 <script>
+import { tick, untrack } from "svelte";
+import { capture, slide, stack } from "../../polish/overlays/stack.js";
 import {
   Dialog,
   DialogContent,
@@ -22,8 +24,36 @@ let {
   header,
   action,
   onOpenAutoFocus,
+  step = 0,
   children,
 } = $props();
+
+const key = {};
+let content = $state(null);
+let shown = untrack(() => step);
+
+$effect(() => {
+  if (open && content) return stack(content, key, dim);
+});
+
+$effect.pre(() => {
+  if (step === shown) return;
+  const back = step < shown;
+  shown = step;
+  const node = untrack(() => open && content);
+  if (!node) return;
+  const shot = capture(node);
+  tick().then(() => {
+    if (!node.isConnected) return;
+    slide(node, shot, back);
+    const field = node.querySelector(
+      "input:not([type=hidden], [readonly], [data-leaving] *)",
+    );
+    if (field) field.focus({ preventScroll: true });
+    else if (!node.contains(document.activeElement))
+      node.focus({ preventScroll: true });
+  });
+});
 
 let dismissed = false;
 let edge = $state({ top: false, bottom: false });
@@ -73,8 +103,9 @@ const widths = {
   }}
 >
   <DialogContent
-    class="flex max-h-[calc(100dvh-1rem-var(--keyboard,0px))] sm:max-h-[calc(100dvh-2rem)] flex-col {widths[size]} {dim ? 'z-[93]' : ''}"
-    overlayClass={dim ? "z-[92] bg-black/60 dark:bg-black/75" : undefined}
+    bind:ref={content}
+    class="flex max-h-[calc(100dvh-1rem-var(--keyboard,0px))] sm:max-h-[calc(100dvh-2rem)] flex-col {widths[size]}"
+    overlayClass={dim ? "bg-black/60 dark:bg-black/75" : undefined}
     {onOpenAutoFocus}
     interactOutsideBehavior={guard ? "ignore" : "close"}
   >
@@ -96,6 +127,6 @@ const widths = {
     {#if footer}
       <DialogFooter class={bare ? "sm:grid sm:grid-cols-2" : ""}>{@render footer()}</DialogFooter>
     {/if}
-    {@render overlay?.()}
+    {#if overlay}<div data-still class="contents">{@render overlay()}</div>{/if}
   </DialogContent>
 </Dialog>

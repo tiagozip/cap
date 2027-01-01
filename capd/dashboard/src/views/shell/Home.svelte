@@ -1,7 +1,14 @@
 <script>
-import { Button, Empty, Icon, PageHeader } from "../../components/cap/index.js";
+import {
+  Button,
+  Empty,
+  Failed,
+  Icon,
+  PageHeader,
+} from "../../components/cap/index.js";
 import { compact } from "../../lib/format.js";
 import { canCreateKey } from "../../lib/me.svelte.js";
+import { reason } from "../../lib/reason.js";
 import { app, keyHref } from "../../lib/state.svelte.js";
 
 const missing = $derived(app.route.error === "Key not found");
@@ -12,8 +19,8 @@ const missing = $derived(app.route.error === "Key not found");
 {#if app.route.error}
   <div class="grid flex-1 place-items-center p-6">
     <div class="flex w-full max-w-sm flex-col gap-6">
-      <Empty class="py-0" art={missing ? "search" : "offline"} title={missing ? "This key doesn't exist" : "Couldn't open this key"}>
-        {missing ? "Someone may have deleted it, or the link is wrong." : app.route.error}
+      <Empty class="min-h-0 py-0" art={missing ? "search" : "offline"} title={missing ? "This key doesn't exist" : "Couldn't open this key"} alarm={!missing}>
+        {missing ? "Someone may have deleted it, or the link is wrong." : reason(app.route.error)}
         {#snippet action()}
           {#if !app.keys.length && canCreateKey()}
             <Button variant="primary" onclick={() => (app.createKeyOpen = true)}>Create site key</Button>
@@ -40,7 +47,7 @@ const missing = $derived(app.route.error === "Key not found");
     </div>
   </div>
 {:else if app.keysError}
-  <div class="px-4 md:px-5"><Empty art="offline" title="Couldn't load your site keys">{app.keysError}</Empty></div>
+  <div class="flex flex-1 flex-col px-4 md:px-5"><Failed what="your site keys" error={app.keysError} /></div>
 {:else if !app.keys.length}
   {#if canCreateKey()}
     {#await import("./EmptyKeys.svelte") then { default: EmptyKeys }}<EmptyKeys />{/await}

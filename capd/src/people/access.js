@@ -201,7 +201,7 @@ const KEY_ROUTES = [
   ],
   [
     "POST|PUT|DELETE",
-    "(accounts|users|signal-weights|custom-signals|metrics|review|blocks)(/.*)?",
+    "(accounts|users|signal-weights|custom-signals|metrics|review|blocks|flags)(/.*)?",
     on("accounts", EDIT),
   ],
   ["GET", "connectors", on("keys", EDIT, { accounts: VIEW })],
