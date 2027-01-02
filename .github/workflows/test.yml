@@ -54,7 +54,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Install Playwright browsers
         working-directory: widget
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium firefox
       - name: Run unit tests
         working-directory: widget
         run: bun test test/unit.test.js
@@ -63,7 +63,7 @@ jobs:
         run: bun test test/e2e.test.js
       - name: Run e2e (instrumentation)
         working-directory: widget
-        run: bun test test/e2e-instrumentation.test.js
+        run: bun test test/e2e-instrumentation.test.js test/e2e-cssvm.test.js
       - name: Run e2e (behavior)
         working-directory: widget
         run: bun test test/e2e-behavior.test.js

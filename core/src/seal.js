@@ -30,6 +30,7 @@ const SHAPE = {
     sg: Object.fromEntries(SIGNAL_NAMES.map((k) => [k, SIGNAL])),
     hev: leaves("pv ar fv bi fl"),
     gpu: leaves("v a f n"),
+    css: null,
   },
   hp: {
     ...leaves("doc cdp au ha ec app dm"),
@@ -70,10 +71,14 @@ const nameHash = (seed, k) => {
   return h >>> 16;
 };
 
+const CSS_LAYOUT = 0x80000000;
+
 function slotOrder(seed) {
   let x = seed | 0;
-  return NODES.map(({ keys }) => {
+  return NODES.map(({ keys }, id) => {
     const order = keys.map((_, i) => i);
+    if (id === PROBE_NODE && seed < CSS_LAYOUT)
+      order.length = keys.indexOf("css");
     for (let i = order.length - 1; i > 0; i--) {
       x ^= x << 13;
       x ^= x >>> 17;
@@ -93,7 +98,7 @@ const distinct = (seed) =>
 
 export function makeLayout() {
   let seed;
-  do seed = randomInt(1, 0x7fffffff);
+  do seed = randomInt(CSS_LAYOUT, 0x100000000);
   while (!distinct(seed));
   return [seed, randomBytes(16).toString("hex")];
 }
@@ -128,14 +133,15 @@ export function unpackLayout([seed], packed) {
   const unpack = (v, id) => {
     if (id < 0 || v === null || typeof v !== "object") return v;
     const { keys, kids } = NODES[id];
-    if (!Array.isArray(v) || v.length < keys.length) throw 0;
-    if (v.length > keys.length + 1) throw 0;
+    const size = orders[id].length;
+    if (!Array.isArray(v) || v.length < size) throw 0;
+    if (v.length > size + 1) throw 0;
     const out = {};
     orders[id].forEach((i, slot) => {
       if (!isHole(v[slot])) out[keys[i]] = unpack(v[slot], kids[i]);
     });
-    if (v.length > keys.length) {
-      const extra = v[keys.length];
+    if (v.length > size) {
+      const extra = v[size];
       if (!isObject(extra)) throw 0;
       for (const [k, x] of Object.entries(extra)) {
         if (keys.includes(k)) throw 0;

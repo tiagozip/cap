@@ -338,6 +338,12 @@ if (!SHOULD_RUN_E2E) {
       await p.close();
       expect(out.turns).toBeGreaterThan(8);
       const { p: probe } = readBound(meta, out.result.d);
+      const { evaluateCssProgram, makeCssProgram } = await import(
+        "../../core/src/cssvm.js"
+      );
+      expect(probe.css).toBe(
+        evaluateCssProgram(makeCssProgram(meta.binding.css)),
+      );
       expect(probe.fontWidths.length).toBe(17);
       expect(probe.cv[0]).toBe(1);
       expect(Object.keys(probe.sg).length).toBe(36);

@@ -1,3 +1,4 @@
+import { evaluateCssProgram, makeCssProgram } from "./cssvm.js";
 import { checkDrawing } from "./drawing.js";
 
 const MOBILE_UA =
@@ -813,6 +814,16 @@ export function detectAutomation(S, opts = {}) {
     "lockdown_mode",
     S.ld !== true,
     S.ld === true ? "WebGL, Web Audio and FileReader are off" : "off",
+    false,
+  );
+
+  const cssMeasured = isNum(opts.css) && S.css !== null;
+  const cssMismatch =
+    cssMeasured && S.css !== evaluateCssProgram(makeCssProgram(opts.css));
+  add(
+    "css_program_mismatch",
+    !cssMismatch,
+    !cssMeasured ? "not measured" : cssMismatch ? "wrong CSS result" : "matches",
     false,
   );
 

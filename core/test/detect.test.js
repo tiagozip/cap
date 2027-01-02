@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
+import { evaluateCssProgram, makeCssProgram } from "../src/cssvm.js";
 import { detectAutomation, geometryStats } from "../src/detect.js";
 import { validateChallenge } from "../src/index.js";
 import {
@@ -1236,6 +1237,7 @@ describe("verifyInstrumentationResult with probe", () => {
     S.webdriver = true;
     S.tamper.toDataURL = false;
     S.dr = drawnFor(r);
+    S.css = evaluateCssProgram(makeCssProgram(r.binding.css));
     const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
     expect(v.valid).toBe(true);
     expect(v.riskFlags).toEqual(["webdriver_true", "canvas_patched"]);

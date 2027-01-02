@@ -65,6 +65,11 @@ export const SIGNAL_GROUPS = [
       ],
       ["webgl_render_mismatch", "WebGL draws in software but names a real GPU"],
       [
+        "css_program_mismatch",
+        "The browser returned the wrong result for a CSS calculation",
+        "weak",
+      ],
+      [
         "drawing_mismatch",
         "The browser drew Cap's random picture wrong, or didn't draw it",
         "weak",

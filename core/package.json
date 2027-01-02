@@ -54,6 +54,7 @@
     "src/signals.js",
     "src/detect.js",
     "src/drawing.js",
+    "src/cssvm.js",
     "src/agents.js",
     "src/behavior.js",
     "src/prng.js",
