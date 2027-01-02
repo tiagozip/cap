@@ -97,6 +97,10 @@ export async function extractRuleCode({
   const fromCapd = (name) =>
     openSource(path.join(capdDir, "src", name), `capd/src/${name}`);
 
+  const without = { ...WITHOUT_CODE };
+  if (!existsSync(path.join(core, "cssvm.js")))
+    without.css_program_mismatch =
+      "This version of capjs-core does not issue CSS programs.";
   const detect = fromCore("detect.js");
   const instrumentation = fromCore("instrumentation.js");
   const behavior = fromCore("behavior.js");
@@ -568,7 +572,7 @@ export async function extractRuleCode({
   for (const id of new Set([...flags, ...gating])) {
     const keys = signalKeys(id);
     if (keys.length) signals[id] = keys;
-    else if (!WITHOUT_CODE[id]) missing.push(id);
+    else if (!without[id]) missing.push(id);
   }
 
   const entriesOf = (source, name, test) => {
@@ -885,7 +889,7 @@ export async function extractRuleCode({
     covers,
     limits,
     behaviorScore,
-    without: WITHOUT_CODE,
+    without,
     files: [detect, instrumentation, behavior, agents, verify, bundle]
       .map((s) => path.join(core, s.label.slice(9)))
       .concat(

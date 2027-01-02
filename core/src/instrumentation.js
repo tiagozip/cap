@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import loadObfuscator from "#obfuscator-load";
+import { clientCssProgram, makeCssProgram } from "./cssvm.js";
 import { detectAutomation, isUlaa } from "./detect.js";
 import { clientDrawing, makeDrawing } from "./drawing.js";
 import {
@@ -411,7 +412,7 @@ const PROBE_FONT_STACKS = [
   "'Noto Sans'",
 ];
 
-function buildProbe(P, sg, A, drawing, definitions) {
+function buildProbe(P, sg, A, drawing, cssProgram, definitions) {
   const sf = rName();
   const nat = rName();
   const pause = rName();
@@ -439,6 +440,7 @@ function buildProbe(P, sg, A, drawing, definitions) {
     `${sf}(${A("stealth")},function(){var f=document.createElement("iframe");f.srcdoc="x";var r=window.chrome&&window.chrome.runtime;var m=r&&r.sendMessage;return {iframe:!!f.contentWindow,runtime:typeof m==="function"&&Object.prototype.hasOwnProperty.call(m,"prototype")}});`,
     `${sf}(${A("lies")},function(){var out=[],g=function(o,k){var d=o&&Object.getOwnPropertyDescriptor(o,k);return d&&d.get},N=Navigator.prototype,list=[["webdriver",g(N,"webdriver")],["languages",g(N,"languages")],["plugins",g(N,"plugins")],["hardwareConcurrency",g(N,"hardwareConcurrency")],["vendor",g(N,"vendor")],["platform",g(N,"platform")],["userAgent",g(N,"userAgent")],["permissionsQuery",window.Permissions&&Permissions.prototype.query],["getParameter",window.WebGLRenderingContext&&WebGLRenderingContext.prototype.getParameter],["canPlayType",HTMLMediaElement.prototype.canPlayType],["fnToString",Function.prototype.toString],["contentWindow",g(HTMLIFrameElement.prototype,"contentWindow")],["toDataURL",HTMLCanvasElement.prototype.toDataURL],["getImageData",window.CanvasRenderingContext2D&&CanvasRenderingContext2D.prototype.getImageData],["offsetWidth",g(HTMLElement.prototype,"offsetWidth")],["offsetHeight",g(HTMLElement.prototype,"offsetHeight")]];for(var i=0;i<list.length;i++){var f=list[i][1];if(typeof f!=="function")continue;var bad=/^offset/.test(list[i][0])&&!${nat}(f)||Object.prototype.hasOwnProperty.call(f,"prototype")||Object.getOwnPropertyNames(f).sort().join()!=="length,name";if(!bad){var pr=Object.getPrototypeOf(f);try{Object.setPrototypeOf(f,Object.create(f));bad=true}catch(e){}finally{try{Object.setPrototypeOf(f,pr)}catch(e){}}}if(bad)out.push(list[i][0])}return out});`,
     `${sf}(${A("cv")},async function(){var s=Math.random()*1e9|0,d=async function(){var c=document.createElement("canvas");c.width=240;c.height=72;var x=c.getContext("2d",{willReadFrequently:true}),r=s,R=function(){r=(r*1103515245+12345)&2147483647;return r},g=x.createLinearGradient(0,0,240,72);g.addColorStop(0,"#ff4fa3");g.addColorStop(.55,"#9b5cff");g.addColorStop(1,"#3ad4ff");x.fillStyle=g;x.fillRect(0,0,240,72);for(var i=0;i<12;i++){var v=R();x.fillStyle="rgba("+(v&255)+","+(v>>8&255)+","+(v>>16&255)+",.45)";x.beginPath();x.arc(v%240,(v>>5)%72,3+(v>>9)%8,0,6.2832);x.fill()}var paw=function(px,py,k){x.beginPath();x.ellipse(px,py,7*k,6*k,0,0,6.2832);x.fill();for(var j=0;j<4;j++){x.beginPath();x.ellipse(px+(j-1.5)*5.6*k,py-(j===0||j===3?7:10)*k,2.4*k,3.1*k,(j-1.5)*.35,0,6.2832);x.fill()}};x.fillStyle="rgba(255,255,255,.85)";paw(204,56,1);paw(226,30,.7);x.strokeStyle="#ffe14d";x.lineWidth=3;x.lineCap="round";x.beginPath();x.moveTo(8,64);x.bezierCurveTo(48,36,84,78,128,56);x.stroke();await ${pause}();x.shadowColor="rgba(40,0,60,.6)";x.shadowBlur=3;x.fillStyle="#fff";x.font="bold 15px sans-serif";x.fillText("cap \\u227d^\\u2022\\u2a4a\\u2022^\\u227c",6,20);await ${pause}();x.shadowBlur=0;x.font="13px serif";x.fillStyle="#2a003f";x.fillText("trycap.dev~"+s.toString(16).toUpperCase(),8,40);await ${pause}();x.font="16px sans-serif";x.fillText("meow \\ud83d\\udc31\\ud83d\\udc3e",128,20);x.globalCompositeOperation="difference";x.fillStyle="#fff";x.fillRect(150,30,34,16);x.globalCompositeOperation="source-over";await ${pause}();return c.toDataURL()},w=document.createElement("canvas").getContext("2d"),q=["bold 15px sans-serif","\\u227d","\\u2022","\\u2a4a","\\u227c","16px sans-serif","\\ud83d\\udc31","\\ud83d\\udc3e"];for(var i=0;i<q.length;i++){if(q[i].length>2)w.font=q[i];else w.measureText(q[i]);await ${pause}()}var a=await d();await ${pause}();var b=await d();await ${pause}();var z=document.createElement("canvas");z.width=z.height=16;var y=z.getContext("2d",{willReadFrequently:true});var u=y.createImageData(16,16),k=1;for(var i=0;i<1024;i++)u.data[i]=(i&3)===3?255:(i*37+s)&255;y.putImageData(u,0,0);var p=y.getImageData(0,0,16,16).data;for(var i=0;i<1024;i++)if(p[i]!==u.data[i])k=0;return [a===b?1:0,a.length,k]});`,
+    `${sf}(${A("css")},${clientCssProgram(cssProgram)});`,
     `${sf}(${A("dr")},${clientDrawing(drawing)});`,
     `${sf}(${A("tzo")},function(){var m=/(\\d+)\\/(\\d+)\\/(\\d+) (\\d+):(\\d+):(\\d+)/.exec(new DOMParser().parseFromString("","text/html").lastModified);if(!m)return null;var n=new Date();return Math.round((Date.UTC(+m[3],m[1]-1,+m[2],+m[4],+m[5],+m[6])-Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),n.getHours(),n.getMinutes(),n.getSeconds()))/6e4)});`,
     `${sf}(${A("ws")},function(){var s=getSelection();if(!s||!s.modify)return null;var k=[];for(var i=0;i<s.rangeCount;i++)k.push(s.getRangeAt(i));var p=document.createElement("span");p.style.cssText="position:absolute;left:-9999px;top:-9999px;white-space:pre";p.textContent="abc def";document.body.appendChild(p);var o=null;try{s.collapse(p.firstChild,0);s.modify("move","forward","word");o=s.focusNode===p.firstChild?s.focusOffset:null}finally{p.remove();s.removeAllRanges();for(var j=0;j<k.length;j++)s.addRange(k[j])}return o});`,
@@ -920,6 +922,7 @@ function buildClientScript({
   sg,
   layout,
   drawing,
+  cssProgram,
   compress,
 }) {
   const { top, probe, renamed } = layoutSlots(layout);
@@ -1042,6 +1045,7 @@ function buildClientScript({
     sg,
     (k) => probe[k],
     drawing,
+    cssProgram,
     encode,
   ).replace(LABEL, (whole, before, name) =>
     renamed.has(name) ? `${before}${renamed.get(name)}:` : whole,
@@ -1176,6 +1180,7 @@ export async function generateInstrumentation(opts = {}) {
     j: fold,
     ly: layout,
     dr: drawingSeed,
+    css: randomInt(1, 0x7fffffff),
   };
 
   const sg = rVar(12);
@@ -1197,6 +1202,7 @@ export async function generateInstrumentation(opts = {}) {
     sg,
     layout,
     drawing: makeDrawing(drawingSeed),
+    cssProgram: makeCssProgram(binding.css),
     compress: opts.compress !== false,
   });
 
@@ -1636,6 +1642,7 @@ export function verifyInstrumentationResult(
       const d = detectAutomation(vector, {
         fontStackCount: PROBE_FONT_STACKS.length,
         drawing: binding?.dr,
+        css: binding?.css,
         headers,
       });
       const mn =

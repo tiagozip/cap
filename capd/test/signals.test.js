@@ -10,6 +10,22 @@ import {
 } from "../src/policy/signals.js";
 
 describe("signal policy", () => {
+  test("CSS mismatches are reported unless the key overrides the action", () => {
+    const flag = "css_program_mismatch";
+    const result = { riskFlags: [flag] };
+    const policy = (action) =>
+      applySignalPolicy(
+        { signalActions: cleanSignalActions({ [flag]: action }) },
+        result,
+      );
+    expect(applySignalPolicy({}, result)).toMatchObject({
+      flags: [flag],
+      blockedBy: null,
+    });
+    expect(policy("block").blockedBy).toBe(flag);
+    expect(policy("off").flags).toEqual([]);
+  });
+
   test("desktop_app is allowed unless the key flags or blocks it", () => {
     const r = { riskFlags: ["desktop_app", "screen_override"] };
     expect(applySignalPolicy({}, r).flags).toEqual(["screen_override"]);

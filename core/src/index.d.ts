@@ -17,6 +17,7 @@ export interface InstrumentationOptions {
 }
 
 export interface InstrumentationBinding {
+  css?: number;
   pv: number[];
   sl: number[];
   hs: [number, number];
@@ -240,6 +241,7 @@ export interface ProbeVector {
   stealth?: { iframe: boolean; runtime: boolean } | null;
   lies?: string[] | null;
   cv?: [number, number] | null;
+  css?: number | null;
   dr?: string | null;
   tzo?: number | null;
   ws?: number | null;

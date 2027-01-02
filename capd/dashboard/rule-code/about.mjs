@@ -123,6 +123,10 @@ export const SIGNALS = {
   webgl_render_mismatch: [
     "Software renderers draw a test image with pixels that Cap recognizes. This fires when the image came from one but the browser names a real graphics card.",
   ],
+  css_program_mismatch: [
+    "Cap asks the browser to compute a random sequence of integer operations using CSS custom properties. This fires when the result is missing or incorrect.",
+    "Browsers without CSS mod() support are skipped.",
+  ],
   drawing_mismatch: [
     "Cap asks the browser to draw a random picture and knows some of the colors it should contain. A solver that makes up its answer gets those wrong or leaves the picture out.",
     "Browsers that add noise to canvas are left out, and they raise canvas_noise instead.",
