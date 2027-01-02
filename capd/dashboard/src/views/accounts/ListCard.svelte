@@ -69,7 +69,7 @@ const openRule = (r) => {
         {/if}
       </span>
     </div>
-    <div class="relative -mt-2 -me-2.5 self-start">
+    <div class="relative -mt-2 -me-2 self-start">
       <Menu>
         {#snippet trigger(props)}
           <Button size="md" variant="ghost" icon class="rounded-lg" aria-label="Actions for {list.name}" {...props}><Icon name="more" size={16} /></Button>
