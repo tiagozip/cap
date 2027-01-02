@@ -62,7 +62,8 @@ The program also runs checks of its own that fail the solve when the key blocks 
 | Automation flags | `webdriver_true`, `webdriver_stripped`, `headless_token`, `juggler_package`, `iframe_patched`, `chrome_runtime_forged`, `devtools_variable`, `event_trust_forged`, `chromedriver_globals`, `driver_flash` |
 | A browser that contradicts itself | `gecko_contradiction`, `chrome_object_missing`, `worker_mismatch`, `arch_mismatch`, `webgl_render_mismatch`, `plugin_list_forged`, `request_init_engine` |
 | A window or viewport that doesn't fit the screen | `window_exceeds_screen`, `viewport_override`, `gecko_window_geometry` |
-| Text measurement and missing data | `geometry_quantized`, `geometry_unmeasured`, `probe_incomplete` |
+| Text measurement and missing data | `geometry_quantized`, `geometry_unmeasured`, `probe_incomplete`, `answers_missing` |
+| A random CSS calculation with a wrong or missing answer | `css_program_mismatch` |
 
 `blockedBy` lists the checks that failed. It can also name `automation_globals`, `stealth_descriptors`, `html_automation_attr`, `software_renderer`, `native_tamper`, `automation_stack` or `plugin_prototypes_forged` when a stricter check in the page found the same sign. The other checks only add risk flags. In the core library, set `blockAutomatedBrowsers: true` to block. In capd, `blockAutomatedBrowsers` is the **Disguised bots** setting.
 

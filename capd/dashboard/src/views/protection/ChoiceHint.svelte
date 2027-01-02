@@ -22,7 +22,7 @@ const bars = $derived(
 <Tooltip bind:open={() => hint.open, (open) => !open && hideHint()} disableHoverableContent>
   <TooltipContent customAnchor={hint.anchor} class="pointer-events-none max-w-60 flex-col items-start gap-0! py-2" aria-hidden="true">
     <span>{hint.name}</span>
-    <span class="font-normal opacity-75">{hint.text}</span>
+    {#if hint.text}<span class="font-normal text-pretty opacity-75">{hint.text}</span>{/if}
     {#if hint.days}
       <span class="mt-2.5 grid w-56 grid-cols-7 gap-1 text-center text-[11px] font-normal tabular-nums">
         {#each bars as { n, day } (day)}

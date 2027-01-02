@@ -39,7 +39,7 @@ export const DEFAULTS = [
   {
     id: "agents",
     title: "All agents",
-    hover: "Applies to every agent you haven't set below",
+    hover: "Every agent you haven't set below",
     options: ACTIONS,
   },
 ];

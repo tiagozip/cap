@@ -350,7 +350,7 @@ const TO_CONFIG = {
   allow: "allow",
 };
 const SKIPS = {
-  allow: "Lets the visitor through and skips your other detections",
+  allow: "Skips your other detections",
   harder: SECOND_PUZZLE,
 };
 const FIELDS_OF = {
@@ -467,7 +467,7 @@ const signalRow = (group) => {
       options: parent
         ? ["allow", "block"]
         : ["allow", "none", "flag", "harder", "block"],
-      why: parent && `${parent.title} is set to Block, so this blocks too`,
+      why: parent && `${parent.title} already blocks this`,
       about: SKIPS,
       factor: HARDER_FACTOR,
       set: (v) => {

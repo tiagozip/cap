@@ -124,8 +124,16 @@ export const SIGNALS = {
     "Software renderers draw a test image with pixels that Cap recognizes. This fires when the image came from one but the browser names a real graphics card.",
   ],
   css_program_mismatch: [
-    "Cap asks the browser to compute a random sequence of integer operations using CSS custom properties. This fires when the result is missing or incorrect.",
-    "Browsers without CSS mod() support are skipped.",
+    "Cap gives the browser a random calculation to work out in CSS and already knows the result. This fires when the answer is wrong or missing.",
+    "Browsers from before CSS could do this, such as Chrome 124 and Safari 15.3, can leave it out.",
+  ],
+  answers_missing: [
+    "Some of Cap's checks get an answer from every browser, such as how it writes line endings and which kind of processor it runs on. This fires when one of those answers is missing or can't be real, which happens when a solver skips a check.",
+    "The event lists which answers were missing.",
+  ],
+  many_answers_missing: [
+    "Workers, WebGL, canvas and audio can be turned off by a browser, a privacy setting or the site itself, so one missing answer is normal. This fires when at least five are missing in the same solve.",
+    "A very slow device can run out of time on several of them too.",
   ],
   drawing_mismatch: [
     "Cap asks the browser to draw a random picture and knows some of the colors it should contain. A solver that makes up its answer gets those wrong or leaves the picture out.",

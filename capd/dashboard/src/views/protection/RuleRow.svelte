@@ -22,7 +22,7 @@ const events = $derived(eventsHref(row));
 const about = $derived(
   `${row.estimated ? "Estimated matches" : "Matches"} in the past 7 days`,
 );
-const week = $derived(weekHint(row.title, about, row.week));
+const week = $derived(weekHint(about, row.week));
 </script>
 
 <li id="row-{row.id}" transition:move {hidden} class="relative -mx-2 px-2 [contain-intrinsic-size:auto_51px] {eager ? '' : '[content-visibility:auto]'}" {@attach !reached && whenNear(() => (reached = true))}>
@@ -32,7 +32,7 @@ const week = $derived(weekHint(row.title, about, row.week));
     {#if row.bot}
       <span class="flex shrink-0"><Creature id={row.bot} size={20} /></span>
     {/if}
-    <div class="flex min-w-0 flex-col gap-0.5" title={row.hover || undefined}>
+    <div class="flex min-w-0 flex-col gap-0.5" title={(row.tip ?? row.hover) || undefined}>
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         {#if row.agent}
           <ToolBadge name={row.title} agent={row.agent} strong />
@@ -59,7 +59,7 @@ const week = $derived(weekHint(row.title, about, row.week));
           {/each}
         </span>
       {:else if row.note}<span class="line-clamp-2 text-[13px] text-pretty text-muted-foreground [overflow-wrap:anywhere]" title={row.note}>{row.note}</span>{/if}
-      {#if row.misfire}<button type="button" class="flex w-fit cursor-default items-center gap-1 rounded-sm text-start text-[13px] text-warning-ink outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-description={row.misfire.title} {@attach tapHint(row.misfire.text, row.misfire.title)}><Icon name="alert" size={14} class="shrink-0" />{row.misfire.text}</button>{/if}
+      {#if row.misfire}<button type="button" class="flex w-fit cursor-default items-center gap-1 rounded-sm text-start text-[13px] text-warning-ink outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-description={row.misfire.title} {@attach tapHint(row.misfire.text, row.misfire.tip ?? row.misfire.title)}><Icon name="alert" size={14} class="shrink-0" />{row.misfire.text}</button>{/if}
     </div>
   </div>
   <span class="w-14 shrink-0 text-end text-[13px] text-muted-foreground tabular-nums max-[52rem]:me-auto max-[52rem]:w-auto max-[52rem]:text-start" title={row.week ? undefined : about}>

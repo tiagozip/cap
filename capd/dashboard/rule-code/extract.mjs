@@ -99,8 +99,12 @@ export async function extractRuleCode({
 
   const without = { ...WITHOUT_CODE };
   if (!existsSync(path.join(core, "cssvm.js")))
-    without.css_program_mismatch =
-      "This version of capjs-core does not issue CSS programs.";
+    for (const id of [
+      "css_program_mismatch",
+      "answers_missing",
+      "many_answers_missing",
+    ])
+      without[id] = "This version of capjs-core doesn't have this check.";
   const detect = fromCore("detect.js");
   const instrumentation = fromCore("instrumentation.js");
   const behavior = fromCore("behavior.js");
@@ -898,9 +902,11 @@ export async function extractRuleCode({
         ),
       )
       .concat(
-        ["policy/signals.js", "policy/split-signals.js"].map((file) =>
-          path.join(capdDir, "src", file),
-        ),
+        [
+          "policy/signals.js",
+          "policy/signal-list.js",
+          "policy/split-signals.js",
+        ].map((file) => path.join(capdDir, "src", file)),
       ),
   };
 }

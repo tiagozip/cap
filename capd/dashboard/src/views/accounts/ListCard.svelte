@@ -93,7 +93,7 @@ const openRule = (r) => {
 
   {#if hits}
     <div class="mt-4 flex h-10 items-end gap-4">
-      <span class="relative flex shrink-0 flex-col" {@attach weekHint(list.name, "Matches in the past 7 days", () => series)}>
+      <span class="relative flex shrink-0 flex-col" {@attach weekHint("Matches in the past 7 days", () => series)}>
         <span class="font-medium tabular-nums">{compact(hits)} matches</span>
         <span class="text-[13px] text-muted-foreground">Last 7 days</span>
       </span>

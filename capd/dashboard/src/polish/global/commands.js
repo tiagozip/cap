@@ -1,5 +1,5 @@
 import { pawName } from "../../../../src/policy/pawname.js";
-import { KNOWN_AGENTS } from "../../../../src/policy/signals.js";
+import { KNOWN_AGENTS } from "../../../../src/policy/signal-list.js";
 import { api, qs, signOut } from "../../lib/api.js";
 import {
   EVENT_TYPES,

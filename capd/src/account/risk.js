@@ -59,7 +59,11 @@ const EMULATED_FLAGS = new Set([
   "window_exceeds_screen",
   "screen_override",
 ]);
-const MISSING_FLAGS = new Set(["bh_missing", "probe_incomplete"]);
+const MISSING_FLAGS = new Set([
+  "bh_missing",
+  "probe_incomplete",
+  "answers_missing",
+]);
 
 const any = (flags, set) => flags.some((f) => set.has(f));
 

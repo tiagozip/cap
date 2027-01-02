@@ -17,10 +17,6 @@ export function evaluateCssProgram({ registers, code }) {
   return a + 256 * b + 65536 * c;
 }
 
-/*
-* NOTE Firefox 157 rounds odd positive calc() results above 2^23
- * up by one when converting them to an integer z-index
- */
 const SIGNED_24_OFFSET = 1 << 23;
 
 export function clientCssProgram({ registers, code }) {
@@ -31,7 +27,7 @@ export function clientCssProgram({ registers, code }) {
     const expr =
       byte & 128
         ? `${ref(i)} * ${2 * operand + 1} + ${ref(i + 2)}`
-        : `${ref(i)} - ${ref(i + 1)} + ${operand}`;
+        : `${ref(i)} - ${ref(i + 1)} + ${operand + 256}`;
     rules.push(`--r${i + 3}:mod(${expr},256)`);
   }
   const n = code.length;

@@ -69,14 +69,14 @@ export const byDay = (series) => {
   return days.map(Math.round);
 };
 
-export const weekHint = (name, text, load) => (node) => {
+export const weekHint = (name, load) => (node) => {
   if (!load) return;
   const show = (now) =>
     reveal(
       {
         anchor: node,
         name,
-        text,
+        text: "",
         days: [],
         onshow: async () => {
           const series = await load();

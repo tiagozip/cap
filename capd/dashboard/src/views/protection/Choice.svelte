@@ -18,32 +18,22 @@ let {
 const locked = lockState();
 
 const CHOICES = {
-  allow: [
-    "Allow",
-    "check",
-    "text-success-ink",
-    "Lets the visitor through and skips your other rules",
-  ],
-  none: ["Do nothing", "slash", "text-foreground", "Cap ignores it"],
+  allow: ["Allow", "check", "text-success-ink", "Skips your other rules"],
+  none: ["Do nothing", "slash", "text-foreground"],
   flag: [
     "Flag",
     "flag",
     "text-warning-ink",
-    "Lets the visitor through and tells your server",
+    "Lets them in and tells your server",
   ],
-  harder: [
-    "Harder puzzle",
-    "hourglass",
-    "text-info",
-    "The visitor's puzzle takes longer to solve",
-  ],
+  harder: ["Harder puzzle", "hourglass", "text-info"],
   challenge: [
     "Ask for a code",
     "shield",
     "text-warning-ink",
-    "Tells your site to ask for a one-time code",
+    "Your server has to ask for it",
   ],
-  block: ["Block", "ban", "text-destructive", "Turns the visitor away"],
+  block: ["Block", "ban", "text-destructive"],
 };
 const slots = $derived([
   "allow",
@@ -63,9 +53,11 @@ const extra = $derived(
 const textOf = (id) => {
   if (!options.includes(id)) return why;
   if (disabled) return "Can't be changed while Strict is on";
-  if (id === "harder" && factor && !about.harder)
-    return `The visitor's puzzle is ${factor} times harder`;
-  return about[id] ?? CHOICES[id][3];
+  if (about[id]) return about[id];
+  if (id === "harder") return `${factor ?? 2} times the usual work`;
+  if (id === "block" && options.includes("challenge"))
+    return "Your server has to turn them away";
+  return CHOICES[id][3];
 };
 
 const step = (event, from) => {

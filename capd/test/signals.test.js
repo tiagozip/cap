@@ -3,8 +3,10 @@ import { PRESETS } from "../dashboard/src/views/config/presets.js";
 import { castleSignals } from "../src/account/risk.js";
 import { botId } from "../src/policy/bots.js";
 import { defersBlocks, judgeSolve } from "../src/policy/decide.js";
+import { LEVELS } from "../src/policy/levels.js";
 import {
   applySignalPolicy,
+  blocksBrowser,
   cleanSignalActions,
   SIGNAL_GROUPS,
 } from "../src/policy/signals.js";
@@ -24,6 +26,15 @@ describe("signal policy", () => {
     });
     expect(policy("block").blockedBy).toBe(flag);
     expect(policy("off").flags).toEqual([]);
+  });
+
+  test("missing answers are blocked on Strict and only flagged below it", () => {
+    for (const flag of ["css_program_mismatch", "answers_missing"]) {
+      expect(blocksBrowser(LEVELS.strict, [flag])).toBe(true);
+      expect(blocksBrowser(LEVELS.balanced, [flag])).toBe(false);
+      expect(blocksBrowser(LEVELS.relaxed, [flag])).toBe(false);
+    }
+    expect(blocksBrowser(LEVELS.strict, ["many_answers_missing"])).toBe(false);
   });
 
   test("desktop_app is allowed unless the key flags or blocks it", () => {
@@ -96,6 +107,8 @@ describe("signal policy", () => {
       "driver_flash",
       "chromedriver_globals",
       "webgl_render_mismatch",
+      "css_program_mismatch",
+      "answers_missing",
       "plugin_list_forged",
       "request_init_engine",
     ]) {

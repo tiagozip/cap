@@ -607,10 +607,10 @@ const clearFilters = () => {
           {#if shown.added}<TableHead class="w-28">Added</TableHead>{/if}
           {#if shown.expires}<TableHead class="w-28">Expires</TableHead>{/if}
           {#if countable}
-            <TableHead class="w-32 text-end max-sm:w-24" title="Requests on this project's keys in the last 7 days">Requests<span class="max-sm:hidden">{" "}in 7d</span></TableHead>
-            {#if shown.blocked}<TableHead class="w-32 text-end" title="Requests from the entry that any rule blocked in the last 7 days">Blocked in 7d</TableHead>{/if}
+            <TableHead class="w-32 text-end max-sm:w-24" title="On every key in this project">Requests<span class="max-sm:hidden">{" "}in 7d</span></TableHead>
+            {#if shown.blocked}<TableHead class="w-32 text-end" title="Blocked by any rule">Blocked in 7d</TableHead>{/if}
           {/if}
-          {#if shown.events}<TableHead class="w-30 text-end" title="Account events on {app.key.name} in the last 7 days">Events in 7d</TableHead>{/if}
+          {#if shown.events}<TableHead class="w-30 text-end" title="Account events on {app.key.name}">Events in 7d</TableHead>{/if}
           {#if shown.risk}<TableHead class="w-32">Risk</TableHead>{/if}
           {#if !data.source}<TableHead class="w-12"><span class="sr-only">Actions</span></TableHead>{/if}
         </TableRow>

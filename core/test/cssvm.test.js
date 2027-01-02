@@ -21,6 +21,29 @@ test("CSS instructions rotate and wrap byte registers", () => {
   );
 });
 
+test("CSS steps never take mod() of a negative number", () => {
+  for (let seed = 1; seed <= 500; seed++) {
+    const { registers, code } = makeCssProgram(seed);
+    const source = clientCssProgram({ registers, code });
+    const values = [...registers];
+    for (const i of code.keys()) {
+      const [, expr] = source.match(
+        new RegExp(`--r${i + 3}:mod\\((.*?),256\\)`),
+      );
+      const before = Function(
+        "r",
+        `return ${expr.replace(/var\(--r(\d+)\)/g, "r[$1]")}`,
+      )(values);
+      expect(before).toBeGreaterThanOrEqual(0);
+      values.push(before % 256);
+    }
+    const [a, b, c] = values.slice(-3);
+    expect(a + 256 * b + 65536 * c).toBe(
+      evaluateCssProgram({ registers, code }),
+    );
+  }
+});
+
 test("CSS answers are checked against the issued program", async () => {
   const meta = await generateInstrumentation();
   const program = makeCssProgram(meta.binding.css);
@@ -35,7 +58,7 @@ test("CSS answers are checked against the issued program", async () => {
   for (const value of [undefined, -1, answer + 1, String(answer)]) {
     const verdict = verify(value);
     expect(verdict.riskFlags).toContain(flag);
-    expect(verdict.blockedBy).not.toContain(flag);
+    expect(verdict.blockedBy).toContain(flag);
   }
   const run = Function(
     "document",
@@ -46,7 +69,7 @@ test("CSS answers are checked against the issued program", async () => {
   expect(run()).toBe(-1);
   const unsupported = run({}, () => {}, { supports: () => false });
   expect(unsupported).toBeNull();
-  expect(verify(unsupported).riskFlags).not.toContain(flag);
+  expect(verify(unsupported).riskFlags).toContain(flag);
   expect(detectAutomation({}).riskFlags).not.toContain(flag);
 });
 

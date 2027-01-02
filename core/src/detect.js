@@ -65,6 +65,21 @@ const SIGNAL_INTEGRITY = [
   "eventIsTrusted",
 ];
 
+const SIGNALS_READ = [
+  ...SIGNAL_INTEGRITY,
+  "attackGlobals",
+  "strippedBrowser",
+  "languagesWritable",
+  "getterToStringTrap",
+  "userAgent",
+];
+const SIGNALS_ALWAYS_MEASURED = new Set([
+  "pluginIntegrity",
+  "requestInitReads",
+]);
+const WORKER_FIELDS = ["ua", "platform", "languages", "tz", "hc"];
+const MANY_MISSING = 5;
+
 const CANVAS_READS = new Set(["toDataURL", "getImageData"]);
 const TEXT_SIZES = new Set(["offsetWidth", "offsetHeight"]);
 
@@ -102,6 +117,80 @@ const typeOk = (value, kind) => {
     return value === null || typeof value === "boolean";
   return false;
 };
+
+const isBit = (x) => x === 0 || x === 1;
+const isBoolean = (x) => typeof x === "boolean";
+
+const ANSWER_TYPES = {
+  evalLen: isNum,
+  tzo: isNum,
+  fm: isNum,
+  na: (x) => x === 127 || x === 255,
+  urlq: (x) => typeof x === "string",
+  langs: Array.isArray,
+  activeText: Array.isArray,
+  lies: Array.isArray,
+  sd: Array.isArray,
+  no: Array.isArray,
+  stealth: isPlainObject,
+  mct: isBoolean,
+  ld: isBoolean,
+};
+
+const predatesCssMod = (ua) => {
+  if (/\b(?:Goanna|SeaMonkey)\//.test(ua)) return true;
+  const older = (pattern, major, minor = 0) => {
+    const m = pattern.exec(ua);
+    if (!m) return null;
+    return Number(m[1]) < major || (+m[1] === major && +(m[2] ?? 0) < minor);
+  };
+  return (
+    older(/\bChrome\/(\d+)/, 125) ??
+    older(/\b(?:iPhone|iPad|iPod)\b.*? OS (\d+)_(\d+)/, 15, 4) ??
+    older(/\bFirefox\/(\d+)/, 118) ??
+    older(/\bVersion\/(\d+)\.(\d+)/, 15, 4) ??
+    /\bMacintosh\b.*\bAppleWebKit\//.test(ua)
+  );
+};
+
+function missingAnswers(S, predates) {
+  const missing = Object.keys(ANSWER_TYPES).filter(
+    (field) => !ANSWER_TYPES[field](S[field]),
+  );
+  if (!predates && !isBit(S.nl)) missing.push("nl");
+  if (S.screen?.width > 0 && S.screen?.height > 0 && !isBit(S.sm))
+    missing.push("sm");
+  if (S.engine?.hasMozInnerScreenX === true && !isBoolean(S.juggler))
+    missing.push("juggler");
+  for (const name of SIGNALS_READ) {
+    const e = isPlainObject(S.sg) ? S.sg[name] : null;
+    const answered =
+      typeof e?.e === "string" ||
+      (SIGNALS_ALWAYS_MEASURED.has(name) ? e?.s === 0 : isNum(e?.s));
+    if (!answered) missing.push(`sg.${name}`);
+  }
+  if (isPlainObject(S.workerNav)) {
+    for (const field of WORKER_FIELDS) {
+      if (S.mainNav?.[field] != null && S.workerNav[field] == null)
+        missing.push(`workerNav.${field}`);
+    }
+  }
+  return missing;
+}
+
+const optionalMissing = (S, chromium, mobile) =>
+  [
+    ["worker", !isPlainObject(S.workerNav)],
+    ["WebGL", !Array.isArray(S.gp)],
+    ["canvas", !Array.isArray(S.cv)],
+    ["audio", !Array.isArray(S.au)],
+    ["video codecs", !isNum(S.mc?.[0])],
+    ["client hints", S.uaDataPresent === true && !isPlainObject(S.hev)],
+    ["media constraints", chromium && !mobile && !Array.isArray(S.lc)],
+    ["keyboard", chromium && !mobile && !Array.isArray(S.kbd)],
+  ]
+    .filter(([, gone]) => gone)
+    .map(([name]) => name);
 
 const SCRAMBLED_GL = /^[A-Za-z0-9\0]{10}$/;
 
@@ -817,13 +906,37 @@ export function detectAutomation(S, opts = {}) {
     false,
   );
 
-  const cssMeasured = isNum(opts.css) && S.css !== null;
+  const issued = isNum(opts.css);
+  const predates = predatesCssMod(ua);
+  const cssAnswered = S.css !== null && S.css !== undefined;
+  const cssSkipped = !issued || (!cssAnswered && predates);
   const cssMismatch =
-    cssMeasured && S.css !== evaluateCssProgram(makeCssProgram(opts.css));
+    !cssSkipped && S.css !== evaluateCssProgram(makeCssProgram(opts.css));
   add(
     "css_program_mismatch",
     !cssMismatch,
-    !cssMeasured ? "not measured" : cssMismatch ? "wrong CSS result" : "matches",
+    cssSkipped
+      ? "not measured"
+      : cssMismatch
+        ? cssAnswered
+          ? "wrong CSS result"
+          : "the CSS result is missing"
+        : "matches",
+  );
+  const unanswered = issued ? missingAnswers(S, predates) : [];
+  add(
+    "answers_missing",
+    unanswered.length === 0,
+    unanswered.length
+      ? `missing: ${unanswered.slice(0, MAX_DETAIL_FIELDS).join(", ")}`
+      : "ok",
+  );
+  const unavailable = issued ? optionalMissing(S, chromium, mobile) : [];
+  const manyUnavailable = unavailable.length >= MANY_MISSING;
+  add(
+    "many_answers_missing",
+    !manyUnavailable,
+    unavailable.length ? `missing: ${unavailable.join(", ")}` : "ok",
     false,
   );
 

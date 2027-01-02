@@ -1,4 +1,5 @@
 import { sha256Hex } from "../src/crypto.js";
+import { evaluateCssProgram, makeCssProgram } from "../src/cssvm.js";
 import { drawingColors, makeDrawing } from "../src/drawing.js";
 import { generateChallenge } from "../src/index.js";
 import {
@@ -111,3 +112,43 @@ export async function issue(opts = {}) {
 
 export const drawnFor = (meta) =>
   Buffer.from(drawingColors(makeDrawing(meta.binding.dr))).toString("base64");
+
+export const answered = (meta, p) => ({
+  tzo: 0,
+  fm: 1100.5,
+  na: 127,
+  urlq: "q:/",
+  langs: [2, true],
+  activeText: ["rgb(255, 0, 0)", false],
+  lies: [],
+  sd: [],
+  no: [],
+  stealth: { iframe: false, runtime: false },
+  mct: false,
+  ld: false,
+  nl: 0,
+  sm: 1,
+  gp: [1, 1],
+  cv: [1, 2486, 1],
+  au: [0, 0],
+  mc: [1, 1],
+  dr: drawnFor(meta),
+  css: evaluateCssProgram(makeCssProgram(meta.binding.css)),
+  evalLen: p.engine?.hasMozInnerScreenX ? 37 : 33,
+  ...p,
+  sg: {
+    ...Object.fromEntries(
+      [
+        "createElementOverride",
+        "eventIsTrusted",
+        "instanceOverrides",
+        "navigatorMethodNames",
+        "userAgent",
+        "vendorGlobals",
+      ].map((name) => [name, { s: -1, v: null }]),
+    ),
+    pluginIntegrity: { s: 0, v: [] },
+    requestInitReads: { s: 0, v: ["body", "duplex"] },
+    ...p.sg,
+  },
+});

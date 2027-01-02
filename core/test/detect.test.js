@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { evaluateCssProgram, makeCssProgram } from "../src/cssvm.js";
 import { detectAutomation, geometryStats } from "../src/detect.js";
 import { validateChallenge } from "../src/index.js";
 import {
@@ -8,8 +7,8 @@ import {
   verifyInstrumentationResult,
 } from "../src/instrumentation.js";
 import {
+  answered,
   boundPayload,
-  drawnFor,
   issue,
   solveChallengeFromPublic,
   TEST_SECRET,
@@ -1154,7 +1153,10 @@ describe("verifyInstrumentationResult with probe", () => {
     const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
     const S = chromeHuman();
     S.webdriver = true;
-    const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
+    const v = verifyInstrumentationResult(
+      r,
+      boundPayload(r, { p: answered(r, S) }),
+    );
     expect(v.valid).toBe(false);
     expect(v.reason).toBe("instr_automated_browser");
     expect(v.blockedBy).toEqual(["webdriver_true"]);
@@ -1166,7 +1168,7 @@ describe("verifyInstrumentationResult with probe", () => {
     S.webdriver = true;
     const v = verifyInstrumentationResult(
       r,
-      boundPayload(r, { p: S, ag: ["a_webdriver_true"] }),
+      boundPayload(r, { p: answered(r, S), ag: ["a_webdriver_true"] }),
     );
     expect(v.valid).toBe(false);
     expect(v.reason).toBe("instr_automated_browser");
@@ -1177,7 +1179,7 @@ describe("verifyInstrumentationResult with probe", () => {
 
   test("a quick block names its check when the probe looks clean or is missing", async () => {
     const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
-    for (const p of [chromeHuman(), null]) {
+    for (const p of [answered(r, chromeHuman()), null]) {
       const v = verifyInstrumentationResult(
         r,
         boundPayload(r, { p, ag: ["a_automation_globals"] }),
@@ -1193,11 +1195,17 @@ describe("verifyInstrumentationResult with probe", () => {
     const S = firefoxHuman();
     S.ua =
       "Mozilla/5.0 (Linux; Android 17; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
-    const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
+    const v = verifyInstrumentationResult(
+      r,
+      boundPayload(r, { p: answered(r, S) }),
+    );
     expect(v.valid).toBe(true);
     expect(v.riskFlags).toContain("engine_mismatch");
     S.juggler = true;
-    const bot = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
+    const bot = verifyInstrumentationResult(
+      r,
+      boundPayload(r, { p: answered(r, S) }),
+    );
     expect(bot.valid).toBe(false);
     expect(bot.blockedBy).toEqual(["juggler_package"]);
   });
@@ -1225,7 +1233,7 @@ describe("verifyInstrumentationResult with probe", () => {
     S.outerWH = [1288, 805];
     const v = verifyInstrumentationResult(
       r,
-      boundPayload(r, { p: S, vp: [1280, 720] }),
+      boundPayload(r, { p: answered(r, S), vp: [1280, 720] }),
     );
     expect(v.valid).toBe(false);
     expect(v.blockedBy).toContain("viewport_override");
@@ -1236,9 +1244,10 @@ describe("verifyInstrumentationResult with probe", () => {
     const S = chromeHuman();
     S.webdriver = true;
     S.tamper.toDataURL = false;
-    S.dr = drawnFor(r);
-    S.css = evaluateCssProgram(makeCssProgram(r.binding.css));
-    const v = verifyInstrumentationResult(r, boundPayload(r, { p: S }));
+    const v = verifyInstrumentationResult(
+      r,
+      boundPayload(r, { p: answered(r, S) }),
+    );
     expect(v.valid).toBe(true);
     expect(v.riskFlags).toEqual(["webdriver_true", "canvas_patched"]);
     expect(v.blockedBy).toEqual(["webdriver_true"]);
@@ -1248,9 +1257,118 @@ describe("verifyInstrumentationResult with probe", () => {
     const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
     const v = verifyInstrumentationResult(
       r,
-      boundPayload(r, { p: chromeHuman() }),
+      boundPayload(r, { p: answered(r, chromeHuman()) }),
     );
     expect(v.valid).toBe(true);
+  });
+
+  describe("missing answers", () => {
+    const check = async (change, human = chromeHuman) => {
+      const r = await generateInstrumentation({ blockAutomatedBrowsers: true });
+      const p = answered(r, human());
+      change(p);
+      return verifyInstrumentationResult(r, boundPayload(r, { p }));
+    };
+
+    test("leaving out an answer every browser has fails the solve", async () => {
+      for (const field of [
+        "evalLen",
+        "tzo",
+        "fm",
+        "na",
+        "urlq",
+        "langs",
+        "activeText",
+        "lies",
+        "sd",
+        "no",
+        "stealth",
+        "mct",
+        "ld",
+        "nl",
+        "sm",
+      ]) {
+        const v = await check((p) => {
+          p[field] = null;
+        });
+        expect(v.blockedBy).toEqual(["answers_missing"]);
+        expect(v.flagDetails.answers_missing).toBe(`missing: ${field}`);
+      }
+    });
+
+    test("a made-up value doesn't count as an answer", async () => {
+      for (const [field, value] of [
+        ["na", 0],
+        ["nl", "x"],
+        ["sm", 2],
+        ["tzo", "0"],
+      ]) {
+        const v = await check((p) => {
+          p[field] = value;
+        });
+        expect(v.blockedBy).toContain("answers_missing");
+      }
+    });
+
+    test("signals can't be left out or called unsupported", async () => {
+      for (const change of [
+        (sg) => delete sg.vendorGlobals,
+        (sg) => delete sg.requestInitReads,
+        (sg) => {
+          sg.pluginIntegrity = { s: -1, v: null };
+        },
+      ]) {
+        const v = await check((p) => change(p.sg));
+        expect(v.blockedBy).toEqual(["answers_missing"]);
+      }
+    });
+
+    test("a worker that answers has to answer in full", async () => {
+      const v = await check((p) => {
+        p.workerNav = { ...p.workerNav, platform: null };
+      });
+      expect(v.blockedBy).toEqual(["answers_missing"]);
+    });
+
+    test("one missing optional answer is fine, most of them are flagged", async () => {
+      const one = await check((p) => {
+        p.workerNav = null;
+      }, safariHuman);
+      expect(one.valid).toBe(true);
+      expect(one.riskFlags).not.toContain("many_answers_missing");
+      const all = await check((p) => {
+        for (const k of ["workerNav", "gp", "cv", "au", "mc"]) p[k] = null;
+      }, safariHuman);
+      expect(all.valid).toBe(true);
+      expect(all.riskFlags).toContain("many_answers_missing");
+    });
+
+    test("only browsers older than CSS mod() can skip the CSS program", async () => {
+      const skip = (ua) =>
+        check((p) => {
+          p.ua = ua;
+          p.css = null;
+        }, safariHuman);
+      for (const ua of [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.3 Safari/605.1.15",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 15_3_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        "Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 6.1; rv:115.0) Gecko/20100101 Firefox/115.0",
+        "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Goanna/20250101 Firefox/128.0 PaleMoon/33.7",
+        "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 SeaMonkey/2.53.26",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      ])
+        expect((await skip(ua)).riskFlags).not.toContain(
+          "css_program_mismatch",
+        );
+      for (const ua of [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Mozilla/5.0",
+      ])
+        expect((await skip(ua)).blockedBy).toContain("css_program_mismatch");
+    });
   });
 });
 

@@ -50,6 +50,7 @@ import { ACCOUNT_TEMPLATES } from "../rules/templates.js";
 import Accounts from "./Accounts.svelte";
 import AccountsOffDialog from "./AccountsOffDialog.svelte";
 import Connectors from "./Connectors.svelte";
+import { CHECK_TIPS } from "./check-tips.js";
 import {
   ACCOUNT_LIMITS,
   accountChangesOf,
@@ -234,9 +235,7 @@ const pointsText = (weights) => {
   const [name, n] = Object.entries(weights).reduce((a, b) =>
     b[1] > a[1] ? b : a,
   );
-  return n
-    ? `Lets the user through, tells your server and adds ${n} points to the ${name} score`
-    : "Lets the user through and tells your server";
+  return n ? `Adds ${n} points to the ${name} score` : undefined;
 };
 
 const checkRow = (s) => {
@@ -257,6 +256,7 @@ const checkRow = (s) => {
       ? (s.description ?? "")
       : (NOTES[s.id]?.(form.accountLimits) ?? ""),
     hover: s.custom ? "" : (s.description ?? ""),
+    tip: CHECK_TIPS[s.id] ?? "",
     points: off ? 0 : Math.max(0, ...Object.values(now.weights)),
     value: now.value,
     options: [
@@ -266,13 +266,12 @@ const checkRow = (s) => {
       ...(acts ? ["challenge", "block"] : []),
     ],
     why: acts
-      ? "Cap always records this one"
-      : "Cap decides what to do when this one fires",
+      ? "This one can't be turned off"
+      : "Cap decides what happens here",
     about: {
-      allow: "Lets the user through and skips your other account rules",
-      none: "Cap ignores it on every key in this project",
+      allow: "Skips your other account rules",
+      none: "On every key in this project",
       flag: pointsText(now.weights),
-      block: "Tells your site to turn the user away",
     },
     set: (value) => setCheck(s, { value }),
     count: s.events,
@@ -363,6 +362,7 @@ const mailRow = ([id, title, example]) => {
     title,
     note: "",
     hover: s?.description,
+    tip: CHECK_TIPS[s?.id] ?? "",
     pieces: example ? [{ text: example }] : null,
     points: value === "none" ? 0 : row?.points,
     value,

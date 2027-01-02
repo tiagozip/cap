@@ -14,7 +14,7 @@ import { createRules } from "../rules/store.svelte.js";
 
 const isAccountRule = (r) => (r.stage ?? stageOf(r)) === "account";
 
-export const SECOND_PUZZLE = "The visitor has to solve a second, longer puzzle";
+export const SECOND_PUZZLE = "Adds a second, longer puzzle";
 
 export const optionsFor = (stage) => [
   "allow",
@@ -123,6 +123,7 @@ export function createRuleBook(sk, { kept, account = false }) {
       ? {
           text: `${Math.round(share * 100)}% verified later`,
           title: `${back.verified.toLocaleString(locale)} of ${back.visitors.toLocaleString(locale)} visitors it blocked last week were verified later`,
+          tip: `${back.verified.toLocaleString(locale)} of ${back.visitors.toLocaleString(locale)} blocked last week`,
         }
       : null;
   };

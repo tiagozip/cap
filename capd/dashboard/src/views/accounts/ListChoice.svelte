@@ -41,6 +41,6 @@ async function pick(action) {
 </script>
 
 <span class="flex min-w-0 items-center justify-between gap-2 {ready ? '' : 'invisible'}">
-  <span class="flex max-w-full min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground" title={project ? `Every key in ${scope} does the same` : `Only on ${scope}, other keys choose for themselves`}><Icon name={project ? "folder" : "key"} size={14} class="shrink-0" /><span class="truncate">{scope}</span></span>
+  <span class="flex max-w-full min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground" title={project ? `On every key in ${scope}` : `Only on ${scope}`}><Icon name={project ? "folder" : "key"} size={14} class="shrink-0" /><span class="truncate">{scope}</span></span>
   {#key ready}<Choice value={now} {factor} options={listOptions(own, list.holds)} label="What to do with {list.name}" onpick={(v) => v !== sharedAction(own) && pick(v)} />{/key}
 </span>

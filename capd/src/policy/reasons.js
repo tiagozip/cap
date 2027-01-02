@@ -1,5 +1,5 @@
 import { CONNECTOR_SIGNALS } from "../account/connector-catalog.js";
-import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signals.js";
+import { KNOWN_AGENTS, SIGNAL_GROUPS } from "./signal-list.js";
 import { SPLIT_LABELS } from "./split-signals.js";
 
 const HARDER = {
